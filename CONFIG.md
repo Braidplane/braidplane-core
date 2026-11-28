@@ -818,14 +818,13 @@ uncertain publications before starting a new producer attempt. Paused
 pipelines can hold queued work, so account for those jobs before removing the
 compatible workers.
 
-Before changing binaries, confirm there are no pending or accepted artifact
-snapshots, no queued or running artifact producer or consumer attempts, no
-runnable jobs for those attempts, and no pending or running artifact broker
-requests. Check for still-live process owners as well. Keep activation closed
+Before changing binaries, run [the database drain check](scripts/pipeline-artifact-drain-status.sql)
+as the migration owner. Proceed only when it returns `database_drained = true`
+and your process inventory confirms no old owner can resume. The query counts
+only artifact work, so ordinary queued work can remain. Keep activation closed
 throughout mixed operation and retain the schema and historical receipts.
-Ordinary completion remains available with the database gate closed. The
-runtime migration preflight still requires the binary's expected catalog. A
-binary that rejects the retained catalog cannot restart against it.
+The runtime migration preflight still requires the binary's expected catalog.
+Stop if the target binary rejects the retained catalog.
 
 ### Backend Application Configuration
 

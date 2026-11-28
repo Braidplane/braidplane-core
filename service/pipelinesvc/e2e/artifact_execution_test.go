@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelinevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -32,6 +33,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/postgres/retention"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
@@ -42,6 +44,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	workerjobs "github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 type handoffFixtureOperations struct {
@@ -86,13 +89,14 @@ type handoffFixtureSink struct {
 	writes    []any
 }
 
-func (e *handoffFixtureSink) ExecuteSnapshot(_ context.Context, _, _ slug.Slug, content contractplan.OperationContent, args map[string]any, _ *pipelinerun.IncrementalCheckpointInput) (*result.ExecutionResult, *pipelinerun.IncrementalCheckpointObservation, error) {
+func (e *handoffFixtureSink) ExecuteSnapshot(ctx context.Context, _, _ slug.Slug, content contractplan.OperationContent, args map[string]any, _ *pipelinerun.IncrementalCheckpointInput) (*result.ExecutionResult, *pipelinerun.IncrementalCheckpointObservation, error) {
 	if strings.Contains(string(content.Data), "result.csv") {
 		e.writes = append(e.writes, args["input"])
 		return &result.ExecutionResult{}, nil, nil
 	}
 	e.readCalls++
-	return result.NewFTPResult(&result.FileResult{Rows: []map[string]any{{"id": "input"}}, RowCount: 1, ColumnNames: []string{"id"}}, 0, nil), nil, nil
+	snapshot, _ := pipelinevars.ExecutionContextFrom(ctx)
+	return result.NewFTPResult(&result.FileResult{Rows: []map[string]any{{"id": snapshot.RunSlug}}, RowCount: 1, ColumnNames: []string{"id"}}, 0, nil), nil, nil
 }
 
 func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *testing.T) {
@@ -164,6 +168,7 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		}}
 	}
 	producerSpec, consumerSpec := makePipeline("producer", "source", "deliver", true), makePipeline("consumer", "verify", "record", false)
+	ordinarySpec := &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: "ordinary", Name: "Ordinary"}, Steps: producerSpec.Steps[:1]}
 	sources := &fakes.DataSourceService{FindBySlugFn: func(_ context.Context, _, name slug.Slug) (*datasourcessvc.DataSource, error) {
 		return &datasourcessvc.DataSource{
 			Slug: name, Type: model.DataSourceTypeFTP, Config: config, IsActive: true,
@@ -174,9 +179,9 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	require.NoError(t, err)
 	events := eventtest.NewProducer(nil)
 	refs := datasourcerefssvc.New(txm, datasourcerefs.NewRepository(), sources, events)
-	materializePipelines(t, ctx, store, org, project, producerSpec, consumerSpec)
+	materializePipelines(t, ctx, store, org, project, producerSpec, consumerSpec, ordinarySpec)
 	actor := model.UserEventActor(editor)
-	for _, p := range []*pipelinespec.Pipeline{producerSpec, consumerSpec} {
+	for _, p := range []*pipelinespec.Pipeline{producerSpec, consumerSpec, ordinarySpec} {
 		_, err = refs.SyncPipelineDataSourceRefs(ctx, org, project, p, actor)
 		require.NoError(t, err)
 		binding, err := refs.UpsertEnvironmentBinding(ctx, org, project, p.Metadata.Slug, env, "files",
@@ -189,7 +194,21 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	compiler, err := contractplansvc.New(pipelines.New(), txm, plans, queries.New(), odcscontracts.NewRepository(), store, refs)
 	require.NoError(t, err)
 	broker := &handoffFixtureTransport{}
+	type publicationBarrier struct{ arrived, release chan struct{} }
+	pair := map[string]publicationBarrier{
+		"producer-first":  {make(chan struct{}), make(chan struct{})},
+		"producer-second": {make(chan struct{}), make(chan struct{})},
+	}
 	broker.publish = func(ctx context.Context, req executionbroker.FTPArtifactRequest) error {
+		snapshot, _ := pipelinevars.ExecutionContextFrom(ctx)
+		if barrier, ok := pair[snapshot.RunSlug]; ok {
+			close(barrier.arrived)
+			select {
+			case <-barrier.release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		broker.receipts = append(broker.receipts, req.DeliveryID)
 		return txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
 			_, err := db.Exec(ctx, `UPDATE pipeline_artifact_deliveries SET submitted_at=clock_timestamp(),
@@ -215,22 +234,22 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		events, resolutionRuntimeResolver{refs}, testSinkEffectLedger(t, txm), newTestProofLinks(), testutil.FakeRunSucceededNotifier{},
 		pipelinesvc.WithFTPArtifactExecution(privateResolver, broker))
 	require.NoError(t, err)
-	deploy := func(p *pipelinespec.Pipeline) string {
+	deploy := func(p *pipelinespec.Pipeline, revision int64) string {
 		t.Helper()
 		spec, err := store.FindSpec(ctx, org, project, p.Metadata.Slug)
 		require.NoError(t, err)
 		hash := *spec.CurrentVersionSpecHash
 		compiled, err := compiler.CompileVersion(ctx, org, project, p.Metadata.Slug, hash, env, nil, nil)
 		require.NoError(t, err)
-		revision := int64(0)
 		_, err = svc.Deploy(ctx, org, project, env, p.Metadata.Slug, actor, pipelinesvc.DeployPipelineRequest{
 			SpecHash: hash, ExpectedRevision: &revision, CompiledPlanDigest: &compiled.Digest,
 		})
 		require.NoError(t, err)
 		return hash
 	}
-	deploy(producerSpec)
-	consumerHash := deploy(consumerSpec)
+	deploy(producerSpec, 0)
+	consumerHash := deploy(consumerSpec, 0)
+	deploy(ordinarySpec, 0)
 	triggerRepo := pipelinetriggers.NewRepository()
 	triggers := pipelinetriggersvc.New(true, txm, triggerRepo, svc, events, nil)
 	_, err = triggers.CreatePipelineTrigger(ctx, org, project, env, model.NewPipelineTrigger{
@@ -248,19 +267,45 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	require.NoError(t, err)
 	dispatcher, err := pipelinetriggersvc.NewCompletionDispatcher(true, txm, triggerRepo, triggers, svc, jobs)
 	require.NoError(t, err)
-	start := func(run slug.Slug) {
+	startRun := func(pipeline, run slug.Slug) workerjobs.PipelineRunExecutionArgs {
 		t.Helper()
-		_, err = svc.StartRun(ctx, org, project, env, "producer", &run, nil, actor, pipelinerun.RunSourceSummary{
+		_, err = svc.StartRun(ctx, org, project, env, pipeline, &run, nil, actor, pipelinerun.RunSourceSummary{
 			Type: model.PipelineRunSourceTypeAPI, Entrypoint: model.PipelineRunSourceEntrypointAPI, ActorType: model.EventActorTypeUser,
 			Summary: "Fixture producer", EnvironmentSlug: env,
 		}, nil)
 		require.NoError(t, err)
+		return jobs.args[len(jobs.args)-1]
 	}
+	start := func(run slug.Slug) { startRun("producer", run) }
 	start("producer-first")
 	start("producer-second")
 	require.Len(t, jobs.args, 2)
-	require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, jobs.args[0]))
-	require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, jobs.args[1]))
+	pairCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	type producerAttempt struct {
+		done    chan error
+		release chan struct{}
+	}
+	runUntilPublish := func(args workerjobs.PipelineRunExecutionArgs) producerAttempt {
+		t.Helper()
+		barrier := pair[args.RunSlug.String()]
+		done := make(chan error, 1)
+		go func() { done <- dispatcher.ExecuteQueuedPipelineRun(pairCtx, args) }()
+		select {
+		case <-barrier.arrived:
+		case err := <-done:
+			t.Fatalf("%s completed before publication: %v", args.RunSlug, err)
+		case <-pairCtx.Done():
+			t.Fatalf("%s did not reach publication: %v", args.RunSlug, pairCtx.Err())
+		}
+		return producerAttempt{done: done, release: barrier.release}
+	}
+	firstAttempt := runUntilPublish(jobs.args[0])
+	secondAttempt := runUntilPublish(jobs.args[1])
+	close(firstAttempt.release)
+	require.NoError(t, <-firstAttempt.done)
+	close(secondAttempt.release)
+	require.NoError(t, <-secondAttempt.done)
 	require.Len(t, broker.receipts, 2)
 	require.NotEqual(t, broker.receipts[0], broker.receipts[1])
 	require.NoError(t, dispatcher.Dispatch(ctx))
@@ -286,6 +331,7 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	require.Len(t, broker.reads, 3)
 	require.Equal(t, broker.receipts[0], broker.reads[0].DeliveryID)
 	require.Equal(t, broker.receipts[1], broker.reads[1].DeliveryID)
+	require.NotEqual(t, broker.reads[0].SHA256, broker.reads[1].SHA256, "overlapping producers published different bytes")
 	require.Equal(t, broker.reads[0].ArtifactEvidence, broker.reads[2].ArtifactEvidence)
 	require.Equal(t, 2, broker.publishes)
 	require.Equal(t, 2, executor.readCalls)
@@ -311,4 +357,83 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	require.NoError(t, pool.QueryRow(ctx, `SELECT a.decision_reason FROM pipeline_trigger_retry_attempts a
         WHERE a.project_environment_id=$1 AND a.root_run_slug=$2 AND a.retry_of_run_slug=$2`, envID, waiting.RunSlug).Scan(&decision))
 	require.Equal(t, "artifact_disabled", decision)
+
+	var replacementHash string
+	t.Run("a trigger edit cannot repin an accepted child", func(t *testing.T) {
+		exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true`)
+		parent := startRun("producer", "before-trigger-edit")
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		child := jobs.args[len(jobs.args)-1]
+		require.Equal(t, consumerHash, child.PipelineVersionHash)
+
+		current, err := svc.GetDeployment(ctx, org, project, env, "consumer")
+		require.NoError(t, err)
+		replacement := *consumerSpec
+		replacement.Metadata.Name = "Replacement consumer"
+		materializePipelines(t, ctx, store, org, project, producerSpec, &replacement, ordinarySpec)
+		replacementHash = deploy(&replacement, current.Revision)
+		require.NotEqual(t, consumerHash, replacementHash)
+		check, err := triggers.CheckCompletionSnapshot(ctx, org, project, env, child.CompletionSnapshotID)
+		require.NoError(t, err)
+		require.Equal(t, consumerHash, check.VersionHash, "a deployment change cannot repin a snapshot")
+
+		trigger, err := triggers.GetPipelineTrigger(ctx, org, project, env, "handoff")
+		require.NoError(t, err)
+		_, err = triggers.UpdatePipelineTrigger(ctx, org, project, env, "handoff", model.UpdatePipelineTrigger{
+			Name: trigger.Name, Type: trigger.Type, Enabled: true, PipelineSlug: trigger.PipelineSlug,
+			VersionPolicy: model.PipelineTriggerVersionPolicy{
+				Mode: model.PipelineTriggerVersionPolicyModePinned, PinnedVersionHash: &replacementHash,
+			},
+			RetryPolicy: trigger.RetryPolicy, CompletionConfig: trigger.CompletionConfig,
+		}, actor)
+		require.NoError(t, err)
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, child))
+		run, err := svc.GetRun(ctx, org, project, env, child.RunSlug.String())
+		require.NoError(t, err)
+		require.Equal(t, "failed", run.Metadata.Status)
+		require.Contains(t, run.Timeline.Failure.Error, "trigger_changed")
+		require.Len(t, broker.reads, 3)
+		require.NoError(t, dispatcher.Dispatch(ctx))
+	})
+
+	t.Run("drain before replacing workers", func(t *testing.T) {
+		exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true`)
+		acceptedParent := startRun("producer", "drain-accepted")
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, acceptedParent))
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		child := jobs.args[len(jobs.args)-1]
+		require.NotZero(t, child.CompletionSnapshotID)
+		require.Equal(t, replacementHash, child.PipelineVersionHash, "a later closure uses the new authorized trigger revision")
+		pendingParent := startRun("producer", "drain-pending")
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, pendingParent))
+		ordinary := startRun("ordinary", "drain-ordinary")
+		testArtifactDrain(t, ctx, pool, txm, dispatcher, runRepo, orgID, envID, sourceID, child, ordinary, broker.reads[2])
+		require.Len(t, broker.reads, 3, "compatible control workers must terminalize before reading")
+	})
+
+	t.Run("terminal snapshots keep their producer receipts until pruned", func(t *testing.T) {
+		var state string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT state FROM pipeline_completion_snapshots
+            WHERE project_environment_id=$1 AND root_run_slug='producer-first'`, envID).Scan(&state))
+		require.Equal(t, "completed", state)
+		hasEvidence := func() bool {
+			t.Helper()
+			var present bool
+			require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (
+                SELECT 1 FROM pipeline_artifact_deliveries d
+                JOIN pipeline_runs pr ON pr.project_environment_id=d.project_environment_id AND pr.run_slug=d.producer_attempt_slug
+                WHERE d.project_environment_id=$1 AND d.id=$2)`, envID, broker.receipts[0]).Scan(&present))
+			return present
+		}
+		cutoff := time.Now().Add(time.Hour)
+		repo := retention.New()
+		_, err := repo.DeletePipelineRunsBefore(ctx, pool, org, cutoff)
+		require.NoError(t, err)
+		require.True(t, hasEvidence())
+		require.NoError(t, repo.PruneCompletionDetailsBefore(ctx, pool, org, cutoff))
+		_, err = repo.DeletePipelineRunsBefore(ctx, pool, org, cutoff)
+		require.NoError(t, err)
+		require.False(t, hasEvidence())
+	})
 }
