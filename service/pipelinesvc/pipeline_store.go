@@ -1177,8 +1177,10 @@ func (s *pipelineStore) ReconcileFromGit(
 		}
 
 		if pipeline.UsesArtifactHandoff() {
-			result.addFailure(pipelinePath, pipelineSlug, "validate", errArtifactHandoffDisabled)
-			continue
+			if err := s.txm.RunRead(ctx, requireArtifactGate); err != nil {
+				result.addFailure(pipelinePath, pipelineSlug, "validate", err)
+				continue
+			}
 		}
 
 		resolved, pins, resolveErr := s.resolvePipelineContracts(ctx, orgSlug, projectSlug, pipeline, true)

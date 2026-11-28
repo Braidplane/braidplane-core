@@ -53,6 +53,7 @@ GRANT EXECUTE ON FUNCTION
     public.read_retained_file_chunk(uuid, uuid, text, uuid, integer),
     public.discard_retained_file(uuid, uuid, text),
     public.spend_ftp_artifact_permit(uuid, uuid, uuid, text, text, jsonb, text, text, timestamptz, jsonb, text, text, bigint, text),
-    public.check_ftp_artifact_read(uuid, uuid, uuid, bigint, bigint, timestamptz, jsonb, text, text, bigint, text)
+    public.check_ftp_artifact_read(uuid, uuid, uuid, bigint, bigint, timestamptz, jsonb, text, text, bigint, text),
+    public.ftp_artifact_completion_authority(uuid, uuid, bigint, text, uuid, bigint)
 TO :"executor_role";
 COMMIT;

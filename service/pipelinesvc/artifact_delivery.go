@@ -51,7 +51,7 @@ type ftpArtifactBroker interface {
 func NewFTPArtifactProducer(
 	txm postgres.TransactionManager, repo pipelinesinkeffects.Repository,
 	queries ftpArtifactQueryResolver, broker ftpArtifactBroker,
-	qualification func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (QualifiedFTPStorage, error),
+	qualification func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string) (QualifiedFTPStorage, error),
 ) pipelineruntime.ArtifactProducer {
 	return func(ctx context.Context, input *pipelineruntime.SinkRuntimeInput, rows []map[string]any, effect pipelinerun.SinkEffectAttempt) error {
 		if txm == nil || repo == nil || queries == nil || broker == nil || qualification == nil {
@@ -66,7 +66,7 @@ func NewFTPArtifactProducer(
 		if err := validateArtifactOperation(pin, path.Base(target), true); err != nil {
 			return err
 		}
-		storage, err := qualification(ctx, org, project, environment, source)
+		storage, err := qualification(ctx, org, project, environment, source, input.BindingRevision)
 		if err != nil || storage.Organization != org || storage.Project != project || storage.Environment != environment ||
 			storage.Source != source || storage.EnvironmentID <= 0 || storage.Directory != path.Dir(target) ||
 			storage.BindingRevision != input.BindingRevision || storage.ConfigDigest == "" || storage.CredentialReference == "" {
@@ -147,7 +147,7 @@ func (s sinkEffectLedgerService) beginFTPArtifact(ctx context.Context, input *pi
 		return deploymentplan.ErrInvalid.With(err)
 	}
 	return s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		query, err := pipelinesinkeffects.FindFTPArtifactWriteQuery(ctx, tx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationRef)
+		query, err := pipelinesinkeffects.FindFTPArtifactQuery(ctx, tx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationRef)
 		if err != nil || !query.UpdatedAt.Time.Equal(writeUpdatedAt) {
 			return deploymentplan.ErrInvalid.With(err)
 		}

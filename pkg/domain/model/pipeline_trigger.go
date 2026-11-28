@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
 )
 
 // PipelineTriggerType identifies how a persisted trigger requests a pipeline run.
@@ -37,6 +38,12 @@ type PipelineTriggerCompletionConfig struct {
 	UpstreamPipelineSlug  slug.Slug                   `json:"upstream_pipeline_slug" validate:"required"`
 	Condition             PipelineCompletionCondition `json:"condition" validate:"required"`
 	ExecutionGrantEnabled bool                        `json:"execution_grant_enabled"`
+	ArtifactHandoff       *PipelineArtifactHandoff    `json:"artifact_handoff,omitempty"`
+}
+
+type PipelineArtifactHandoff struct {
+	UpstreamSinkStepSlug    slug.Slug `json:"upstream_sink_step_slug" validate:"required,slug"`
+	DownstreamQueryStepSlug slug.Slug `json:"downstream_query_step_slug" validate:"required,slug"`
 }
 
 // PipelineTriggerVersionPolicyMode controls which deployed version a trigger uses.
@@ -280,24 +287,29 @@ type CompletionAuthorizationFacts struct {
 // PipelineCompletionSnapshot is internal execution evidence, never a transport DTO.
 // It carries no credential or runtime input values.
 type PipelineCompletionSnapshot struct {
-	ID                  int
-	VersionID           int64
-	DeploymentID        int64
-	ChildRunSlug        slug.Slug
-	AncestorPipelines   []string
-	RetryPolicy         PipelineTriggerRetryPolicy
-	TriggerSlug         slug.Slug
-	TriggerRevision     int64
-	PipelineSlug        slug.Slug
-	RootRunSlug         slug.Slug
-	FinalAttemptRunSlug slug.Slug
-	VersionHash         string
-	DeploymentRevision  int64
-	ResolutionDigest    string
-	Materialization     []byte
-	CausalDepth         int
-	State               string
-	DecisionReason      string
-	ClosureAuthority    CompletionAuthoritySnapshot
-	CurrentAuthority    CompletionAuthoritySnapshot
+	ArtifactHandoff       *PipelineArtifactHandoff
+	ArtifactDeliveryID    uuid.UUID
+	ArtifactEnvironmentID int64
+	ArtifactEditor        EventActor
+	ArtifactExpiresAt     time.Time
+	ID                    int
+	VersionID             int64
+	DeploymentID          int64
+	ChildRunSlug          slug.Slug
+	AncestorPipelines     []string
+	RetryPolicy           PipelineTriggerRetryPolicy
+	TriggerSlug           slug.Slug
+	TriggerRevision       int64
+	PipelineSlug          slug.Slug
+	RootRunSlug           slug.Slug
+	FinalAttemptRunSlug   slug.Slug
+	VersionHash           string
+	DeploymentRevision    int64
+	ResolutionDigest      string
+	Materialization       []byte
+	CausalDepth           int
+	State                 string
+	DecisionReason        string
+	ClosureAuthority      CompletionAuthoritySnapshot
+	CurrentAuthority      CompletionAuthoritySnapshot
 }

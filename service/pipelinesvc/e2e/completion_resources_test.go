@@ -140,6 +140,9 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		require.NoError(t, pool.QueryRow(ctx, `SELECT id FROM pipeline_completion_snapshots WHERE project_environment_id=$1 AND root_run_slug=$2 AND trigger_slug='after-upstream'`, env, root).Scan(&id))
 		return id
 	}
+	t.Run("artifact closure fences legacy edits and captures only the closing receipt", func(t *testing.T) {
+		testArtifactCompletionClosure(t, pool, env)
+	})
 	t.Run("a different trigger revision cannot supply the captured trigger grant", func(t *testing.T) {
 		var pendingTarget, acceptedTarget string
 		err := pool.QueryRow(ctx, `SELECT

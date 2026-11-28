@@ -198,7 +198,7 @@ func TestArtifactDelivery(t *testing.T) {
 				return nil
 			}
 			producer := pipelinesvc.NewFTPArtifactProducer(txm, pipelinesinkeffects.New(), request, broker,
-				func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (pipelinesvc.QualifiedFTPStorage, error) {
+				func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string) (pipelinesvc.QualifiedFTPStorage, error) {
 					q := qualification
 					if tc.unqualified {
 						q.BindingRevision = "another-revision"

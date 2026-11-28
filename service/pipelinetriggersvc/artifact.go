@@ -1,0 +1,126 @@
+package pipelinetriggersvc
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+)
+
+func validateArtifactCompletionEndpoints(ctx context.Context, db postgres.DBTX, org, project, env, pipeline slug.Slug, config *model.PipelineTriggerCompletionConfig, policy model.PipelineTriggerVersionPolicy, actor model.EventActor) error {
+	if config == nil || config.ArtifactHandoff == nil {
+		return nil
+	}
+	refused := ErrInvalidPipelineTriggerInput.Detail("artifact handoff endpoints or saved read authority do not match")
+	if policy.PinnedVersionHash == nil || actor.Slug == nil {
+		return refused
+	}
+	plans, err := dbgen.New(db).LoadArtifactCompletionPlans(ctx, dbgen.LoadArtifactCompletionPlansParams{
+		OrgSlug: org, ProjectSlug: project, EnvironmentSlug: env, ProducerSlug: config.UpstreamPipelineSlug.String(),
+		ConsumerSlug: pipeline.String(), ConsumerVersion: *policy.PinnedVersionHash,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return refused
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	producer, err := deploymentplan.Read(plans.ProducerPlan, plans.ProducerDigest)
+	if err != nil || !producer.Matches(org, project, env, config.UpstreamPipelineSlug) {
+		return refused.With(err)
+	}
+	consumer, err := deploymentplan.Read(plans.ConsumerPlan, plans.ConsumerDigest)
+	if err != nil || !consumer.Matches(org, project, env, pipeline) {
+		return refused.With(err)
+	}
+	binding := config.ArtifactHandoff
+	producerTarget := artifactEndpoint(producer, binding.UpstreamSinkStepSlug, "sink")
+	consumerTarget := artifactEndpoint(consumer, binding.DownstreamQueryStepSlug, "query")
+	if producerTarget.DataSource == "" || producerTarget.DataSource != consumerTarget.DataSource ||
+		producerTarget.ConfigDigest != consumerTarget.ConfigDigest {
+		return refused
+	}
+	producerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
+		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: producerTarget.DataSource.String(),
+		BindingRevision: producerTarget.BindingRevision,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return refused
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	consumerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
+		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: consumerTarget.DataSource.String(),
+		BindingRevision: consumerTarget.BindingRevision,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return refused
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if producerStorage.Directory.String != consumerStorage.Directory.String ||
+		producerStorage.CredentialReference.String != consumerStorage.CredentialReference.String ||
+		producerStorage.ConfigDigest.String != producerTarget.ConfigDigest ||
+		consumerStorage.ConfigDigest.String != consumerTarget.ConfigDigest {
+		return refused
+	}
+	compiled, err := contractplan.Read(consumer.CompiledPlan, consumer.CompiledDigest)
+	if err != nil {
+		return refused.With(err)
+	}
+	for _, operation := range compiled.Operations {
+		if operation.Step != binding.DownstreamQueryStepSlug || operation.Role != "query" || operation.DataSourceType != model.DataSourceTypeFTP {
+			continue
+		}
+		var user, key slug.Slug
+		switch actor.Type {
+		case model.EventActorTypeUser:
+			user = *actor.Slug
+		case model.EventActorTypeAPIKey:
+			key = *actor.Slug
+		default:
+			return refused
+		}
+		facts, err := authstore.Resolve(ctx, db, org, user, key, model.AuthorizationTarget{
+			Kind: "queries", Slug: operation.Slug, DataSourceSlug: consumerTarget.DataSource,
+		})
+		if err != nil {
+			return err
+		}
+		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourceQueries, facts)
+		if err != nil {
+			return err
+		}
+		if allowed {
+			return nil
+		}
+	}
+	return refused
+}
+
+func artifactEndpoint(plan *deploymentplan.Plan, step slug.Slug, role string) deploymentplan.Target {
+	for _, item := range plan.Pipeline.Steps {
+		reader := role == "query" && item.Query != nil && item.Query.ArtifactInput
+		producer := role == "sink" && item.Sink != nil && item.Sink.ArtifactDelivery
+		if item.Slug != step || !reader && !producer {
+			continue
+		}
+		for _, target := range plan.Targets {
+			if target.Step == step && target.Role == role && target.BindingRevision != "" {
+				return target
+			}
+		}
+	}
+	return deploymentplan.Target{}
+}

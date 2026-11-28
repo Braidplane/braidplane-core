@@ -128,9 +128,11 @@ func TestFTPArtifactHandoff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires disposable PostgreSQL and FTP")
 	}
-	pool := e2edb.OpenPostgresPool(t, "FTP artifact broker")
+	pool := e2edb.OpenIsolatedPostgresPool(t, "FTP artifact broker")
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
+	_, err := pool.Exec(ctx, `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true`)
+	require.NoError(t, err)
 	cipher, err := crypto.NewAES256(make([]byte, 32))
 	require.NoError(t, err)
 	provider := ftp.Config{Host: "127.0.0.1", Port: depsports.FTPConnectorPort(), BasePath: "/", ConnectTimeout: 5, AllowPrivateHosts: true}
@@ -147,6 +149,7 @@ func TestFTPArtifactHandoff(t *testing.T) {
 	require.NoError(t, err)
 	readData, err := json.Marshal(map[string]any{"statement": read, "row_limit": 10})
 	require.NoError(t, err)
+	var priorTenantReceipt uuid.UUID
 	for _, mode := range []string{"poller", "river"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(ctx)
@@ -382,6 +385,7 @@ func TestFTPArtifactHandoff(t *testing.T) {
 			require.NoError(t, err)
 			req.SinkExecution, req.Content, req.SavedQueryData = false, nil, readData
 			req.StatementJSON, req.ReadQueryID, req.ReadQueryUpdatedAt = json.RawMessage(read), readID, readRevision
+			pinnedRead := req
 			rows, err := api.ReadFTPArtifact(ctx, req)
 			require.NoError(t, err)
 			require.Equal(t, []map[string]any{{"id": "102"}}, rows.Rows)
@@ -619,7 +623,7 @@ func TestFTPArtifactHandoff(t *testing.T) {
 					VALUES ($1,$2,$3,'synthetic-version','v1','orders',$4,'test','running',0,'sink','{}',9,'resolution')
 				`, projectID, envID, versionID, attempt)
 				require.NoError(t, err)
-				qualify := func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (pipelinesvc.QualifiedFTPStorage, error) {
+				qualify := func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string) (pipelinesvc.QualifiedFTPStorage, error) {
 					return pipelinesvc.QualifiedFTPStorage{
 						Organization: org, Project: "orders", Environment: "test", Source: "ftp-source", EnvironmentID: envID,
 						BindingRevision: "fixture-binding", ConfigDigest: digest, CredentialReference: req.CredentialReference, Directory: "nested",
@@ -660,6 +664,8 @@ func TestFTPArtifactHandoff(t *testing.T) {
 				require.Equal(t, !dropReply, confirmed)
 				require.Equal(t, confirmed, succeeded)
 			}
+			testCompletionReadFence(t, ctx, pool, api, org, projectID, envID, pinnedRead, priorTenantReceipt, &providerConnections, &proxy.renames, &failTransport)
+			priorTenantReceipt = pinnedRead.DeliveryID
 		})
 	}
 }

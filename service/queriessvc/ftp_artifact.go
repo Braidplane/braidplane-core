@@ -14,6 +14,15 @@ import (
 // ResolveFTPArtifactWrite loads the same scoped configuration, credentials and
 // execution limits as a captured query without dispatching a connector.
 func (s *service) ResolveFTPArtifactWrite(ctx context.Context, org, source slug.Slug, pin contractplan.OperationContent) (ConnectorExecutionRequest, error) {
+	return s.resolveFTPArtifactOperation(ctx, org, source, pin, true)
+}
+
+// ResolveFTPArtifactRead prepares the pinned saved read without provider I/O.
+func (s *service) ResolveFTPArtifactRead(ctx context.Context, org, source slug.Slug, pin contractplan.OperationContent) (ConnectorExecutionRequest, error) {
+	return s.resolveFTPArtifactOperation(ctx, org, source, pin, false)
+}
+
+func (s *service) resolveFTPArtifactOperation(ctx context.Context, org, source slug.Slug, pin contractplan.OperationContent, write bool) (ConnectorExecutionRequest, error) {
 	if pin.ResourceScope != nil || len(pin.Parameters) != 0 {
 		return ConnectorExecutionRequest{}, deploymentplan.ErrInvalid
 	}
@@ -49,7 +58,7 @@ func (s *service) ResolveFTPArtifactWrite(ctx context.Context, org, source slug.
 		limits.ConnectorTimeout = timeout
 	}
 	return ConnectorExecutionRequest{
-		SinkExecution: true, OrganizationSlug: org, DataSourceSlug: source, DataSourceType: ds.Type,
+		SinkExecution: write, OrganizationSlug: org, DataSourceSlug: source, DataSourceType: ds.Type,
 		PinnedConfigDigest: digest, ConfigJSON: config, CredentialsJSON: credentials, StatementJSON: statement,
 		ConfigVersion: configVersion, CredentialVersion: credentialVersion, CredentialReference: reference, Limits: limits,
 		ConcurrencyLimit: s.limits.ConnectorConcurrencyPerDataSource, ConcurrencyQueueLimit: s.limits.ConnectorConcurrencyMaxQueued,

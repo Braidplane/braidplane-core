@@ -9257,6 +9257,23 @@
           }
         ]
       },
+      "PipelineArtifactHandoff": {
+        "additionalProperties": false,
+        "description": "",
+        "properties": {
+          "downstream_query_step_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "upstream_sink_step_slug": {
+            "$ref": "#/components/schemas/Slug"
+          }
+        },
+        "required": [
+          "upstream_sink_step_slug",
+          "downstream_query_step_slug"
+        ],
+        "type": "object"
+      },
       "PipelineBackfillRequest": {
         "additionalProperties": false,
         "description": "",
@@ -14612,6 +14629,9 @@
         "additionalProperties": false,
         "description": "",
         "properties": {
+          "artifact_handoff": {
+            "$ref": "#/components/schemas/PipelineArtifactHandoff"
+          },
           "condition": {
             "$ref": "#/components/schemas/PipelineCompletionCondition"
           },

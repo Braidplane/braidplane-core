@@ -2,10 +2,13 @@ package executionrequests
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -89,4 +92,27 @@ func (Repository) CheckFTPArtifactRead(ctx context.Context, db postgres.DBTX, pe
 		SizeBytes:            permit.SizeBytes,
 		Sha256:               permit.SHA256,
 	})
+}
+
+// ArtifactCompletionAuthority contains current facts for a claimed completion read.
+type ArtifactCompletionAuthority struct {
+	Completion model.CompletionAuthoritySnapshot `json:"completion"`
+	Query      model.AuthorizationFacts          `json:"query"`
+}
+
+func (Repository) FTPArtifactCompletionAuthority(ctx context.Context, db postgres.DBTX, permit FTPArtifactPermit, snapshotID int, attempt slug.Slug, queryID int64) (ArtifactCompletionAuthority, error) {
+	raw, err := dbgen.New(db).FTPArtifactCompletionAuthority(ctx, dbgen.FTPArtifactCompletionAuthorityParams{
+		RequestID:  pgtype.UUID{Bytes: permit.RequestID.UUID, Valid: true},
+		Claim:      pgtype.UUID{Bytes: permit.ClaimToken.UUID, Valid: true},
+		ReceiptID:  pgtype.UUID{Bytes: permit.DeliveryID.UUID, Valid: true},
+		SnapshotID: int64(snapshotID), AttemptSlug: attempt.String(), QueryID: queryID,
+	})
+	var facts ArtifactCompletionAuthority
+	if err != nil {
+		return facts, xerror.Unexpected().With(err)
+	}
+	if err := json.Unmarshal(raw, &facts); err != nil {
+		return facts, xerror.Unexpected().With(err)
+	}
+	return facts, nil
 }

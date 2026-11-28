@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
@@ -57,19 +58,31 @@ func (s *CompletionDispatcher) finalizeAttempt(ctx context.Context, ref pipeline
 		if evaluatedAt.After(baseAt) {
 			baseAt = evaluatedAt
 		}
+		var refusalReason string
+		if authorityErr != nil {
+			refusalReason = snapshot.DecisionReason
+		} else if binding := snapshot.ArtifactHandoff; binding != nil {
+			failure := failed.Timeline.Failure
+			if !baseAt.Before(snapshot.ArtifactExpiresAt) {
+				refusalReason = "artifact_expired"
+			} else if failure == nil || failure.Step != binding.DownstreamQueryStepSlug ||
+				failure.ReasonCode != pipelinerun.FailureReasonCodeArtifactReadTransient || failure.AutomaticRetryProhibited {
+				refusalReason = "artifact_failure_not_retryable"
+			}
+		}
 		record, enqueue, err := pipelineschedulesvc.BuildRetryAttempt(pipelineschedulesvc.RetryDecisionInput{
 			OrgSlug: ref.OrgSlug, ProjectSlug: ref.ProjectSlug, EnvironmentSlug: ref.EnvironmentSlug,
 			TriggerSlug: snapshot.TriggerSlug, TriggerRevision: snapshot.TriggerRevision, PipelineSlug: snapshot.PipelineSlug,
 			VersionPolicy:           model.PipelineTriggerVersionPolicy{Mode: model.PipelineTriggerVersionPolicyModePinned, PinnedVersionHash: &snapshot.VersionHash},
 			PipelineVersionSpecHash: snapshot.VersionHash, RuntimeInputKeys: []string{}, RetryPolicy: snapshot.RetryPolicy,
-			FailedRun: failed, BaseAt: baseAt, ElapsedBaseAt: root.Metadata.StartedAt, RetryRandom: s.retryRandom,
+			FailedRun: failed, RefusalReason: refusalReason, BaseAt: baseAt, ElapsedBaseAt: root.Metadata.StartedAt, RetryRandom: s.retryRandom,
 		})
 		if err != nil {
 			return err
 		}
-		if authorityErr != nil {
+		if enqueue && snapshot.ArtifactHandoff != nil && !record.ScheduledAt.Before(snapshot.ArtifactExpiresAt) {
 			record.Status = model.PipelineTriggerRetryAttemptStatusSkipped
-			record.DecisionReason = snapshot.DecisionReason
+			record.DecisionReason = "artifact_expired"
 			enqueue = false
 		}
 		if !enqueue {

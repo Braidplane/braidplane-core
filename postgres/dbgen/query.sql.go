@@ -673,6 +673,78 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 	return column_1, err
 }
 
+const artifactProducerCompletionAuthority = `-- name: ArtifactProducerCompletionAuthority :one
+SELECT COALESCE((
+    SELECT public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false)
+    FROM pipeline_triggers t
+    JOIN project_environments pe ON pe.id = t.project_environment_id AND pe.project_id = t.project_id AND pe.deleted_at IS NULL
+    JOIN organizations o ON o.id = pe.organization_id AND o.slug = $1
+    JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id AND p.slug = $2
+    JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.slug = $3
+        AND e.deleted_at IS NULL AND NOT e.protected
+    JOIN pipeline_completion_trigger_revisions grant_record ON grant_record.project_environment_id = pe.id
+        AND grant_record.trigger_id = t.id AND grant_record.revision = t.revision AND grant_record.revoked_at IS NULL
+    JOIN pipeline_deployment_resolutions producer_plan ON producer_plan.project_environment_id = pe.id
+        AND producer_plan.pipeline_slug = $4::text AND producer_plan.digest = $5::text
+    JOIN pipeline_versions consumer_version ON consumer_version.project_id = pe.project_id AND consumer_version.id = t.pinned_pipeline_version_id
+        AND consumer_version.pipeline_slug = t.pipeline_slug
+    JOIN pipeline_deployments consumer ON consumer.project_environment_id = pe.id AND consumer.pipeline_slug = t.pipeline_slug
+    JOIN LATERAL (
+        SELECT dr.materialization
+        FROM pipeline_deployment_resolutions dr
+        JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
+            AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
+        WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+        ORDER BY dr.created_at DESC, dr.id DESC LIMIT 1
+    ) consumer_plan ON true
+    JOIN LATERAL jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb->'targets') AS producer_target
+        ON producer_target->>'role' = 'sink' AND producer_target->>'step' = $6::text
+    JOIN LATERAL jsonb_array_elements(convert_from(consumer_plan.materialization, 'UTF8')::jsonb->'targets') AS consumer_target
+        ON consumer_target->>'role' = 'query'
+        AND consumer_target->>'step' = t.completion_config#>>'{artifact_handoff,downstream_query_step_slug}'
+        AND consumer_target->>'data_source' = producer_target->>'data_source'
+        AND consumer_target->>'config_digest' = producer_target->>'config_digest'
+    JOIN LATERAL public.qualified_ftp_artifact_storage(o.slug, p.slug, e.slug,
+        producer_target->>'data_source', producer_target->>'binding_revision') AS producer_storage
+        ON producer_storage.config_digest = producer_target->>'config_digest'
+    JOIN LATERAL public.qualified_ftp_artifact_storage(o.slug, p.slug, e.slug,
+        consumer_target->>'data_source', consumer_target->>'binding_revision') AS consumer_storage
+        ON consumer_storage.config_digest = consumer_target->>'config_digest'
+        AND consumer_storage.directory = producer_storage.directory
+        AND consumer_storage.credential_reference = producer_storage.credential_reference
+    WHERE t.enabled AND t.trigger_type = 'completion' AND t.version_policy = 'pinned'
+        AND t.completion_config->>'condition' = 'success' AND t.completion_config->>'execution_grant_enabled' = 'true'
+        AND t.completion_config->>'upstream_pipeline_slug' = $4::text
+        AND t.completion_config#>>'{artifact_handoff,upstream_sink_step_slug}' = $6::text
+        AND consumer_version.spec_jsonb @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object(
+            'slug', consumer_target->>'step', 'query', jsonb_build_object('artifact_input', true))))
+    LIMIT 1
+), '{}'::jsonb)::jsonb
+`
+
+type ArtifactProducerCompletionAuthorityParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	PipelineSlug    string
+	ProducerDigest  string
+	SinkSlug        string
+}
+
+func (q *Queries) ArtifactProducerCompletionAuthority(ctx context.Context, arg ArtifactProducerCompletionAuthorityParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, artifactProducerCompletionAuthority,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.PipelineSlug,
+		arg.ProducerDigest,
+		arg.SinkSlug,
+	)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const attachOrganizationGitLabConnection = `-- name: AttachOrganizationGitLabConnection :one
 WITH target AS (
     SELECT ds.id, ds.organization_id, ds.credential_id
@@ -9196,6 +9268,15 @@ WHERE pr.project_environment_id = pe.id
             AND snapshot.root_run_slug = COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)
             AND snapshot.completed_at IS NULL)
     AND NOT EXISTS (
+        SELECT 1 FROM pipeline_completion_snapshots snapshot
+        JOIN pipeline_artifact_deliveries receipt
+            ON (receipt.organization_id, receipt.project_environment_id, receipt.id) =
+               (snapshot.organization_id, snapshot.project_environment_id, snapshot.artifact_delivery_id)
+        WHERE receipt.organization_id = o.id
+            AND receipt.project_environment_id = pr.project_environment_id
+            AND receipt.producer_attempt_slug = pr.run_slug
+    )
+    AND NOT EXISTS (
         SELECT 1
         FROM pipeline_run_terminal_obligations obligation
         LEFT JOIN pipeline_run_logical_closures closure
@@ -10591,6 +10672,36 @@ func (q *Queries) ExpireProofObservationJobs(ctx context.Context, arg ExpireProo
 		return nil, err
 	}
 	return items, nil
+}
+
+const fTPArtifactCompletionAuthority = `-- name: FTPArtifactCompletionAuthority :one
+SELECT COALESCE(public.ftp_artifact_completion_authority(
+    $1::uuid, $2::uuid, $3::bigint,
+    $4::text, $5::uuid, $6::bigint
+), '{}'::jsonb)::jsonb
+`
+
+type FTPArtifactCompletionAuthorityParams struct {
+	RequestID   pgtype.UUID
+	Claim       pgtype.UUID
+	SnapshotID  int64
+	AttemptSlug string
+	ReceiptID   pgtype.UUID
+	QueryID     int64
+}
+
+func (q *Queries) FTPArtifactCompletionAuthority(ctx context.Context, arg FTPArtifactCompletionAuthorityParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, fTPArtifactCompletionAuthority,
+		arg.RequestID,
+		arg.Claim,
+		arg.SnapshotID,
+		arg.AttemptSlug,
+		arg.ReceiptID,
+		arg.QueryID,
+	)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const fTPArtifactSubmissionToken = `-- name: FTPArtifactSubmissionToken :one
@@ -22307,17 +22418,17 @@ func (q *Queries) ListPipelineCompletionEdges(ctx context.Context, arg ListPipel
 
 const listPipelineCompletionRepairsForSystem = `-- name: ListPipelineCompletionRepairsForSystem :many
 WITH candidates AS (
-    SELECT id, organization_id, project_environment_id, execution_args, child_run_slug AS run_slug
+    SELECT id, organization_id, project_environment_id, execution_args, child_run_slug AS run_slug, artifact_delivery_id IS NOT NULL AS artifact
     FROM pipeline_completion_snapshots WHERE state = 'accepted'
     UNION ALL
     SELECT snapshot.id, snapshot.organization_id, snapshot.project_environment_id,
-        retry.completion_execution_args, retry.run_slug
+        retry.completion_execution_args, retry.run_slug, snapshot.artifact_delivery_id IS NOT NULL
     FROM pipeline_completion_snapshots snapshot
     JOIN pipeline_trigger_retry_attempts retry ON retry.project_environment_id = snapshot.project_environment_id
         AND retry.root_run_slug = snapshot.child_run_slug AND retry.source_type = 'completion'
     WHERE snapshot.state = 'accepted'
 )
-SELECT candidate.id, o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug, candidate.execution_args
+SELECT candidate.id, o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug, candidate.execution_args, candidate.artifact
 FROM candidates candidate
 JOIN organizations o ON o.id = candidate.organization_id
 JOIN project_environments pe ON pe.id = candidate.project_environment_id
@@ -22339,6 +22450,7 @@ type ListPipelineCompletionRepairsForSystemRow struct {
 	ProjectSlug     slug.Slug
 	EnvironmentSlug slug.Slug
 	ExecutionArgs   []byte
+	Artifact        pgtype.Bool
 }
 
 // Repair queued attempts only. A running attempt may already have provider effects.
@@ -22357,6 +22469,7 @@ func (q *Queries) ListPipelineCompletionRepairsForSystem(ctx context.Context) ([
 			&i.ProjectSlug,
 			&i.EnvironmentSlug,
 			&i.ExecutionArgs,
+			&i.Artifact,
 		); err != nil {
 			return nil, err
 		}
@@ -25892,6 +26005,67 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, arg ListUserOrganiz
 	return items, nil
 }
 
+const loadArtifactCompletionPlans = `-- name: LoadArtifactCompletionPlans :one
+SELECT producer_resolution.materialization AS producer_plan, producer_resolution.digest AS producer_digest,
+    consumer_resolution.materialization AS consumer_plan, consumer_resolution.digest AS consumer_digest
+FROM organizations o
+JOIN projects p ON p.organization_id = o.id AND p.slug = $1
+JOIN project_environments pe ON pe.project_id = p.id AND pe.organization_id = o.id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+    AND e.slug = $2 AND e.deleted_at IS NULL AND NOT e.protected
+JOIN pipeline_deployments producer ON producer.project_environment_id = pe.id AND producer.pipeline_slug = $3::text
+JOIN pipeline_deployment_resolutions producer_resolution ON producer_resolution.project_environment_id = pe.id
+    AND producer_resolution.pipeline_slug = producer.pipeline_slug AND producer_resolution.digest = producer.current_resolution_digest
+JOIN pipeline_deployments consumer ON consumer.project_environment_id = pe.id AND consumer.pipeline_slug = $4::text
+JOIN pipeline_versions consumer_version ON consumer_version.project_id = p.id AND consumer_version.pipeline_slug = consumer.pipeline_slug
+    AND consumer_version.spec_hash = $5::text
+JOIN LATERAL (
+    SELECT dr.materialization, dr.digest
+    FROM pipeline_deployment_resolutions dr
+    JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
+        AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
+    WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+    ORDER BY dr.created_at DESC, dr.id DESC
+    LIMIT 1
+) consumer_resolution ON true
+WHERE o.slug = $6
+`
+
+type LoadArtifactCompletionPlansParams struct {
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	ProducerSlug    string
+	ConsumerSlug    string
+	ConsumerVersion string
+	OrgSlug         slug.Slug
+}
+
+type LoadArtifactCompletionPlansRow struct {
+	ProducerPlan   []byte
+	ProducerDigest string
+	ConsumerPlan   []byte
+	ConsumerDigest string
+}
+
+func (q *Queries) LoadArtifactCompletionPlans(ctx context.Context, arg LoadArtifactCompletionPlansParams) (LoadArtifactCompletionPlansRow, error) {
+	row := q.db.QueryRow(ctx, loadArtifactCompletionPlans,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.ProducerSlug,
+		arg.ConsumerSlug,
+		arg.ConsumerVersion,
+		arg.OrgSlug,
+	)
+	var i LoadArtifactCompletionPlansRow
+	err := row.Scan(
+		&i.ProducerPlan,
+		&i.ProducerDigest,
+		&i.ConsumerPlan,
+		&i.ConsumerDigest,
+	)
+	return i, err
+}
+
 const loadClaimedScheduleFire = `-- name: LoadClaimedScheduleFire :one
 SELECT
     o.slug AS org_slug,
@@ -26091,20 +26265,25 @@ func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPend
 }
 
 const loadPipelineCompletionSnapshot = `-- name: LoadPipelineCompletionSnapshot :one
-SELECT snapshot.id, snapshot.organization_id, snapshot.project_environment_id, snapshot.closure_id, snapshot.trigger_id, snapshot.trigger_revision, snapshot.trigger_slug, snapshot.root_run_slug, snapshot.final_attempt_run_slug, snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest, snapshot.selected_materialization, snapshot.trigger_configuration, snapshot.closure_authority, snapshot.causal_depth, snapshot.state, snapshot.decision_reason, snapshot.child_run_slug, snapshot.created_at, snapshot.completed_at, snapshot.execution_args, snapshot.next_evaluation_at, snapshot.selected_deployment_id, snapshot.ancestor_pipeline_slugs,
+SELECT snapshot.id, snapshot.organization_id, snapshot.project_environment_id, snapshot.closure_id, snapshot.trigger_id, snapshot.trigger_revision, snapshot.trigger_slug, snapshot.root_run_slug, snapshot.final_attempt_run_slug, snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest, snapshot.selected_materialization, snapshot.trigger_configuration, snapshot.closure_authority, snapshot.causal_depth, snapshot.state, snapshot.decision_reason, snapshot.child_run_slug, snapshot.created_at, snapshot.completed_at, snapshot.execution_args, snapshot.next_evaluation_at, snapshot.selected_deployment_id, snapshot.ancestor_pipeline_slugs, snapshot.artifact_delivery_id,
+    receipt.confirmed_at + INTERVAL '24 hours' AS artifact_expires_at,
     CASE
         WHEN pe.id IS NULL OR pe.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL THEN 'environment_missing'
         WHEN e.protected THEN 'protected_environment'
-        WHEN snapshot.state = 'pending' AND pt.id IS NULL THEN 'trigger_deleted'
-        WHEN snapshot.state = 'pending' AND NOT pt.enabled THEN 'trigger_disabled'
-        WHEN snapshot.state = 'pending' AND pt.revision <> snapshot.trigger_revision THEN 'trigger_changed'
-        WHEN snapshot.state = 'pending' AND (grant_record.trigger_id IS NULL OR grant_record.revoked_at IS NOT NULL) THEN 'grant_revoked'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND pt.id IS NULL THEN 'trigger_deleted'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND NOT pt.enabled THEN 'trigger_disabled'
+        WHEN snapshot.artifact_delivery_id IS NOT NULL AND pt.completion_config->>'execution_grant_enabled' <> 'true' THEN 'grant_revoked'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND pt.revision <> snapshot.trigger_revision THEN 'trigger_changed'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND (grant_record.trigger_id IS NULL OR grant_record.revoked_at IS NOT NULL) THEN 'grant_revoked'
         WHEN ps.id IS NULL OR ps.deleted_at IS NOT NULL THEN 'pipeline_missing'
         WHEN pv.id IS NULL THEN 'selected_version_missing'
         WHEN deployment.id IS NULL THEN 'selected_deployment_missing'
         WHEN cardinality(snapshot.ancestor_pipeline_slugs) <> snapshot.causal_depth THEN 'ancestor_context_missing'
         WHEN snapshot.downstream_pipeline_slug = ANY(snapshot.ancestor_pipeline_slugs) THEN 'ancestor_pipeline_repeated'
         WHEN resolution.digest IS NULL OR resolution.materialization <> snapshot.selected_materialization THEN 'execution_context_missing'
+        WHEN snapshot.artifact_delivery_id IS NOT NULL AND NOT pipeline_artifact_handoffs_active() THEN 'artifact_disabled'
+        WHEN snapshot.artifact_delivery_id IS NOT NULL AND receipt.id IS NULL THEN 'artifact_binding_refused'
+        WHEN receipt.confirmed_at + INTERVAL '24 hours' <= clock_timestamp() THEN 'artifact_expired'
         ELSE ''
     END::text AS resource_refusal,
     jsonb_build_object(
@@ -26119,6 +26298,9 @@ SELECT snapshot.id, snapshot.organization_id, snapshot.project_environment_id, s
     pipeline_completion_scoped_authority(snapshot.organization_id, snapshot.project_environment_id,
         snapshot.trigger_configuration, snapshot.state = 'accepted') AS current_authority
 FROM pipeline_completion_snapshots snapshot
+LEFT JOIN pipeline_artifact_deliveries receipt
+    ON (receipt.organization_id, receipt.project_environment_id, receipt.id) =
+       (snapshot.organization_id, snapshot.project_environment_id, snapshot.artifact_delivery_id)
 JOIN organizations o ON o.id = snapshot.organization_id
 JOIN projects p ON p.organization_id = o.id AND p.slug = $1
 LEFT JOIN project_environments pe ON pe.id = snapshot.project_environment_id AND pe.project_id = p.id
@@ -26172,6 +26354,8 @@ type LoadPipelineCompletionSnapshotRow struct {
 	NextEvaluationAt           pgtype.Timestamptz
 	SelectedDeploymentID       pgtype.Int8
 	AncestorPipelineSlugs      []string
+	ArtifactDeliveryID         pgtype.UUID
+	ArtifactExpiresAt          pgtype.Timestamptz
 	ResourceRefusal            string
 	RetryPolicy                []byte
 	CurrentAuthority           []byte
@@ -26213,6 +26397,8 @@ func (q *Queries) LoadPipelineCompletionSnapshot(ctx context.Context, arg LoadPi
 		&i.NextEvaluationAt,
 		&i.SelectedDeploymentID,
 		&i.AncestorPipelineSlugs,
+		&i.ArtifactDeliveryID,
+		&i.ArtifactExpiresAt,
 		&i.ResourceRefusal,
 		&i.RetryPolicy,
 		&i.CurrentAuthority,
@@ -28642,6 +28828,17 @@ func (q *Queries) PinCheckpointFile(ctx context.Context, arg PinCheckpointFilePa
 	return result.RowsAffected(), nil
 }
 
+const pipelineArtifactHandoffsActive = `-- name: PipelineArtifactHandoffsActive :one
+SELECT public.pipeline_artifact_handoffs_active() AS active
+`
+
+func (q *Queries) PipelineArtifactHandoffsActive(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, pipelineArtifactHandoffsActive)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
+}
+
 const pipelineTriggerDeploymentExists = `-- name: PipelineTriggerDeploymentExists :one
 SELECT EXISTS (
     SELECT 1
@@ -29118,6 +29315,49 @@ type PurgeQueryParams struct {
 
 func (q *Queries) PurgeQuery(ctx context.Context, arg PurgeQueryParams) (pgconn.CommandTag, error) {
 	return q.db.Exec(ctx, purgeQuery, arg.OrgSlug, arg.DataSourceSlug, arg.QuerySlug)
+}
+
+const qualifiedFTPArtifactStorage = `-- name: QualifiedFTPArtifactStorage :one
+SELECT environment_id, binding_revision, config_digest, credential_reference, directory
+FROM public.qualified_ftp_artifact_storage(
+    $1::text, $2::text,
+    $3::text, $4::text, $5::text
+)
+`
+
+type QualifiedFTPArtifactStorageParams struct {
+	OrgSlug         string
+	ProjectSlug     string
+	EnvironmentSlug string
+	SourceSlug      string
+	BindingRevision string
+}
+
+type QualifiedFTPArtifactStorageRow struct {
+	EnvironmentID       pgtype.Int8
+	BindingRevision     pgtype.Text
+	ConfigDigest        pgtype.Text
+	CredentialReference pgtype.Text
+	Directory           pgtype.Text
+}
+
+func (q *Queries) QualifiedFTPArtifactStorage(ctx context.Context, arg QualifiedFTPArtifactStorageParams) (QualifiedFTPArtifactStorageRow, error) {
+	row := q.db.QueryRow(ctx, qualifiedFTPArtifactStorage,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.SourceSlug,
+		arg.BindingRevision,
+	)
+	var i QualifiedFTPArtifactStorageRow
+	err := row.Scan(
+		&i.EnvironmentID,
+		&i.BindingRevision,
+		&i.ConfigDigest,
+		&i.CredentialReference,
+		&i.Directory,
+	)
+	return i, err
 }
 
 const queryExistsOnOtherDataSource = `-- name: QueryExistsOnOtherDataSource :one

@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
@@ -55,6 +56,16 @@ func (e FTPArtifactError) PublicationUncertain() bool { return e == artifactPubl
 
 func (e FTPArtifactError) RetryableRead() bool { return e == artifactReadTransient }
 
+// ArtifactReadReason returns the bounded read result used by pipeline completion.
+func (e FTPArtifactError) ArtifactReadReason() string {
+	switch e {
+	case artifactReadUnavailable, artifactReadChanged, artifactReadTransient, artifactBindingRefused:
+		return string(e)
+	default:
+		return ""
+	}
+}
+
 func isFTPArtifactKind(kind string) bool {
 	return kind == kindFTPArtifactPrepare || kind == kindFTPArtifactPublish || kind == kindFTPArtifactRead
 }
@@ -71,6 +82,8 @@ type FTPArtifactRequest struct {
 	ProjectEnvironmentID int64
 	ReadQueryID          int64
 	ReadQueryUpdatedAt   time.Time
+	CompletionSnapshotID int
+	ConsumerAttempt      slug.Slug
 }
 
 type ftpArtifactResponse struct {
@@ -207,7 +220,13 @@ func artifactAuthority(request requestrepo.Request, req FTPArtifactRequest) (req
 }
 
 func (b *Broker) checkFTPArtifactDispatch(ctx context.Context, authority requestrepo.FTPArtifactPermit, read *FTPArtifactRequest) error {
-	return b.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
+	ctx = postgres.WithoutTransaction(ctx)
+	run := b.txm.RunRead
+	if read != nil && read.CompletionSnapshotID > 0 {
+		ctx = postgres.WithConsistentSnapshot(ctx)
+		run = b.txm.RunInTx
+	}
+	return run(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		allowed, err := b.repo.CheckDispatch(ctx, db, authority.DispatchAuthority)
 		if err != nil {
 			return err
@@ -222,6 +241,26 @@ func (b *Broker) checkFTPArtifactDispatch(ctx context.Context, authority request
 			}
 			if !allowed {
 				return FTPArtifactError(artifactBindingRefused)
+			}
+			if read.CompletionSnapshotID > 0 {
+				facts, err := requestrepo.New().FTPArtifactCompletionAuthority(ctx, db, authority, read.CompletionSnapshotID, read.ConsumerAttempt, read.ReadQueryID)
+				if err != nil {
+					return err
+				}
+				allowed, err := authorization.CanCapturedCompletionAuthority(ctx, facts.Completion)
+				if err != nil {
+					return err
+				}
+				if !allowed || facts.Query.PrincipalID != facts.Completion.PrincipalID {
+					return FTPArtifactError(artifactBindingRefused)
+				}
+				allowed, err = authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourceQueries, facts.Query)
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					return FTPArtifactError(artifactBindingRefused)
+				}
 			}
 		}
 		return nil

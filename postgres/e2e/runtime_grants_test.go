@@ -60,6 +60,8 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 		"CREATE TABLE public.fixture_forbidden(id int)",
 		"ALTER TABLE public.fixture_runtime_grants ADD COLUMN forbidden text",
 		"DELETE FROM public.core_schema_migrations",
+		"UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true",
+		"DELETE FROM braidplane_admin.ftp_artifact_qualifications",
 	} {
 		_, err := conn.Exec(t.Context(), denied)
 		require.Error(t, err, denied)

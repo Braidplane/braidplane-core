@@ -19755,7 +19755,7 @@ components:
 
     PipelineTriggerCompletionConfig:
       type: object
-      description: Same-project and same-environment upstream dependency. No payload is transferred. Each revision carries a revocable execution grant issued by the authorizing actor; false revokes pending execution authority.
+      description: Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries a revocable execution grant issued by the authorizing actor.
       additionalProperties: false
       properties:
         upstream_pipeline_slug:
@@ -19764,7 +19764,20 @@ components:
           $ref: '#/components/schemas/PipelineCompletionCondition'
         execution_grant_enabled:
           type: boolean
+        artifact_handoff:
+          $ref: '#/components/schemas/PipelineArtifactHandoff'
       required: [upstream_pipeline_slug, condition, execution_grant_enabled]
+
+    PipelineArtifactHandoff:
+      type: object
+      description: Bind the exact delivered artifact from a producer sink to a pinned consumer query.
+      additionalProperties: false
+      properties:
+        upstream_sink_step_slug:
+          $ref: '#/components/schemas/Slug'
+        downstream_query_step_slug:
+          $ref: '#/components/schemas/Slug'
+      required: [upstream_sink_step_slug, downstream_query_step_slug]
 
     PipelineTriggerCompletionWithoutCompletionConfig:
       type: object

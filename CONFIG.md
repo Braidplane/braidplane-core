@@ -778,6 +778,55 @@ persisted atomically; bounded queue) or `poller` (envelopes only; isolated
 | Completion | `execution.completion_triggers_enabled` | `EXECUTION_COMPLETION_TRIGGERS_ENABLED` | `--execution-completion-triggers-enabled` | `false` | bool | Lifecycle |
 | Request Timeout | `execution.request_timeout` | `EXECUTION_REQUEST_TIMEOUT` | `--execution-request-timeout` | `30s` | duration | Wait limit for encrypted results; shorter caller deadlines win |
 
+#### FTP artifact handoff activation
+
+Artifact handoffs require completion triggers and the database activation
+record. The record is closed on migration. Leave it closed until artifact
+inspection and acceptance are complete and every serving API, completion
+dispatcher, control worker, and broker executor has been upgraded. The
+migration owner controls the record. Runtime roles do not own its schema.
+
+Qualify a dedicated FTP account and physical namespace before enabling it.
+Confirm that other tenants and ordinary connector writes cannot reach that
+namespace and that the FTP server publishes complete files using same-directory
+rename. The migration owner records the resolved project environment, data
+source, binding revision, configuration digest, credential reference and
+relative directory in `braidplane_admin.ftp_artifact_qualifications`. Record
+both pipeline bindings if their revisions differ. They must qualify the same
+storage. The credential reference identifies a credential and revision without
+carrying the secret. Requalify after changing any of those inputs. A preexisting
+receipt remains bound to the original credential revision and bytes.
+
+After those checks, the migration owner can open activation:
+
+```sql
+UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true WHERE singleton;
+```
+
+To close activation, execute this statement as the migration owner and keep
+the compatible fleet running:
+
+```sql
+UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false WHERE singleton;
+```
+
+Stop producer and consumer intake during the drain. Disable the artifact
+triggers and let the compatible dispatcher refuse pending snapshots and
+terminalize queued consumers. Let running attempts, River execution jobs and
+broker requests finish or cancel under their normal ownership rules. Resolve
+uncertain publications before starting a new producer attempt. Paused
+pipelines can hold queued work, so account for those jobs before removing the
+compatible workers.
+
+Before changing binaries, confirm there are no pending or accepted artifact
+snapshots, no queued or running artifact producer or consumer attempts, no
+runnable jobs for those attempts, and no pending or running artifact broker
+requests. Check for still-live process owners as well. Keep activation closed
+throughout mixed operation and retain the schema and historical receipts.
+Ordinary completion remains available with the database gate closed. The
+runtime migration preflight still requires the binary's expected catalog. A
+binary that rejects the retained catalog cannot restart against it.
+
 ### Backend Application Configuration
 
 | Variable | TOML | Environment | Flag | Default | Type | Description |

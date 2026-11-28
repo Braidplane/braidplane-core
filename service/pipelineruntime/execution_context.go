@@ -4,10 +4,15 @@ import (
 	"context"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	executionruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+// ArtifactReader resolves a trusted completion receipt for one captured query.
+type ArtifactReader func(context.Context, contractplan.Operation) (*result.ExecutionResult, error)
 
 func (r *Runner) executionSnapshot(ctx context.Context, req RunRequest, at time.Time) (*executionruntime.ExecutionContext, error) {
 	if req.executionContext != nil {

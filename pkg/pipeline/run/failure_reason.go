@@ -41,4 +41,9 @@ const (
 	FailureReasonCodeEventInputRejected // event_input_rejected
 	// FailureReasonCodeDestinationConstraintViolation means the destination rejected write data.
 	FailureReasonCodeDestinationConstraintViolation // destination_constraint_violation
+	// FailureReasonCodeArtifactReadTransient means the broker completed a verified read request with a transient FTP failure.
+	FailureReasonCodeArtifactReadTransient   // artifact_read_transient
+	FailureReasonCodeArtifactReadUnavailable // artifact_read_unavailable
+	FailureReasonCodeArtifactChanged         // artifact_changed
+	FailureReasonCodeArtifactBindingRefused  // artifact_binding_refused
 )

@@ -10417,6 +10417,12 @@ type Pipeline struct {
 	UpdatedAt              Timestamp          `json:"updated_at"`
 }
 
+// PipelineArtifactHandoff defines model for PipelineArtifactHandoff.
+type PipelineArtifactHandoff struct {
+	DownstreamQueryStepSlug Slug `json:"downstream_query_step_slug"`
+	UpstreamSinkStepSlug    Slug `json:"upstream_sink_step_slug"`
+}
+
 // PipelineBackfillRequest defines model for PipelineBackfillRequest.
 type PipelineBackfillRequest struct {
 	SourceWindows map[string]PipelineBackfillWindow `json:"source_windows"`
@@ -11922,6 +11928,7 @@ type PipelineTriggerBackoffStrategy string
 
 // PipelineTriggerCompletionConfig defines model for PipelineTriggerCompletionConfig.
 type PipelineTriggerCompletionConfig struct {
+	ArtifactHandoff       *PipelineArtifactHandoff    `json:"artifact_handoff,omitempty"`
 	Condition             PipelineCompletionCondition `json:"condition"`
 	ExecutionGrantEnabled bool                        `json:"execution_grant_enabled"`
 	UpstreamPipelineSlug  Slug                        `json:"upstream_pipeline_slug"`

@@ -12159,7 +12159,7 @@ type NewPersonalAccessToken struct {
 
 // NewPipelineTrigger Request to create an environment-scoped schedule, webhook or completion trigger definition.
 type NewPipelineTrigger struct {
-	// Completion Same-project and same-environment upstream dependency. No payload is transferred. Each revision carries a revocable execution grant issued by the authorizing actor; false revokes pending execution authority.
+	// Completion Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries a revocable execution grant issued by the authorizing actor.
 	Completion *PipelineTriggerCompletionConfig `json:"completion,omitempty"`
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
@@ -13376,6 +13376,19 @@ type Pipeline struct {
 
 	// UpdatedAt Example: 2025-10-04T12:34:56Z
 	UpdatedAt Timestamp `json:"updated_at"`
+}
+
+// PipelineArtifactHandoff Bind the exact delivered artifact from a producer sink to a pinned consumer query.
+type PipelineArtifactHandoff struct {
+	// DownstreamQueryStepSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DownstreamQueryStepSlug Slug `json:"downstream_query_step_slug"`
+
+	// UpstreamSinkStepSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	UpstreamSinkStepSlug Slug `json:"upstream_sink_step_slug"`
 }
 
 // PipelineBackfillRequest One bounded historical run. Every incremental source requires a window. Replay-safe sinks are required. Never advances normal checkpoints. Reusing a run_slug returns a conflict rather than executing twice.
@@ -16322,7 +16335,7 @@ type PipelineTransformStepKind string
 
 // PipelineTrigger Environment-scoped pipeline trigger definition. Runtime input and webhook secret values are omitted from read APIs.
 type PipelineTrigger struct {
-	// Completion Same-project and same-environment upstream dependency. No payload is transferred. Each revision carries a revocable execution grant issued by the authorizing actor; false revokes pending execution authority.
+	// Completion Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries a revocable execution grant issued by the authorizing actor.
 	Completion *PipelineTriggerCompletionConfig `json:"completion,omitempty"`
 
 	// CreatedAt Example: 2025-10-04T12:34:56Z
@@ -16392,8 +16405,11 @@ type PipelineTrigger struct {
 // Example: exponential
 type PipelineTriggerBackoffStrategy string
 
-// PipelineTriggerCompletionConfig Same-project and same-environment upstream dependency. No payload is transferred. Each revision carries a revocable execution grant issued by the authorizing actor; false revokes pending execution authority.
+// PipelineTriggerCompletionConfig Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries a revocable execution grant issued by the authorizing actor.
 type PipelineTriggerCompletionConfig struct {
+	// ArtifactHandoff Bind the exact delivered artifact from a producer sink to a pinned consumer query.
+	ArtifactHandoff *PipelineArtifactHandoff `json:"artifact_handoff,omitempty"`
+
 	// Condition Authoritative logical-root outcome after automatic retries.
 	Condition             PipelineCompletionCondition `json:"condition"`
 	ExecutionGrantEnabled bool                        `json:"execution_grant_enabled"`
@@ -19391,7 +19407,7 @@ type UpdatePipeline struct {
 
 // UpdatePipelineTrigger Request to fully replace mutable fields for an environment-scoped pipeline trigger definition.
 type UpdatePipelineTrigger struct {
-	// Completion Same-project and same-environment upstream dependency. No payload is transferred. Each revision carries a revocable execution grant issued by the authorizing actor; false revokes pending execution authority.
+	// Completion Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries a revocable execution grant issued by the authorizing actor.
 	Completion *PipelineTriggerCompletionConfig `json:"completion,omitempty"`
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
