@@ -14369,6 +14369,20 @@ SELECT COALESCE((
         AND t.completion_config->>'condition' = 'success' AND t.completion_config->>'execution_grant_enabled' = 'true'
         AND t.completion_config->>'upstream_pipeline_slug' = sqlc.arg('pipeline_slug')::text
         AND t.completion_config#>>'{artifact_handoff,upstream_sink_step_slug}' = sqlc.arg('sink_slug')::text
+        AND NOT EXISTS (
+            SELECT 1 FROM (VALUES (producer_plan.pipeline_slug, producer_target), (consumer.pipeline_slug, consumer_target)) AS endpoint(pipeline_slug, target)
+            WHERE NOT EXISTS (
+                SELECT 1 FROM pipeline_specs ps
+                JOIN data_source_refs ref ON ref.pipeline_spec_id = ps.id AND ref.slug = endpoint.target->>'reference'
+                JOIN data_source_bindings b ON b.pipeline_spec_id = ps.id AND b.data_source_ref_id = ref.id
+                    AND b.project_environment_id = pe.id AND b.organization_id = o.id AND b.project_id = p.id
+                JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id
+                    AND ds.slug = endpoint.target->>'data_source'
+                WHERE ps.project_id = p.id AND ps.slug = endpoint.pipeline_slug AND ps.deleted_at IS NULL
+                    AND b.updated_at = NULLIF(endpoint.target->>'binding_revision', '')::timestamptz
+                FOR SHARE OF b
+            )
+        )
         AND consumer_version.spec_jsonb @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object(
             'slug', consumer_target->>'step', 'query', jsonb_build_object('artifact_input', true))))
     ORDER BY t.id

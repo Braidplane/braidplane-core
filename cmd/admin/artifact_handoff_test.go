@@ -22,7 +22,7 @@ func TestArtifactHandoffOperatorCLI(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(configPath, nil, 0o600))
 	t.Setenv("CONFIG_PATH", configPath)
-	t.Setenv("DEPLOYMENT_PROFILE", "local")
+	t.Setenv("DEPLOYMENT_PROFILE", "")
 	t.Setenv("DB_HOST", cfg.Host)
 	t.Setenv("DB_PORT", strconv.Itoa(int(cfg.Port)))
 	t.Setenv("DB_USER", cfg.User)

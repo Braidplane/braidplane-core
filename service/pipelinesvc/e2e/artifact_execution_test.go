@@ -314,6 +314,25 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		require.NoError(t, err)
 		return jobs.args[len(jobs.args)-1]
 	}
+	t.Run("a changed consumer binding blocks new producer work", func(t *testing.T) {
+		var bindingID int64
+		var changedAt time.Time
+		require.NoError(t, pool.QueryRow(ctx, `UPDATE data_source_bindings b SET updated_at=b.updated_at+interval '1 second'
+            FROM pipeline_specs p WHERE b.pipeline_spec_id=p.id AND b.project_environment_id=$1 AND p.slug='consumer'
+            RETURNING b.id,b.updated_at`, envID).Scan(&bindingID, &changedAt))
+		t.Cleanup(func() {
+			_, err := pool.Exec(context.WithoutCancel(ctx), `UPDATE data_source_bindings SET updated_at=$2 WHERE id=$1`, bindingID, changedAt.Add(-time.Second))
+			require.NoError(t, err)
+		})
+		run := slug.Slug("stale-consumer-binding")
+		_, err := svc.StartRun(ctx, org, project, env, "producer", &run, nil, actor, pipelinerun.RunSourceSummary{
+			Type: model.PipelineRunSourceTypeAPI, Entrypoint: model.PipelineRunSourceEntrypointAPI,
+			ActorType: actor.Type, ActorSlug: actor.Slug, Summary: "Fixture producer with stale consumer binding",
+		}, nil)
+		require.ErrorContains(t, err, "artifact_binding_refused")
+		require.Empty(t, jobs.args)
+		require.Zero(t, broker.prepares)
+	})
 	startRun(t, "producer", "producer-first")
 	startRun(t, "producer", "producer-second")
 	require.Len(t, jobs.args, 2)

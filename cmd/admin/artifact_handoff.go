@@ -44,7 +44,7 @@ func runArtifactHandoffCLI(configArgs []string, command string, qualification ar
 	cfg := struct {
 		Database   config.DatabaseConfig   `toml:"database"`
 		Deployment config.DeploymentConfig `toml:"deployment"`
-	}{Database: config.DefaultDatabaseConfig()}
+	}{Database: config.DefaultDatabaseConfig(), Deployment: config.DeploymentConfig{Profile: config.DeploymentProfileLocal}}
 	if err := config.LoadIntoWithArgs(configPath, &cfg, configArgs); err != nil {
 		return xerror.ValidationFailed().Detail("invalid artifact handoff administrator configuration")
 	}
