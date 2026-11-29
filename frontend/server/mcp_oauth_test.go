@@ -1,0 +1,94 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
+)
+
+func TestMCPOAuthProxyRendersConsentAndPreservesProtocolResponses(t *testing.T) {
+	const authority = "core.example.test"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(fiber.HeaderXForwardedHost) != authority || r.Header.Get(fiber.HeaderXForwardedProto) != "https" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.URL.Path {
+		case httpsecurity.MCPAuthorizePath:
+			if r.Header.Get(fiber.HeaderAcceptEncoding) != "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set(fiber.HeaderCacheControl, "no-store")
+			switch {
+			case r.URL.Query().Has("login"):
+				w.Header().Set(fiber.HeaderLocation, "/auth/login")
+				w.WriteHeader(http.StatusSeeOther)
+			case r.Method == http.MethodGet:
+				w.Header().Set(fiber.HeaderContentType, model.MCPConsentViewMediaType)
+				_ = json.NewEncoder(w).Encode(model.MCPConsentView{
+					Prompt: &model.MCPConsentPrompt{ID: "test", ClientName: "<example>"}, CSRF: "synthetic",
+				})
+			default:
+				w.Header().Set(fiber.HeaderContentType, model.MCPConsentViewMediaType)
+				_ = json.NewEncoder(w).Encode(model.MCPConsentView{Callback: "https://client.example.test/return?code=synthetic"})
+			}
+		case httpsecurity.MCPUserGrantsPath:
+			w.Header().Set(fiber.HeaderContentType, model.MCPUserGrantsViewMediaType)
+			_ = json.NewEncoder(w).Encode(model.MCPUserGrantsView{
+				Organization: "fixture", ClientIDs: []string{"<client>"}, CSRF: "synthetic",
+			})
+		case httpsecurity.MCPIssuerMetadataPath:
+			w.Header().Set(fiber.HeaderContentType, "application/json")
+			_, _ = io.WriteString(w, `{"issuer":"https://core.example.test/oauth/mcp"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	app := fiber.New(fiber.Config{TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
+	registerBackendProxyRoutes(app, upstream.URL)
+	registerMCPOAuthProxyRoutes(app, upstream.URL, authority)
+	call := func(method, path string, want int) (http.Header, string) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), method, "http://frontend.test"+path, nil)
+		req.Header.Set(fiber.HeaderXForwardedHost, authority)
+		req.Header.Set(fiber.HeaderXForwardedProto, "https")
+		req.Header.Set(fiber.HeaderAcceptEncoding, "gzip")
+		res, err := app.Test(req)
+		require.NoError(t, err)
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		require.Equal(t, want, res.StatusCode)
+		return res.Header, string(body)
+	}
+	header, body := call(http.MethodGet, httpsecurity.MCPAuthorizePath, http.StatusOK)
+	require.Contains(t, header.Get(fiber.HeaderContentType), "text/html")
+	require.Equal(t, "no-store", header.Get(fiber.HeaderCacheControl))
+	require.Contains(t, body, "Authorize MCP access")
+	require.Contains(t, body, "&lt;example&gt;")
+	require.Contains(t, body, `action="/oauth/mcp/authorize"`)
+	_, body = call(http.MethodPost, httpsecurity.MCPAuthorizePath, http.StatusOK)
+	require.Contains(t, body, "Return to the client")
+	require.Contains(t, body, "https://client.example.test/return?code=synthetic")
+	header, _ = call(http.MethodGet, httpsecurity.MCPAuthorizePath+"?login", http.StatusSeeOther)
+	require.Equal(t, "/auth/login", header.Get(fiber.HeaderLocation))
+	header, body = call(http.MethodGet, httpsecurity.MCPUserGrantsPath, http.StatusOK)
+	require.Contains(t, header.Get(fiber.HeaderContentType), "text/html")
+	require.Contains(t, body, "Organization fixture")
+	require.Contains(t, body, "&lt;client&gt;")
+	require.Contains(t, body, `action="/oauth/mcp/grants"`)
+	header, body = call(http.MethodGet, httpsecurity.MCPIssuerMetadataPath, http.StatusOK)
+	require.Equal(t, "application/json", header.Get(fiber.HeaderContentType))
+	require.JSONEq(t, `{"issuer":"https://core.example.test/oauth/mcp"}`, body)
+}

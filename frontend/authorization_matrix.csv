@@ -28,6 +28,8 @@ GET,/verify-email,public,local: render email verification form
 POST,/verify-email,public,verifyEmail
 POST,/auth/logout,session cookie,local: destroy current session
 GET,/account,session,"getUsersProfile, listMyMemberInvitations, listPersonalAccessTokens"
+GET,/oauth/mcp/grants,session,local: list approved MCP clients for current user and scope
+POST,/oauth/mcp/grants,session,local: revoke own client grants for current scope with CSRF proof
 POST,/account/deletion,session,requestAccountDeletion
 POST,/account/profile,session,"listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects, patchUsersProfile"
 POST,/account/security,session,"listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects, patchUsersProfile"

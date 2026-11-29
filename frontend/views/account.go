@@ -7,6 +7,7 @@ import (
 )
 
 type AccountPageState struct {
+	MCPOAuthEnabled      bool
 	User                 *api.User
 	ActiveTab            AccountTab
 	ProfileForm          AccountProfileFormData

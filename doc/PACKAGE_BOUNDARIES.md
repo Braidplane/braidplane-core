@@ -117,11 +117,12 @@ Token requests require the configured resource indicator. Revocation defaults
 to that resource, follows the idempotent OAuth response, and requires client
 proof for machine tokens. The module requires an authorization handler and
 the shared abuse limiter before it can register. These protocol endpoints sit
-outside the product OpenAPI routes. Application mounting stays disabled.
-Register OAuth and machine administration before any mounted sub-apps that
-could shadow their paths. Earlier middleware for those paths must fall through.
-Registration checks explicit method routes for conflicts. Verify endpoint
-reachability when adding the runtime mounts.
+outside the product OpenAPI routes. The API mounts them before the product
+sub-app when MCP OAuth is enabled. The frontend proxies the protocol paths to
+the API and renders the consent pages from the API's typed consent data. Both
+processes require the configured HTTPS browser authority and trust forwarded
+headers only from their configured proxies. MCP OAuth defaults to disabled
+pending the authorization review and acceptance for Core #12.
 
 Browser consent uses the issuer's same-origin Core login and requires a
 cookie session and CSRF proof. The prompt shows the client, redirect origin,
@@ -154,7 +155,13 @@ ID appended requires a current browser session, CSRF proof, and
 `api_keys:delete` on that key. It only disconnects the named registration
 under that key. Both operations recheck membership and session generation
 inside the mutation transaction and enqueue an audit event without the secret.
-Core startup leaves the administration routes unmounted.
+The API applies the same MCP OAuth setting to the administration routes.
+
+Account security links to MCP connections when the issuer is enabled. The page
+lists approved clients for the signed-in user in the active organization, or
+account-only clients when no organization is selected. Disconnect uses the same
+scope and checks CSRF, the displayed organization, and the current browser
+authentication version. It revokes that client's grants without exposing tokens.
 
 Account creation, invitation acceptance and deletion support optional service
 callbacks inside their existing transactions. A callback failure rolls back the

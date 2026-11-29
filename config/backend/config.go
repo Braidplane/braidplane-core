@@ -40,6 +40,7 @@ type Config struct {
 	Session       SessionConfig           `toml:"session"`
 	Security      SecurityConfig          `toml:"security"`
 	Auth          AuthConfig              `toml:"auth"`
+	MCPOAuth      MCPOAuthConfig          `toml:"mcp_oauth"`
 	AbuseControls AbuseControlsConfig     `toml:"abuse_controls"`
 
 	PrivatePostgres   PrivatePostgresConfig   `toml:"private_postgres"`
@@ -594,6 +595,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.PrivatePostgres.Validate(c.Deployment.Profile); err != nil {
+		return err
+	}
+	if _, _, err := c.MCPOAuthURLs(); err != nil {
 		return err
 	}
 	if err := c.validateConnectorTransport(); err != nil {

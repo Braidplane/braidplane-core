@@ -317,6 +317,7 @@ func RunWithConfig(cfg *frontendconfig.Config, newRoutePresentation func(string)
 	frontendRouter.SetApplicationURL(cfg.FrontendURL)
 	frontendRouter.SetDocumentationURL(cfg.DocumentationURL)
 	frontendRouter.SetSelfServiceRegistrationEnabled(cfg.Auth.SelfServiceRegistrationEnabled)
+	frontendRouter.SetMCPOAuthEnabled(cfg.MCPOAuth.Enabled)
 	frontendRouter.SetAllowPrivateDataSourceHosts(cfg.Security.AllowPrivateDataSourceHosts)
 	configure(frontendRouter)
 
@@ -355,6 +356,13 @@ func RunWithConfig(cfg *frontendconfig.Config, newRoutePresentation func(string)
 	app.Use(metricsMeter.HTTPMiddleware())
 	app.Use(logging.HTTPMiddleware(frontendLogger, cfg.Logging.LogHTTPRequests))
 	registerBackendProxyRoutes(app, backendAPIBaseURL)
+	if cfg.MCPOAuth.Enabled {
+		authority, ok := httpsecurity.MCPOAuthAuthority(cfg.FrontendURL)
+		if !ok {
+			return xerror.ValidationFailed().Detail("mcp_oauth requires a valid frontend_url")
+		}
+		registerMCPOAuthProxyRoutes(app, backendAPIBaseURL, authority)
+	}
 
 	registerStaticAssetRoutes(app, int(cfg.Server.StaticCacheMaxAge))
 	metricsMeter.RegisterRoutes(app)

@@ -102,7 +102,7 @@ func (r *Router) handleAccountSecuritySubmit(c fiber.Ctx) error {
 		c.Get(fiber.HeaderCookie),
 		body,
 	)
-	state := views.AccountPageState{User: updated, ActiveTab: views.AccountTabSecurity}
+	state := views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled, User: updated, ActiveTab: views.AccountTabSecurity}
 	if updated != nil {
 		state.ProfileForm = views.AccountProfileFormDataFromUser(updated)
 	}
@@ -184,7 +184,7 @@ func (r *Router) handleCreateAccountPATSubmit(c fiber.Ctx) error {
 
 	state, _, _, loadErr := r.loadAccountPageState(c)
 	if loadErr != nil {
-		state = views.AccountPageState{}
+		state = views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled}
 	}
 	state.ActiveTab = views.AccountTabSecurity
 	state.PATCreateForm = form
@@ -260,7 +260,7 @@ func (r *Router) handleUpdateAccountPATSubmit(c fiber.Ctx) error {
 	name := strings.TrimSpace(c.FormValue("name"))
 	state, _, _, loadErr := r.loadAccountPageState(c)
 	if loadErr != nil {
-		state = views.AccountPageState{}
+		state = views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled}
 	}
 	state.ActiveTab = views.AccountTabSecurity
 
@@ -321,7 +321,7 @@ func (r *Router) handleRotateAccountPATSubmit(c fiber.Ctx) error {
 
 	state, _, _, loadErr := r.loadAccountPageState(c)
 	if loadErr != nil {
-		state = views.AccountPageState{}
+		state = views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled}
 	}
 	state.ActiveTab = views.AccountTabSecurity
 
@@ -366,7 +366,7 @@ func (r *Router) handleRevokeAccountPATSubmit(c fiber.Ctx) error {
 	)
 	state, _, _, loadErr := r.loadAccountPageState(c)
 	if loadErr != nil {
-		state = views.AccountPageState{}
+		state = views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled}
 	}
 	state.ActiveTab = views.AccountTabSecurity
 	if deleteErr != nil {
@@ -398,7 +398,7 @@ func (r *Router) handleDeleteAccountPATSubmit(c fiber.Ctx) error {
 	)
 	state, _, _, loadErr := r.loadAccountPageState(c)
 	if loadErr != nil {
-		state = views.AccountPageState{}
+		state = views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled}
 	}
 	state.ActiveTab = views.AccountTabSecurity
 	if deleteErr != nil {
@@ -435,7 +435,7 @@ func (r *Router) handleAcceptAccountMemberInvitationSubmit(c fiber.Ctx) error {
 
 		state, _, _, loadErr := r.loadAccountPageState(c)
 		if loadErr != nil {
-			state = views.AccountPageState{}
+			state = views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled}
 		}
 		state.ActiveTab = views.AccountTabInvitations
 		state.InvitationsError = "Something went wrong while accepting the invitation."
@@ -465,7 +465,7 @@ func (r *Router) handleDeclineAccountMemberInvitationSubmit(c fiber.Ctx) error {
 	)
 	state, _, _, loadErr := r.loadAccountPageState(c)
 	if loadErr != nil {
-		state = views.AccountPageState{}
+		state = views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled}
 	}
 	state.ActiveTab = views.AccountTabInvitations
 	if declineErr != nil {
@@ -493,7 +493,7 @@ func (r *Router) loadAccountPageState(
 		c.Context(),
 		c.Get(fiber.HeaderCookie),
 	)
-	state := views.AccountPageState{User: user, ActiveTab: accountTabFromRequest(c)}
+	state := views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled, User: user, ActiveTab: accountTabFromRequest(c)}
 	if user != nil {
 		state.ProfileForm = views.AccountProfileFormDataFromUser(user)
 	}
@@ -522,7 +522,7 @@ func (r *Router) loadAccountPasswordPageState(
 		c.Context(),
 		c.Get(fiber.HeaderCookie),
 	)
-	state := views.AccountPageState{User: user, ActiveTab: views.AccountTabSecurity}
+	state := views.AccountPageState{MCPOAuthEnabled: r.mcpOAuthEnabled, User: user, ActiveTab: views.AccountTabSecurity}
 	if user != nil {
 		state.ProfileForm = views.AccountProfileFormDataFromUser(user)
 	}
