@@ -1,6 +1,6 @@
 -- Run as the schema owner after runtime-grants.sql; login roles already exist.
 BEGIN;
-CREATE OR REPLACE FUNCTION pg_temp.check_executor_role(executor_name text, runtime_name text, migrator_name text)
+CREATE OR REPLACE FUNCTION pg_temp.restrict_executor_role(executor_name text, runtime_name text, migrator_name text)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE executor_oid oid;
 BEGIN
@@ -19,9 +19,12 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = migrator_name) THEN
         RAISE EXCEPTION 'runtime and migrator roles must already exist';
     END IF;
+    IF to_regnamespace('braidplane_admin') IS NOT NULL THEN
+        EXECUTE format('REVOKE ALL ON SCHEMA braidplane_admin FROM %I', executor_name);
+    END IF;
 END;
 $$;
-SELECT pg_temp.check_executor_role(:'executor_role', :'runtime_role', :'migrator_role');
+SELECT pg_temp.restrict_executor_role(:'executor_role', :'runtime_role', :'migrator_role');
 -- Explicit grants prevent default PUBLIC function privileges from expanding the executor.
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 -- PostgreSQL global defaults cannot be revoked by a per-schema default.
@@ -31,7 +34,6 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"runtime_role";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
     GRANT EXECUTE ON FUNCTIONS TO :"runtime_role";
 REVOKE ALL ON SCHEMA public FROM :"executor_role";
-REVOKE ALL ON SCHEMA braidplane_admin FROM :"executor_role";
 GRANT USAGE ON SCHEMA public TO :"executor_role";
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"executor_role";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"executor_role";

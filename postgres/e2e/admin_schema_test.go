@@ -54,6 +54,12 @@ func TestAdminSchemaExcludesRuntimeAndExecutor(t *testing.T) {
 		_, err = conn.Exec(ctx, replace.Replace(string(raw)))
 		require.NoError(t, err)
 	}
+	for _, role := range []string{runtime, executor} {
+		var access bool
+		require.NoError(t, conn.QueryRow(ctx, `SELECT has_schema_privilege($1,'braidplane_admin','USAGE,CREATE')`, role).Scan(&access))
+		require.False(t, access, "grant reapplication must clear direct schema access")
+	}
+
 	_, err = conn.Exec(ctx, `CREATE TABLE braidplane_admin.fixture_setting (value boolean); INSERT INTO braidplane_admin.fixture_setting VALUES (false)`)
 	require.NoError(t, err)
 	for _, role := range []string{runtimeID, executorID} {
