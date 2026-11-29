@@ -75,6 +75,7 @@ func (f *FakeMemberInvitationsRepo) LockRecipient(context.Context, postgres.DBTX
 }
 
 func (f *FakeMemberInvitationsRepo) RecipientMatches(_ context.Context, _ postgres.DBTX, inviteEmail, userEmail string) (bool, error) {
+	//nolint:staticcheck // SQL compares lowercase forms. EqualFold can equate distinct lowercase forms.
 	return strings.ToLower(inviteEmail) == strings.ToLower(userEmail), nil
 }
 
