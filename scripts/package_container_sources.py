@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -112,6 +113,40 @@ def collect_source(identity, cache):
     return package, version, selected
 
 
+def collect_bundled_source(identity, image):
+    package, version = identity
+    if not PACKAGE.fullmatch(package) or not SAFE_NAME.fullmatch(version):
+        raise ValueError("invalid installed source package identity")
+    contents = subprocess.check_output([
+        "docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges", "--entrypoint", "tar", image,
+        "-C", f"/usr/share/licenses/braidplane/sources/runtime/{package}", "-cf", "-", ".",
+    ])
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(contents), mode="r:") as archive:
+        for member in archive:
+            if member.isdir() and member.name == ".":
+                continue
+            name = member.name.removeprefix("./")
+            if not member.isfile() or not SAFE_NAME.fullmatch(name) or name in files:
+                raise ValueError("unsafe or duplicate bundled source filename")
+            files[name] = archive.extractfile(member).read()
+    descriptors = [name for name in files if name.endswith(".dsc")]
+    if len(descriptors) != 1:
+        raise ValueError(f"expected one bundled source descriptor: {package} {version}")
+    descriptor = descriptors[0]
+    checksums = source_checksums(files[descriptor].decode(), package, version)
+    if set(files) != {descriptor, *checksums} or any(
+        (hashlib.sha256(files[name]).hexdigest(), len(files[name])) != (checksum, size)
+        for name, (checksum, size) in checksums.items()
+    ):
+        raise ValueError("bundled source descriptor checksum or inventory mismatch")
+    return package, version, {
+        name: {"data": data, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+        for name, data in files.items()
+    }
+
+
 def package_image(image, root=ROOT):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9/_.:@-]*", image):
         raise ValueError("invalid local image reference")
@@ -134,8 +169,13 @@ def package_image(image, root=ROOT):
     identities = sorted({(row[2], row[3]) for row in rows})
     cache = root / ".worktree/cache/debian-sources"
     cache.mkdir(parents=True, exist_ok=True)
+    def collect(identity):
+        if identity[1].endswith("+braidplane1"):
+            return collect_bundled_source(identity, image_id)
+        return collect_source(identity, cache)
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        sources = list(pool.map(lambda identity: collect_source(identity, cache), identities))
+        sources = list(pool.map(collect, identities))
     manifest = {
         "image": image_id, "architecture": details["Architecture"], "packages": sorted(rows), "sources": [],
         "scope": "Debian source packages for the installed package database; not final rights clearance, a signed-source verification, or a complete reconstruction of locally modified/extra image files.",
@@ -149,14 +189,15 @@ def package_image(image, root=ROOT):
                 receipt = {"package": name, "version": version, "files": {}}
                 for filename, record in sorted(files.items()):
                     member = f"sources/{name}/{version}/{filename}"
-                    add_tar_file(archive, member, record["path"].read_bytes(), 0o644)
+                    data = record["data"] if "data" in record else record["path"].read_bytes()
+                    add_tar_file(archive, member, data, 0o644)
                     receipt["files"][member] = {"sha256": record["sha256"], "bytes": record["bytes"]}
                 manifest["sources"].append(receipt)
             add_tar_file(archive, "manifest.json", (json.dumps(manifest, indent=2) + "\n").encode(), 0o644)
             readme = (
                 "Debian backend source companion\n\nImage: " + image_id + "\n\n"
                 "manifest.json maps the installed binary packages to exact source versions.\n"
-                "sources/ contains their original Debian source descriptors and source files.\n"
+                "sources/ contains their Debian source descriptors and source files.\n"
                 "Keep original package licenses and notices; Braidplane's Apache license\n"
                 "covers its packing metadata/instructions, not these third-party sources.\n\n"
                 "The copied SOURCE_AVAILABILITY.txt describes the complete image distribution.\n"

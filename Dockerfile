@@ -46,7 +46,7 @@ FROM scratch AS release-evidence
 COPY --from=go-builder /out/ /out/
 COPY --from=styles /src/frontend/assets/ /frontend-assets/
 
-FROM debian:bookworm-20261104-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS ssh-client-build
+FROM debian:bookworm-20261104-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS debian-runtime-build
 WORKDIR /build
 COPY docker/openssh-client-rekey.patch /build/
 RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
@@ -59,11 +59,37 @@ RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.s
     && DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -B -us -uc \
     && mv ../openssh-client_*.deb /build/openssh-client.deb
 
+RUN dpkg-source -x /build/openssh_9.2p1-2+deb12u10.dsc /tmp/openssh-source \
+    && cp /build/openssh_9.2p1.orig.tar.* /tmp/ \
+    && cd /tmp/openssh-source \
+    && cp /build/openssh-client-rekey.patch debian/patches/ \
+    && printf '\nopenssh-client-rekey.patch\n' >> debian/patches/series \
+    && sed -i '1s/deb12u10)/deb12u10+braidplane1)/' debian/changelog \
+    && dpkg-source -b . \
+    && mkdir /build/openssh-sources \
+    && cp ../openssh_*.orig.tar.* ../openssh_*+braidplane1.dsc ../openssh_*+braidplane1.debian.tar.* /build/openssh-sources/
+
+WORKDIR /libtasn1-build
+COPY docker/libtasn1-cve-2025-13151.patch /libtasn1-build/
+RUN DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends libtasn1-6=4.19.0-2+deb12u1 \
+    && apt-get source libtasn1-6=4.19.0-2+deb12u1 \
+    && cd libtasn1-6-4.19.0 \
+    && cp ../libtasn1-cve-2025-13151.patch debian/patches/ \
+    && printf '\nlibtasn1-cve-2025-13151.patch\n' >> debian/patches/series \
+    && sed -i '1s/deb12u1)/deb12u1+braidplane1)/' debian/changelog \
+    && dpkg-source -b . \
+    && dpkg-buildpackage -B -us -uc \
+    && mv ../libtasn1-6_*_*.deb /build/libtasn1-6.deb \
+    && mkdir /build/libtasn1-sources \
+    && cp ../*.orig.tar.* ../*+braidplane1.dsc ../*+braidplane1.debian.tar.* /build/libtasn1-sources/
+
 FROM debian:bookworm-20261104-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS backend
-RUN --mount=type=bind,from=ssh-client-build,source=/build/openssh-client.deb,target=/tmp/openssh-client.deb \
+RUN --mount=type=bind,from=debian-runtime-build,source=/build/openssh-client.deb,target=/tmp/openssh-client.deb \
+    --mount=type=bind,from=debian-runtime-build,source=/build/libtasn1-6.deb,target=/tmp/libtasn1-6.deb \
     apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git /tmp/openssh-client.deb tzdata \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git /tmp/openssh-client.deb /tmp/libtasn1-6.deb tzdata \
     && test "$(dpkg-query -W -f='${Version}' openssh-client)" = '1:9.2p1-2+deb12u10+braidplane1' \
+    && test "$(dpkg-query -W -f='${Version}' libtasn1-6)" = '4.19.0-2+deb12u1+braidplane1' \
     && test "$(dpkg-query -W -f='${Version}' ca-certificates)" = '20250419~deb12u2' \
     && rm -rf /var/lib/apt/lists/* \
     && echo 'braidplane:x:65532:65532:Braidplane runtime:/tmp:/usr/sbin/nologin' >> /etc/passwd \
@@ -72,6 +98,8 @@ WORKDIR /app
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.txt MPL_SOURCES.sha256 SOURCE_AVAILABILITY.txt /usr/share/licenses/braidplane/
 COPY --from=go-builder /out/mpl-sources /usr/share/licenses/braidplane/sources
 COPY --from=go-builder /out/runtime-sources /usr/share/licenses/braidplane/sources/runtime
+COPY --from=debian-runtime-build /build/libtasn1-sources /usr/share/licenses/braidplane/sources/runtime/libtasn1-6
+COPY --from=debian-runtime-build /build/openssh-sources /usr/share/licenses/braidplane/sources/runtime/openssh
 COPY --from=go-builder /out/braidplane-healthcheck /braidplane-healthcheck
 COPY --from=go-builder /out/braidplane-server /braidplane-server
 COPY --from=go-builder /out/braidplane-admin /braidplane-admin

@@ -25,6 +25,11 @@ package and its .dsc receipt under sources/runtime/. The Dockerfile pins both
 download hashes and checks the installed CA package version. The .dsc contains
 the source archive's SHA-256 checksum and identifies its version and contents.
 
+The backend includes the rebuilt Bookworm libtasn1 and OpenSSH sources under
+sources/runtime/libtasn1-6/ and sources/runtime/openssh/. Their .dsc and source
+archives contain the patches applied by the Dockerfile. The source companion
+collector reads these local source packages from the immutable backend image.
+
 This delivers the listed Go module and CA-certificate sources. It is not a
 source offer for other container OS packages or a claim that the inventory
 covers every component. Source and copyright terms inside each archive remain

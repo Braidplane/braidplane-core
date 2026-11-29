@@ -88,9 +88,10 @@ The Debian backend retains its installed packages' own `/usr/share/doc/` and
 `/usr/share/common-licenses/` material. Run `task container-sources image=IMAGE`
 against the exact built backend image to collect its Debian source companion
 under `out/container-sources/`. The task queries the installed binary/source
-package mapping in a disposable network-disabled, read-only container, resolves
-each exact source version through Debian Snapshot, and verifies downloaded file
-identities and source-descriptor SHA-256 checksums. The resulting archive and
+package mapping in a disposable network-disabled, read-only container. It reads
+locally rebuilt sources from the image and resolves upstream Debian package
+versions through Debian Snapshot. It verifies each source descriptor's SHA-256
+checksums and the identity of downloads from Snapshot. The resulting archive and
 JSON receipt identify the immutable image digest and source-file inventory.
 
 Distribute the matching companion with the backend image and a clear recipient

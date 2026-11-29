@@ -451,6 +451,14 @@ contract; it does not apply new topology or configuration formats. Confirm the
 release owner supports that transition. The platform and exact PostgreSQL image
 must stay unchanged. Downgrades and PostgreSQL upgrades are rejected.
 
+The PostgreSQL 18.7 Alpine image is a different database environment from the
+earlier Debian image. Move an existing Debian-backed installation by rehearsing
+a logical backup and restore into a fresh volume. The bundled restore command
+reuses the old image and cannot perform this transition. Verify collation and
+indexes, the migration ledger, role grants, and access to data encrypted with
+the original application keys before switching traffic. Keep the original
+installation and verified backup available for recovery.
+
 When upgrading from unprefixed HTTPS cookies, sign in again and reselect any
 remembered dashboard scope. Restart any GitHub connection setup in progress.
 
