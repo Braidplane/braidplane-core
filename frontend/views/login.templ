@@ -42,7 +42,7 @@ templ LoginPageContent(email string, pageError string, pageErrorDetails string, 
 			<p class="text-sm text-base-content/70">Core allows 10 minutes for Google sign-in by default.</p>
 			<a class="btn btn-outline h-auto min-h-10 w-full whitespace-normal py-2" href={ templ.URL(googleAuthMoreTimeURL(returnTo)) }>Continue with Google (100 minutes)</a>
 		}
-		if selfServiceRegistrationEnabled {
+		if selfServiceRegistrationEnabled || (invitationSignupAvailable(ctx) && returnTo == AccountTabHref(AccountTabInvitations)) {
 			<p class="text-center text-sm text-base-content/70">
 				Don&apos;t have an account?
 				<a class="link link-primary" href={ templ.URL(AuthReturnURL("/auth/signup", returnTo)) }>Create one</a>

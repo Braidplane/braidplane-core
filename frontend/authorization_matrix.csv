@@ -39,7 +39,7 @@ POST,/account/security/personal-access-tokens/:patSlug/revoke,session,"deletePer
 POST,/account/security/personal-access-tokens/:patSlug/delete,session,"deleteRevokedPersonalAccessToken, listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects"
 POST,/account/member-invitations/:slug/:invitationSlug/accept,session,"acceptMyMemberInvitation, listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects"
 POST,/account/member-invitations/:slug/:invitationSlug/decline,session,"declineMyMemberInvitation, listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects"
-GET,/member-invitations/accept,session,listEvents
+GET,/member-invitations/accept,public or session,"listEvents, local: retain invitation in session"
 POST,/member-invitations/accept,session,"acceptMemberInvitation, listEvents"
 POST,/member-invitations/decline,session,"declineMemberInvitation, listEvents"
 GET,/workspace,session,"getUsersProfile, listOrganizations, local: select a returned membership in the current session"

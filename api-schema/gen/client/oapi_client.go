@@ -12324,6 +12324,9 @@ type NewUser struct {
 	// Example: John Doe
 	FullName AccountFullName `json:"full_name"`
 
+	// InvitationToken Optional organization invitation token from the invitation email. Send it only in the request body.
+	InvitationToken *string `json:"invitation_token,omitempty"`
+
 	// Password Example: SecurePass123!
 	Password Password `json:"password"`
 }
@@ -31633,7 +31636,7 @@ type ClientInterface interface {
 
 	// CreateUserWithBody Create a user
 	//
-	// Create a new local account.
+	// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31642,7 +31645,7 @@ type ClientInterface interface {
 
 	// CreateUser Create a user
 	//
-	// Create a new local account.
+	// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37574,7 +37577,7 @@ func (c *Client) VerifySessionMFA(ctx context.Context, body VerifySessionMFAJSON
 
 // CreateUserWithBody Create a user
 //
-// Create a new local account.
+// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37593,7 +37596,7 @@ func (c *Client) CreateUserWithBody(ctx context.Context, contentType string, bod
 
 // CreateUser Create a user
 //
-// Create a new local account.
+// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56243,7 +56246,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateUserWithBodyWithResponse Create a user
 	//
-	// Create a new local account.
+	// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56252,7 +56255,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateUserWithResponse Create a user
 	//
-	// Create a new local account.
+	// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -75755,7 +75758,7 @@ func (c *ClientWithResponses) VerifySessionMFAWithResponse(ctx context.Context, 
 
 // CreateUserWithBodyWithResponse Create a user
 //
-// Create a new local account.
+// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75770,7 +75773,7 @@ func (c *ClientWithResponses) CreateUserWithBodyWithResponse(ctx context.Context
 
 // CreateUserWithResponse Create a user
 //
-// Create a new local account.
+// Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -86503,6 +86506,9 @@ func ParseCreateUserResponse(rsp *http.Response) (*CreateUserResponse, error) {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case rsp.StatusCode == 202:
+		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest ErrorResponse

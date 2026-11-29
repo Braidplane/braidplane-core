@@ -51,8 +51,13 @@ const (
 
 var phoneNumberPattern = regexp.MustCompile(`^\+?[0-9 .()\-]{3,32}$`)
 
-// CreateUser creates a new user with the given email, password, and role.
+// CreateUser creates an unverified local account and queues its verification code.
+// A matching invitation signup for an existing address returns no user or error.
 func (s *usersService) CreateUser(ctx context.Context, newUser model.NewUser) (*model.User, error) {
+	invited := newUser.InvitationToken != ""
+	if invited {
+		newUser.Email = strings.TrimSpace(newUser.Email)
+	}
 	if err := validate.Default().Struct(newUser); err != nil {
 		return nil, xerror.ValidationFailed().With(err)
 	}
@@ -75,6 +80,19 @@ func (s *usersService) CreateUser(ctx context.Context, newUser model.NewUser) (*
 
 	var ret *model.User
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if invited {
+			if s.invitations == nil {
+				return ErrSignupInvitationUnavailable
+			}
+			pending, err := s.invitations.HasPendingForSignup(ctx, tx, newUser.Email, hashToken(newUser.InvitationToken))
+			if err != nil {
+				return xerror.Wrapf("check signup invitation: %w", err)
+			}
+			if !pending {
+				return ErrSignupInvitationUnavailable
+			}
+		}
+
 		// Pre-check if slug exists and append suffix once if it does
 		if reserved, err := s.usersRepository.IsSlugReserved(
 			ctx,
@@ -92,17 +110,22 @@ func (s *usersService) CreateUser(ctx context.Context, newUser model.NewUser) (*
 		}
 
 		createParams := &users.CreateParams{
-			Slug:     userSlug,
-			FullName: newUser.FullName,
-			Email:    newUser.Email,
-			Password: hashedPassword,
-			Role:     newUser.Role,
-			Locale:   newUser.Locale,
+			PendingInvitationSignup: invited,
+			Slug:                    userSlug,
+			FullName:                newUser.FullName,
+			Email:                   newUser.Email,
+			Password:                hashedPassword,
+			Role:                    newUser.Role,
+			Locale:                  newUser.Locale,
 		}
 
 		u, err := s.usersRepository.CreateUser(ctx, tx, createParams)
 		if err != nil {
 			return xerror.Wrapf("create user: %w", err)
+		}
+		if invited && u == nil {
+			// An existing account must sign in or use account recovery.
+			return nil
 		}
 
 		ret = toDomain(u)
@@ -487,6 +510,18 @@ func (s *usersService) VerifyEmail(ctx context.Context, token string) error {
 		verifyTime := time.Now()
 		if !user.VerifiedAt.IsZero() {
 			return nil
+		}
+		if user.PendingInvitationSignup {
+			if s.invitations == nil {
+				return ErrInvalidToken
+			}
+			pending, err := s.invitations.HasPendingForSignup(ctx, tx, user.Email, "")
+			if err != nil {
+				return xerror.Wrapf("check invitation before email verification: %w", err)
+			}
+			if !pending {
+				return ErrInvalidToken
+			}
 		}
 
 		err = s.usersRepository.MarkEmailAsVerified(ctx, tx, user.Slug, verifyTime)

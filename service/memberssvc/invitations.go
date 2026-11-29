@@ -243,7 +243,7 @@ func (s *service) ListMyMemberInvitations(
 		invitations, err := s.memberInvitationsRepo.ListPendingByEmail(
 			ctx,
 			tx,
-			normalizeInvitationEmail(user.Email),
+			user.Email,
 			s.clock.Now().UTC(),
 		)
 		if err != nil {
@@ -304,8 +304,7 @@ func (s *service) CreateMemberInvitation(
 	actor model.EventActor,
 	newInvitation model.NewMemberInvitation,
 ) (*model.MemberInvitation, error) {
-	normalizedEmail := normalizeInvitationEmail(newInvitation.Email)
-	newInvitation.Email = normalizedEmail
+	newInvitation.Email = strings.TrimSpace(newInvitation.Email)
 	if err := validate.Default().Struct(newInvitation); err != nil {
 		return nil, xerror.ValidationFailed().With(err)
 	}
@@ -333,17 +332,17 @@ func (s *service) CreateMemberInvitation(
 			return nil, ErrInvalidRole.With(err)
 		}
 
-		if _, err := s.membersRepo.FindByEmail(ctx, tx, orgSlug, normalizedEmail); err == nil {
+		if _, err := s.membersRepo.FindByEmail(ctx, tx, orgSlug, newInvitation.Email); err == nil {
 			return nil, ErrMemberAlreadyExists
 		} else if !xerror.Is(err, members.ErrNotFound) {
 			return nil, xerror.Wrapf("find member by email: %w", err)
 		}
 
-		if err := s.expireExistingPendingEmailInvitation(ctx, tx, orgSlug, normalizedEmail, actor, now); err != nil {
+		if err := s.expireExistingPendingEmailInvitation(ctx, tx, orgSlug, newInvitation.Email, actor, now); err != nil {
 			return nil, err
 		}
 
-		invitationSlug, err := generateInvitationSlug(normalizedEmail)
+		invitationSlug, err := generateInvitationSlug(newInvitation.Email)
 		if err != nil {
 			return nil, err
 		}
@@ -356,7 +355,7 @@ func (s *service) CreateMemberInvitation(
 		invitation, err := s.memberInvitationsRepo.Create(ctx, tx, memberinvitations.CreateParams{
 			OrganizationSlug:  orgSlug,
 			InvitationSlug:    invitationSlug,
-			Email:             normalizedEmail,
+			Email:             newInvitation.Email,
 			RoleSlug:          newInvitation.Role,
 			InvitedByUserSlug: invitedByUserSlug,
 			TokenHash:         tokenHash,
@@ -519,7 +518,10 @@ func (s *service) AcceptMemberInvitation(
 	}
 
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitationAcceptance, error) {
-		now := s.clock.Now().UTC()
+		// Account closure locks the recipient before it revokes invitations.
+		if err := s.memberInvitationsRepo.LockRecipient(ctx, tx, userSlug); err != nil {
+			return nil, xerror.Wrapf("lock invitation recipient: %w", err)
+		}
 		invitation, err := s.memberInvitationsRepo.FindByTokenHash(ctx, tx, hashInvitationToken(trimmedToken))
 		if err != nil {
 			if xerror.Is(err, memberinvitations.ErrNotFound) {
@@ -533,7 +535,7 @@ func (s *service) AcceptMemberInvitation(
 			return nil, xerror.Wrapf("get invitation accepting user: %w", err)
 		}
 
-		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, now)
+		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, s.clock.Now().UTC())
 	})
 }
 
@@ -544,7 +546,9 @@ func (s *service) AcceptMyMemberInvitation(
 	actor model.EventActor,
 ) (*model.MemberInvitationAcceptance, error) {
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitationAcceptance, error) {
-		now := s.clock.Now().UTC()
+		if err := s.memberInvitationsRepo.LockRecipient(ctx, tx, userSlug); err != nil {
+			return nil, xerror.Wrapf("lock invitation recipient: %w", err)
+		}
 		invitation, err := s.memberInvitationsRepo.Find(ctx, tx, orgSlug, invitationSlug)
 		if err != nil {
 			if xerror.Is(err, memberinvitations.ErrNotFound) {
@@ -558,7 +562,7 @@ func (s *service) AcceptMyMemberInvitation(
 			return nil, xerror.Wrapf("get invitation accepting user: %w", err)
 		}
 
-		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, now)
+		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, s.clock.Now().UTC())
 	})
 }
 
@@ -588,7 +592,7 @@ func (s *service) DeclineMemberInvitation(
 		if err != nil {
 			return nil, xerror.Wrapf("get invitation declining user: %w", err)
 		}
-		if err := validateInvitationUser(*invitation, *user); err != nil {
+		if err := s.validateInvitationUser(ctx, tx, *invitation, *user); err != nil {
 			return nil, err
 		}
 
@@ -616,7 +620,7 @@ func (s *service) DeclineMyMemberInvitation(
 		if err != nil {
 			return nil, xerror.Wrapf("get invitation declining user: %w", err)
 		}
-		if err := validateInvitationUser(*invitation, *user); err != nil {
+		if err := s.validateInvitationUser(ctx, tx, *invitation, *user); err != nil {
 			return nil, err
 		}
 
@@ -633,7 +637,7 @@ func (s *service) acceptInvitationForVerifiedUser(
 	actor model.EventActor,
 	now time.Time,
 ) (*model.MemberInvitationAcceptance, error) {
-	if err := validateInvitationUser(*invitation, user); err != nil {
+	if err := s.validateInvitationUser(ctx, tx, *invitation, user); err != nil {
 		return nil, err
 	}
 
@@ -808,8 +812,12 @@ func (s *service) ensureInvitationMember(
 }
 
 // validateInvitationUser ensures the acting user owns the invitation email before state changes.
-func validateInvitationUser(invitation memberinvitations.Invitation, user model.User) error {
-	if normalizeInvitationEmail(user.Email) != invitation.Email {
+func (s *service) validateInvitationUser(ctx context.Context, tx postgres.DBTX, invitation memberinvitations.Invitation, user model.User) error {
+	matches, err := s.memberInvitationsRepo.RecipientMatches(ctx, tx, invitation.Email, user.Email)
+	if err != nil {
+		return xerror.Wrapf("match invitation recipient: %w", err)
+	}
+	if !matches {
 		return ErrInvitationNotFound
 	}
 	if user.VerifiedAt.IsZero() {
@@ -955,11 +963,6 @@ func (s *service) memberInvitationEmail(
 // memberInvitationAcceptanceURL returns the frontend endpoint that receives raw invitation tokens.
 func (s *service) memberInvitationAcceptanceURL() string {
 	return fmt.Sprintf("%s/member-invitations/accept", strings.TrimRight(s.frontendURL, "/"))
-}
-
-// normalizeInvitationEmail trims and lowercases invitation email addresses before persistence.
-func normalizeInvitationEmail(email string) string {
-	return strings.ToLower(strings.TrimSpace(email))
 }
 
 // generateInvitationSlug creates a human-readable invitation slug with one random suffix.

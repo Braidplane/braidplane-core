@@ -173,7 +173,7 @@ func LoginPageContent(email string, pageError string, pageErrorDetails string, r
 				return templ_7745c5c3_Err
 			}
 		}
-		if selfServiceRegistrationEnabled {
+		if selfServiceRegistrationEnabled || (invitationSignupAvailable(ctx) && returnTo == AccountTabHref(AccountTabInvitations)) {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<p class=\"text-center text-sm text-base-content/70\">Don&apos;t have an account? <a class=\"link link-primary\" href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

@@ -3,18 +3,62 @@ package frontend
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 	"github.com/Braidplane/braidplane-core/frontend/views"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
+const (
+	invitationLandingPath  = "/member-invitations/accept"
+	browserInvitationToken = "member_invitation_token"
+)
+
+func (r *Router) captureMemberInvitation(c fiber.Ctx) error {
+	setAccountCodeResponseHeaders(c)
+	hasToken := c.Request().URI().QueryArgs().Has("token")
+	if hasToken {
+		sess, err := r.sessionStore.Get(c)
+		if err != nil {
+			return xerror.Unexpected().With(err)
+		}
+		defer sess.Release()
+		token := strings.TrimSpace(c.Query("token"))
+		if token == "" || len(token) > 128 {
+			sess.Delete(browserInvitationToken)
+		} else {
+			sess.Set(browserInvitationToken, token)
+		}
+		if err := sess.Save(); err != nil {
+			return xerror.Unexpected().With(err)
+		}
+	}
+	if reqctx.GetUserSlug(c, r.sessionStore) == "" {
+		return r.rejectBrowserSession(c)
+	}
+	if hasToken {
+		return redirectHTMXOrSeeOther(c, invitationLandingPath)
+	}
+	return c.Next()
+}
+
+func (r *Router) memberInvitationToken(c fiber.Ctx) string {
+	sess, err := r.sessionStore.Get(c)
+	if err != nil {
+		return ""
+	}
+	defer sess.Release()
+	token, _ := sess.Get(browserInvitationToken).(string)
+	return token
+}
+
 func (r *Router) handleMemberInvitationLandingPage(c fiber.Ctx) error {
-	token := strings.TrimSpace(c.Query("token"))
+	token := r.memberInvitationToken(c)
 	state := r.newInvitationActionState(token)
 	if token == "" {
 		state.MissingToken = true
@@ -27,7 +71,7 @@ func (r *Router) handleMemberInvitationLandingPage(c fiber.Ctx) error {
 }
 
 func (r *Router) handleAcceptMemberInvitationSubmit(c fiber.Ctx) error {
-	token := invitationTokenFromRequest(c)
+	token := r.invitationTokenFromRequest(c)
 	if token == "" {
 		state := r.invitationActionErrorState(
 			token,
@@ -57,7 +101,7 @@ func (r *Router) handleAcceptMemberInvitationSubmit(c fiber.Ctx) error {
 			return renderTempl(c, views.MemberInvitationActionPage(r.memberInvitationShellData(c, ""), state))
 		}
 		if status == fiber.StatusUnauthorized {
-			return redirectToLogin(c, memberInvitationLandingURL(token))
+			return redirectToLogin(c, views.AccountTabHref(views.AccountTabInvitations))
 		}
 
 		state := r.invitationActionErrorState(
@@ -78,7 +122,7 @@ func (r *Router) handleAcceptMemberInvitationSubmit(c fiber.Ctx) error {
 }
 
 func (r *Router) handleDeclineMemberInvitationSubmit(c fiber.Ctx) error {
-	token := invitationTokenFromRequest(c)
+	token := r.invitationTokenFromRequest(c)
 	if token == "" {
 		state := r.invitationActionErrorState(
 			token,
@@ -106,7 +150,7 @@ func (r *Router) handleDeclineMemberInvitationSubmit(c fiber.Ctx) error {
 			return renderTempl(c, views.MemberInvitationActionPage(r.memberInvitationShellData(c, ""), state))
 		}
 		if status == fiber.StatusUnauthorized {
-			return redirectToLogin(c, memberInvitationLandingURL(token))
+			return redirectToLogin(c, views.AccountTabHref(views.AccountTabInvitations))
 		}
 
 		state := r.invitationActionErrorState(
@@ -126,22 +170,21 @@ func (r *Router) handleDeclineMemberInvitationSubmit(c fiber.Ctx) error {
 	return renderTempl(c, views.MemberInvitationActionPage(r.memberInvitationShellData(c, ""), state))
 }
 
-// invitationTokenFromRequest accepts token values from form bodies or redirect-safe URLs.
-func invitationTokenFromRequest(c fiber.Ctx) string {
+// Match the form to its invitation even if a later email link changed the session.
+func (r *Router) invitationTokenFromRequest(c fiber.Ctx) string {
+	setAccountCodeResponseHeaders(c)
+	if reference := c.FormValue("invitation"); reference != "" {
+		token := r.memberInvitationToken(c)
+		if token != "" && httpsecurity.HashKey(token) == reference {
+			return token
+		}
+		return ""
+	}
 	token := strings.TrimSpace(c.FormValue("token"))
 	if token != "" {
 		return token
 	}
 	return strings.TrimSpace(c.Query("token"))
-}
-
-// memberInvitationLandingURL builds the GET landing route used after login redirects.
-func memberInvitationLandingURL(token string) string {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return "/member-invitations/accept"
-	}
-	return "/member-invitations/accept?token=" + url.QueryEscape(token)
 }
 
 func (r *Router) listMyMemberInvitationsViaAPI(
@@ -302,7 +345,7 @@ func (r *Router) memberInvitationShellData(c fiber.Ctx, pageError string) views.
 
 func (r *Router) newInvitationActionState(token string) views.MemberInvitationActionState {
 	return views.MemberInvitationActionState{
-		Token: token,
+		Reference: httpsecurity.HashKey(token),
 	}
 }
 

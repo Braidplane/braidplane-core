@@ -45,7 +45,8 @@ func (r *repository) Create(
 	return invitationFromCreateRow(row), nil
 }
 
-// Find returns one organization invitation by its organization and invitation slugs.
+// Find locks the invitation selected by organization and invitation slugs.
+// The query locks before joining users so a concurrent acceptance exposes its new recipient.
 func (r *repository) Find(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -65,7 +66,25 @@ func (r *repository) Find(
 	return invitationFromFindRow(row), nil
 }
 
-// FindByTokenHash returns one invitation matching a stored acceptance token hash.
+func (r *repository) LockRecipient(ctx context.Context, tx postgres.DBTX, userSlug slug.Slug) error {
+	if err := dbgen.New(tx).LockOrganizationInvitationRecipient(ctx, userSlug); err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}
+
+func (r *repository) RecipientMatches(ctx context.Context, tx postgres.DBTX, inviteEmail, userEmail string) (bool, error) {
+	matches, err := dbgen.New(tx).OrganizationInvitationRecipientMatches(ctx, dbgen.OrganizationInvitationRecipientMatchesParams{
+		InviteEmail: inviteEmail,
+		UserEmail:   userEmail,
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return matches, nil
+}
+
+// FindByTokenHash locks the matching invitation until its caller's transaction ends.
 func (r *repository) FindByTokenHash(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -77,6 +96,19 @@ func (r *repository) FindByTokenHash(
 	}
 
 	return invitationFromTokenRow(row), nil
+}
+
+// HasPendingForSignup locks an eligible invitation and its active role. Email
+// verification can use a replacement invitation for the same address.
+func (r *repository) HasPendingForSignup(ctx context.Context, tx postgres.DBTX, email, tokenHash string) (bool, error) {
+	pending, err := dbgen.New(tx).HasPendingInvitationForSignup(ctx, dbgen.HasPendingInvitationForSignupParams{
+		Email:     email,
+		TokenHash: postgres.ToText(tokenHash),
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return pending, nil
 }
 
 // FindPendingByEmail returns one pending invitation for an organization and normalized email.

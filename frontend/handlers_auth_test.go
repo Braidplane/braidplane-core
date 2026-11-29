@@ -149,7 +149,7 @@ func TestRouter_HandleSignupPage_WhenSelfServiceRegistrationDisabledShowsClosedS
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Contains(t, html, "Account creation is currently unavailable.")
 	require.Contains(t, html, `href="/auth/login"`)
-	require.Contains(t, html, "Contact your instance administrator")
+	require.Contains(t, html, "open the invitation in your email")
 	require.NotContains(t, html, `method="post" action="/auth/signup"`)
 	require.NotContains(t, html, `action="/api/auth/google"`)
 }
@@ -363,9 +363,10 @@ func TestRouter_HandleSignupPage_PreservesSafeReturnTo(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.Contains(t, string(body), `name="return_to" value="/member-invitations/accept?token=raw-token"`)
-	require.Contains(t, string(body), `action="/api/auth/google?return_to=%2Fmember-invitations%2Faccept%3Ftoken%3Draw-token"`)
-	require.Contains(t, string(body), `href="/auth/login?return_to=%2Fmember-invitations%2Faccept%3Ftoken%3Draw-token"`)
+	require.Contains(t, string(body), `name="return_to" value="/account?tab=invitations"`)
+	require.Contains(t, string(body), `action="/api/auth/google?return_to=%2Faccount%3Ftab%3Dinvitations"`)
+	require.Contains(t, string(body), `href="/auth/login?return_to=%2Faccount%3Ftab%3Dinvitations"`)
+	require.NotContains(t, string(body), "raw-token")
 	require.NotContains(t, string(body), `usage_type=`)
 }
 
@@ -1248,8 +1249,9 @@ func TestRouter_HandleSignupSubmit_Success(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Contains(t, string(body), "Verify your email")
 	require.Contains(t, string(body), "test@example.com")
-	require.Contains(t, string(body), `href="/auth/login?return_to=%2Fmember-invitations%2Faccept%3Ftoken%3Draw-token"`)
-	require.Contains(t, string(body), `name="return_to" value="/member-invitations/accept?token=raw-token"`)
+	require.Contains(t, string(body), `href="/auth/login?return_to=%2Faccount%3Ftab%3Dinvitations"`)
+	require.Contains(t, string(body), `name="return_to" value="/account?tab=invitations"`)
+	require.NotContains(t, string(body), "raw-token")
 }
 
 func TestRouter_HandleSignupSubmit_IgnoresPostedWorkspaceIntent(t *testing.T) {
