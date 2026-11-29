@@ -4323,7 +4323,7 @@ func New(
 			func(ctx context.Context, org, project, env, source slug.Slug, bindingRevision string) (QualifiedFTPStorage, error) {
 				return qualifiedFTPStorage(ctx, txm, org, project, env, source, bindingRevision)
 			})
-		sinkRuntime = pipelineruntime.NewSinkRuntimeWithArtifactProducer(queryExecutor, sinkEffectLedger, produce)
+		sinkRuntime = pipelineruntime.NewSinkRuntimeWithArtifactProducer(queryExecutor, sinkEffectLedger, model.SinkBackendFTP, produce)
 	}
 	runtime, err := pipelineruntime.NewRunner(
 		runnerQueryExecutorAdapter{executor: queryExecutor},

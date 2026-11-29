@@ -632,7 +632,7 @@ func TestFTPArtifactHandoff(t *testing.T) {
 					}, nil
 				}
 				produce := pipelinesvc.NewFTPArtifactProducer(txm, pipelinesinkeffects.New(), resolver, api, qualify)
-				sink := pipelineruntime.NewSinkRuntimeWithArtifactProducer(nil, nil, produce)
+				sink := pipelineruntime.NewSinkRuntimeWithArtifactProducer(nil, nil, model.SinkBackendFTP, produce)
 				input := &pipelineruntime.SinkRuntimeInput{
 					ArtifactDelivery: true, OrgSlug: org, ProjectSlug: "orders", EnvironmentSlug: "test",
 					RunSource: pipelinerun.RunSourceSummary{Type: model.PipelineRunSourceTypeManual, Entrypoint: model.PipelineRunSourceEntrypointUI},
