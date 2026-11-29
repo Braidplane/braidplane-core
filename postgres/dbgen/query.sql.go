@@ -5597,7 +5597,7 @@ WITH inserted AS (
                     slug = $1
             ),
             $2,
-            $3,
+            lower($3::text COLLATE pg_catalog.pg_c_utf8),
             (
                 SELECT id
                 FROM roles
@@ -13217,7 +13217,8 @@ FROM
     JOIN roles r ON om.role_id = r.id
 WHERE
     o.slug = $1
-    AND lower(u.email) = $2
+    AND lower(u.email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
 ORDER BY
     u.created_at ASC,
     u.slug ASC
@@ -13431,8 +13432,11 @@ FROM
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
 WHERE
     o.slug = $1
-    AND omi.email = $2
+    AND lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
     AND omi.status = 'pending'
+ORDER BY omi.expires_at DESC, omi.slug ASC
+LIMIT 1
 `
 
 type FindPendingOrganizationMemberInvitationByEmailParams struct {
@@ -17345,7 +17349,8 @@ WITH pending AS MATERIALIZED (
     SELECT omi.expires_at
     FROM organization_member_invitations omi
     JOIN roles r ON r.id = omi.role_id AND r.organization_id = omi.organization_id
-    WHERE omi.email = $1
+    WHERE lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+          lower($1::text COLLATE pg_catalog.pg_c_utf8)
         AND ($2::text IS NULL OR omi.token_hash = $2)
         AND omi.status = 'pending'
         AND omi.expires_at > clock_timestamp() AT TIME ZONE 'UTC'
@@ -21900,7 +21905,8 @@ FROM
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
 WHERE
-    omi.email = $1
+    lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+        lower($1::text COLLATE pg_catalog.pg_c_utf8)
     AND omi.status = 'pending'
     AND omi.expires_at > $2
 ORDER BY
@@ -28663,6 +28669,23 @@ func (q *Queries) OrganizationDeletionBlocked(ctx context.Context, orgSlug slug.
 	var blocked pgtype.Bool
 	err := row.Scan(&blocked)
 	return blocked, err
+}
+
+const organizationInvitationRecipientMatches = `-- name: OrganizationInvitationRecipientMatches :one
+SELECT (lower($1::text COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8))::boolean AS matches
+`
+
+type OrganizationInvitationRecipientMatchesParams struct {
+	InviteEmail string
+	UserEmail   string
+}
+
+func (q *Queries) OrganizationInvitationRecipientMatches(ctx context.Context, arg OrganizationInvitationRecipientMatchesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationInvitationRecipientMatches, arg.InviteEmail, arg.UserEmail)
+	var matches bool
+	err := row.Scan(&matches)
+	return matches, err
 }
 
 const pinCheckpointFile = `-- name: PinCheckpointFile :execrows

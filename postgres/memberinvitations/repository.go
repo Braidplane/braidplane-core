@@ -13,6 +13,7 @@ type Repository interface {
 	Create(ctx context.Context, tx postgres.DBTX, params CreateParams) (*Invitation, error)
 	Find(ctx context.Context, tx postgres.DBTX, orgSlug, invitationSlug slug.Slug) (*Invitation, error)
 	LockRecipient(ctx context.Context, tx postgres.DBTX, userSlug slug.Slug) error
+	RecipientMatches(ctx context.Context, tx postgres.DBTX, inviteEmail, userEmail string) (bool, error)
 	FindByTokenHash(ctx context.Context, tx postgres.DBTX, tokenHash string) (*Invitation, error)
 	HasPendingForSignup(ctx context.Context, tx postgres.DBTX, email, tokenHash string) (bool, error)
 	FindPendingByEmail(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, email string) (*Invitation, error)

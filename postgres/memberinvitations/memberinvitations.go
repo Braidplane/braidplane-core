@@ -73,6 +73,17 @@ func (r *repository) LockRecipient(ctx context.Context, tx postgres.DBTX, userSl
 	return nil
 }
 
+func (r *repository) RecipientMatches(ctx context.Context, tx postgres.DBTX, inviteEmail, userEmail string) (bool, error) {
+	matches, err := dbgen.New(tx).OrganizationInvitationRecipientMatches(ctx, dbgen.OrganizationInvitationRecipientMatchesParams{
+		InviteEmail: inviteEmail,
+		UserEmail:   userEmail,
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return matches, nil
+}
+
 // FindByTokenHash locks the matching invitation until its caller's transaction ends.
 func (r *repository) FindByTokenHash(
 	ctx context.Context,

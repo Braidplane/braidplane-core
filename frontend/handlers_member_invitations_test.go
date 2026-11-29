@@ -57,7 +57,7 @@ func TestRouter_ClosedSignupFromInvitationEmail(t *testing.T) {
 			var payload map[string]string
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 			assert.Equal(t, token, payload["invitation_token"])
-			assert.Equal(t, "invitee@example.com", payload["email"])
+			assert.Equal(t, "Invitee@example.com", payload["email"])
 			w.WriteHeader(http.StatusAccepted)
 		default:
 			t.Errorf("unexpected call to %s", r.URL.Path)

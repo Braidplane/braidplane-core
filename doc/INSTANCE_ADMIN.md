@@ -61,12 +61,12 @@ invitation and verification emails with links to this instance.
    with the verified email address, then open **Account → Invitations** and
    accept the invitation to join the organization.
 
-If the invitation expires, is revoked, or its role is archived before
-verification, ask the organization for a fresh invitation to the same address
-with an active role. Use **Resend
-verification code** if the code also expired. Use password recovery if the
-account was already created and you no longer have its password. First-time
-Google account creation requires open public registration.
+If the invitation expires or is revoked before verification, ask the
+organization for a fresh invitation to the same address. If the role was
+archived, the organization first revokes the old invitation, then sends a
+new one with an active role. Use **Resend verification code** if the code also
+expired. If you already created an account and lost its password, use password
+recovery. First-time Google account creation requires open public registration.
 
 Keep invitation links private. If a reverse proxy logs requests, omit query
 strings from its access logs so it does not record emailed invitation tokens.

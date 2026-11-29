@@ -2,6 +2,7 @@ package memberssvc
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -420,7 +421,7 @@ func TestCreateMemberInvitationCreatesRecordAndQueuesEmail(t *testing.T) {
 		created = params
 		invitation := invitationFixture()
 		invitation.Slug = params.InvitationSlug
-		invitation.Email = params.Email
+		invitation.Email = strings.ToLower(params.Email)
 		invitation.ExpiresAt = params.ExpiresAt
 		return &invitation, nil
 	}
@@ -437,7 +438,7 @@ func TestCreateMemberInvitationCreatesRecordAndQueuesEmail(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "jane@example.com", got.Email)
 	require.Equal(t, must.Slug("viewer"), got.Role)
-	require.Equal(t, "jane@example.com", created.Email)
+	require.Equal(t, "Jane@Example.COM", created.Email)
 	require.NotNil(t, created.InvitedByUserSlug)
 	require.Equal(t, must.Slug("owner"), *created.InvitedByUserSlug)
 	require.NotEmpty(t, created.TokenHash)
@@ -948,7 +949,8 @@ func TestValidateInvitationUserChecksEmailBeforeVerification(t *testing.T) {
 	t.Parallel()
 
 	invitation := invitationFixture()
-	err := validateInvitationUser(invitation, model.User{
+	svc := &service{memberInvitationsRepo: &testutil.FakeMemberInvitationsRepo{}}
+	err := svc.validateInvitationUser(t.Context(), nil, invitation, model.User{
 		Slug:  must.Slug("other-user"),
 		Email: "other@example.com",
 	})

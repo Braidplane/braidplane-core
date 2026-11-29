@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -71,6 +72,10 @@ func (f *FakeMemberInvitationsRepo) FindByTokenHash(
 
 func (f *FakeMemberInvitationsRepo) LockRecipient(context.Context, postgres.DBTX, slug.Slug) error {
 	return nil
+}
+
+func (f *FakeMemberInvitationsRepo) RecipientMatches(_ context.Context, _ postgres.DBTX, inviteEmail, userEmail string) (bool, error) {
+	return strings.ToLower(inviteEmail) == strings.ToLower(userEmail), nil
 }
 
 func (f *FakeMemberInvitationsRepo) FindPendingByEmail(

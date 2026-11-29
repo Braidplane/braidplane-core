@@ -516,9 +516,6 @@ func (r *Router) handleSignupSubmit(c fiber.Ctx) error {
 
 	fullName := strings.TrimSpace(c.FormValue("full_name"))
 	email := strings.TrimSpace(c.FormValue("email"))
-	if signup.Invited {
-		email = strings.ToLower(email)
-	}
 	password := c.FormValue("password")
 	confirmPassword := c.FormValue("confirm_password")
 

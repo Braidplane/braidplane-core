@@ -56,7 +56,7 @@ var phoneNumberPattern = regexp.MustCompile(`^\+?[0-9 .()\-]{3,32}$`)
 func (s *usersService) CreateUser(ctx context.Context, newUser model.NewUser) (*model.User, error) {
 	invited := newUser.InvitationToken != ""
 	if invited {
-		newUser.Email = strings.ToLower(strings.TrimSpace(newUser.Email))
+		newUser.Email = strings.TrimSpace(newUser.Email)
 	}
 	if err := validate.Default().Struct(newUser); err != nil {
 		return nil, xerror.ValidationFailed().With(err)

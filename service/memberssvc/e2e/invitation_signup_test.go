@@ -239,4 +239,21 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	require.Equal(t, legacy, matched.Slug)
 	_, err = userService.LoginUser(ctx, "EXISTING@example.com", password)
 	require.ErrorIs(t, err, userssvc.ErrInvalidUsernameOrPassword)
+
+	const legacyInviteEmail = "\u1c89case@example.com"
+	const normalizedInviteEmail = "\u1c8acase@example.com"
+	unicodeInvite, token := invite(legacyInviteEmail)
+	require.Equal(t, normalizedInviteEmail, unicodeInvite.Email)
+	_, err = pool.Exec(ctx, `UPDATE organization_member_invitations SET email = $2 WHERE slug = $1`, unicodeInvite.Slug, legacyInviteEmail)
+	require.NoError(t, err)
+	unicodeUser, err := register(legacyInviteEmail, token)
+	require.NoError(t, err)
+	require.Equal(t, normalizedInviteEmail, unicodeUser.Email)
+	require.NoError(t, userService.VerifyEmail(ctx, mail.LastEmailVerificationToken))
+	pending, err := memberService.ListMyMemberInvitations(ctx, unicodeUser.Slug, model.ListRequest{})
+	require.NoError(t, err)
+	require.Len(t, pending.Items, 1)
+	require.Equal(t, unicodeInvite.Slug, pending.Items[0].Slug)
+	_, err = memberService.AcceptMemberInvitation(ctx, unicodeUser.Slug, token, model.UserEventActor(unicodeUser.Slug))
+	require.NoError(t, err)
 }
