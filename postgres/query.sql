@@ -124,7 +124,8 @@ DELETE FROM organization_members WHERE user_id = sqlc.arg('user_id');
 
 -- name: RevokeAccountPendingInvitations :exec
 DELETE FROM organization_member_invitations
-WHERE status = 'pending' AND LOWER(email) = LOWER(sqlc.arg('email')::text);
+WHERE status = 'pending' AND lower(email COLLATE pg_catalog.pg_c_utf8) =
+    lower(sqlc.arg('email')::text COLLATE pg_catalog.pg_c_utf8);
 
 -- name: CancelAccountExecutionRequests :exec
 UPDATE execution_requests
@@ -282,21 +283,37 @@ INSERT INTO
         full_name,
         password,
         role,
-        locale
+        locale,
+        pending_invitation_signup
     )
-VALUES (
-        sqlc.arg ('slug'),
-        sqlc.arg ('email'),
-        sqlc.arg ('full_name'),
-        sqlc.arg ('password'),
-        sqlc.arg ('role')::text,
-        sqlc.arg ('locale')
-    )
+SELECT
+    sqlc.arg ('slug'),
+    lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8),
+    sqlc.arg ('full_name'),
+    sqlc.arg ('password'),
+    sqlc.arg ('role')::text,
+    sqlc.arg ('locale'),
+    sqlc.arg ('pending_invitation_signup')::boolean
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
+)
+ON CONFLICT (email) DO NOTHING
 RETURNING
     *;
 
 -- name: FindUserByEmail :one
-SELECT * FROM users WHERE email = sqlc.arg ('email') AND deleted_at IS NULL FOR UPDATE;
+SELECT *
+FROM users
+WHERE id = COALESCE(
+    (SELECT id FROM users WHERE email = sqlc.arg ('email') AND deleted_at IS NULL),
+    (SELECT min(id) FROM users
+     WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+         lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8) AND deleted_at IS NULL
+     HAVING count(*) = 1)
+)
+AND deleted_at IS NULL
+FOR UPDATE;
 
 -- name: FindUserBySlug :one
 SELECT * FROM users WHERE slug = sqlc.arg ('slug') AND deleted_at IS NULL;
@@ -349,17 +366,21 @@ INSERT INTO
         verified_at,
         locale
     )
-VALUES (
-        sqlc.arg ('slug'),
-        sqlc.arg ('email'),
-        sqlc.arg ('full_name'),
-        sqlc.arg ('oidc_provider')::text,
-        sqlc.arg ('oidc_provider_id'),
-        sqlc.arg ('avatar_url'),
-        sqlc.arg ('role')::text,
-        sqlc.arg ('verified_at'),
-        sqlc.arg ('locale')
-    )
+SELECT
+    sqlc.arg ('slug'),
+    lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8),
+    sqlc.arg ('full_name'),
+    sqlc.arg ('oidc_provider')::text,
+    sqlc.arg ('oidc_provider_id'),
+    sqlc.arg ('avatar_url'),
+    sqlc.arg ('role')::text,
+    sqlc.arg ('verified_at'),
+    sqlc.arg ('locale')
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
+)
+ON CONFLICT (email) DO NOTHING
 RETURNING
     *;
 
@@ -412,6 +433,7 @@ FOR UPDATE;
 UPDATE users
 SET
     verified_at = sqlc.arg('verified_at'),
+    pending_invitation_signup = false,
     email_verification_token_hash = NULL,
     email_verification_token_expires_at = NULL,
     updated_at = NOW()
@@ -2268,7 +2290,8 @@ FROM
     JOIN roles r ON om.role_id = r.id
 WHERE
     o.slug = sqlc.arg ('org_slug')
-    AND lower(u.email) = sqlc.arg ('email')
+    AND lower(u.email COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
 ORDER BY
     u.created_at ASC,
     u.slug ASC
@@ -2580,7 +2603,7 @@ WITH inserted AS (
                     slug = sqlc.arg ('org_slug')
             ),
             sqlc.arg ('invitation_slug'),
-            sqlc.arg ('email'),
+            lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8),
             (
                 SELECT id
                 FROM roles
@@ -2620,6 +2643,13 @@ FROM
     LEFT JOIN users accepted_by ON inserted.accepted_by_user_id = accepted_by.id;
 
 -- name: FindOrganizationMemberInvitation :one
+WITH locked AS MATERIALIZED (
+    SELECT omi.*
+    FROM organization_member_invitations omi
+    JOIN organizations o ON omi.organization_id = o.id
+    WHERE o.slug = sqlc.arg ('org_slug') AND omi.slug = sqlc.arg ('invitation_slug')
+    FOR NO KEY UPDATE OF omi
+)
 SELECT
     omi.*,
     o.slug AS organization_slug,
@@ -2627,16 +2657,26 @@ SELECT
     COALESCE(invited_by.slug::text, '') AS invited_by_user_slug,
     COALESCE(accepted_by.slug::text, '') AS accepted_user_slug
 FROM
-    organization_member_invitations omi
+    locked omi
     JOIN organizations o ON omi.organization_id = o.id
     JOIN roles r ON omi.role_id = r.id
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
-    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
-WHERE
-    o.slug = sqlc.arg ('org_slug')
-    AND omi.slug = sqlc.arg ('invitation_slug');
+    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id;
+
+-- name: LockOrganizationInvitationRecipient :exec
+SELECT id FROM users WHERE slug = sqlc.arg ('user_slug') AND deleted_at IS NULL FOR SHARE;
+
+-- name: OrganizationInvitationRecipientMatches :one
+SELECT (lower(sqlc.arg ('invite_email')::text COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('user_email')::text COLLATE pg_catalog.pg_c_utf8))::boolean AS matches;
 
 -- name: FindOrganizationMemberInvitationByTokenHash :one
+WITH locked AS MATERIALIZED (
+    SELECT *
+    FROM organization_member_invitations
+    WHERE token_hash = sqlc.arg ('token_hash')
+    FOR NO KEY UPDATE
+)
 SELECT
     omi.*,
     o.slug AS organization_slug,
@@ -2644,13 +2684,28 @@ SELECT
     COALESCE(invited_by.slug::text, '') AS invited_by_user_slug,
     COALESCE(accepted_by.slug::text, '') AS accepted_user_slug
 FROM
-    organization_member_invitations omi
+    locked omi
     JOIN organizations o ON omi.organization_id = o.id
     JOIN roles r ON omi.role_id = r.id
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
-    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
-WHERE
-    omi.token_hash = sqlc.arg ('token_hash');
+    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id;
+
+-- name: HasPendingInvitationForSignup :one
+WITH pending AS MATERIALIZED (
+    SELECT omi.expires_at
+    FROM organization_member_invitations omi
+    JOIN roles r ON r.id = omi.role_id AND r.organization_id = omi.organization_id
+    WHERE lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+          lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
+        AND (sqlc.narg ('token_hash')::text IS NULL OR omi.token_hash = sqlc.narg ('token_hash'))
+        AND omi.status = 'pending'
+        AND omi.expires_at > clock_timestamp() AT TIME ZONE 'UTC'
+        AND r.deleted_at IS NULL
+    ORDER BY omi.expires_at DESC
+    LIMIT 1
+    FOR SHARE OF omi, r
+)
+SELECT EXISTS (SELECT 1 FROM pending WHERE expires_at > clock_timestamp() AT TIME ZONE 'UTC');
 
 -- name: FindPendingOrganizationMemberInvitationByEmail :one
 SELECT
@@ -2667,8 +2722,11 @@ FROM
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
 WHERE
     o.slug = sqlc.arg ('org_slug')
-    AND omi.email = sqlc.arg ('email')
-    AND omi.status = 'pending';
+    AND lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
+    AND omi.status = 'pending'
+ORDER BY omi.expires_at DESC, omi.slug ASC
+LIMIT 1;
 
 -- name: ListOrganizationMemberInvitations :many
 SELECT
@@ -2859,7 +2917,8 @@ FROM
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
 WHERE
-    omi.email = sqlc.arg ('email')
+    lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
     AND omi.status = 'pending'
     AND omi.expires_at > sqlc.arg ('as_of')
 ORDER BY
@@ -13169,6 +13228,42 @@ JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
     AND e.slug = sqlc.arg('environment_slug') AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
     AND pt.trigger_type = 'completion';
+
+-- name: GetArtifactHandoffActivation :one
+SELECT enabled FROM braidplane_admin.pipeline_artifact_activation WHERE singleton;
+
+-- name: SetArtifactHandoffActivation :one
+UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = sqlc.arg('enabled')
+WHERE singleton RETURNING enabled;
+
+-- name: LockFTPArtifactQualificationBinding :one
+SELECT pe.id AS environment_id, ds.id AS source_id, b.updated_at AS binding_updated_at,
+    ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+FROM data_source_bindings b
+JOIN project_environments pe ON pe.id = b.project_environment_id AND pe.project_id = b.project_id
+    AND pe.organization_id = b.organization_id AND pe.deleted_at IS NULL
+JOIN organizations o ON o.id = pe.organization_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL AND NOT e.protected
+JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
+JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
+JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.type = 'ftp'
+    AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = o.id
+    AND c.kind = 'static_secret' AND c.status = 'active'
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug') AND ps.slug = sqlc.arg('pipeline_slug')
+    AND ref.slug = sqlc.arg('data_source_ref_slug')
+FOR SHARE OF b, pe, p, e, ps, ref, ds, c;
+
+-- name: SetFTPArtifactQualification :exec
+INSERT INTO braidplane_admin.ftp_artifact_qualifications (project_environment_id, data_source_id,
+    binding_revision, config_digest, credential_reference, directory)
+VALUES (sqlc.arg('environment_id'), sqlc.arg('source_id'), sqlc.arg('binding_revision'),
+    sqlc.arg('config_digest'), sqlc.arg('credential_reference'), sqlc.arg('directory'))
+ON CONFLICT (project_environment_id, data_source_id, binding_revision) DO UPDATE
+SET config_digest = EXCLUDED.config_digest, credential_reference = EXCLUDED.credential_reference,
+    directory = EXCLUDED.directory;
 
 -- name: PipelineArtifactHandoffsActive :one
 SELECT public.pipeline_artifact_handoffs_active() AS active;

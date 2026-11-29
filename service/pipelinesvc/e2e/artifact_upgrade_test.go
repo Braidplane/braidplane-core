@@ -51,13 +51,13 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 	require.NoError(t, err)
 	legacy, upgraded := fstest.MapFS{}, fstest.MapFS{}
 	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".up.sql") || entry.Name() >= "000017_" {
+		if !strings.HasSuffix(entry.Name(), ".up.sql") || entry.Name() >= "000019_" {
 			continue
 		}
 		raw, err := fs.ReadFile(catalog, entry.Name())
 		require.NoError(t, err)
 		upgraded[entry.Name()] = &fstest.MapFile{Data: raw}
-		if entry.Name() < "000016_" {
+		if entry.Name() < "000018_" {
 			legacy[entry.Name()] = upgraded[entry.Name()]
 		}
 	}
@@ -119,9 +119,9 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 	require.True(t, changed)
 	state, err := postgres.ReadMigrationState(ctx, pool, "core_schema_migrations")
 	require.NoError(t, err)
-	require.EqualValues(t, 16, state.Version)
-	_, err = postgres.EvaluateMigrationPreflight(state, 15)
-	require.ErrorContains(t, err, "ahead of required version 15")
+	require.EqualValues(t, 18, state.Version)
+	_, err = postgres.EvaluateMigrationPreflight(state, 17)
+	require.ErrorContains(t, err, "ahead of required version 17")
 
 	var kind, format, gotFinalPath, gotStagingPath, digest string
 	var size int64

@@ -1,7 +1,4 @@
 -- This database fence remains installed when application binaries are downgraded.
-CREATE SCHEMA braidplane_admin;
-REVOKE ALL ON SCHEMA braidplane_admin FROM PUBLIC;
-
 CREATE TABLE braidplane_admin.pipeline_artifact_activation (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     enabled boolean NOT NULL DEFAULT false

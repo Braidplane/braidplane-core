@@ -27,7 +27,7 @@ paths:
   /users:
     post:
       summary: Create a user
-      description: Create a new local account.
+      description: Create a new local account. A pending organization invitation for the supplied email permits password signup while self-service registration is closed. Email verification and separate invitation acceptance are required.
       operationId: createUser
       security: []
       requestBody:
@@ -48,11 +48,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Self-service registration or external onboarding is disabled
+          description: External onboarding is disabled, self-service registration is closed without an invitation, or the supplied invitation is unavailable
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "202":
+          description: Invitation signup request accepted. The response does not disclose whether the email already has an account.
         "201":
           description: A user
           content:
@@ -11218,6 +11220,10 @@ components:
           $ref: '#/components/schemas/Email'
         password:
           $ref: '#/components/schemas/Password'
+        invitation_token:
+          type: string
+          maxLength: 128
+          description: Optional organization invitation token from the invitation email. Send it only in the request body.
       required:
         - full_name
         - email

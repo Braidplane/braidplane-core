@@ -1828,6 +1828,7 @@ type User struct {
 	UpdatedAt                       pgtype.Timestamp
 	DeletedAt                       pgtype.Timestamptz
 	AuthenticationVersion           int64
+	PendingInvitationSignup         bool
 }
 
 type UserMfaChallenge struct {

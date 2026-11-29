@@ -37,21 +37,22 @@ func toUserPublic(dbUser dbgen.User) (*UserPublic, error) {
 	}
 
 	return &UserPublic{
-		AuthenticationVersion: dbUser.AuthenticationVersion,
-		Slug:                  dbUser.Slug,
-		Email:                 dbUser.Email,
-		FullName:              dbUser.FullName,
-		Role:                  role,
-		Locale:                dbUser.Locale,
-		AvatarURL:             dbUser.AvatarUrl.String,
-		PhoneNumber:           dbUser.PhoneNumber.String,
-		JobTitle:              dbUser.JobTitle.String,
-		Timezone:              dbUser.Timezone.String,
-		MFAEmailEnabled:       dbUser.MfaEmailEnabled,
-		HasLocalPassword:      dbUser.Password.Valid && dbUser.Password.String != "",
-		VerifiedAt:            dbUser.VerifiedAt.Time,
-		CreatedAt:             dbUser.CreatedAt.Time,
-		UpdatedAt:             dbUser.UpdatedAt.Time,
+		PendingInvitationSignup: dbUser.PendingInvitationSignup,
+		AuthenticationVersion:   dbUser.AuthenticationVersion,
+		Slug:                    dbUser.Slug,
+		Email:                   dbUser.Email,
+		FullName:                dbUser.FullName,
+		Role:                    role,
+		Locale:                  dbUser.Locale,
+		AvatarURL:               dbUser.AvatarUrl.String,
+		PhoneNumber:             dbUser.PhoneNumber.String,
+		JobTitle:                dbUser.JobTitle.String,
+		Timezone:                dbUser.Timezone.String,
+		MFAEmailEnabled:         dbUser.MfaEmailEnabled,
+		HasLocalPassword:        dbUser.Password.Valid && dbUser.Password.String != "",
+		VerifiedAt:              dbUser.VerifiedAt.Time,
+		CreatedAt:               dbUser.CreatedAt.Time,
+		UpdatedAt:               dbUser.UpdatedAt.Time,
 	}, nil
 }
 
@@ -91,18 +92,22 @@ func (r *usersRepository) CreateUser(
 	}
 
 	userDB := dbgen.CreateUserParams{
-		Slug:     user.Slug,
-		Email:    user.Email,
-		FullName: user.FullName,
-		Password: userPassword,
-		Role:     user.Role.String(),
-		Locale:   user.Locale,
+		PendingInvitationSignup: user.PendingInvitationSignup,
+		Slug:                    user.Slug,
+		Email:                   user.Email,
+		FullName:                user.FullName,
+		Password:                userPassword,
+		Role:                    user.Role.String(),
+		Locale:                  user.Locale,
 	}
 
 	cur, err := dbgen.New(tx).CreateUser(ctx, userDB)
 	if err != nil {
-		if postgres.IsUniqueViolation(err, "users_email_key") {
-			return nil, ErrEmailAlreadyExists.With(err)
+		if xerror.Is(err, sql.ErrNoRows) {
+			if user.PendingInvitationSignup {
+				return nil, nil //nolint:nilnil // Keep duplicate invitation signups out of error logs.
+			}
+			return nil, ErrEmailAlreadyExists
 		}
 		if postgres.IsUniqueViolation(err, "users_slug_key") {
 			return nil, ErrSlugAlreadyExists.With(err)
@@ -133,8 +138,8 @@ func (r *usersRepository) CreateOIDCUser(
 
 	cur, err := dbgen.New(tx).CreateOIDCUser(ctx, userDB)
 	if err != nil {
-		if postgres.IsUniqueViolation(err, "users_email_key") {
-			return nil, ErrEmailAlreadyExists.With(err)
+		if xerror.Is(err, sql.ErrNoRows) {
+			return nil, ErrEmailAlreadyExists
 		}
 		if postgres.IsUniqueViolation(err, "users_slug_key") {
 			return nil, ErrSlugAlreadyExists.With(err)
@@ -169,7 +174,7 @@ func (r *usersRepository) FindByEmail(
 	tx postgres.DBTX,
 	email string,
 ) (*UserPublic, error) {
-	cur, err := dbgen.New(tx).FindUserByEmail(ctx, email)
+	cur, err := dbgen.New(tx).FindUserByEmail(ctx, pgtype.Text{String: email, Valid: true})
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound.With(err)
@@ -185,7 +190,7 @@ func (r *usersRepository) FindByEmailWithPassword(
 	tx postgres.DBTX,
 	email string,
 ) (*UserWithPassword, error) {
-	cur, err := dbgen.New(tx).FindUserByEmail(ctx, email)
+	cur, err := dbgen.New(tx).FindUserByEmail(ctx, pgtype.Text{String: email, Valid: true})
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound.With(err)

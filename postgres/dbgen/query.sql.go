@@ -5260,19 +5260,23 @@ INSERT INTO
         verified_at,
         locale
     )
-VALUES (
-        $1,
-        $2,
-        $3,
-        $4::text,
-        $5,
-        $6,
-        $7::text,
-        $8,
-        $9
-    )
+SELECT
+    $1,
+    lower($2::text COLLATE pg_catalog.pg_c_utf8),
+    $3,
+    $4::text,
+    $5,
+    $6,
+    $7::text,
+    $8,
+    $9
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
+)
+ON CONFLICT (email) DO NOTHING
 RETURNING
-    id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version
+    id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
 `
 
 type CreateOIDCUserParams struct {
@@ -5324,6 +5328,7 @@ func (q *Queries) CreateOIDCUser(ctx context.Context, arg CreateOIDCUserParams) 
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
@@ -5670,7 +5675,7 @@ WITH inserted AS (
                     slug = $1
             ),
             $2,
-            $3,
+            lower($3::text COLLATE pg_catalog.pg_c_utf8),
             (
                 SELECT id
                 FROM roles
@@ -8578,27 +8583,34 @@ INSERT INTO
         full_name,
         password,
         role,
-        locale
+        locale,
+        pending_invitation_signup
     )
-VALUES (
-        $1,
-        $2,
-        $3,
-        $4,
-        $5::text,
-        $6
-    )
+SELECT
+    $1,
+    lower($2::text COLLATE pg_catalog.pg_c_utf8),
+    $3,
+    $4,
+    $5::text,
+    $6,
+    $7::boolean
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
+)
+ON CONFLICT (email) DO NOTHING
 RETURNING
-    id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version
+    id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
 `
 
 type CreateUserParams struct {
-	Slug     slug.Slug
-	Email    string
-	FullName string
-	Password pgtype.Text
-	Role     string
-	Locale   string
+	Slug                    slug.Slug
+	Email                   string
+	FullName                string
+	Password                pgtype.Text
+	Role                    string
+	Locale                  string
+	PendingInvitationSignup bool
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -8609,6 +8621,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Password,
 		arg.Role,
 		arg.Locale,
+		arg.PendingInvitationSignup,
 	)
 	var i User
 	err := row.Scan(
@@ -8635,6 +8648,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
@@ -13322,7 +13336,8 @@ FROM
     JOIN roles r ON om.role_id = r.id
 WHERE
     o.slug = $1
-    AND lower(u.email) = $2
+    AND lower(u.email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
 ORDER BY
     u.created_at ASC,
     u.slug ASC
@@ -13364,6 +13379,13 @@ func (q *Queries) FindOrganizationMemberByEmail(ctx context.Context, arg FindOrg
 }
 
 const findOrganizationMemberInvitation = `-- name: FindOrganizationMemberInvitation :one
+WITH locked AS MATERIALIZED (
+    SELECT omi.id, omi.organization_id, omi.slug, omi.email, omi.role_id, omi.invited_by_user_id, omi.accepted_by_user_id, omi.accepted_member_id, omi.token_hash, omi.status, omi.expires_at, omi.last_sent_at, omi.accepted_at, omi.declined_at, omi.revoked_at, omi.expired_at, omi.created_at, omi.updated_at
+    FROM organization_member_invitations omi
+    JOIN organizations o ON omi.organization_id = o.id
+    WHERE o.slug = $1 AND omi.slug = $2
+    FOR NO KEY UPDATE OF omi
+)
 SELECT
     omi.id, omi.organization_id, omi.slug, omi.email, omi.role_id, omi.invited_by_user_id, omi.accepted_by_user_id, omi.accepted_member_id, omi.token_hash, omi.status, omi.expires_at, omi.last_sent_at, omi.accepted_at, omi.declined_at, omi.revoked_at, omi.expired_at, omi.created_at, omi.updated_at,
     o.slug AS organization_slug,
@@ -13371,14 +13393,11 @@ SELECT
     COALESCE(invited_by.slug::text, '') AS invited_by_user_slug,
     COALESCE(accepted_by.slug::text, '') AS accepted_user_slug
 FROM
-    organization_member_invitations omi
+    locked omi
     JOIN organizations o ON omi.organization_id = o.id
     JOIN roles r ON omi.role_id = r.id
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
-WHERE
-    o.slug = $1
-    AND omi.slug = $2
 `
 
 type FindOrganizationMemberInvitationParams struct {
@@ -13442,6 +13461,12 @@ func (q *Queries) FindOrganizationMemberInvitation(ctx context.Context, arg Find
 }
 
 const findOrganizationMemberInvitationByTokenHash = `-- name: FindOrganizationMemberInvitationByTokenHash :one
+WITH locked AS MATERIALIZED (
+    SELECT id, organization_id, slug, email, role_id, invited_by_user_id, accepted_by_user_id, accepted_member_id, token_hash, status, expires_at, last_sent_at, accepted_at, declined_at, revoked_at, expired_at, created_at, updated_at
+    FROM organization_member_invitations
+    WHERE token_hash = $1
+    FOR NO KEY UPDATE
+)
 SELECT
     omi.id, omi.organization_id, omi.slug, omi.email, omi.role_id, omi.invited_by_user_id, omi.accepted_by_user_id, omi.accepted_member_id, omi.token_hash, omi.status, omi.expires_at, omi.last_sent_at, omi.accepted_at, omi.declined_at, omi.revoked_at, omi.expired_at, omi.created_at, omi.updated_at,
     o.slug AS organization_slug,
@@ -13449,13 +13474,11 @@ SELECT
     COALESCE(invited_by.slug::text, '') AS invited_by_user_slug,
     COALESCE(accepted_by.slug::text, '') AS accepted_user_slug
 FROM
-    organization_member_invitations omi
+    locked omi
     JOIN organizations o ON omi.organization_id = o.id
     JOIN roles r ON omi.role_id = r.id
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
-WHERE
-    omi.token_hash = $1
 `
 
 type FindOrganizationMemberInvitationByTokenHashRow struct {
@@ -13528,8 +13551,11 @@ FROM
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
 WHERE
     o.slug = $1
-    AND omi.email = $2
+    AND lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
     AND omi.status = 'pending'
+ORDER BY omi.expires_at DESC, omi.slug ASC
+LIMIT 1
 `
 
 type FindPendingOrganizationMemberInvitationByEmailParams struct {
@@ -16038,10 +16064,20 @@ func (q *Queries) FindStaticCredentialByEnvironmentSecret(ctx context.Context, a
 }
 
 const findUserByEmail = `-- name: FindUserByEmail :one
-SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version FROM users WHERE email = $1 AND deleted_at IS NULL FOR UPDATE
+SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
+FROM users
+WHERE id = COALESCE(
+    (SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL),
+    (SELECT min(id) FROM users
+     WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+         lower($1::text COLLATE pg_catalog.pg_c_utf8) AND deleted_at IS NULL
+     HAVING count(*) = 1)
+)
+AND deleted_at IS NULL
+FOR UPDATE
 `
 
-func (q *Queries) FindUserByEmail(ctx context.Context, email string) (User, error) {
+func (q *Queries) FindUserByEmail(ctx context.Context, email pgtype.Text) (User, error) {
 	row := q.db.QueryRow(ctx, findUserByEmail, email)
 	var i User
 	err := row.Scan(
@@ -16068,12 +16104,13 @@ func (q *Queries) FindUserByEmail(ctx context.Context, email string) (User, erro
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
 
 const findUserByEmailVerificationToken = `-- name: FindUserByEmailVerificationToken :one
-SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version
+SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
 FROM users
 WHERE
     email_verification_token_hash = $1
@@ -16109,12 +16146,13 @@ func (q *Queries) FindUserByEmailVerificationToken(ctx context.Context, emailVer
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
 
 const findUserByOIDCProvider = `-- name: FindUserByOIDCProvider :one
-SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version
+SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
 FROM users
 WHERE
     oidc_provider = $1::text
@@ -16155,12 +16193,13 @@ func (q *Queries) FindUserByOIDCProvider(ctx context.Context, arg FindUserByOIDC
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
 
 const findUserByPasswordResetToken = `-- name: FindUserByPasswordResetToken :one
-SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version
+SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
 FROM users
 WHERE
     password_reset_token_hash = $1
@@ -16196,12 +16235,13 @@ func (q *Queries) FindUserByPasswordResetToken(ctx context.Context, passwordRese
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
 
 const findUserBySlug = `-- name: FindUserBySlug :one
-SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version FROM users WHERE slug = $1 AND deleted_at IS NULL
+SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup FROM users WHERE slug = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) FindUserBySlug(ctx context.Context, argSlug slug.Slug) (User, error) {
@@ -16231,12 +16271,13 @@ func (q *Queries) FindUserBySlug(ctx context.Context, argSlug slug.Slug) (User, 
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
 
 const findUserBySlugForUpdate = `-- name: FindUserBySlugForUpdate :one
-SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version FROM users WHERE slug = $1 AND deleted_at IS NULL FOR UPDATE
+SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup FROM users WHERE slug = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 func (q *Queries) FindUserBySlugForUpdate(ctx context.Context, argSlug slug.Slug) (User, error) {
@@ -16266,6 +16307,7 @@ func (q *Queries) FindUserBySlugForUpdate(ctx context.Context, argSlug slug.Slug
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AuthenticationVersion,
+		&i.PendingInvitationSignup,
 	)
 	return i, err
 }
@@ -16465,6 +16507,17 @@ func (q *Queries) FinishProofObservation(ctx context.Context, arg FinishProofObs
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getArtifactHandoffActivation = `-- name: GetArtifactHandoffActivation :one
+SELECT enabled FROM braidplane_admin.pipeline_artifact_activation WHERE singleton
+`
+
+func (q *Queries) GetArtifactHandoffActivation(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, getArtifactHandoffActivation)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
 }
 
 const getCheckpoint = `-- name: GetCheckpoint :one
@@ -17419,6 +17472,36 @@ func (q *Queries) HasOtherAccountDeletionMember(ctx context.Context, arg HasOthe
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const hasPendingInvitationForSignup = `-- name: HasPendingInvitationForSignup :one
+WITH pending AS MATERIALIZED (
+    SELECT omi.expires_at
+    FROM organization_member_invitations omi
+    JOIN roles r ON r.id = omi.role_id AND r.organization_id = omi.organization_id
+    WHERE lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+          lower($1::text COLLATE pg_catalog.pg_c_utf8)
+        AND ($2::text IS NULL OR omi.token_hash = $2)
+        AND omi.status = 'pending'
+        AND omi.expires_at > clock_timestamp() AT TIME ZONE 'UTC'
+        AND r.deleted_at IS NULL
+    ORDER BY omi.expires_at DESC
+    LIMIT 1
+    FOR SHARE OF omi, r
+)
+SELECT EXISTS (SELECT 1 FROM pending WHERE expires_at > clock_timestamp() AT TIME ZONE 'UTC')
+`
+
+type HasPendingInvitationForSignupParams struct {
+	Email     string
+	TokenHash pgtype.Text
+}
+
+func (q *Queries) HasPendingInvitationForSignup(ctx context.Context, arg HasPendingInvitationForSignupParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPendingInvitationForSignup, arg.Email, arg.TokenHash)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const hasSucceededOrganizationRetentionRunForJob = `-- name: HasSucceededOrganizationRetentionRunForJob :one
@@ -21952,7 +22035,8 @@ FROM
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
 WHERE
-    omi.email = $1
+    lower(omi.email COLLATE pg_catalog.pg_c_utf8) =
+        lower($1::text COLLATE pg_catalog.pg_c_utf8)
     AND omi.status = 'pending'
     AND omi.expires_at > $2
 ORDER BY
@@ -26930,6 +27014,64 @@ func (q *Queries) LockExpiredExecutionInputs(ctx context.Context) (LockExpiredEx
 	return i, err
 }
 
+const lockFTPArtifactQualificationBinding = `-- name: LockFTPArtifactQualificationBinding :one
+SELECT pe.id AS environment_id, ds.id AS source_id, b.updated_at AS binding_updated_at,
+    ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+FROM data_source_bindings b
+JOIN project_environments pe ON pe.id = b.project_environment_id AND pe.project_id = b.project_id
+    AND pe.organization_id = b.organization_id AND pe.deleted_at IS NULL
+JOIN organizations o ON o.id = pe.organization_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL AND NOT e.protected
+JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
+JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
+JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.type = 'ftp'
+    AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = o.id
+    AND c.kind = 'static_secret' AND c.status = 'active'
+WHERE o.slug = $1 AND p.slug = $2
+    AND e.slug = $3 AND ps.slug = $4
+    AND ref.slug = $5
+FOR SHARE OF b, pe, p, e, ps, ref, ds, c
+`
+
+type LockFTPArtifactQualificationBindingParams struct {
+	OrgSlug           slug.Slug
+	ProjectSlug       slug.Slug
+	EnvironmentSlug   slug.Slug
+	PipelineSlug      slug.Slug
+	DataSourceRefSlug slug.Slug
+}
+
+type LockFTPArtifactQualificationBindingRow struct {
+	EnvironmentID       int
+	SourceID            int
+	BindingUpdatedAt    pgtype.Timestamptz
+	Config              []byte
+	CredentialSlug      slug.Slug
+	CredentialUpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) LockFTPArtifactQualificationBinding(ctx context.Context, arg LockFTPArtifactQualificationBindingParams) (LockFTPArtifactQualificationBindingRow, error) {
+	row := q.db.QueryRow(ctx, lockFTPArtifactQualificationBinding,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.PipelineSlug,
+		arg.DataSourceRefSlug,
+	)
+	var i LockFTPArtifactQualificationBindingRow
+	err := row.Scan(
+		&i.EnvironmentID,
+		&i.SourceID,
+		&i.BindingUpdatedAt,
+		&i.Config,
+		&i.CredentialSlug,
+		&i.CredentialUpdatedAt,
+	)
+	return i, err
+}
+
 const lockIncrementalCheckpointCommit = `-- name: LockIncrementalCheckpointCommit :one
 SELECT lock_row.id
 FROM pipeline_incremental_checkpoint_locks lock_row
@@ -27157,6 +27299,15 @@ func (q *Queries) LockOrganizationGitLabOAuthGrantIntent(ctx context.Context, or
 		&i.HasGrant,
 	)
 	return i, err
+}
+
+const lockOrganizationInvitationRecipient = `-- name: LockOrganizationInvitationRecipient :exec
+SELECT id FROM users WHERE slug = $1 AND deleted_at IS NULL FOR SHARE
+`
+
+func (q *Queries) LockOrganizationInvitationRecipient(ctx context.Context, userSlug slug.Slug) error {
+	_, err := q.db.Exec(ctx, lockOrganizationInvitationRecipient, userSlug)
+	return err
 }
 
 const lockPipelineRunRecoveryFence = `-- name: LockPipelineRunRecoveryFence :one
@@ -27748,6 +27899,7 @@ const markAsVerified = `-- name: MarkAsVerified :exec
 UPDATE users
 SET
     verified_at = $1,
+    pending_invitation_signup = false,
     email_verification_token_hash = NULL,
     email_verification_token_expires_at = NULL,
     updated_at = NOW()
@@ -28780,6 +28932,23 @@ func (q *Queries) OrganizationDeletionBlocked(ctx context.Context, orgSlug slug.
 	var blocked pgtype.Bool
 	err := row.Scan(&blocked)
 	return blocked, err
+}
+
+const organizationInvitationRecipientMatches = `-- name: OrganizationInvitationRecipientMatches :one
+SELECT (lower($1::text COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8))::boolean AS matches
+`
+
+type OrganizationInvitationRecipientMatchesParams struct {
+	InviteEmail string
+	UserEmail   string
+}
+
+func (q *Queries) OrganizationInvitationRecipientMatches(ctx context.Context, arg OrganizationInvitationRecipientMatchesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationInvitationRecipientMatches, arg.InviteEmail, arg.UserEmail)
+	var matches bool
+	err := row.Scan(&matches)
+	return matches, err
 }
 
 const pinCheckpointFile = `-- name: PinCheckpointFile :execrows
@@ -31723,7 +31892,8 @@ func (q *Queries) RevokeAccount(ctx context.Context, userID int) error {
 
 const revokeAccountPendingInvitations = `-- name: RevokeAccountPendingInvitations :exec
 DELETE FROM organization_member_invitations
-WHERE status = 'pending' AND LOWER(email) = LOWER($1::text)
+WHERE status = 'pending' AND lower(email COLLATE pg_catalog.pg_c_utf8) =
+    lower($1::text COLLATE pg_catalog.pg_c_utf8)
 `
 
 func (q *Queries) RevokeAccountPendingInvitations(ctx context.Context, email string) error {
@@ -32517,6 +32687,18 @@ func (q *Queries) SealRetainedFile(ctx context.Context, arg SealRetainedFilePara
 	return column_1, err
 }
 
+const setArtifactHandoffActivation = `-- name: SetArtifactHandoffActivation :one
+UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = $1
+WHERE singleton RETURNING enabled
+`
+
+func (q *Queries) SetArtifactHandoffActivation(ctx context.Context, enabled bool) (bool, error) {
+	row := q.db.QueryRow(ctx, setArtifactHandoffActivation, enabled)
+	var enabled_2 bool
+	err := row.Scan(&enabled_2)
+	return enabled_2, err
+}
+
 const setCurrentPipelineVersion = `-- name: SetCurrentPipelineVersion :execresult
 WITH project_row AS (
     SELECT p.id AS project_id
@@ -32612,6 +32794,37 @@ type SetDataSourceReadOnlyParams struct {
 
 func (q *Queries) SetDataSourceReadOnly(ctx context.Context, arg SetDataSourceReadOnlyParams) error {
 	_, err := q.db.Exec(ctx, setDataSourceReadOnly, arg.ReadOnly, arg.OrgSlug, arg.DsSlug)
+	return err
+}
+
+const setFTPArtifactQualification = `-- name: SetFTPArtifactQualification :exec
+INSERT INTO braidplane_admin.ftp_artifact_qualifications (project_environment_id, data_source_id,
+    binding_revision, config_digest, credential_reference, directory)
+VALUES ($1, $2, $3,
+    $4, $5, $6)
+ON CONFLICT (project_environment_id, data_source_id, binding_revision) DO UPDATE
+SET config_digest = EXCLUDED.config_digest, credential_reference = EXCLUDED.credential_reference,
+    directory = EXCLUDED.directory
+`
+
+type SetFTPArtifactQualificationParams struct {
+	EnvironmentID       int64
+	SourceID            int64
+	BindingRevision     string
+	ConfigDigest        string
+	CredentialReference string
+	Directory           string
+}
+
+func (q *Queries) SetFTPArtifactQualification(ctx context.Context, arg SetFTPArtifactQualificationParams) error {
+	_, err := q.db.Exec(ctx, setFTPArtifactQualification,
+		arg.EnvironmentID,
+		arg.SourceID,
+		arg.BindingRevision,
+		arg.ConfigDigest,
+		arg.CredentialReference,
+		arg.Directory,
+	)
 	return err
 }
 

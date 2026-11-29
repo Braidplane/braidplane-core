@@ -39,6 +39,11 @@ func safeReturnTo(raw string) string {
 		return ""
 	}
 
+	switch strings.TrimRight(strings.ToLower(parsed.Path), "/") {
+	case invitationLandingPath, "/member-invitations/decline":
+		return "/account?tab=invitations"
+	}
+
 	return trimmed
 }
 

@@ -8,12 +8,13 @@ import (
 )
 
 type CreateParams struct {
-	Slug     slug.Slug
-	Email    string
-	FullName string
-	Password string
-	Role     model.Role
-	Locale   string
+	PendingInvitationSignup bool
+	Slug                    slug.Slug
+	Email                   string
+	FullName                string
+	Password                string
+	Role                    model.Role
+	Locale                  string
 }
 
 type CreateOIDCUserParams struct {
@@ -51,21 +52,22 @@ type CreatePasswordResetTokenParams struct {
 }
 
 type UserPublic struct {
-	AuthenticationVersion int64
-	Slug                  slug.Slug
-	Email                 string
-	FullName              string
-	Role                  model.Role
-	Locale                string
-	AvatarURL             string
-	PhoneNumber           string
-	JobTitle              string
-	Timezone              string
-	MFAEmailEnabled       bool
-	HasLocalPassword      bool
-	VerifiedAt            time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	PendingInvitationSignup bool
+	AuthenticationVersion   int64
+	Slug                    slug.Slug
+	Email                   string
+	FullName                string
+	Role                    model.Role
+	Locale                  string
+	AvatarURL               string
+	PhoneNumber             string
+	JobTitle                string
+	Timezone                string
+	MFAEmailEnabled         bool
+	HasLocalPassword        bool
+	VerifiedAt              time.Time
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
 }
 
 // UserWithPassword is a user with a password.

@@ -60,14 +60,14 @@ templ MemberInvitationActionContent(state MemberInvitationActionState) {
 					</div>
 					<div class="flex flex-col gap-2 sm:flex-row">
 						if AccountActionsEnabled(ctx) {
-							<form method="post" action={ templ.URL(MemberInvitationActionURL("accept", state.Token)) }>
-								<input type="hidden" name="token" value={ state.Token }/>
+							<form method="post" action="/member-invitations/accept">
+								<input type="hidden" name="invitation" value={ state.Reference }/>
 								@AccountFields(ctx)
 								<button class="btn btn-primary w-full sm:w-auto" type="submit">Accept Invitation</button>
 							</form>
 						}
-						<form method="post" action={ templ.URL(MemberInvitationActionURL("decline", state.Token)) } data-destructive-confirm={ DestructiveConfirmation("Decline", "member invitation", "", "You will not join this organization.") }>
-							<input type="hidden" name="token" value={ state.Token }/>
+						<form method="post" action="/member-invitations/decline" data-destructive-confirm={ DestructiveConfirmation("Decline", "member invitation", "", "You will not join this organization.") }>
+							<input type="hidden" name="invitation" value={ state.Reference }/>
 							<button class="btn btn-outline w-full sm:w-auto" type="submit">Decline</button>
 						</form>
 					</div>

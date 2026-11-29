@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -69,6 +70,15 @@ func (f *FakeMemberInvitationsRepo) FindByTokenHash(
 	return nil, errFakeMemberInvitationsRepoFnNotSet
 }
 
+func (f *FakeMemberInvitationsRepo) LockRecipient(context.Context, postgres.DBTX, slug.Slug) error {
+	return nil
+}
+
+func (f *FakeMemberInvitationsRepo) RecipientMatches(_ context.Context, _ postgres.DBTX, inviteEmail, userEmail string) (bool, error) {
+	//nolint:staticcheck // SQL compares lowercase forms. EqualFold can equate distinct lowercase forms.
+	return strings.ToLower(inviteEmail) == strings.ToLower(userEmail), nil
+}
+
 func (f *FakeMemberInvitationsRepo) FindPendingByEmail(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -79,6 +89,10 @@ func (f *FakeMemberInvitationsRepo) FindPendingByEmail(
 		return f.FindPendingByEmailFn(ctx, tx, orgSlug, email)
 	}
 	return nil, errFakeMemberInvitationsRepoFnNotSet
+}
+
+func (f *FakeMemberInvitationsRepo) HasPendingForSignup(context.Context, postgres.DBTX, string, string) (bool, error) {
+	return false, errFakeMemberInvitationsRepoFnNotSet
 }
 
 func (f *FakeMemberInvitationsRepo) ListByOrganization(

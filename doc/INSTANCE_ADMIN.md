@@ -45,3 +45,42 @@ Run with the installation's intended configuration and a protected operator DB
 identity. The command is unavailable over HTTP. The operator remains responsible
 for database recovery and key custody. Bootstrap cannot restore the original
 encryption keys or recover existing users' passwords.
+
+## Invite users with closed registration
+
+Keep `SELF_SERVICE_REGISTRATION_ENABLED=false` in both the backend and
+frontend. Configure SMTP and the frontend URL so the worker can deliver
+invitation and verification emails with links to this instance.
+
+1. A member with permission to invite users opens **Members** in the
+   organization, enters the recipient's email address, and selects a role.
+2. The recipient opens the invitation email. If they already have an account,
+   they sign in. Otherwise, they select **Create one** and enter the invited
+   email address, a name, and a password.
+3. A new user opens the verification email and submits its code. They sign in
+   with the verified email address, then open **Account → Invitations** and
+   accept the invitation to join the organization.
+
+If the invitation expires or is revoked before verification, ask the
+organization for a fresh invitation to the same address. If the role was
+archived, the organization first revokes the old invitation, then sends a
+new one with an active role. Use **Resend verification code** if the code also
+expired. If you already created an account and lost its password, use password
+recovery. First-time Google account creation requires open public registration.
+
+Keep invitation links private. If a reverse proxy logs requests, omit query
+strings from its access logs so it does not record emailed invitation tokens.
+
+## Deployment settings
+
+The migration owner owns `braidplane_admin`, which holds database settings for
+the deployment operator. The API, worker, and executor roles have no direct
+access to that schema. A feature that needs to read a setting grants the
+specific runtime capability it uses.
+
+Expose setting changes through explicit `braidplane-admin` commands using
+protected operator database credentials. Each command defines its own
+validation and operational requirements.
+
+The first setting is [artifact handoff](../CONFIG.md#ftp-artifact-handoff-activation).
+Use `braidplane-admin artifact-handoff --help` for its commands.

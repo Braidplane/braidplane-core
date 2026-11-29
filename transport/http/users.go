@@ -2,6 +2,7 @@ package http
 
 import (
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -23,7 +24,15 @@ func (s *server) PostUsers(c fiber.Ctx) error {
 			"external access is disabled",
 		)
 	}
-	if !s.selfServiceRegistrationEnabled {
+	newUser := new(api.NewUser)
+	if err := c.Bind().Body(newUser); err != nil {
+		return apierror.InvalidRequestBody()
+	}
+	invitationToken := ""
+	if newUser.InvitationToken != nil {
+		invitationToken = strings.TrimSpace(*newUser.InvitationToken)
+	}
+	if !s.selfServiceRegistrationEnabled && invitationToken == "" {
 		logAuthSecurityEvent(c, s.sessionStore, slog.Default(), slog.LevelWarn, "auth.signup.rejected", "registration_disabled", fiber.StatusForbidden, "")
 		return apierror.New(
 			fiber.StatusForbidden,
@@ -32,9 +41,8 @@ func (s *server) PostUsers(c fiber.Ctx) error {
 		)
 	}
 
-	newUser := new(api.NewUser)
-	if err := c.Bind().Body(newUser); err != nil {
-		return apierror.InvalidRequestBody()
+	if invitationToken != "" {
+		defer waitForAnonymousAccountResponse(c)()
 	}
 
 	// Parse Accept-Language header to get user's preferred locale
@@ -42,14 +50,19 @@ func (s *server) PostUsers(c fiber.Ctx) error {
 	userLocale := locale.ParseAcceptLanguage(acceptLanguage)
 
 	user, err := s.usersService.CreateUser(c.Context(), model.NewUser{
-		FullName: newUser.FullName,
-		Email:    string(newUser.Email),
-		Password: newUser.Password,
-		Role:     model.RoleUser, // Default role for user should be always user
-		Locale:   userLocale,
+		FullName:        newUser.FullName,
+		Email:           string(newUser.Email),
+		Password:        newUser.Password,
+		Role:            model.RoleUser, // Default role for user should be always user
+		Locale:          userLocale,
+		InvitationToken: invitationToken,
 	})
 	if err != nil {
 		return mapServiceError(err)
+	}
+	if invitationToken != "" {
+		logAuthSecurityEvent(c, s.sessionStore, slog.Default(), slog.LevelInfo, "auth.invitation_signup.requested", "accepted", fiber.StatusAccepted, "")
+		return c.Status(fiber.StatusAccepted).Send(nil)
 	}
 
 	logAuthSecurityEvent(c, s.sessionStore, slog.Default(), slog.LevelInfo, "auth.signup.succeeded", "success", fiber.StatusCreated, "")
@@ -106,15 +119,7 @@ func (s *server) RequestPasswordReset(c fiber.Ctx) error {
 		return apierror.InvalidRequestBody()
 	}
 
-	// Bound the fast missing-account path as well as enqueue failures.
-	deadline := time.NewTimer(500 * time.Millisecond)
-	defer deadline.Stop()
-	defer func() {
-		select {
-		case <-deadline.C:
-		case <-c.Context().Done():
-		}
-	}()
+	defer waitForAnonymousAccountResponse(c)()
 	err := s.usersService.RequestPasswordReset(c.Context(), string(req.Email))
 	if err != nil {
 		logAuthSecurityEvent(c, s.sessionStore, slog.Default(), slog.LevelError, "auth.password_reset.requested", "failure", fiber.StatusNoContent, "")
@@ -123,6 +128,18 @@ func (s *server) RequestPasswordReset(c fiber.Ctx) error {
 
 	logAuthSecurityEvent(c, s.sessionStore, slog.Default(), slog.LevelInfo, "auth.password_reset.requested", "success", fiber.StatusNoContent, "")
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// Bound fast responses to anonymous operations that can look up an account.
+func waitForAnonymousAccountResponse(c fiber.Ctx) func() {
+	deadline := time.NewTimer(500 * time.Millisecond)
+	return func() {
+		defer deadline.Stop()
+		select {
+		case <-deadline.C:
+		case <-c.Context().Done():
+		}
+	}
 }
 
 func (s *server) ResetPassword(c fiber.Ctx) error {

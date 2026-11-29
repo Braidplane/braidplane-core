@@ -13,7 +13,7 @@ func TestAccountFormsControlInvitationAcceptance(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		ctx := WithAccountForms(t.Context(), AccountForms{Enabled: enabled})
 		var output bytes.Buffer
-		require.NoError(t, MemberInvitationActionContent(MemberInvitationActionState{Token: "synthetic-token"}).Render(ctx, &output))
+		require.NoError(t, MemberInvitationActionContent(MemberInvitationActionState{Reference: "synthetic-reference"}).Render(ctx, &output))
 		require.Equal(t, enabled, bytes.Contains(output.Bytes(), []byte(`action="/member-invitations/accept`)))
 		require.Contains(t, output.String(), `action="/member-invitations/decline`)
 	}

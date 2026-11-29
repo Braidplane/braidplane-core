@@ -17,6 +17,11 @@ func TestParseAdminCommand(t *testing.T) {
 	}{
 		{args: []string{"grant", "--user", "alice"}, wantCommand: "grant"},
 		{args: []string{"revoke", "--user", "alice"}, wantCommand: "revoke"},
+		{args: []string{"artifact-handoff", "status"}, wantCommand: "artifact-handoff status"},
+		{args: []string{"artifact-handoff", "enable"}, wantCommand: "artifact-handoff enable"},
+		{args: []string{"artifact-handoff", "disable"}, wantCommand: "artifact-handoff disable"},
+		{args: []string{"artifact-handoff", "qualify", "--organization", "example", "--project", "default", "--environment", "test", "--pipeline", "exports", "--binding", "files", "--directory", "reserved"}, wantCommand: "artifact-handoff qualify"},
+		{args: []string{"artifact-handoff", "qualify"}, wantErr: true},
 		{args: []string{"bootstrap", "--user", "alice", "--name", "Alice", "--email", "alice@example.test", "--email-ownership-verified"}, wantCommand: "bootstrap"},
 		{args: []string{"grant"}, wantErr: true},
 		{args: []string{"bootstrap", "--user", "alice"}, wantErr: true},
@@ -46,7 +51,7 @@ func TestParseAdminCommand(t *testing.T) {
 
 func TestAdminHelpDoesNotLoadConfiguration(t *testing.T) {
 	t.Setenv("CONFIG_PATH", t.TempDir()+"/missing.toml")
-	for _, args := range [][]string{{"--help"}, {"-h"}, {"bootstrap", "--help"}, {"grant", "--help"}, {"revoke", "--help"}, {"credential-rekey", "--help"}} {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"bootstrap", "--help"}, {"grant", "--help"}, {"revoke", "--help"}, {"credential-rekey", "--help"}, {"artifact-handoff", "--help"}, {"artifact-handoff", "qualify", "--help"}} {
 		var stdout, stderr bytes.Buffer
 		require.NoError(t, runAdminCLI(args, &stdout, &stderr))
 		require.Contains(t, stdout.String(), "braidplane-admin")

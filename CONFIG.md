@@ -784,30 +784,35 @@ Artifact handoffs require completion triggers and the database activation
 record. The record is closed on migration. Leave it closed until artifact
 inspection and acceptance are complete and every serving API, completion
 dispatcher, control worker, and broker executor has been upgraded. The
-migration owner controls the record. Runtime roles do not own its schema.
+migration owner controls the record. Run the following commands with the
+[protected operator identity](doc/INSTANCE_ADMIN.md#deployment-settings).
+Check the current state with `braidplane-admin artifact-handoff status`.
 
-Qualify a dedicated FTP account and physical namespace before enabling it.
-Confirm that other tenants and ordinary connector writes cannot reach that
-namespace and that the FTP server publishes complete files using same-directory
-rename. The migration owner records the resolved project environment, data
-source, binding revision, configuration digest, credential reference and
-relative directory in `braidplane_admin.ftp_artifact_qualifications`. Record
-both pipeline bindings if their revisions differ. They must qualify the same
-storage. The credential reference identifies a credential and revision without
-carrying the secret. Requalify after changing any of those inputs. A preexisting
-receipt remains bound to the original credential revision and bytes.
+Qualify a dedicated FTP account and directory before enabling handoff. Confirm
+that other tenants and ordinary connector writes cannot reach the directory.
+Verify that the server uses same-directory rename to publish complete files.
+Then record the qualification for the pipeline's environment binding:
 
-After those checks, the migration owner can open activation:
-
-```sql
-UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true WHERE singleton;
+```sh
+braidplane-admin artifact-handoff qualify --organization example --project default \
+  --environment test --pipeline export-orders --binding files --directory reserved
 ```
 
-To close activation, execute this statement as the migration owner and keep
-the compatible fleet running:
+The command records the current binding, configuration, and credential revisions.
+Repeat it for the other pipeline if its binding revision differs. Both bindings
+must qualify the same directory and credential. Requalify after changing any
+of those inputs. An existing receipt stays bound to its original revision and bytes.
 
-```sql
-UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false WHERE singleton;
+After verifying the fleet and qualifying storage, open activation:
+
+```sh
+braidplane-admin artifact-handoff enable
+```
+
+Close activation before draining and keep the compatible fleet running:
+
+```sh
+braidplane-admin artifact-handoff disable
 ```
 
 Stop producer and consumer intake during the drain. Disable the artifact
