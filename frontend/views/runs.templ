@@ -68,7 +68,7 @@ templ PipelineRunsPageContent(
 ) {
 	<div id="pipeline-runs-workspace">
 		<form
-			class="rounded-lg border border-base-300 bg-base-100 p-3"
+			class="flex flex-wrap items-end gap-2 rounded-xl border border-base-300 bg-base-100 p-4"
 			method="get"
 			action={ templ.URL(buildRunsListHrefWithProject(orgSlug, activeProjectSlug, "", "", "", "", "", "")) }
 			hx-get={ buildRunsListHrefWithProject(orgSlug, activeProjectSlug, "", "", "", "", "", "") }
@@ -80,15 +80,33 @@ templ PipelineRunsPageContent(
 			data-entity-focus="run-results-heading"
 		>
 			<input type="hidden" name="environment_slug" value={ environmentSlug }/>
-			<div class="flex flex-wrap items-end gap-2">
-				<label class="form-control w-36">
-					<div class="label py-0.5"><span class="label-text text-xs">Status</span></div>
-					<select class="select select-bordered select-sm w-full" name="status">
-						<option selected?={ statusFilter == "" } value="">All statuses</option>
-						<option selected?={ statusFilter == "succeeded" } value="succeeded">Succeeded</option>
-						<option selected?={ statusFilter == "failed" } value="failed">Failed</option>
-					</select>
-				</label>
+			<label class="form-control min-w-0 flex-[1_1_14rem]">
+				<div class="label py-0.5"><span class="label-text text-xs">Pipeline slug</span></div>
+				<input class="input input-bordered input-sm w-full" type="search" name="pipeline_slug" value={ pipelineSlugFilter } placeholder="e.g. acme-users-sync"/>
+			</label>
+			<label class="form-control w-36">
+				<div class="label py-0.5"><span class="label-text text-xs">Status</span></div>
+				<select class="select select-bordered select-sm w-full" name="status">
+					<option selected?={ statusFilter == "" } value="">All statuses</option>
+					<option selected?={ statusFilter == "succeeded" } value="succeeded">Succeeded</option>
+					<option selected?={ statusFilter == "failed" } value="failed">Failed</option>
+				</select>
+			</label>
+			<div class="flex items-end gap-2">
+				<button class="btn btn-primary btn-sm" type="submit">Apply</button>
+				<a
+					class="btn btn-outline btn-sm"
+					href={ templ.URL(buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, "", "", "", "", "", "")) }
+					hx-get={ buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, "", "", "", "", "", "") }
+					hx-target="#pipeline-runs-workspace"
+					hx-select="#pipeline-runs-workspace"
+					hx-swap="outerHTML show:none focus-scroll:false"
+					hx-push-url="true"
+					data-preserve-scroll
+					data-entity-focus="run-results-heading"
+				>Reset</a>
+			</div>
+			@InventoryFilterGroup(modeFilter != "" || backfillSeriesFilter != "") {
 				<label class="form-control w-36">
 					<div class="label py-0.5"><span class="label-text text-xs">Mode</span></div>
 					<select class="select select-bordered select-sm w-full" name="mode">
@@ -99,28 +117,10 @@ templ PipelineRunsPageContent(
 					</select>
 				</label>
 				<label class="form-control w-56 max-w-full">
-					<div class="label py-0.5"><span class="label-text text-xs">Pipeline slug</span></div>
-					<input class="input input-bordered input-sm w-full" type="text" name="pipeline_slug" value={ pipelineSlugFilter } placeholder="e.g. acme-users-sync"/>
-				</label>
-				<label class="form-control w-56 max-w-full">
 					<div class="label py-0.5"><span class="label-text text-xs">Backfill series</span></div>
 					<input class="input input-bordered input-sm w-full" type="text" name="backfill_series_slug" value={ backfillSeriesFilter } placeholder="e.g. series-001"/>
 				</label>
-				<div class="flex items-end gap-2">
-					<button class="btn btn-primary btn-sm" type="submit">Apply</button>
-					<a
-						class="btn btn-outline btn-sm"
-						href={ templ.URL(buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, "", "", "", "", "", "")) }
-						hx-get={ buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, "", "", "", "", "", "") }
-						hx-target="#pipeline-runs-workspace"
-						hx-select="#pipeline-runs-workspace"
-						hx-swap="outerHTML show:none focus-scroll:false"
-						hx-push-url="true"
-						data-preserve-scroll
-						data-entity-focus="run-results-heading"
-					>Reset</a>
-				</div>
-			</div>
+			}
 		</form>
 		if environmentSlug != "" {
 			<div class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-base-300 bg-base-200/35 px-3 py-2 text-xs text-base-content/70">
@@ -158,37 +158,31 @@ templ PipelineRunsPageContent(
 					}
 				</div>
 			} else {
-				@EntityListLayout("pipeline-runs-loading", PipelineRunDetailPanelSlot(orgSlug, activeProjectSlug, environmentSlug, selectedDetail)) {
-					<section class="min-h-0 rounded-xl border border-base-300 bg-base-100 p-4">
-						<div class="flex flex-wrap items-start justify-between gap-3">
-							<div>
-								<h2 id="run-results-heading" tabindex="-1" class="text-base font-semibold text-base-content focus:outline-none focus:ring-2 focus:ring-primary">{ runStatusFilterLabel(statusFilter) }</h2>
-								<p class="mt-1 text-xs text-base-content/70">{ fmt.Sprintf("%d", len(runs)) } visible runs in target { environmentSlug }</p>
-							</div>
-						</div>
-						<div class="mt-4 space-y-3">
-							for _, run := range runs {
-								@EntityListItem(pipelineRunListItemStateClass(string(run.RunSlug), selectedDetail.Slug), string(run.RunSlug) == selectedDetail.Slug, "run-opener-"+string(run.RunSlug), string(run.RunSlug), runSelectionHrefWithFilters(orgSlug, activeProjectSlug, environmentSlug, string(run.RunSlug), cursor, direction, statusFilter, pipelineSlugFilter, modeFilter, backfillSeriesFilter), "#pipeline-runs-results", "run-preview-heading", "#pipeline-runs-loading") {
-									<div class="flex flex-wrap items-start justify-between gap-3">
-										<div class="min-w-0">
-											<h3 class="break-all font-mono text-sm font-semibold text-base-content">{ string(run.RunSlug) }</h3>
-											<p class="mt-1 break-all font-mono text-xs text-base-content/70">{ string(run.PipelineSlug) }</p>
-										</div>
-										<div class="flex shrink-0 flex-wrap gap-1">
-											<span class={ runStatusBadgeClass(run.Status) }>{ string(run.Status) }</span>
-										</div>
-									</div>
-									<div class="mt-3 grid gap-2 border-t border-base-300/70 pt-3 text-xs text-base-content/70 sm:grid-cols-2">
-										<p>Started { formatRunTimestamp(run.StartedAt) }</p>
-										<p class="sm:text-right">Ended { formatNullableRunTimestamp(run.EndedAt) } / Recorded duration { runDurationLabel(run.DurationMs) }</p>
-									</div>
-									if run.ErrorSummary != nil && *run.ErrorSummary != "" {
-										<p class="mt-3 line-clamp-2 break-words text-xs text-error">{ *run.ErrorSummary }</p>
+				@InventoryLayout("pipeline-runs-loading", PipelineRunDetailPanelSlot(orgSlug, activeProjectSlug, environmentSlug, selectedDetail)) {
+					@InventoryTable("run-results-heading", runStatusFilterLabel(statusFilter), fmt.Sprintf("%d visible runs in target %s", len(runs), environmentSlug), [3]string{"Pipeline / run", "Outcome", "Started · UTC"}) {
+						for _, run := range runs {
+							{{ selected := string(run.RunSlug) == selectedDetail.Slug }}
+							<tr role="row" class={ templ.KV("entity-selected", selected) } data-entity-list-item data-selected?={ selected }>
+								<td role="cell">
+									@EntityListOpener("inventory-row-opener block font-semibold", selected, "run-opener-"+string(run.RunSlug), string(run.PipelineSlug)+" "+string(run.RunSlug), runSelectionHrefWithFilters(orgSlug, activeProjectSlug, environmentSlug, string(run.RunSlug), cursor, direction, statusFilter, pipelineSlugFilter, modeFilter, backfillSeriesFilter), "#pipeline-runs-results", "run-preview-heading", "#pipeline-runs-loading") {
+										{ string(run.PipelineSlug) }
+										<span class="mt-1 block font-mono text-xs font-normal text-base-content/70">{ string(run.RunSlug) }</span>
 									}
-								}
-							}
-						</div>
-					</section>
+								</td>
+								<td role="cell" data-label="Outcome">
+									<span class={ runStatusBadgeClass(run.Status) }>{ string(run.Status) }</span>
+									<p class="mt-1 text-xs text-base-content/70">{ runAttemptLabel(apiRunSourceView(run.Source)) }</p>
+									if run.ErrorSummary != nil && *run.ErrorSummary != "" {
+										<p class="mt-1 line-clamp-2 text-xs text-error">{ *run.ErrorSummary }</p>
+									}
+								</td>
+								<td role="cell" data-label="Started · UTC">
+									{ inventoryRunStarted(run) }
+									<p class="mt-1 text-xs text-base-content/70">{ inventoryValue(string(run.Incremental.Mode)) }</p>
+								</td>
+							</tr>
+						}
+					}
 				}
 				if prevCursor != "" || hasMore {
 					<div class="mt-6 flex items-center justify-end gap-2">
@@ -227,37 +221,84 @@ templ PipelineRunDetailPage(
 
 templ PipelineRunDetailPanelSlot(orgSlug string, activeProjectSlug string, environmentSlug string, selectedDetail PipelineRunSelectedDetail) {
 	if selectedDetail.ErrorSummary != "" {
-		@EntityState("Run unavailable", selectedDetail.ErrorSummary)
+		<div data-inventory-preview-error>@EntityState("Run unavailable", selectedDetail.ErrorSummary)
+</div>
 	} else if selectedDetail.Run == nil {
 		@EntityState("Select a run", "Choose a run to inspect its outcome.")
 	} else {
 		{{ run := *selectedDetail.Run }}
 		{{ listHref := entityListHref(ctx, buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, "", "", "", "", "", ""), "run_slug", selectedDetail.Slug) }}
-		@EntityQuickLook("run-preview-heading", string(run.Metadata.PipelineSlug), selectedDetail.Slug, entityDetailHref(buildEnvironmentRunDetailHref(orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug), listHref), entityListHref(ctx, listHref, "run_slug", ""), "#pipeline-runs-results", "run-opener-"+selectedDetail.Slug) {
-			@EntityFacts() {
-				@EntityFact("Pipeline") {
-					{ string(run.Metadata.PipelineSlug) }
+		{{ sinks := runSinkSnapshots(run, runlineage.View{}) }}
+		{{ uncertainDelivery := inventoryRunHasUnknownDelivery(sinks) }}
+		{{ active := inventoryRunIsActive(run.Metadata.Status) }}
+		@InventoryQuickLook("run-preview-heading", string(run.Metadata.PipelineSlug), selectedDetail.Slug, entityDetailHref(buildEnvironmentRunDetailHref(orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug), listHref), entityListHref(ctx, listHref, "run_slug", ""), "#pipeline-runs-results", "run-opener-"+selectedDetail.Slug) {
+			@InventoryDiagnostic("Diagnostic and prerequisites", run.Metadata.Status == api.PipelineRunMetadataStatusFailed || uncertainDelivery || (active && run.Timeline.WorkerObservedAt == nil)) {
+				if run.Timeline.Failure != nil {
+					<p class="font-semibold">{ runFailureLocation(run.Timeline.Failure) }</p>
 				}
-				@EntityFact("Environment") {
+				if run.Metadata.ErrorSummary != nil && *run.Metadata.ErrorSummary != "" {
+					<p>{ *run.Metadata.ErrorSummary }</p>
+				} else if run.Timeline.Failure != nil {
+					<p>{ runFailureSummary(run.Timeline.Failure) }</p>
+				}
+				if uncertainDelivery {
+					<p class="text-warning">The provider may have applied this write. Reconcile its outcome before repeating it.</p>
+				}
+				if active {
+					if run.Timeline.WorkerObservedAt != nil {
+						<p>Last recorded worker observation: { formatRunTimestamp(*run.Timeline.WorkerObservedAt) }</p>
+					} else {
+						<p>No worker observation is recorded.</p>
+					}
+					<p>Open the full page to review current progress.</p>
+				} else {
+					<p class="text-base-content/70">Open the full page for step evidence and any available recovery actions.</p>
+				}
+			}
+			@InventoryFacts() {
+				@InventoryFact("Environment") {
 					{ environmentSlug }
 				}
-				@EntityFact("Status") {
+				@InventoryFact("Recorded outcome") {
 					<span class={ runStatusBadgeClass(run.Metadata.Status) }>{ string(run.Metadata.Status) }</span>
 				}
-				@EntityFact("Started") {
-					{ formatRunTimestamp(run.Metadata.StartedAt) }
+				@InventoryFact("Executed version") {
+					if run.Metadata.PipelineVersionSpecHash != "" && run.Metadata.Status != "queued" && run.Metadata.Status != runStatusPending {
+						<code>{ shortPipelineVersionSpecHash(&run.Metadata.PipelineVersionSpecHash) }</code>
+					} else {
+						<span>Not recorded</span>
+					}
 				}
-				@EntityFact("Recorded duration") {
-					{ runDurationLabel(run.Metadata.DurationMs) }
+				@InventoryFact("Attempt") {
+					{ runAttemptLabel(apiRunSourceView(run.Metadata.Source)) }
 				}
-			}
-			if run.Timeline.Failure != nil {
-				<p class="break-all text-sm text-error">{ runFailureLocation(run.Timeline.Failure) }</p>
-			}
-			if run.Metadata.ErrorSummary != nil && *run.Metadata.ErrorSummary != "" {
-				<p class="line-clamp-3 break-words text-sm text-error">{ *run.Metadata.ErrorSummary }</p>
-			} else if run.Timeline.Failure != nil {
-				<p class="line-clamp-3 break-words text-sm text-error">{ runFailureSummary(run.Timeline.Failure) }</p>
+				@InventoryFact("Started") {
+					{ inventoryRunStarted(run.Metadata) }
+					if run.Metadata.EndedAt != nil && !run.Metadata.EndedAt.IsZero() {
+						<p class="text-xs text-base-content/70">Ended { formatNullableRunTimestamp(run.Metadata.EndedAt) }</p>
+					}
+				}
+				@InventoryFact("Recorded duration") {
+					if active && run.Metadata.DurationMs == 0 {
+						<span>Not recorded</span>
+					} else {
+						{ runDurationLabel(run.Metadata.DurationMs) }
+					}
+				}
+				@InventoryFact("Mode") {
+					{ inventoryValue(string(run.Metadata.Incremental.Mode)) }
+				}
+				@InventoryFact("Sink delivery") {
+					if len(sinks) == 0 {
+						<span>Outcome unavailable</span>
+					} else {
+						<ul role="list" class="space-y-1">
+							for _, sink := range sinks {
+								<li><code>{ sink.Step }</code> · { runSinkDeliveryLabel(sink.Input) }</li>
+							}
+						</ul>
+					}
+				}
 			}
 		}
 	}

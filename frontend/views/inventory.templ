@@ -1,0 +1,72 @@
+package views
+
+templ InventoryLayout(loadingID string, preview templ.Component) {
+	<div class="relative">
+		@EntityLoading(loadingID)
+		<div class="inventory-layout" data-entity-layout>
+			<div class="min-w-0">
+				{ children... }
+			</div>
+			<aside class="inventory-preview min-w-0" aria-label="Quick look">
+				@preview
+			</aside>
+		</div>
+	</div>
+}
+
+templ InventoryTable(id string, heading string, count string, columns [3]string) {
+	<section class="min-w-0" aria-labelledby={ id }>
+		<div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+			<h2 id={ id } tabindex="-1" class="text-sm font-semibold text-base-content focus:outline-none focus:ring-2 focus:ring-primary">{ heading }</h2>
+			<p class="text-xs text-base-content/70">{ count }</p>
+		</div>
+		<div class="rounded-xl border border-base-300 bg-base-100">
+			<table class="inventory-table" role="table" aria-labelledby={ id }>
+				<thead role="rowgroup">
+					<tr role="row">
+						for _, column := range columns {
+							<th role="columnheader" scope="col">{ column }</th>
+						}
+					</tr>
+				</thead>
+				<tbody role="rowgroup">{ children... }
+</tbody>
+			</table>
+		</div>
+	</section>
+}
+
+templ InventoryFacts() {
+	<dl class="grid min-w-0 gap-3 text-sm sm:grid-cols-2">{ children... }
+</dl>
+}
+
+templ InventoryFact(label string) {
+	<div class="min-w-0">
+		<dt class="mb-1 text-xs text-base-content/70">{ label }</dt>
+		<dd class="min-w-0 break-words text-base-content">{ children... }
+</dd>
+	</div>
+}
+
+templ InventoryFilterGroup(active bool) {
+	<details class="inventory-filters" open?={ active }>
+		<summary class="btn btn-outline btn-sm">
+			Filters
+			if active {
+				<span class="badge badge-primary badge-xs">active</span>
+			}
+			<span aria-hidden="true">⌄</span>
+		</summary>
+		<div class="inventory-filter-fields flex flex-wrap items-end gap-2">{ children... }
+</div>
+	</details>
+}
+
+templ InventoryDiagnostic(label string, expanded bool) {
+	<details class="inventory-diagnostic" open?={ expanded }>
+		<summary class="cursor-pointer px-3 py-3 text-sm font-medium">{ label }</summary>
+		<div class="space-y-2 break-words px-3 pb-3 text-sm">{ children... }
+</div>
+	</details>
+}

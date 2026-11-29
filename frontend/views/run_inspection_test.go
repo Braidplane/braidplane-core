@@ -39,7 +39,14 @@ func TestRunInspectionStatesAndScopedNavigation(t *testing.T) {
 			for _, absent := range []string{"Execution timeline", "Run lineage", "Trigger retry attempts", "<form", "exact-recorded-hash", "<script>"} {
 				require.NotContains(t, html, absent)
 			}
-			require.Equal(t, 5, strings.Count(html, "<dt"))
+			require.Equal(t, 8, strings.Count(html, "<dt"))
+			require.Contains(t, html, "Sink delivery")
+			if status == "queued" {
+				require.Contains(t, html, "Not recorded")
+				require.NotContains(t, html, "exact-record")
+			} else {
+				require.Contains(t, html, "exact-record")
+			}
 			detail := entityDetailHref("/orgs/acme/projects/ops/runs/run-1?environment_slug=prod", selected)
 			detailCtx := WithEntityPageURL(ctx, detail+"&lineage_step=write-users")
 			require.Equal(t, selected, entityBackHref(detailCtx, "/orgs/acme/projects/ops/runs"))
