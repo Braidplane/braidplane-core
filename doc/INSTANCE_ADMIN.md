@@ -70,3 +70,14 @@ recovery. First-time Google account creation requires open public registration.
 
 Keep invitation links private. If a reverse proxy logs requests, omit query
 strings from its access logs so it does not record emailed invitation tokens.
+
+## Deployment settings
+
+The migration owner owns `braidplane_admin`, which holds database settings for
+the deployment operator. The API, worker, and executor roles have no direct
+access to that schema. A feature that needs to read a setting grants the
+specific runtime capability it uses.
+
+Expose setting changes through explicit `braidplane-admin` commands using
+protected operator database credentials. Each command defines its own
+validation and operational requirements.

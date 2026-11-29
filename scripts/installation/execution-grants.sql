@@ -31,6 +31,7 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO :"runtime_role";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
     GRANT EXECUTE ON FUNCTIONS TO :"runtime_role";
 REVOKE ALL ON SCHEMA public FROM :"executor_role";
+REVOKE ALL ON SCHEMA braidplane_admin FROM :"executor_role";
 GRANT USAGE ON SCHEMA public TO :"executor_role";
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"executor_role";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"executor_role";

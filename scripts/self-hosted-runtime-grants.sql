@@ -30,6 +30,7 @@ $$;
 SELECT pg_temp.check_runtime_role(:'runtime_role', :'migrator_role');
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON SCHEMA public FROM :"runtime_role";
+REVOKE ALL ON SCHEMA braidplane_admin FROM :"runtime_role";
 GRANT USAGE ON SCHEMA public TO :"runtime_role";
 GRANT USAGE, CREATE ON SCHEMA public TO :"migrator_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"runtime_role";
