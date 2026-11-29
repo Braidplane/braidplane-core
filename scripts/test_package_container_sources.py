@@ -61,6 +61,26 @@ class ContainerSourcesTest(unittest.TestCase):
             sources.cached_file(self.root, "0" * 40)
         self.assertFalse((self.root / ("0" * 40)).exists())
 
+    def test_bundled_source_verifies_exact_installed_version_and_bytes(self):
+        version = "1.0-1+braidplane1"
+        descriptor = self.dsc.read_text().replace("Version: 1.0-1", f"Version: {version}")
+        payload = self.payload.read_bytes()
+        for data in (payload, b"changed source"):
+            bundles = io.BytesIO()
+            with tarfile.open(fileobj=bundles, mode="w") as archive:
+                for name, content in ((self.dsc.name, descriptor.encode()), (self.names[self.payload], data)):
+                    member = tarfile.TarInfo("./" + name)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+            with patch.object(sources.subprocess, "check_output", return_value=bundles.getvalue()):
+                if data == payload:
+                    package, collected_version, files = sources.collect_bundled_source(("example", version), "sha256:test")
+                    self.assertEqual((package, collected_version), ("example", version))
+                    self.assertEqual(files[self.names[self.payload]]["data"], payload)
+                else:
+                    with self.assertRaisesRegex(ValueError, "checksum or inventory mismatch"):
+                        sources.collect_bundled_source(("example", version), "sha256:test")
+
     def test_archive_covers_the_immutable_image_and_installed_source_graph(self):
         image_id = "sha256:" + "1" * 64
         source = self.collect()
