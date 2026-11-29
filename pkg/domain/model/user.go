@@ -24,11 +24,12 @@ type MFAChallenge struct {
 }
 
 type NewUser struct {
-	FullName string `validate:"required,min=1,max=100"`
-	Email    string `validate:"required,email"`
-	Password string `validate:"required,min=8,max=1024"`
-	Role     Role   `validate:"required,role"`
-	Locale   string
+	FullName        string `validate:"required,min=1,max=100"`
+	Email           string `validate:"required,email"`
+	Password        string `validate:"required,min=8,max=1024"`
+	Role            Role   `validate:"required,role"`
+	Locale          string
+	InvitationToken string
 }
 
 type OIDCUserInfo struct {

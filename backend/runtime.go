@@ -869,6 +869,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 
 	accountPolicy := distribution.AccountPolicy(emailProducer)
 	userOptions := append([]userssvc.Option{
+		userssvc.WithInvitationSignup(memberInvitationsRepo),
 		userssvc.WithMFAEmailBudget(abusecontrols.New(), cfg.AbuseControls.AuthAttempts, cfg.AbuseControls.AuthWindow.TimeDuration()),
 	}, accountPolicy.Users...)
 	usersService := userssvc.NewUsersServiceWithLogging(

@@ -12323,6 +12323,9 @@ type NewUser struct {
 	// Example: John Doe
 	FullName AccountFullName `json:"full_name"`
 
+	// InvitationToken Optional organization invitation token from the invitation email. Send it only in the request body.
+	InvitationToken *string `json:"invitation_token,omitempty"`
+
 	// Password Example: SecurePass123!
 	Password Password `json:"password"`
 }
@@ -52315,6 +52318,14 @@ func (response CreateUser201JSONResponse) VisitCreateUserResponse(ctx fiber.Ctx)
 	ctx.Status(201)
 
 	return ctx.JSON(&response)
+}
+
+type CreateUser202Response struct {
+}
+
+func (response CreateUser202Response) VisitCreateUserResponse(ctx fiber.Ctx) error {
+	ctx.Status(202)
+	return nil
 }
 
 type CreateUser400JSONResponse ErrorResponse

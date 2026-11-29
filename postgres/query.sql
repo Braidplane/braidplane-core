@@ -282,16 +282,21 @@ INSERT INTO
         full_name,
         password,
         role,
-        locale
+        locale,
+        pending_invitation_signup
     )
-VALUES (
-        sqlc.arg ('slug'),
-        sqlc.arg ('email'),
-        sqlc.arg ('full_name'),
-        sqlc.arg ('password'),
-        sqlc.arg ('role')::text,
-        sqlc.arg ('locale')
-    )
+SELECT
+    sqlc.arg ('slug'),
+    sqlc.arg ('email')::text,
+    sqlc.arg ('full_name'),
+    sqlc.arg ('password'),
+    sqlc.arg ('role')::text,
+    sqlc.arg ('locale'),
+    sqlc.arg ('pending_invitation_signup')::boolean
+WHERE NOT sqlc.arg ('pending_invitation_signup') OR NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email) = sqlc.arg ('email')
+)
+ON CONFLICT (email) DO NOTHING
 RETURNING
     *;
 
@@ -412,6 +417,7 @@ FOR UPDATE;
 UPDATE users
 SET
     verified_at = sqlc.arg('verified_at'),
+    pending_invitation_signup = false,
     email_verification_token_hash = NULL,
     email_verification_token_expires_at = NULL,
     updated_at = NOW()
@@ -2620,6 +2626,13 @@ FROM
     LEFT JOIN users accepted_by ON inserted.accepted_by_user_id = accepted_by.id;
 
 -- name: FindOrganizationMemberInvitation :one
+WITH locked AS MATERIALIZED (
+    SELECT omi.*
+    FROM organization_member_invitations omi
+    JOIN organizations o ON omi.organization_id = o.id
+    WHERE o.slug = sqlc.arg ('org_slug') AND omi.slug = sqlc.arg ('invitation_slug')
+    FOR NO KEY UPDATE OF omi
+)
 SELECT
     omi.*,
     o.slug AS organization_slug,
@@ -2627,16 +2640,19 @@ SELECT
     COALESCE(invited_by.slug::text, '') AS invited_by_user_slug,
     COALESCE(accepted_by.slug::text, '') AS accepted_user_slug
 FROM
-    organization_member_invitations omi
+    locked omi
     JOIN organizations o ON omi.organization_id = o.id
     JOIN roles r ON omi.role_id = r.id
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
-    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
-WHERE
-    o.slug = sqlc.arg ('org_slug')
-    AND omi.slug = sqlc.arg ('invitation_slug');
+    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id;
 
 -- name: FindOrganizationMemberInvitationByTokenHash :one
+WITH locked AS MATERIALIZED (
+    SELECT *
+    FROM organization_member_invitations
+    WHERE token_hash = sqlc.arg ('token_hash')
+    FOR NO KEY UPDATE
+)
 SELECT
     omi.*,
     o.slug AS organization_slug,
@@ -2644,13 +2660,24 @@ SELECT
     COALESCE(invited_by.slug::text, '') AS invited_by_user_slug,
     COALESCE(accepted_by.slug::text, '') AS accepted_user_slug
 FROM
-    organization_member_invitations omi
+    locked omi
     JOIN organizations o ON omi.organization_id = o.id
     JOIN roles r ON omi.role_id = r.id
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
-    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id
-WHERE
-    omi.token_hash = sqlc.arg ('token_hash');
+    LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id;
+
+-- name: HasPendingInvitationForSignup :one
+WITH pending AS MATERIALIZED (
+    SELECT expires_at
+    FROM organization_member_invitations
+    WHERE email = sqlc.arg ('email')
+        AND status = 'pending'
+        AND expires_at > clock_timestamp() AT TIME ZONE 'UTC'
+    ORDER BY expires_at DESC
+    LIMIT 1
+    FOR SHARE
+)
+SELECT EXISTS (SELECT 1 FROM pending WHERE expires_at > clock_timestamp() AT TIME ZONE 'UTC');
 
 -- name: FindPendingOrganizationMemberInvitationByEmail :one
 SELECT

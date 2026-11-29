@@ -45,7 +45,8 @@ func (r *repository) Create(
 	return invitationFromCreateRow(row), nil
 }
 
-// Find returns one organization invitation by its organization and invitation slugs.
+// Find locks the invitation selected by organization and invitation slugs.
+// The query locks before joining users so a concurrent acceptance exposes its new recipient.
 func (r *repository) Find(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -65,7 +66,7 @@ func (r *repository) Find(
 	return invitationFromFindRow(row), nil
 }
 
-// FindByTokenHash returns one invitation matching a stored acceptance token hash.
+// FindByTokenHash locks the matching invitation until its caller's transaction ends.
 func (r *repository) FindByTokenHash(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -77,6 +78,15 @@ func (r *repository) FindByTokenHash(
 	}
 
 	return invitationFromTokenRow(row), nil
+}
+
+// HasPendingForSignup holds a shared lock on a matching invitation through email verification.
+func (r *repository) HasPendingForSignup(ctx context.Context, tx postgres.DBTX, email string) (bool, error) {
+	pending, err := dbgen.New(tx).HasPendingInvitationForSignup(ctx, email)
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return pending, nil
 }
 
 // FindPendingByEmail returns one pending invitation for an organization and normalized email.

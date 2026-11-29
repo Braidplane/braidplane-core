@@ -13,12 +13,16 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 	"github.com/Braidplane/braidplane-core/frontend/views"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	slugpkg "github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 func (r *Router) loadAuthenticationMethods(c fiber.Ctx) error {
+	if r.memberInvitationToken(c) != "" {
+		c.SetContext(views.WithInvitationSignupAvailable(c.Context()))
+	}
 	c.SetContext(views.WithGoogleSignInLookup(c.Context(), func(ctx context.Context) bool {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -445,6 +449,8 @@ func (r *Router) handleSignupPage(c fiber.Ctx) error {
 		return xerror.Unexpected().With(err)
 	}
 	defer sess.Release()
+	invitation, _ := sess.Get(browserInvitationToken).(string)
+	terms.Invited = returnTo == views.AccountTabHref(views.AccountTabInvitations) && invitation != ""
 	pending, _ := sess.Get(reqctx.SessionGoogleSignupKey).(string)
 	expires, _ := sess.Get(reqctx.SessionGoogleSignupExpiresKey).(int64)
 	terms.GoogleSignupPending = pending != "" && time.Now().Unix() < expires
@@ -484,8 +490,14 @@ func setHTMXAwareErrorStatus(c fiber.Ctx, status int) {
 
 func (r *Router) handleSignupSubmit(c fiber.Ctx) error {
 	returnTo := safeReturnTo(c.FormValue("return_to"))
+	signup := r.signupState()
+	invitation := ""
+	if returnTo == views.AccountTabHref(views.AccountTabInvitations) {
+		invitation = r.memberInvitationToken(c)
+		signup.Invited = invitation != ""
+	}
 
-	if !r.selfServiceRegistrationEnabled {
+	if !r.selfServiceRegistrationEnabled && !signup.Invited {
 		setHTMXAwareErrorStatus(c, fiber.StatusForbidden)
 		return renderTempl(
 			c,
@@ -497,13 +509,16 @@ func (r *Router) handleSignupSubmit(c fiber.Ctx) error {
 				"",
 				returnTo,
 				false,
-				r.signupState(),
+				signup,
 			),
 		)
 	}
 
 	fullName := strings.TrimSpace(c.FormValue("full_name"))
 	email := strings.TrimSpace(c.FormValue("email"))
+	if signup.Invited {
+		email = strings.ToLower(email)
+	}
 	password := c.FormValue("password")
 	confirmPassword := c.FormValue("confirm_password")
 
@@ -519,7 +534,7 @@ func (r *Router) handleSignupSubmit(c fiber.Ctx) error {
 				"",
 				returnTo,
 				r.selfServiceRegistrationEnabled,
-				r.signupState(),
+				signup,
 			),
 		)
 	}
@@ -537,7 +552,7 @@ func (r *Router) handleSignupSubmit(c fiber.Ctx) error {
 				"",
 				returnTo,
 				r.selfServiceRegistrationEnabled,
-				r.signupState(),
+				signup,
 			),
 		)
 	}
@@ -546,6 +561,9 @@ func (r *Router) handleSignupSubmit(c fiber.Ctx) error {
 		FullName: fullName,
 		Email:    api.Email(email),
 		Password: password,
+	}
+	if signup.Invited {
+		createUserPayload.InvitationToken = ptr.Ptr(invitation)
 	}
 	status, errorResponse, err := r.createUserViaAPI(c.Context(), createUserPayload)
 	if err != nil {
@@ -571,14 +589,18 @@ func (r *Router) handleSignupSubmit(c fiber.Ctx) error {
 				detailedErrorFromErrorResponse(errorResponse),
 				returnTo,
 				r.selfServiceRegistrationEnabled,
-				r.signupState(),
+				signup,
 			),
 		)
 	}
 
+	notice := ""
+	if signup.Invited {
+		notice = "If you created a new account, check your inbox for a verification code. If you already have an account, sign in to review your invitations."
+	}
 	return renderTempl(
 		c,
-		views.EmailVerificationPage("Verify your email", email, "", "", returnTo),
+		views.EmailVerificationPage("Verify your email", email, notice, "", returnTo),
 	)
 }
 

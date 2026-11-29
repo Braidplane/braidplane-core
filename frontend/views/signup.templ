@@ -6,7 +6,7 @@ templ SignupPage(title string, fullName string, email string, pageError string, 
 
 templ SignupPageContent(fullName string, email string, pageError string, pageErrorDetails string, returnTo string, selfServiceRegistrationEnabled bool, signup SignupState) {
 	<div class="space-y-5">
-		if !selfServiceRegistrationEnabled {
+		if !selfServiceRegistrationEnabled && !signup.Invited {
 			<header>
 				<p class="text-xs font-semibold uppercase tracking-wide text-warning">Registration closed</p>
 				<h1 class="mt-2 text-2xl font-semibold">Account creation unavailable</h1>
@@ -14,7 +14,7 @@ templ SignupPageContent(fullName string, email string, pageError string, pageErr
 			<div class="alert alert-warning text-sm">
 				<span>Account creation is currently unavailable.</span>
 			</div>
-			<p class="text-sm text-base-content/70">Existing and invited users can still sign in. Contact your instance administrator if you need an account.</p>
+				<p class="text-sm text-base-content/70">Sign in to your account or open the invitation in your email to create one.</p>
 			<div class="grid gap-2">
 				<a class="btn btn-primary w-full" href={ templ.URL(AuthReturnURL("/auth/login", returnTo)) }>Sign in</a>
 			</div>
@@ -22,15 +22,19 @@ templ SignupPageContent(fullName string, email string, pageError string, pageErr
 			<header>
 				<p class="text-xs font-semibold uppercase tracking-wide text-primary">Account setup</p>
 				<h1 class="mt-2 text-2xl font-semibold">Sign up</h1>
-				<p class="mt-2 text-sm text-base-content/70">Create an account on this instance.</p>
+				if signup.Invited {
+					<p class="mt-2 text-sm text-base-content/70">Use the email address that received the invitation.</p>
+				} else {
+					<p class="mt-2 text-sm text-base-content/70">Create an account on this instance.</p>
+				}
 			</header>
 			@AccountNotice(ctx)
-			if signup.GoogleSignupExpired {
+			if !signup.Invited && signup.GoogleSignupExpired {
 				<div data-form-feedback>
 					@FormError("google-signup-feedback", "Your Google sign-in expired. Please sign in again.", true)
 				</div>
 			}
-			if googleSignInEnabled(ctx) || signup.GoogleSignupPending {
+			if !signup.Invited && (googleSignInEnabled(ctx) || signup.GoogleSignupPending) {
 				<form class="space-y-3" method="post" action={ templ.URL(AuthReturnURL("/api/auth/google", returnTo)) }>
 					if signup.GoogleSignupPending {
 						<p class="text-sm text-base-content/70">Google verified your account. Continue to finish creating your account.</p>
@@ -96,6 +100,7 @@ func signupUsageClass(current string, value string) string {
 
 // SignupState tracks a verified identity awaiting explicit account creation.
 type SignupState struct {
+	Invited             bool
 	GoogleSignupPending bool
 	GoogleSignupExpired bool
 }

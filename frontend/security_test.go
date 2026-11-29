@@ -69,7 +69,7 @@ func TestProtectedRouteRequiresBackendSession(t *testing.T) {
 			require.Equal(t, "no-store", response.Header.Get(fiber.HeaderCacheControl))
 			if tc.want == http.StatusSeeOther {
 				assert.Equal(t, "1", response.Header.Get(browserSessionEndedHeader))
-				assert.Equal(t, "/auth/login?return_to=%2Fmember-invitations%2Faccept%3Fsource%3Demail", response.Header.Get("Location"))
+				assert.Equal(t, "/auth/login?return_to=%2Faccount%3Ftab%3Dinvitations", response.Header.Get("Location"))
 			} else {
 				assert.Empty(t, response.Header.Get(browserSessionEndedHeader))
 			}

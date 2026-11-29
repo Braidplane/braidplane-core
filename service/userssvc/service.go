@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/abusecontrols"
+	"github.com/Braidplane/braidplane-core/postgres/memberinvitations"
 	"github.com/Braidplane/braidplane-core/postgres/users"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
@@ -37,6 +38,7 @@ type UsersService interface {
 type usersService struct {
 	txm             postgres.TransactionManager
 	usersRepository users.Repository
+	invitations     memberinvitations.Repository
 	hasher          crypto.Hasher
 	emailProducer   workerproducer.EmailProducer
 	eventProducer   workerproducer.EventProducer
@@ -73,6 +75,11 @@ func New(
 
 // Option configures optional behavior inside the account transaction.
 type Option func(*usersService)
+
+// WithInvitationSignup enables signup through organization invitations.
+func WithInvitationSignup(invitations memberinvitations.Repository) Option {
+	return func(s *usersService) { s.invitations = invitations }
+}
 
 // WithPasswordCreated runs after a password account is created and snapshots an
 // optional document for its initial verification email.

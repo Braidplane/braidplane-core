@@ -1,0 +1,186 @@
+package e2e
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/memberinvitations"
+	"github.com/Braidplane/braidplane-core/postgres/members"
+	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/postgres/users"
+	"github.com/Braidplane/braidplane-core/service/memberssvc"
+	"github.com/Braidplane/braidplane-core/service/userssvc"
+)
+
+func TestInvitationSignupAndAcceptance(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	pool := e2edb.OpenIsolatedPostgresPool(t, "invitation signup")
+	_, err := pool.Exec(ctx, `INSERT INTO organizations (slug, name) VALUES ('invited-org', 'Invited organization');
+		INSERT INTO roles (organization_id, slug, name)
+		SELECT id, 'viewer', 'Viewer' FROM organizations WHERE slug = 'invited-org'`)
+	require.NoError(t, err)
+
+	txm := postgres.NewTransactionManager(pool)
+	userRepo := users.NewRepository()
+	memberRepo := members.NewRepository()
+	invitations := memberinvitations.NewRepository()
+	mail := &testutil.FakeEmailProducer{}
+	userService := userssvc.New(txm, &testutil.FakeHasher{}, userRepo, mail, nil, "https://app.example.com",
+		userssvc.WithInvitationSignup(invitations))
+	roleService := &fakes.RolesService{GetRoleFn: func(context.Context, slug.Slug, slug.Slug) (*model.OrgRole, error) {
+		return &model.OrgRole{Slug: "viewer"}, nil
+	}}
+	memberService := memberssvc.New(txm, memberRepo, invitations, organizations.NewRepository(), roleService,
+		userService, mail, eventtest.NewProducer(nil), "https://app.example.com", nil)
+
+	const org = slug.Slug("invited-org")
+	const password = "fixture-Passphrase-295!"
+	const email = "invitee@example.com"
+	inviter, err := userRepo.CreateUser(ctx, pool, &users.CreateParams{
+		Slug: "inviter", FullName: "Fixture Inviter", Email: "inviter@example.com", Role: model.RoleUser, Locale: "en",
+	})
+	require.NoError(t, err)
+	inviterActor := model.UserEventActor(inviter.Slug)
+	invite := func(email string) (*model.MemberInvitation, string) {
+		t.Helper()
+		invitation, err := memberService.CreateMemberInvitation(ctx, org, inviter.Slug, inviterActor,
+			model.NewMemberInvitation{Email: email, Role: "viewer"})
+		require.NoError(t, err)
+		return invitation, mail.LastMemberInvitationToken
+	}
+	register := func(email, token string) (*model.User, error) {
+		return userService.CreateUser(ctx, model.NewUser{
+			FullName: "Fixture Invitee", Email: email, Password: password, Role: model.RoleUser,
+			Locale: "en", InvitationToken: token,
+		})
+	}
+
+	invitation, originalToken := invite(email)
+	_, err = memberService.ResendMemberInvitation(ctx, org, invitation.Slug, inviterActor)
+	require.NoError(t, err)
+	token := mail.LastMemberInvitationToken
+	expired, expiredToken := invite("expired@example.com")
+	_, err = pool.Exec(ctx, `UPDATE organization_member_invitations SET expires_at = $2 WHERE slug = $1`, expired.Slug, time.Now().UTC().Add(-time.Minute))
+	require.NoError(t, err)
+	for _, tc := range []struct{ name, email, token string }{
+		{"rotated", email, originalToken},
+		{"unknown", email, "unknown-token"},
+		{"wrong email", "mismatch@example.com", token},
+		{"expired", "expired@example.com", expiredToken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := register(tc.email, tc.token)
+			require.ErrorIs(t, err, userssvc.ErrSignupInvitationUnavailable)
+			require.Nil(t, result)
+		})
+	}
+	require.Zero(t, mail.EnqueueEmailVerificationCalls)
+
+	start := make(chan struct{})
+	var signup sync.WaitGroup
+	results := make(chan *model.User, 2)
+	errors := make(chan error, 2)
+	for _, address := range []string{email, strings.ToUpper(email)} {
+		signup.Go(func() {
+			<-start
+			user, err := register(address, token)
+			results <- user
+			errors <- err
+		})
+	}
+	close(start)
+	signup.Wait()
+	require.NoError(t, <-errors)
+	require.NoError(t, <-errors)
+	first, second := <-results, <-results
+	if first == nil {
+		first, second = second, first
+	}
+	require.NotNil(t, first)
+	require.Nil(t, second)
+	require.Equal(t, email, first.Email)
+	require.True(t, first.VerifiedAt.IsZero())
+	require.Equal(t, 1, mail.EnqueueEmailVerificationCalls)
+	verificationCode := mail.LastEmailVerificationToken
+
+	actor := model.UserEventActor(first.Slug)
+	_, err = memberService.AcceptMemberInvitation(ctx, first.Slug, token, actor)
+	require.ErrorIs(t, err, xerror.EmailNotVerified())
+	_, err = userService.LoginUser(ctx, email, password)
+	require.ErrorIs(t, err, userssvc.ErrEmailNotVerified)
+
+	_, err = memberService.RevokeMemberInvitation(ctx, org, invitation.Slug, inviterActor)
+	require.NoError(t, err)
+	_, err = register(email, token)
+	require.ErrorIs(t, err, userssvc.ErrSignupInvitationUnavailable)
+	require.ErrorIs(t, userService.VerifyEmail(ctx, verificationCode), userssvc.ErrInvalidToken)
+
+	invitation, token = invite(email)
+	require.NoError(t, userService.VerifyEmail(ctx, verificationCode))
+	require.ErrorIs(t, userService.VerifyEmail(ctx, verificationCode), userssvc.ErrInvalidToken)
+	_, err = userService.LoginUser(ctx, email, password)
+	require.NoError(t, err)
+	_, err = memberRepo.Find(ctx, pool, org, first.Slug)
+	require.ErrorIs(t, err, members.ErrNotFound)
+
+	start = make(chan struct{})
+	var acceptance sync.WaitGroup
+	accepts := make(chan *model.MemberInvitationAcceptance, 2)
+	acceptance.Go(func() {
+		<-start
+		result, err := memberService.AcceptMemberInvitation(ctx, first.Slug, token, actor)
+		accepts <- result
+		errors <- err
+	})
+	acceptance.Go(func() {
+		<-start
+		result, err := memberService.AcceptMyMemberInvitation(ctx, first.Slug, org, invitation.Slug, actor)
+		accepts <- result
+		errors <- err
+	})
+	close(start)
+	acceptance.Wait()
+	for range 2 {
+		require.NoError(t, <-errors)
+		result := <-accepts
+		require.Equal(t, model.MemberInvitationStatusAccepted, result.Invitation.Status)
+		require.Equal(t, slug.Slug("viewer"), result.Member.Role)
+	}
+	count, err := memberRepo.CountByOrganization(ctx, pool, org)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+	_, err = register(email, token)
+	require.ErrorIs(t, err, userssvc.ErrSignupInvitationUnavailable)
+
+	existing, err := userRepo.CreateUser(ctx, pool, &users.CreateParams{
+		Slug: "already-exists", Email: "Existing@example.com", FullName: "Existing User",
+		Password: password, Role: model.RoleUser, Locale: "en",
+	})
+	require.NoError(t, err)
+	require.NoError(t, userRepo.MarkEmailAsVerified(ctx, pool, existing.Slug, time.Now().UTC()))
+	_, token = invite("existing@example.com")
+	result, err := register("existing@example.com", token)
+	require.NoError(t, err)
+	require.Nil(t, result)
+	require.Equal(t, 1, mail.EnqueueEmailVerificationCalls)
+	accepted, err := memberService.AcceptMemberInvitation(ctx, existing.Slug, token, model.UserEventActor(existing.Slug))
+	require.NoError(t, err)
+	require.Equal(t, existing.Slug, accepted.Member.UserSlug)
+}

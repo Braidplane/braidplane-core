@@ -41,6 +41,7 @@ A trusted database operator creates the first administrator through
 [local bootstrap](INSTANCE_ADMIN.md#first-administrator-with-closed-registration).
 Registration defaults to closed. Local login, email verification, MFA and SMTP
 password recovery work independently of optional Google login.
+Authorized organization members can [invite users with closed registration](INSTANCE_ADMIN.md#invite-users-with-closed-registration).
 
 ## Outbound paths
 

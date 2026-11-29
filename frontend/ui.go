@@ -176,6 +176,7 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 	app.Get("/verify-email", r.handleVerifyEmailPage)
 	app.Post("/verify-email", r.handleVerifyEmailSubmit)
 	app.Post("/auth/logout", r.handleLogout)
+	app.Get(invitationLandingPath, r.captureMemberInvitation, r.requireAuth, r.handleMemberInvitationLandingPage)
 
 	protected := app.Group("", r.requireAuth)
 	protected.Get("/account", r.handleAccountPage)
@@ -190,7 +191,6 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 	protected.Post("/account/security/personal-access-tokens/:patSlug/delete", r.handleDeleteAccountPATSubmit)
 	protected.Post("/account/member-invitations/:slug/:invitationSlug/accept", r.handleAcceptAccountMemberInvitationSubmit)
 	protected.Post("/account/member-invitations/:slug/:invitationSlug/decline", r.handleDeclineAccountMemberInvitationSubmit)
-	protected.Get("/member-invitations/accept", r.handleMemberInvitationLandingPage)
 	protected.Post("/member-invitations/accept", r.handleAcceptMemberInvitationSubmit)
 	protected.Post("/member-invitations/decline", r.handleDeclineMemberInvitationSubmit)
 	protected.Get("/workspace", r.handleWorkspaceGatePage)
@@ -574,6 +574,10 @@ func (r *Router) backendSessionStatus(c fiber.Ctx, userSlug slug.Slug) int {
 
 // authenticatedReturnTo maps protected POST-only account actions back to their GET-able recovery pages.
 func authenticatedReturnTo(c fiber.Ctx) string {
+	switch strings.TrimRight(strings.ToLower(c.Path()), "/") {
+	case invitationLandingPath, "/member-invitations/decline":
+		return views.AccountTabHref(views.AccountTabInvitations)
+	}
 	if c.Method() == fiber.MethodPost && c.Path() == "/account/deletion" {
 		return "/account"
 	}

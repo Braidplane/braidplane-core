@@ -519,7 +519,6 @@ func (s *service) AcceptMemberInvitation(
 	}
 
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitationAcceptance, error) {
-		now := s.clock.Now().UTC()
 		invitation, err := s.memberInvitationsRepo.FindByTokenHash(ctx, tx, hashInvitationToken(trimmedToken))
 		if err != nil {
 			if xerror.Is(err, memberinvitations.ErrNotFound) {
@@ -533,7 +532,7 @@ func (s *service) AcceptMemberInvitation(
 			return nil, xerror.Wrapf("get invitation accepting user: %w", err)
 		}
 
-		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, now)
+		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, s.clock.Now().UTC())
 	})
 }
 
@@ -544,7 +543,6 @@ func (s *service) AcceptMyMemberInvitation(
 	actor model.EventActor,
 ) (*model.MemberInvitationAcceptance, error) {
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitationAcceptance, error) {
-		now := s.clock.Now().UTC()
 		invitation, err := s.memberInvitationsRepo.Find(ctx, tx, orgSlug, invitationSlug)
 		if err != nil {
 			if xerror.Is(err, memberinvitations.ErrNotFound) {
@@ -558,7 +556,7 @@ func (s *service) AcceptMyMemberInvitation(
 			return nil, xerror.Wrapf("get invitation accepting user: %w", err)
 		}
 
-		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, now)
+		return s.acceptInvitationForVerifiedUser(ctx, tx, invitation, *user, actor, s.clock.Now().UTC())
 	})
 }
 

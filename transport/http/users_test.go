@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -199,9 +200,10 @@ func TestPostUsersReturnsExternalAccessDisabledWhenExternalOnboardingDisabled(t 
 	})
 
 	req := jsonRequest(t, http.MethodPost, "/users", api.NewUser{
-		FullName: "Jane Doe",
-		Email:    "jane@example.com",
-		Password: "secret123",
+		FullName:        "Jane Doe",
+		Email:           "jane@example.com",
+		Password:        "secret123",
+		InvitationToken: ptr.Ptr("synthetic-invitation"),
 	})
 	resp, err := app.Test(req)
 	require.NoError(t, err)
@@ -217,6 +219,51 @@ func TestPostUsersReturnsExternalAccessDisabledWhenExternalOnboardingDisabled(t 
 			"external access is disabled",
 		),
 	)
+}
+
+func TestPostUsersInvitationSignupResponse(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		user   *model.User
+		err    error
+		status int
+	}{
+		{"new account", testUser, nil, http.StatusAccepted},
+		{"existing account", nil, nil, http.StatusAccepted},
+		{"unavailable invitation", nil, userssvc.ErrSignupInvitationUnavailable, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const token = "synthetic-invitation"
+			app, _ := newTestApp(t, testServerConfig{
+				selfServiceRegistrationEnabled: ptr.Ptr(false),
+				usersService: &fakeUsersService{
+					CreateUserFn: func(_ context.Context, newUser model.NewUser) (*model.User, error) {
+						assert.Equal(t, token, newUser.InvitationToken)
+						assert.Equal(t, model.RoleUser, newUser.Role)
+						return tc.user, tc.err
+					},
+				},
+			})
+			req := jsonRequest(t, http.MethodPost, "/users", api.NewUser{
+				FullName: "Invitee", Email: "invitee@example.com", Password: "securepass123",
+				InvitationToken: ptr.Ptr(token),
+			})
+			resp, err := app.Test(req)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, resp.Body.Close()) }()
+			require.Equal(t, tc.status, resp.StatusCode)
+			if tc.err == nil {
+				body, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.Empty(t, body)
+			} else {
+				assertErrorResponse(t, resp, apierror.New(http.StatusForbidden, "INVITATION_UNAVAILABLE", "Invitation is unavailable for this email."))
+			}
+		})
+	}
 }
 
 func TestRegistrationControlsDoNotBlockExistingAuthFlows(t *testing.T) {
