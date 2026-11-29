@@ -56,6 +56,7 @@ The browser matrix marks local actions with `local:`. These actions use the brow
 | GET and POST /oauth/mcp/authorize | The verified browser session and current account or selected workspace. Approval also requires session-bound CSRF proof and a pending request for the same scope. |
 | POST /oauth/mcp/token and /oauth/mcp/revoke | The configured issuer and audience, verified client binding and the proof required for the token flow. Authorization codes require PKCE. |
 | GET and POST /oauth/mcp/grants | The current user and account or workspace scope. Disconnect requires CSRF proof. |
-| POST and DELETE /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients | An organization member with CSRF proof and `api_keys:update` for registration or `api_keys:delete` for disconnection. Registration also requires recent authentication. Disconnection identifies the exact client. |
+| POST /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients | An organization member with recent authentication, CSRF proof and `api_keys:update` on the selected key. |
+| DELETE /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients/:client_id | An organization member with CSRF proof and `api_keys:delete` on the key bound to the selected client. |
 
 See [grant adoption and revocation](authorization-migration.md) for migration behavior, scope identifiers and administration.

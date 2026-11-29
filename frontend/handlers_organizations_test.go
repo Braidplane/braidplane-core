@@ -2651,7 +2651,7 @@ func TestMCPWorkspaceSelectionResumesAuthorizationFromNewSession(t *testing.T) {
 	require.Empty(t, getActiveOrganizationSlugFromSession(t, app, authCookie))
 	authorize := httpsecurity.MCPAuthorizePath + "?client_id=fixture&state=preserved"
 	returnQuery := "?return_to=" + url.QueryEscape(authorize)
-	call := func(method, path string, withCSRF bool) *http.Response {
+	call := func(method, path string, withCSRF bool) (int, http.Header, string) {
 		t.Helper()
 		req := httptest.NewRequestWithContext(t.Context(), method, path, nil)
 		req.Header.Set("Cookie", authCookie)
@@ -2660,25 +2660,27 @@ func TestMCPWorkspaceSelectionResumesAuthorizationFromNewSession(t *testing.T) {
 		}
 		resp, err := app.Test(req)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = resp.Body.Close() })
-		return resp
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, resp.Header, string(body)
 	}
-	picker := call(http.MethodGet, "/workspace"+returnQuery, false)
-	require.Equal(t, http.StatusOK, picker.StatusCode)
-	require.Equal(t, "no-store", picker.Header.Get("Cache-Control"))
-	require.Equal(t, "no-referrer", picker.Header.Get("Referrer-Policy"))
-	body, err := io.ReadAll(picker.Body)
-	require.NoError(t, err)
-	require.Contains(t, string(body), "Choose a workspace")
-	require.Contains(t, string(body), "/organizations/acme-hq/switch")
-	require.Contains(t, string(body), "Acme HQ")
-	require.Contains(t, string(body), `name="_csrf"`)
+	status, headers, body := call(http.MethodGet, "/workspace"+returnQuery, false)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, "no-store", headers.Get("Cache-Control"))
+	require.Equal(t, "no-referrer", headers.Get("Referrer-Policy"))
+	require.Contains(t, body, "Choose a workspace")
+	require.Contains(t, body, "/organizations/acme-hq/switch")
+	require.Contains(t, body, "Acme HQ")
+	require.Contains(t, body, `name="_csrf"`)
 	require.Empty(t, getActiveOrganizationSlugFromSession(t, app, authCookie))
-	require.Equal(t, http.StatusForbidden, call(http.MethodPost, "/organizations/foreign/switch"+returnQuery, true).StatusCode)
-	require.Equal(t, http.StatusForbidden, call(http.MethodPost, "/organizations/acme-hq/switch"+returnQuery, false).StatusCode)
-	selected := call(http.MethodPost, "/organizations/acme-hq/switch"+returnQuery, true)
-	require.Equal(t, http.StatusSeeOther, selected.StatusCode)
-	require.Equal(t, authorize, selected.Header.Get("Location"))
+	status, _, _ = call(http.MethodPost, "/organizations/foreign/switch"+returnQuery, true)
+	require.Equal(t, http.StatusForbidden, status)
+	status, _, _ = call(http.MethodPost, "/organizations/acme-hq/switch"+returnQuery, false)
+	require.Equal(t, http.StatusForbidden, status)
+	status, headers, _ = call(http.MethodPost, "/organizations/acme-hq/switch"+returnQuery, true)
+	require.Equal(t, http.StatusSeeOther, status)
+	require.Equal(t, authorize, headers.Get("Location"))
 	require.Equal(t, "acme-hq", getActiveOrganizationSlugFromSession(t, app, authCookie))
 }
 
