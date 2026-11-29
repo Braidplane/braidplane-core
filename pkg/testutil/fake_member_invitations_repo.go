@@ -20,7 +20,6 @@ type FakeMemberInvitationsRepo struct {
 	CreateFn                      func(ctx context.Context, tx postgres.DBTX, params memberinvitations.CreateParams) (*memberinvitations.Invitation, error)
 	FindFn                        func(ctx context.Context, tx postgres.DBTX, orgSlug, invitationSlug slug.Slug) (*memberinvitations.Invitation, error)
 	FindByTokenHashFn             func(ctx context.Context, tx postgres.DBTX, tokenHash string) (*memberinvitations.Invitation, error)
-	HasPendingForSignupFn         func(ctx context.Context, tx postgres.DBTX, email string) (bool, error)
 	FindPendingByEmailFn          func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, email string) (*memberinvitations.Invitation, error)
 	ListByOrganizationFn          func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.ListRequest) ([]*memberinvitations.Invitation, error)
 	ExpirePendingByOrganizationFn func(
@@ -70,6 +69,10 @@ func (f *FakeMemberInvitationsRepo) FindByTokenHash(
 	return nil, errFakeMemberInvitationsRepoFnNotSet
 }
 
+func (f *FakeMemberInvitationsRepo) LockRecipient(context.Context, postgres.DBTX, slug.Slug) error {
+	return nil
+}
+
 func (f *FakeMemberInvitationsRepo) FindPendingByEmail(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -82,10 +85,7 @@ func (f *FakeMemberInvitationsRepo) FindPendingByEmail(
 	return nil, errFakeMemberInvitationsRepoFnNotSet
 }
 
-func (f *FakeMemberInvitationsRepo) HasPendingForSignup(ctx context.Context, tx postgres.DBTX, email string) (bool, error) {
-	if f.HasPendingForSignupFn != nil {
-		return f.HasPendingForSignupFn(ctx, tx, email)
-	}
+func (f *FakeMemberInvitationsRepo) HasPendingForSignup(context.Context, postgres.DBTX, string, string) (bool, error) {
 	return false, errFakeMemberInvitationsRepoFnNotSet
 }
 

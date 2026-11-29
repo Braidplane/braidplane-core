@@ -61,8 +61,9 @@ invitation and verification emails with links to this instance.
    with the verified email address, then open **Account → Invitations** and
    accept the invitation to join the organization.
 
-If the invitation expires or is revoked before verification, ask the
-organization to send a fresh invitation to the same address. Use **Resend
+If the invitation expires, is revoked, or its role is archived before
+verification, ask the organization for a fresh invitation to the same address
+with an active role. Use **Resend
 verification code** if the code also expired. Use password recovery if the
 account was already created and you no longer have its password. First-time
 Google account creation requires open public registration.

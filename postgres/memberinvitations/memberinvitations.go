@@ -66,6 +66,13 @@ func (r *repository) Find(
 	return invitationFromFindRow(row), nil
 }
 
+func (r *repository) LockRecipient(ctx context.Context, tx postgres.DBTX, userSlug slug.Slug) error {
+	if err := dbgen.New(tx).LockOrganizationInvitationRecipient(ctx, userSlug); err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}
+
 // FindByTokenHash locks the matching invitation until its caller's transaction ends.
 func (r *repository) FindByTokenHash(
 	ctx context.Context,
@@ -80,9 +87,13 @@ func (r *repository) FindByTokenHash(
 	return invitationFromTokenRow(row), nil
 }
 
-// HasPendingForSignup holds a shared lock on a matching invitation through email verification.
-func (r *repository) HasPendingForSignup(ctx context.Context, tx postgres.DBTX, email string) (bool, error) {
-	pending, err := dbgen.New(tx).HasPendingInvitationForSignup(ctx, email)
+// HasPendingForSignup locks an eligible invitation and its active role. Email
+// verification can use a replacement invitation for the same address.
+func (r *repository) HasPendingForSignup(ctx context.Context, tx postgres.DBTX, email, tokenHash string) (bool, error) {
+	pending, err := dbgen.New(tx).HasPendingInvitationForSignup(ctx, dbgen.HasPendingInvitationForSignupParams{
+		Email:     email,
+		TokenHash: postgres.ToText(tokenHash),
+	})
 	if err != nil {
 		return false, xerror.Unexpected().With(err)
 	}

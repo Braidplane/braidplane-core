@@ -124,7 +124,8 @@ DELETE FROM organization_members WHERE user_id = sqlc.arg('user_id');
 
 -- name: RevokeAccountPendingInvitations :exec
 DELETE FROM organization_member_invitations
-WHERE status = 'pending' AND LOWER(email) = LOWER(sqlc.arg('email')::text);
+WHERE status = 'pending' AND lower(email COLLATE pg_catalog.pg_c_utf8) =
+    lower(sqlc.arg('email')::text COLLATE pg_catalog.pg_c_utf8);
 
 -- name: CancelAccountExecutionRequests :exec
 UPDATE execution_requests
@@ -287,14 +288,15 @@ INSERT INTO
     )
 SELECT
     sqlc.arg ('slug'),
-    lower(sqlc.arg ('email')::text),
+    lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8),
     sqlc.arg ('full_name'),
     sqlc.arg ('password'),
     sqlc.arg ('role')::text,
     sqlc.arg ('locale'),
     sqlc.arg ('pending_invitation_signup')::boolean
 WHERE NOT EXISTS (
-    SELECT 1 FROM users WHERE lower(email) = lower(sqlc.arg ('email')::text)
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
 )
 ON CONFLICT (email) DO NOTHING
 RETURNING
@@ -306,7 +308,8 @@ FROM users
 WHERE id = COALESCE(
     (SELECT id FROM users WHERE email = sqlc.arg ('email') AND deleted_at IS NULL),
     (SELECT min(id) FROM users
-     WHERE lower(email) = lower(sqlc.arg ('email')::text) AND deleted_at IS NULL
+     WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+         lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8) AND deleted_at IS NULL
      HAVING count(*) = 1)
 )
 AND deleted_at IS NULL
@@ -365,7 +368,7 @@ INSERT INTO
     )
 SELECT
     sqlc.arg ('slug'),
-    lower(sqlc.arg ('email')::text),
+    lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8),
     sqlc.arg ('full_name'),
     sqlc.arg ('oidc_provider')::text,
     sqlc.arg ('oidc_provider_id'),
@@ -374,7 +377,8 @@ SELECT
     sqlc.arg ('verified_at'),
     sqlc.arg ('locale')
 WHERE NOT EXISTS (
-    SELECT 1 FROM users WHERE lower(email) = lower(sqlc.arg ('email')::text)
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower(sqlc.arg ('email')::text COLLATE pg_catalog.pg_c_utf8)
 )
 ON CONFLICT (email) DO NOTHING
 RETURNING
@@ -2658,6 +2662,9 @@ FROM
     LEFT JOIN users invited_by ON omi.invited_by_user_id = invited_by.id
     LEFT JOIN users accepted_by ON omi.accepted_by_user_id = accepted_by.id;
 
+-- name: LockOrganizationInvitationRecipient :exec
+SELECT id FROM users WHERE slug = sqlc.arg ('user_slug') AND deleted_at IS NULL FOR SHARE;
+
 -- name: FindOrganizationMemberInvitationByTokenHash :one
 WITH locked AS MATERIALIZED (
     SELECT *
@@ -2680,14 +2687,17 @@ FROM
 
 -- name: HasPendingInvitationForSignup :one
 WITH pending AS MATERIALIZED (
-    SELECT expires_at
-    FROM organization_member_invitations
-    WHERE email = sqlc.arg ('email')
-        AND status = 'pending'
-        AND expires_at > clock_timestamp() AT TIME ZONE 'UTC'
-    ORDER BY expires_at DESC
+    SELECT omi.expires_at
+    FROM organization_member_invitations omi
+    JOIN roles r ON r.id = omi.role_id AND r.organization_id = omi.organization_id
+    WHERE omi.email = sqlc.arg ('email')
+        AND (sqlc.narg ('token_hash')::text IS NULL OR omi.token_hash = sqlc.narg ('token_hash'))
+        AND omi.status = 'pending'
+        AND omi.expires_at > clock_timestamp() AT TIME ZONE 'UTC'
+        AND r.deleted_at IS NULL
+    ORDER BY omi.expires_at DESC
     LIMIT 1
-    FOR SHARE
+    FOR SHARE OF omi, r
 )
 SELECT EXISTS (SELECT 1 FROM pending WHERE expires_at > clock_timestamp() AT TIME ZONE 'UTC');
 

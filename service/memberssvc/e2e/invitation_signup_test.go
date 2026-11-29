@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -133,9 +134,16 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	require.ErrorIs(t, userService.VerifyEmail(ctx, verificationCode), userssvc.ErrInvalidToken)
 
 	invitation, token = invite(email)
+	_, err = pool.Exec(ctx, `UPDATE roles SET deleted_at = NOW() WHERE slug = 'viewer'`)
+	require.NoError(t, err)
+	_, err = register(email, token)
+	require.ErrorIs(t, err, userssvc.ErrSignupInvitationUnavailable)
+	require.ErrorIs(t, userService.VerifyEmail(ctx, verificationCode), userssvc.ErrInvalidToken)
+	_, err = pool.Exec(ctx, `UPDATE roles SET deleted_at = NULL WHERE slug = 'viewer'`)
+	require.NoError(t, err)
 	require.NoError(t, userService.VerifyEmail(ctx, verificationCode))
 	require.ErrorIs(t, userService.VerifyEmail(ctx, verificationCode), userssvc.ErrInvalidToken)
-	_, err = userService.LoginUser(ctx, "Invitee@example.com", password)
+	_, err = userService.LoginUser(ctx, "İnvitee@example.com", password)
 	require.NoError(t, err)
 	require.NoError(t, userService.RequestPasswordReset(ctx, "Invitee@example.com"))
 	require.Equal(t, first.Slug, mail.LastPasswordResetUser.Slug)
@@ -147,6 +155,32 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	require.ErrorIs(t, err, userssvc.ErrEmailAlreadyExists)
 	_, err = memberRepo.Find(ctx, pool, org, first.Slug)
 	require.ErrorIs(t, err, members.ErrNotFound)
+
+	// Account closure can still lock the invitation while acceptance waits for the recipient.
+	closure, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = closure.Rollback(context.Background()) }()
+	var closurePID int
+	require.NoError(t, closure.QueryRow(ctx, `SELECT pg_backend_pid() FROM users WHERE slug = $1 FOR UPDATE`, first.Slug).Scan(&closurePID))
+	waitCtx, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := memberService.AcceptMemberInvitation(waitCtx, first.Slug, token, actor)
+		waiting <- err
+	}()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var blocked bool
+		assert.NoError(c, pool.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
+		)`, closurePID).Scan(&blocked))
+		assert.True(c, blocked)
+	}, 3*time.Second, 20*time.Millisecond)
+	_, err = closure.Exec(ctx, `SELECT id FROM organization_member_invitations WHERE slug = $1 FOR UPDATE NOWAIT`, invitation.Slug)
+	require.NoError(t, err)
+	stopWaiting()
+	require.ErrorIs(t, <-waiting, context.Canceled)
+	require.NoError(t, closure.Rollback(ctx))
 
 	start = make(chan struct{})
 	var acceptance sync.WaitGroup

@@ -5184,7 +5184,7 @@ INSERT INTO
     )
 SELECT
     $1,
-    lower($2::text),
+    lower($2::text COLLATE pg_catalog.pg_c_utf8),
     $3,
     $4::text,
     $5,
@@ -5193,7 +5193,8 @@ SELECT
     $8,
     $9
 WHERE NOT EXISTS (
-    SELECT 1 FROM users WHERE lower(email) = lower($2::text)
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
 )
 ON CONFLICT (email) DO NOTHING
 RETURNING
@@ -8509,14 +8510,15 @@ INSERT INTO
     )
 SELECT
     $1,
-    lower($2::text),
+    lower($2::text COLLATE pg_catalog.pg_c_utf8),
     $3,
     $4,
     $5::text,
     $6,
     $7::boolean
 WHERE NOT EXISTS (
-    SELECT 1 FROM users WHERE lower(email) = lower($2::text)
+    SELECT 1 FROM users WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+        lower($2::text COLLATE pg_catalog.pg_c_utf8)
 )
 ON CONFLICT (email) DO NOTHING
 RETURNING
@@ -15944,7 +15946,8 @@ FROM users
 WHERE id = COALESCE(
     (SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL),
     (SELECT min(id) FROM users
-     WHERE lower(email) = lower($1::text) AND deleted_at IS NULL
+     WHERE lower(email COLLATE pg_catalog.pg_c_utf8) =
+         lower($1::text COLLATE pg_catalog.pg_c_utf8) AND deleted_at IS NULL
      HAVING count(*) = 1)
 )
 AND deleted_at IS NULL
@@ -17339,20 +17342,28 @@ func (q *Queries) HasOtherAccountDeletionMember(ctx context.Context, arg HasOthe
 
 const hasPendingInvitationForSignup = `-- name: HasPendingInvitationForSignup :one
 WITH pending AS MATERIALIZED (
-    SELECT expires_at
-    FROM organization_member_invitations
-    WHERE email = $1
-        AND status = 'pending'
-        AND expires_at > clock_timestamp() AT TIME ZONE 'UTC'
-    ORDER BY expires_at DESC
+    SELECT omi.expires_at
+    FROM organization_member_invitations omi
+    JOIN roles r ON r.id = omi.role_id AND r.organization_id = omi.organization_id
+    WHERE omi.email = $1
+        AND ($2::text IS NULL OR omi.token_hash = $2)
+        AND omi.status = 'pending'
+        AND omi.expires_at > clock_timestamp() AT TIME ZONE 'UTC'
+        AND r.deleted_at IS NULL
+    ORDER BY omi.expires_at DESC
     LIMIT 1
-    FOR SHARE
+    FOR SHARE OF omi, r
 )
 SELECT EXISTS (SELECT 1 FROM pending WHERE expires_at > clock_timestamp() AT TIME ZONE 'UTC')
 `
 
-func (q *Queries) HasPendingInvitationForSignup(ctx context.Context, email string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPendingInvitationForSignup, email)
+type HasPendingInvitationForSignupParams struct {
+	Email     string
+	TokenHash pgtype.Text
+}
+
+func (q *Queries) HasPendingInvitationForSignup(ctx context.Context, arg HasPendingInvitationForSignupParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPendingInvitationForSignup, arg.Email, arg.TokenHash)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -27021,6 +27032,15 @@ func (q *Queries) LockOrganizationGitLabOAuthGrantIntent(ctx context.Context, or
 	return i, err
 }
 
+const lockOrganizationInvitationRecipient = `-- name: LockOrganizationInvitationRecipient :exec
+SELECT id FROM users WHERE slug = $1 AND deleted_at IS NULL FOR SHARE
+`
+
+func (q *Queries) LockOrganizationInvitationRecipient(ctx context.Context, userSlug slug.Slug) error {
+	_, err := q.db.Exec(ctx, lockOrganizationInvitationRecipient, userSlug)
+	return err
+}
+
 const lockPipelineRunRecoveryFence = `-- name: LockPipelineRunRecoveryFence :one
 SELECT pr.id
 FROM pipeline_runs pr
@@ -31532,7 +31552,8 @@ func (q *Queries) RevokeAccount(ctx context.Context, userID int) error {
 
 const revokeAccountPendingInvitations = `-- name: RevokeAccountPendingInvitations :exec
 DELETE FROM organization_member_invitations
-WHERE status = 'pending' AND LOWER(email) = LOWER($1::text)
+WHERE status = 'pending' AND lower(email COLLATE pg_catalog.pg_c_utf8) =
+    lower($1::text COLLATE pg_catalog.pg_c_utf8)
 `
 
 func (q *Queries) RevokeAccountPendingInvitations(ctx context.Context, email string) error {

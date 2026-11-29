@@ -20,7 +20,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/validate"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
-	"github.com/Braidplane/braidplane-core/postgres/memberinvitations"
 	"github.com/Braidplane/braidplane-core/postgres/users"
 )
 
@@ -85,15 +84,11 @@ func (s *usersService) CreateUser(ctx context.Context, newUser model.NewUser) (*
 			if s.invitations == nil {
 				return ErrSignupInvitationUnavailable
 			}
-			invitation, err := s.invitations.FindByTokenHash(ctx, tx, hashToken(newUser.InvitationToken))
-			if xerror.Is(err, memberinvitations.ErrNotFound) {
-				return ErrSignupInvitationUnavailable
-			}
+			pending, err := s.invitations.HasPendingForSignup(ctx, tx, newUser.Email, hashToken(newUser.InvitationToken))
 			if err != nil {
-				return xerror.Wrapf("find signup invitation: %w", err)
+				return xerror.Wrapf("check signup invitation: %w", err)
 			}
-			if invitation.Status != model.MemberInvitationStatusPending ||
-				!time.Now().Before(invitation.ExpiresAt) || newUser.Email != invitation.Email {
+			if !pending {
 				return ErrSignupInvitationUnavailable
 			}
 		}
@@ -520,7 +515,7 @@ func (s *usersService) VerifyEmail(ctx context.Context, token string) error {
 			if s.invitations == nil {
 				return ErrInvalidToken
 			}
-			pending, err := s.invitations.HasPendingForSignup(ctx, tx, user.Email)
+			pending, err := s.invitations.HasPendingForSignup(ctx, tx, user.Email, "")
 			if err != nil {
 				return xerror.Wrapf("check invitation before email verification: %w", err)
 			}

@@ -519,6 +519,10 @@ func (s *service) AcceptMemberInvitation(
 	}
 
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitationAcceptance, error) {
+		// Account closure locks the recipient before it revokes invitations.
+		if err := s.memberInvitationsRepo.LockRecipient(ctx, tx, userSlug); err != nil {
+			return nil, xerror.Wrapf("lock invitation recipient: %w", err)
+		}
 		invitation, err := s.memberInvitationsRepo.FindByTokenHash(ctx, tx, hashInvitationToken(trimmedToken))
 		if err != nil {
 			if xerror.Is(err, memberinvitations.ErrNotFound) {
@@ -543,6 +547,9 @@ func (s *service) AcceptMyMemberInvitation(
 	actor model.EventActor,
 ) (*model.MemberInvitationAcceptance, error) {
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitationAcceptance, error) {
+		if err := s.memberInvitationsRepo.LockRecipient(ctx, tx, userSlug); err != nil {
+			return nil, xerror.Wrapf("lock invitation recipient: %w", err)
+		}
 		invitation, err := s.memberInvitationsRepo.Find(ctx, tx, orgSlug, invitationSlug)
 		if err != nil {
 			if xerror.Is(err, memberinvitations.ErrNotFound) {
