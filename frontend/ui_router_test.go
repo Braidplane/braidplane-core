@@ -62,7 +62,7 @@ func TestCommunityHeadRequiresItsOwnMapping(t *testing.T) {
 	app := fiber.New()
 	handler := func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) }
 	app.Get("/host-health", handler)
-	finish := checkCommunityRoutes(app)
+	finish := CheckCommunityRoutes(app)
 	app.Head("/host-health", handler)
 	require.PanicsWithValue(t, "missing authorization classification for HEAD /host-health", finish)
 }
@@ -70,7 +70,7 @@ func TestCommunityHeadRequiresItsOwnMapping(t *testing.T) {
 func TestCommunityRoutesRequireAnAuthorizationMapping(t *testing.T) {
 	app := fiber.New()
 	app.Head("/host-health", func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) })
-	finish := checkCommunityRoutes(app)
+	finish := CheckCommunityRoutes(app)
 	require.NotPanics(t, finish)
 	app.Get("/future-action", func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) })
 	require.PanicsWithValue(t, "missing authorization classification for GET /future-action", finish)

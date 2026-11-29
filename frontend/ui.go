@@ -29,6 +29,7 @@ type Router struct {
 	verifySession                  func(fiber.Ctx, slug.Slug) error
 	browserSessionExpiry           func(context.Context, string) (int64, error)
 	selfServiceRegistrationEnabled bool
+	mcpOAuthEnabled                bool
 	allowPrivateDataSourceHosts    bool
 	documentationURL               string
 	applicationURL                 string
@@ -150,7 +151,7 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 	app.Use(r.ensureFrontendRequestID)
 	switch presentation.(type) {
 	case CommunityPresentation, *CommunityPresentation:
-		defer checkCommunityRoutes(app)()
+		defer CheckCommunityRoutes(app)()
 		app.Use(requireTopLevelHTML)
 	}
 	app.Get(browserSessionStatusPath, r.handleBrowserSessionStatus)
@@ -629,6 +630,9 @@ func redirectHTMXOrSeeOther(c fiber.Ctx, to string) error {
 func (r *Router) SetPublicAnalytics(destinations map[string]string) {
 	r.ga4Destinations = destinations
 }
+
+// SetMCPOAuthEnabled controls whether account settings link to MCP connections.
+func (r *Router) SetMCPOAuthEnabled(enabled bool) { r.mcpOAuthEnabled = enabled }
 
 // SetWorkspacePrivacyURL configures workspace privacy help.
 func (r *Router) SetWorkspacePrivacyURL(value string) { r.workspacePrivacyURL = value }

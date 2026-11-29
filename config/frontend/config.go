@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/config"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -25,6 +26,7 @@ type Config struct {
 	Session    SessionConfig           `toml:"frontend_session"`
 	Security   SecurityConfig          `toml:"security"`
 	Auth       AuthConfig              `toml:"auth"`
+	MCPOAuth   MCPOAuthConfig          `toml:"mcp_oauth"`
 
 	Logging          LoggingConfig        `toml:"logging"`
 	Tracing          config.TracingConfig `toml:"tracing"`
@@ -33,6 +35,10 @@ type Config struct {
 	FrontendURL      string               `toml:"frontend_url"    env:"FRONTEND_URL"    flag:"frontend-url"    desc:"Canonical browser application origin"`
 
 	BackendAPIURL string `toml:"backend_api_url" env:"BACKEND_API_URL" flag:"backend-api-url" desc:"Backend API base URL used by the standalone frontend server"`
+}
+
+type MCPOAuthConfig struct {
+	Enabled bool `toml:"enabled" env:"MCP_OAUTH_ENABLED" flag:"mcp-oauth-enabled" desc:"Enable the frontend routes for deployment-local MCP OAuth"`
 }
 
 // ServerConfig contains standalone frontend HTTP server configuration.
@@ -179,6 +185,11 @@ func (c *Config) validate() error {
 		return err
 	}
 	c.FrontendURL = frontendURL.String()
+	if c.MCPOAuth.Enabled {
+		if _, ok := httpsecurity.MCPOAuthAuthority(c.FrontendURL); !ok || !c.Session.CookieSecure {
+			return xerror.ValidationFailed().Detail("mcp_oauth requires an HTTPS frontend_url and frontend_session.cookie_secure")
+		}
+	}
 	c.DocumentationURL = strings.TrimSpace(c.DocumentationURL)
 	if c.DocumentationURL != "" {
 		documentationURL, err := config.ValidateHTTPURL(c.DocumentationURL, "documentation_url")

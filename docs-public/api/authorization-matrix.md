@@ -52,5 +52,11 @@ The browser matrix marks local actions with `local:`. These actions use the brow
 | GET configured metrics path | Process metrics when the operator enables collection and exposes the listener. |
 | POST /api/webhooks/github/pull-requests | GitHub delivery signature and event validation, with installation or proof-specific processing. |
 | POST /api/webhooks/gitlab/merge-requests/:routeKey | Server-resolved binding and verified GitLab signing token. |
+| GET /.well-known/oauth-authorization-server/oauth/mcp, /.well-known/oauth-protected-resource/api/mcp | Public metadata on a deployment that enables MCP OAuth. |
+| GET and POST /oauth/mcp/authorize | The verified browser session and current account or selected workspace. Approval also requires session-bound CSRF proof and a pending request for the same scope. |
+| POST /oauth/mcp/token and /oauth/mcp/revoke | The configured issuer and audience, verified client binding and the proof required for the token flow. Authorization codes require PKCE. |
+| GET and POST /oauth/mcp/grants | The current user and account or workspace scope. Disconnect requires CSRF proof. |
+| POST /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients | An organization member with recent authentication, CSRF proof and `api_keys:update` on the selected key. |
+| DELETE /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients/:client_id | An organization member with CSRF proof and `api_keys:delete` on the key bound to the selected client. |
 
 See [grant adoption and revocation](authorization-migration.md) for migration behavior, scope identifiers and administration.

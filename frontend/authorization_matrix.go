@@ -11,9 +11,9 @@ import (
 //go:embed authorization_matrix.csv
 var uiAuthorizationMatrix string
 
-// Check only the Community routes registered in this call. Hosts can mount
+// CheckCommunityRoutes checks the Community routes registered in this call. Hosts can mount
 // other apps and test fixtures on the same Fiber app.
-func checkCommunityRoutes(app *fiber.App) func() {
+func CheckCommunityRoutes(app *fiber.App) func() {
 	rows, err := csv.NewReader(strings.NewReader(uiAuthorizationMatrix)).ReadAll()
 	if err != nil {
 		panic(err)

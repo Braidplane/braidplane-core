@@ -1,0 +1,61 @@
+package views
+
+import (
+	"net/url"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
+)
+
+templ MCPUserGrantsPage(view model.MCPUserGrantsView) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="control-room">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>MCP connections | Braidplane</title>
+			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
+		</head>
+		<body class="min-h-screen bg-base-200 px-4 py-12">
+			<main class="mx-auto max-w-xl space-y-5 rounded-lg border border-base-300 bg-base-100 p-6 text-base-content">
+				<a class="link" href={ templ.URL(AccountTabHref(AccountTabSecurity)) }>Account security</a>
+				<h1 class="text-2xl font-semibold">MCP connections</h1>
+				if view.Organization == "" {
+					<p>Account-only connections</p>
+				} else {
+					<p class="break-words">Organization { view.Organization.String() }</p>
+				}
+				if len(view.ClientIDs) == 0 {
+					<p>No connections on this page.</p>
+				} else {
+					<ul class="divide-y divide-base-300">
+						for _, clientID := range view.ClientIDs {
+							<li class="flex flex-wrap items-center justify-between gap-3 py-3">
+								<span class="min-w-0 break-all">{ clientID }</span>
+								<form method="post" action={ templ.URL(httpsecurity.MCPUserGrantsPath) }>
+									<input type="hidden" name="_csrf" value={ view.CSRF }/>
+									<input type="hidden" name="client_id" value={ clientID }/>
+									<input type="hidden" name="organization" value={ view.Organization.String() }/>
+									<button type="submit" class="btn btn-sm btn-outline" aria-label={ "Disconnect " + clientID }>Disconnect</button>
+								</form>
+							</li>
+						}
+					</ul>
+				}
+				if view.NextCursor != "" {
+					<a class="btn btn-sm btn-outline" href={ templ.URL(httpsecurity.MCPUserGrantsPath + "?after=" + url.QueryEscape(view.NextCursor)) }>Next page</a>
+				}
+			</main>
+		</body>
+	</html>
+}
+
+templ AccountAccessManagementSections(state AccountPageState) {
+	@AccountPATManagementSection(state)
+	if state.MCPOAuthEnabled {
+		<section class="rounded-xl border border-base-300 bg-base-100 p-4 lg:p-6">
+			<h2 class="text-xl font-semibold text-base-content">MCP connections</h2>
+			<a class="btn btn-outline mt-3" href={ templ.URL(httpsecurity.MCPUserGrantsPath) }>Manage MCP connections</a>
+		</section>
+	}
+}

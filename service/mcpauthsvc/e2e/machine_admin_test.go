@@ -13,6 +13,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/session"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
@@ -25,6 +26,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
+	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -83,6 +85,23 @@ INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_
   (16,10,'other-key','Other key','synthetic-other','synthetic',14),
   (25,20,'worker','Foreign worker','synthetic-foreign','synthetic',23);
 `)
+	t.Run("machine administration locks verified actor while credentials are being changed", func(t *testing.T) {
+		ctx := t.Context()
+		tx, err := db.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+		require.NoError(t, mcpauth.CheckMachineAdminSession(ctx, tx, "first", "admin", 1))
+		for _, competingWrite := range []string{
+			"SELECT id FROM users WHERE id=18 FOR UPDATE NOWAIT",
+			"SELECT id FROM organization_members WHERE id=19 FOR UPDATE NOWAIT",
+		} {
+			_, err := db.Exec(ctx, competingWrite)
+			var pgErr *pgconn.PgError
+			require.ErrorAs(t, err, &pgErr)
+			require.Equal(t, "55P03", pgErr.Code)
+		}
+		require.NoError(t, tx.Commit(ctx))
+	})
 	const (
 		issuer   = "https://issuer.example.test/oauth"
 		resource = "https://api.example.test/mcp"

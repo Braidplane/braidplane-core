@@ -41,7 +41,10 @@ INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (19
 		clientID = "console"
 		verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 	)
-	clients := []mcpauthsvc.Client{{ID: clientID, Name: "Console", RedirectURIs: []string{redirect}}}
+	clients := []mcpauthsvc.Client{
+		{ID: clientID, Name: "Console", RedirectURIs: []string{redirect}},
+		{ID: "pending-client", Name: "Pending client", RedirectURIs: []string{redirect}},
+	}
 	deployment, err := mcpauthsvc.New(issuer, resource, clients)
 	require.NoError(t, err)
 	txm := postgres.NewTransactionManager(db)
@@ -249,11 +252,41 @@ INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (19
 	t.Run("disconnect and revocation are scoped to the user tenant and client", func(t *testing.T) {
 		first := redeem(t, newRedemption(t, "first"))
 		second := redeem(t, newRedemption(t, "second"))
-		require.NoError(t, svc.DisconnectUserClient(t.Context(), "outsider", "first", clientID))
-		require.NoError(t, svc.RevokeUserToken(t.Context(), first.RefreshToken, "wrong-client", resource))
-		_, err := svc.AuthenticateUserAccessToken(t.Context(), first.AccessToken, resource, "first")
+		pending := authorization
+		pending.ClientID = "pending-client"
+		_, err := svc.BeginUserConsent(t.Context(), pending, "", consent)
 		require.NoError(t, err)
-		require.NoError(t, svc.DisconnectUserClient(t.Context(), consent.User, "first", clientID))
+		ids, next, err := svc.ListUserClients(t.Context(), consent, "")
+		require.NoError(t, err)
+		require.Equal(t, []string{clientID}, ids)
+		require.Empty(t, next)
+		ids, _, err = svc.ListUserClients(t.Context(), consent, clientID)
+		require.NoError(t, err)
+		require.Empty(t, ids)
+		outsider := consent
+		outsider.User = "outsider"
+		ids, _, err = svc.ListUserClients(t.Context(), outsider, "")
+		require.NoError(t, err)
+		require.Empty(t, ids)
+		require.NoError(t, svc.DisconnectUserClient(t.Context(), outsider, clientID))
+		stale := consent
+		stale.AuthenticationVersion++
+		ids, _, err = svc.ListUserClients(t.Context(), stale, "")
+		require.NoError(t, err)
+		require.Empty(t, ids)
+		require.ErrorIs(t, svc.DisconnectUserClient(t.Context(), stale, clientID), mcpauthsvc.ErrInvalidGrant)
+		require.NoError(t, svc.RevokeUserToken(t.Context(), first.RefreshToken, "wrong-client", resource))
+		_, err = svc.AuthenticateUserAccessToken(t.Context(), first.AccessToken, resource, "first")
+		require.NoError(t, err)
+		require.NoError(t, svc.DisconnectUserClient(t.Context(), consent, clientID))
+		ids, _, err = svc.ListUserClients(t.Context(), consent, "")
+		require.NoError(t, err)
+		require.Empty(t, ids)
+		anotherScope := consent
+		anotherScope.Organization = "second"
+		ids, _, err = svc.ListUserClients(t.Context(), anotherScope, "")
+		require.NoError(t, err)
+		require.Equal(t, []string{clientID}, ids)
 		assertInactive(t, first, "first")
 		_, err = svc.AuthenticateUserAccessToken(t.Context(), second.AccessToken, resource, "second")
 		require.NoError(t, err)

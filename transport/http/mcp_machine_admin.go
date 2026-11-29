@@ -31,7 +31,7 @@ type MCPMachineAdministrationConfig struct {
 }
 
 // RegisterMCPMachineAdministrationRoutes mounts same-origin browser management
-// routes under the issuer. Core startup does not register them.
+// routes under the issuer.
 func RegisterMCPMachineAdministrationRoutes(app *fiber.App, cfg MCPMachineAdministrationConfig) error {
 	if app == nil || cfg.Tokens == nil || cfg.Tokens.Deployment() == nil || cfg.Sessions == nil ||
 		cfg.Sessions.Extractor.Source != extractors.SourceCookie || cfg.Policy == nil || cfg.Admission == nil ||
