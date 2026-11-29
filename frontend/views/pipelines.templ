@@ -29,10 +29,10 @@ templ PipelinesPageContent(orgSlug string, activeProjectSlug string, activeEnvir
 		}
 		<div class="space-y-3">
 			<form
-				class="rounded-lg border border-base-300 bg-base-100 p-3"
+				class="flex flex-wrap items-end gap-2 rounded-xl border border-base-300 bg-base-100 p-4"
 				method="get"
 				action={ templ.URL(buildEnvironmentProjectPipelinesListHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, "", "")) }
-				hx-get={ buildEnvironmentProjectPipelinesListHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, "", "") }
+				hx-get={ buildProjectPipelinesListHref(orgSlug, activeProjectSlug, "", "") }
 				hx-target="#pipeline-catalog-workspace"
 				hx-select="#pipeline-catalog-workspace"
 				hx-swap="outerHTML show:none focus-scroll:false"
@@ -43,11 +43,15 @@ templ PipelinesPageContent(orgSlug string, activeProjectSlug string, activeEnvir
 				if activeEnvironmentSlug != "" {
 					<input type="hidden" name="environment_slug" value={ activeEnvironmentSlug }/>
 				}
-				<div class="flex flex-wrap items-end gap-2">
-					<label class="form-control w-64 max-w-full">
-						<div class="label py-0.5"><span class="label-text text-xs">Search</span></div>
-						<input class="input input-bordered input-sm w-full" type="search" name="q" value={ filters.Query } placeholder="name, slug, version"/>
-					</label>
+				<label class="form-control min-w-0 flex-[1_1_14rem]">
+					<div class="label py-0.5"><span class="label-text text-xs">Search pipelines</span></div>
+					<input class="input input-bordered input-sm w-full" type="search" name="q" value={ filters.Query } placeholder="name, slug, version"/>
+				</label>
+				<div class="flex items-end gap-2">
+					<button class="btn btn-primary btn-sm" type="submit">Apply</button>
+					<a class="btn btn-outline btn-sm" href={ templ.URL(buildEnvironmentProjectPipelinesListHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, "", "")) }>Reset</a>
+				</div>
+				@InventoryFilterGroup(filters.SyncStatus != "" || filters.DraftState != "" || filters.DeploymentState != "" || filters.RunStatus != "") {
 					<label class="form-control w-36">
 						<div class="label py-0.5"><span class="label-text text-xs">Sync</span></div>
 						<select class="select select-bordered select-sm w-full" name="sync_status">
@@ -81,11 +85,7 @@ templ PipelinesPageContent(orgSlug string, activeProjectSlug string, activeEnvir
 							<option selected?={ filters.RunStatus == pipelineCatalogFilterNone } value={ pipelineCatalogFilterNone }>No runs</option>
 						</select>
 					</label>
-					<div class="flex items-end gap-2">
-						<button class="btn btn-primary btn-sm" type="submit">Apply</button>
-						<a class="btn btn-outline btn-sm" href={ templ.URL(buildEnvironmentProjectPipelinesListHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, "", "")) }>Reset</a>
-					</div>
-				</div>
+				}
 			</form>
 		</div>
 		if activeEnvironmentSlug != "" {
@@ -118,47 +118,36 @@ templ PipelinesPageContent(orgSlug string, activeProjectSlug string, activeEnvir
 					<a class="btn btn-outline btn-sm mt-4" href={ templ.URL(buildEnvironmentProjectPipelinesListHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, "", "")) }>Clear filters</a>
 				</div>
 			} else {
-				@EntityListLayout("pipeline-catalog-loading", PipelineDetailPanelSlot(orgSlug, activeProjectSlug, activeEnvironmentSlug, selectedDetail, permissions)) {
-					<section class="min-h-0">
-						<div class="flex flex-wrap items-start justify-between gap-3">
-							<div>
-								<h2 class="text-base font-semibold text-base-content">Canonical pipeline catalog</h2>
-								<p class="mt-1 text-xs text-base-content/70">{ fmt.Sprintf("%d", len(rows)) } visible of { fmt.Sprintf("%d", len(pipelines)) } loaded definitions</p>
-							</div>
-						</div>
-						<div class="mt-4 space-y-3">
-							for _, row := range rows {
-								@EntityListItem(PipelineCatalogItemClass(row, ""), string(row.Pipeline.Slug) == selectedDetail.Slug, "pipeline-preview-"+string(row.Pipeline.Slug), string(row.Pipeline.Name), pipelineSelectionHrefWithFilters(orgSlug, activeProjectSlug, activeEnvironmentSlug, string(row.Pipeline.Slug), filters), "#pipeline-detail-panel-slot", "pipeline-preview-heading", "#pipeline-catalog-loading") {
-									<a class="relative z-10 block break-words text-base font-semibold link link-hover" href={ templ.URL(entityDetailHref(pipelineDetailHrefWithEnvironment(orgSlug, activeProjectSlug, activeEnvironmentSlug, string(row.Pipeline.Slug)), pipelineSelectionHrefWithFilters(orgSlug, activeProjectSlug, activeEnvironmentSlug, string(row.Pipeline.Slug), filters))) }>{ string(row.Pipeline.Name) }</a>
-									<div class="flex flex-wrap items-start justify-between gap-3">
-										<div class="min-w-0">
-											<p class="mt-1 break-all font-mono text-xs text-base-content/70">{ string(row.Pipeline.Slug) }</p>
-										</div>
-										<div class="flex shrink-0 flex-wrap gap-1">
-											<span class={ pipelineSyncStatusBadgeClass(row.Pipeline.SyncStatus) }>{ pipelineSyncStatusLabel(row.Pipeline.SyncStatus) }</span>
-										</div>
-									</div>
-									<div class="mt-3 grid gap-3 sm:grid-cols-2">
-										<div class="space-y-1">
-											<span class={ pipelineDraftBadgeClass(row.Pipeline.HasDraft) }>{ pipelineDraftBadgeLabel(row.Pipeline.HasDraft) }</span>
-											<p class="font-mono text-xs text-base-content/70" title={ pipelineVersionTitle(row.Pipeline.CurrentVersionSpecHash) }>version { shortPipelineVersionSpecHash(row.Pipeline.CurrentVersionSpecHash) }</p>
-										</div>
-										<div class="space-y-1 sm:text-right">
-											<p class="text-xs text-base-content/60">{ pipelineDeploymentStateLabel(row.Deployments, deploymentsUnavailable) }</p>
-											<div class="flex justify-start sm:justify-end">
-												@PipelineDeploymentBadges(row.Deployments, deploymentsUnavailable)
-											</div>
-										</div>
-									</div>
-									if latestRunsUnavailable || row.HasLatestRun {
-										<div class="relative z-10 mt-3 border-t border-base-300/70 pt-3">
-											@PipelineLatestRunCell(orgSlug, activeProjectSlug, activeEnvironmentSlug, row.LatestRun, row.HasLatestRun, latestRunsUnavailable)
-										</div>
+				@InventoryLayout("pipeline-catalog-loading", PipelineDetailPanelSlot(orgSlug, activeProjectSlug, activeEnvironmentSlug, selectedDetail, permissions)) {
+					@InventoryTable("pipeline-catalog-heading", "Canonical pipeline catalog", fmt.Sprintf("%d visible of %d loaded definitions", len(rows), len(pipelines)), [3]string{"Pipeline", "Deployments", "Latest target run"}) {
+						for _, row := range rows {
+							{{ selected := string(row.Pipeline.Slug) == selectedDetail.Slug }}
+							<tr role="row" class={ templ.KV("entity-selected", selected) } data-entity-list-item data-selected?={ selected }>
+								<td role="cell">
+									@EntityListOpener("inventory-row-opener block font-semibold", selected, "pipeline-preview-"+string(row.Pipeline.Slug), string(row.Pipeline.Name), pipelineSelectionHrefWithFilters(orgSlug, activeProjectSlug, activeEnvironmentSlug, string(row.Pipeline.Slug), filters), "#pipeline-detail-panel-slot", "pipeline-preview-heading", "#pipeline-catalog-loading") {
+										{ string(row.Pipeline.Name) }
 									}
-								}
-							}
-						</div>
-					</section>
+									<p class="mt-1 font-mono text-xs text-base-content/70">{ string(row.Pipeline.Slug) }</p>
+									if row.Pipeline.SyncStatus != api.Synced {
+										<span class={ pipelineSyncStatusBadgeClass(row.Pipeline.SyncStatus) }>{ pipelineSyncStatusLabel(row.Pipeline.SyncStatus) }</span>
+									}
+								</td>
+								<td role="cell" data-label="Deployments">
+									if deploymentsUnavailable {
+										<span class="text-warning">{ pipelineDeploymentStateLabel(row.Deployments, true) }</span>
+									} else {
+										if len(row.Deployments) > 0 {
+											<p class="font-medium">Deployed</p>
+										}
+										@PipelineDeploymentBadges(row.Deployments, false)
+									}
+								</td>
+								<td role="cell" data-label="Latest target run">
+									@pipelineLatestRunSummary(orgSlug, activeProjectSlug, activeEnvironmentSlug, row.LatestRun, row.HasLatestRun, latestRunsUnavailable)
+								</td>
+							</tr>
+						}
+					}
 				}
 			}
 			if prevCursor != "" || hasMore {
@@ -211,46 +200,140 @@ templ PipelineDetailPanelSlot(orgSlug string, activeProjectSlug string, activeEn
 	{{ listHref := entityListHref(ctx, buildEnvironmentProjectPipelinesListHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, "", ""), "pipeline_slug", selectedDetail.Slug) }}
 	<div id="pipeline-detail-panel-slot">
 		if selectedDetail.ErrorSummary != "" {
-			@EntityState(selectedDetail.ErrorSummary, selectedDetail.ErrorDetails)
+			<div data-inventory-preview-error>@EntityState(selectedDetail.ErrorSummary, selectedDetail.ErrorDetails)
+</div>
 		} else if selectedDetail.Pipeline == nil {
-			@EntityState("Select a pipeline", "Select a card to inspect a pipeline summary.")
+			@EntityState("Select a pipeline", "Select a row to inspect a pipeline summary.")
 		} else {
-			@EntityQuickLook("pipeline-preview-heading", string(selectedDetail.Pipeline.Name), selectedDetail.Slug, entityDetailHref(pipelineDetailHrefWithEnvironment(orgSlug, activeProjectSlug, activeEnvironmentSlug, selectedDetail.Slug), listHref), entityListHref(ctx, listHref, "pipeline_slug", ""), "#pipeline-detail-panel-slot", "pipeline-preview-"+selectedDetail.Slug) {
-				<p class="text-sm text-base-content/70">{ pipelineWorkflowSummary(selectedDetail.Pipeline) }</p>
-				@EntityFacts() {
-					@EntityFact("Target") {
-						if activeEnvironmentSlug == "" {
-							<span>No runtime target selected</span>
-						} else {
-							<span>{ activeProjectSlug } / { activeEnvironmentSlug }</span>
+			{{ pipeline := selectedDetail.Pipeline }}
+			{{ targetDeployment := pipelineTargetDeployment(selectedDetail.Deployments, activeEnvironmentSlug) }}
+			{{ validation := pipelineValidationLatest(selectedDetail.ValidationResults) }}
+			{{ attention := activeEnvironmentSlug == "" || len(targetDeployment) == 0 || pipeline.SyncStatus == api.Drifted || pipeline.HasDraft || pipeline.CurrentVersionSpecHash == nil || selectedDetail.ValidationUnavailable || selectedDetail.LatestRunUnavailable || selectedDetail.LatestRun.Status == api.PipelineRunMetadataStatusFailed || (validation != nil && !validation.Valid) }}
+			@InventoryQuickLook("pipeline-preview-heading", string(pipeline.Name), selectedDetail.Slug, entityDetailHref(pipelineDetailHrefWithEnvironment(orgSlug, activeProjectSlug, activeEnvironmentSlug, selectedDetail.Slug), listHref), entityListHref(ctx, listHref, "pipeline_slug", ""), "#pipeline-detail-panel-slot", "pipeline-preview-"+selectedDetail.Slug) {
+				@InventoryDiagnostic("Runtime and attention", attention) {
+					@PipelineAttention(pipeline, activeEnvironmentSlug, selectedDetail.ValidationResults, selectedDetail.ValidationUnavailable, selectedDetail.BindingContext, false)
+					if activeEnvironmentSlug != "" && selectedDetail.DeploymentsUnavailable {
+						<p>Deployment metadata is unavailable for this target.</p>
+					} else if activeEnvironmentSlug != "" && len(targetDeployment) == 0 {
+						<p>Not deployed to { activeEnvironmentSlug }. Review bindings and deployment prerequisites in the full page.</p>
+					}
+					if selectedDetail.LatestRunUnavailable {
+						<p>The latest run could not be loaded.</p>
+					} else if selectedDetail.LatestRun.Status == api.PipelineRunMetadataStatusFailed {
+						<p>The latest run failed. Review the run for execution evidence.</p>
+						if message := pipelineLatestRunErrorLabel(selectedDetail.LatestRun); message != "" {
+							<p class="text-error">{ message }</p>
 						}
 					}
-					@EntityFact("Source sync") {
-						<span
-							class={ pipelineSyncStatusBadgeClass(selectedDetail.Pipeline.SyncStatus) }
-						>
-							{ pipelineSyncStatusLabel(selectedDetail.Pipeline.SyncStatus) }
-						</span>
-					}
-					@EntityFact("Deployments") {
-						@PipelineDeploymentBadges(selectedDetail.Deployments, selectedDetail.DeploymentsUnavailable)
-					}
-					@EntityFact("Latest target run") {
-						@PipelineLatestRunCell(orgSlug, activeProjectSlug, activeEnvironmentSlug, selectedDetail.LatestRun, selectedDetail.HasLatestRun, selectedDetail.LatestRunUnavailable)
-					}
-					@EntityFact("Canonical version") {
-						<span class="break-all">
-							{ shortPipelineVersionSpecHash(selectedDetail.Pipeline.CurrentVersionSpecHash) }
-						</span>
-					}
-					@EntityFact("Validation") {
-						@PipelineValidationSummary(activeEnvironmentSlug, selectedDetail.ValidationResults, selectedDetail.ValidationUnavailable)
-					}
+					<p class="text-base-content/70">Deployment readiness requires a separate assessment.</p>
 				}
-				@PipelineAttention(selectedDetail.Pipeline, activeEnvironmentSlug, selectedDetail.ValidationResults, selectedDetail.ValidationUnavailable, selectedDetail.BindingContext, false)
+				<fieldset class="inventory-sections min-w-0">
+					<legend class="sr-only">Pipeline quick-look section</legend>
+					<div class="inventory-section-choices grid grid-cols-3 gap-1 border-b border-base-300 pb-2">
+						@pipelinePreviewChoice("overview", "Overview", true)
+						@pipelinePreviewChoice("definition", "Definition", false)
+						@pipelinePreviewChoice("runtime", "Runtime", false)
+					</div>
+					<div id="inventory-overview" class="inventory-section pt-3">
+						@InventoryFacts() {
+							@InventoryFact("Workflow") {
+								{ pipelineWorkflowSummary(pipeline) }
+							}
+							@InventoryFact("Latest target run") {
+								@pipelineLatestRunSummary(orgSlug, activeProjectSlug, activeEnvironmentSlug, selectedDetail.LatestRun, selectedDetail.HasLatestRun, selectedDetail.LatestRunUnavailable)
+							}
+							@InventoryFact("Deployment") {
+								if activeEnvironmentSlug == "" {
+									<span>Select a runtime target</span>
+								} else if selectedDetail.DeploymentsUnavailable {
+									<span>Unavailable</span>
+								} else if len(targetDeployment) > 0 {
+									<span>Deployed</span>
+								} else {
+									<span>Not deployed</span>
+								}
+							}
+							@InventoryFact("Git sync") {
+								{ pipelineSyncStatusLabel(pipeline.SyncStatus) }
+							}
+							@InventoryFact("Validation") {
+								@PipelineValidationSummary(activeEnvironmentSlug, selectedDetail.ValidationResults, selectedDetail.ValidationUnavailable)
+							}
+							@InventoryFact("Deployed version") {
+								if activeEnvironmentSlug == "" || selectedDetail.DeploymentsUnavailable {
+									<span>Unavailable</span>
+								} else if len(targetDeployment) > 0 {
+									<code title={ targetDeployment[0].FullSpecHash }>{ targetDeployment[0].ShortSpecHash }</code>
+								} else {
+									<span>None</span>
+								}
+							}
+						}
+					</div>
+					<div id="inventory-definition" class="inventory-section pt-3">
+						@InventoryFacts() {
+							@InventoryFact("Source path") {
+								<code>{ inventoryValue(pipeline.SourcePath) }</code>
+							}
+							@InventoryFact("Source ref") {
+								<code>{ inventoryValue(pipeline.SourceRef) }</code>
+							}
+							@InventoryFact("Canonical version") {
+								<code title={ pipelineVersionTitle(pipeline.CurrentVersionSpecHash) }>{ shortPipelineVersionSpecHash(pipeline.CurrentVersionSpecHash) }</code>
+							}
+							@InventoryFact("Last applied commit") {
+								<code>{ inventoryValue(pipeline.LastAppliedCommit) }</code>
+							}
+							@InventoryFact("Git sync") {
+								{ pipelineSyncStatusLabel(pipeline.SyncStatus) }
+							}
+							@InventoryFact("Saved draft") {
+								{ pipelineDraftBadgeLabel(pipeline.HasDraft) }
+							}
+						}
+					</div>
+					<div id="inventory-runtime" class="inventory-section pt-3">
+						@InventoryFacts() {
+							@InventoryFact("Target") {
+								if activeEnvironmentSlug == "" {
+									<span>No runtime target selected</span>
+								} else {
+									<span>{ activeProjectSlug } / { activeEnvironmentSlug }</span>
+								}
+							}
+							@InventoryFact("Deployments") {
+								@PipelineDeploymentBadges(selectedDetail.Deployments, selectedDetail.DeploymentsUnavailable)
+							}
+							@InventoryFact("Latest target run") {
+								@PipelineLatestRunCell(orgSlug, activeProjectSlug, activeEnvironmentSlug, selectedDetail.LatestRun, selectedDetail.HasLatestRun, selectedDetail.LatestRunUnavailable)
+							}
+							@InventoryFact("Validation") {
+								@PipelineValidationSummary(activeEnvironmentSlug, selectedDetail.ValidationResults, selectedDetail.ValidationUnavailable)
+							}
+						}
+					</div>
+				</fieldset>
 			}
 		}
 	</div>
+}
+
+templ pipelinePreviewChoice(id string, label string, selected bool) {
+	<label class="btn btn-ghost btn-sm min-w-0 text-xs">
+		<input class="sr-only" type="radio" name="pipeline-preview-section" id={ "inventory-" + id + "-choice" } aria-controls={ "inventory-" + id } checked?={ selected }/>
+		{ label }
+	</label>
+}
+
+templ pipelineLatestRunSummary(orgSlug string, activeProjectSlug string, activeEnvironmentSlug string, latestRun PipelineLatestRunSummary, ok bool, unavailable bool) {
+	if activeEnvironmentSlug == "" {
+		<span class="text-base-content/70">Select a runtime target</span>
+	} else if !ok || unavailable {
+		<span class={ pipelineLatestRunBadgeClass(latestRun.Status) }>{ pipelineLatestRunStatusLabel(latestRun, ok, unavailable) }</span>
+	} else {
+		<a class={ pipelineLatestRunBadgeClass(latestRun.Status) } href={ templ.URL(buildEnvironmentRunDetailHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, latestRun.RunSlug)) }>{ pipelineLatestRunStatusLabel(latestRun, ok, unavailable) }</a>
+		<p class="mt-1 text-xs text-base-content/70">{ pipelineLatestRunTimingLabel(latestRun) }</p>
+	}
 }
 
 templ PipelineLatestRunCell(orgSlug string, activeProjectSlug string, activeEnvironmentSlug string, latestRun PipelineLatestRunSummary, ok bool, unavailable bool) {

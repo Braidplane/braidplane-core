@@ -33,12 +33,22 @@ func TestEntityQuickLooksKeepLongLabelsAndStatesReadOnly(t *testing.T) {
 			require.NoError(t, tt.component.Render(context.Background(), &out))
 			html := out.String()
 			require.Contains(t, html, tt.want)
-			for _, forbidden := range []string{"<form", "<input", "<textarea", "<table", "truncate"} {
+			for _, forbidden := range []string{"<form", "<textarea", "<table", "truncate"} {
 				require.NotContains(t, html, forbidden)
+			}
+			if tt.name == "pipeline populated" {
+				require.Equal(t, 3, strings.Count(html, "<input"))
+				require.Equal(t, 3, strings.Count(html, `type="radio"`))
+				require.Contains(t, html, `id="inventory-overview-choice" aria-controls="inventory-overview" checked`)
+				require.Contains(t, html, `class="inventory-diagnostic" open`)
+			} else {
+				require.NotContains(t, html, "<input")
 			}
 			if strings.Contains(tt.name, "populated") {
 				require.Contains(t, html, "Open full page")
-				require.LessOrEqual(t, strings.Count(html, "<dt"), 6)
+				if tt.name != "pipeline populated" {
+					require.LessOrEqual(t, strings.Count(html, "<dt"), 6)
+				}
 			}
 		})
 	}

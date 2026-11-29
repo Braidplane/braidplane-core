@@ -541,24 +541,6 @@ func pipelineActionHrefWithEnvironment(orgSlug, projectSlug, environmentSlug, pi
 	return base + "?" + values.Encode()
 }
 
-// PipelineCatalogItemClass returns clickable catalog row styling for selected and operational states.
-func PipelineCatalogItemClass(row PipelineCatalogRow, selectedPipelineSlug string) string {
-	base := "block rounded-lg border p-3 text-left transition hover:border-primary/55 hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-primary/45"
-	if row.Pipeline.Slug == strings.TrimSpace(selectedPipelineSlug) {
-		return base + " border-primary/60 bg-primary/15"
-	}
-	if row.Pipeline.SyncStatus == api.Drifted {
-		return base + " border-warning/35 bg-warning/10"
-	}
-	if row.Pipeline.HasDraft {
-		return base + " border-info/35 bg-info/10"
-	}
-	if len(row.Deployments) == 0 {
-		return base + " border-base-300 bg-base-200/35"
-	}
-	return base + " border-success/25 bg-base-100"
-}
-
 func pipelineSyncStatusBadgeClass(syncStatus api.PipelineSyncStatus) string {
 	if syncStatus == api.Drifted {
 		return badgeWarningOutline
