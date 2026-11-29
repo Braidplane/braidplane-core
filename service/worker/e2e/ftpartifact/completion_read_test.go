@@ -116,6 +116,19 @@ func testCompletionReadFence(
 	rows, err := api.ReadFTPArtifact(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, []map[string]any{{"id": "102"}}, rows.Rows)
+
+	t.Run("a valid bound read refuses when activation closes", func(t *testing.T) {
+		_, err := pool.Exec(ctx, `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := pool.Exec(context.WithoutCancel(ctx), `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true`)
+			require.NoError(t, err)
+		})
+		_, err = api.ReadFTPArtifact(ctx, req)
+		require.ErrorContains(t, err, "artifact_binding_refused")
+		require.Equal(t, before+2, calls.Load())
+	})
+
 	exec(`DELETE FROM role_permissions rp USING roles r, organizations o, permissions perm
         WHERE rp.role_id=r.id AND r.organization_id=o.id AND o.slug=$1 AND r.slug='handoff-editor'
             AND rp.permission_id=perm.id AND perm.resource='queries' AND perm.action='execute'`, org)
@@ -127,15 +140,6 @@ func testCompletionReadFence(
 	// Legacy readers cannot skip the delegated authority on a bound receipt.
 	legacy := req
 	legacy.CompletionSnapshotID, legacy.ConsumerAttempt = 0, ""
-	_, err = api.ReadFTPArtifact(ctx, legacy)
-	require.ErrorContains(t, err, "artifact_binding_refused")
-	require.Equal(t, before+2, calls.Load())
-
-	exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false`)
-	defer func() {
-		_, err := pool.Exec(context.WithoutCancel(ctx), `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true`)
-		require.NoError(t, err)
-	}()
 	_, err = api.ReadFTPArtifact(ctx, legacy)
 	require.ErrorContains(t, err, "artifact_binding_refused")
 	require.Equal(t, before+2, calls.Load())
