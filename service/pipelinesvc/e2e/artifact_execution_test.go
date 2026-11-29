@@ -332,6 +332,13 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		require.ErrorContains(t, err, "artifact_binding_refused")
 		require.Empty(t, jobs.args)
 		require.Zero(t, broker.prepares)
+		trigger, err := triggers.GetPipelineTrigger(ctx, org, project, env, "handoff")
+		require.NoError(t, err)
+		_, err = triggers.UpdatePipelineTrigger(ctx, org, project, env, "handoff", model.UpdatePipelineTrigger{
+			Name: trigger.Name, Type: trigger.Type, Enabled: true, PipelineSlug: trigger.PipelineSlug,
+			VersionPolicy: trigger.VersionPolicy, RetryPolicy: trigger.RetryPolicy, CompletionConfig: trigger.CompletionConfig,
+		}, actor)
+		require.ErrorContains(t, err, "artifact handoff endpoints or saved read authority do not match")
 	})
 	startRun(t, "producer", "producer-first")
 	startRun(t, "producer", "producer-second")

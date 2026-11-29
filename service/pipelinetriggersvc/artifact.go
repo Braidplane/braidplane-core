@@ -2,6 +2,7 @@ package pipelinetriggersvc
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -61,7 +62,7 @@ func validateArtifactCompletionEndpoints(ctx context.Context, db postgres.DBTX, 
 	if producerOperation.Slug == consumerOperation.Slug {
 		return ErrInvalidPipelineTriggerInput.Detail("artifact delivery and input require distinct saved operations")
 	}
-	if err := validateFTPArtifactStoragePair(ctx, db, org, project, env, producerTarget, consumerTarget, refused); err != nil {
+	if err := validateFTPArtifactStoragePair(ctx, db, org, project, env, config.UpstreamPipelineSlug, pipeline, producerTarget, consumerTarget, refused); err != nil {
 		return err
 	}
 	var user, key slug.Slug
@@ -102,26 +103,14 @@ func ftpArtifactEndpointOperation(plan *deploymentplan.Plan, target deploymentpl
 	return contractplan.Operation{}, deploymentplan.ErrInvalid
 }
 
-func validateFTPArtifactStoragePair(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, producerTarget, consumerTarget deploymentplan.Target, refused *xerror.Error) error {
-	producerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
-		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: producerTarget.DataSource.String(),
-		BindingRevision: producerTarget.BindingRevision,
-	})
-	if xerror.Is(err, pgx.ErrNoRows) {
-		return refused
-	}
+func validateFTPArtifactStoragePair(ctx context.Context, db postgres.DBTX, org, project, env, producer, consumer slug.Slug, producerTarget, consumerTarget deploymentplan.Target, refused *xerror.Error) error {
+	producerStorage, err := resolveQualifiedFTPArtifactEndpoint(ctx, db, org, project, env, producer, producerTarget, refused)
 	if err != nil {
-		return xerror.Unexpected().With(err)
+		return err
 	}
-	consumerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
-		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: consumerTarget.DataSource.String(),
-		BindingRevision: consumerTarget.BindingRevision,
-	})
-	if xerror.Is(err, pgx.ErrNoRows) {
-		return refused
-	}
+	consumerStorage, err := resolveQualifiedFTPArtifactEndpoint(ctx, db, org, project, env, consumer, consumerTarget, refused)
 	if err != nil {
-		return xerror.Unexpected().With(err)
+		return err
 	}
 	if producerStorage.Directory.String != consumerStorage.Directory.String ||
 		producerStorage.CredentialReference.String != consumerStorage.CredentialReference.String ||
@@ -130,6 +119,32 @@ func validateFTPArtifactStoragePair(ctx context.Context, db postgres.DBTX, org, 
 		return refused
 	}
 	return nil
+}
+
+func resolveQualifiedFTPArtifactEndpoint(ctx context.Context, db postgres.DBTX, org, project, env, pipeline slug.Slug, target deploymentplan.Target, refused *xerror.Error) (dbgen.QualifiedFTPArtifactStorageRow, error) {
+	queries := dbgen.New(db)
+	binding, err := queries.LockFTPArtifactQualificationBinding(ctx, dbgen.LockFTPArtifactQualificationBindingParams{
+		OrgSlug: org, ProjectSlug: project, EnvironmentSlug: env, PipelineSlug: pipeline, DataSourceRefSlug: target.Reference,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return dbgen.QualifiedFTPArtifactStorageRow{}, refused
+	}
+	if err != nil {
+		return dbgen.QualifiedFTPArtifactStorageRow{}, xerror.Unexpected().With(err)
+	}
+	if binding.SourceSlug != target.DataSource || binding.BindingUpdatedAt.Time.UTC().Format(time.RFC3339Nano) != target.BindingRevision {
+		return dbgen.QualifiedFTPArtifactStorageRow{}, refused
+	}
+	storage, err := queries.QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
+		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: target.DataSource.String(), BindingRevision: target.BindingRevision,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return dbgen.QualifiedFTPArtifactStorageRow{}, refused
+	}
+	if err != nil {
+		return dbgen.QualifiedFTPArtifactStorageRow{}, xerror.Unexpected().With(err)
+	}
+	return storage, nil
 }
 
 func artifactEndpoint(plan *deploymentplan.Plan, step slug.Slug, role string) deploymentplan.Target {

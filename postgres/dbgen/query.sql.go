@@ -27030,7 +27030,7 @@ func (q *Queries) LockExpiredExecutionInputs(ctx context.Context) (LockExpiredEx
 
 const lockFTPArtifactQualificationBinding = `-- name: LockFTPArtifactQualificationBinding :one
 SELECT pe.id AS environment_id, ds.id AS source_id, b.updated_at AS binding_updated_at,
-    ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+    ds.slug AS source_slug, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
 FROM data_source_bindings b
 JOIN project_environments pe ON pe.id = b.project_environment_id AND pe.project_id = b.project_id
     AND pe.organization_id = b.organization_id AND pe.deleted_at IS NULL
@@ -27061,6 +27061,7 @@ type LockFTPArtifactQualificationBindingRow struct {
 	EnvironmentID       int
 	SourceID            int
 	BindingUpdatedAt    pgtype.Timestamptz
+	SourceSlug          slug.Slug
 	Config              []byte
 	CredentialSlug      slug.Slug
 	CredentialUpdatedAt pgtype.Timestamptz
@@ -27079,6 +27080,7 @@ func (q *Queries) LockFTPArtifactQualificationBinding(ctx context.Context, arg L
 		&i.EnvironmentID,
 		&i.SourceID,
 		&i.BindingUpdatedAt,
+		&i.SourceSlug,
 		&i.Config,
 		&i.CredentialSlug,
 		&i.CredentialUpdatedAt,
