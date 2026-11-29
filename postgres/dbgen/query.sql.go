@@ -5182,17 +5182,20 @@ INSERT INTO
         verified_at,
         locale
     )
-VALUES (
-        $1,
-        $2,
-        $3,
-        $4::text,
-        $5,
-        $6,
-        $7::text,
-        $8,
-        $9
-    )
+SELECT
+    $1,
+    lower($2::text),
+    $3,
+    $4::text,
+    $5,
+    $6,
+    $7::text,
+    $8,
+    $9
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email) = lower($2::text)
+)
+ON CONFLICT (email) DO NOTHING
 RETURNING
     id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
 `
@@ -8506,14 +8509,14 @@ INSERT INTO
     )
 SELECT
     $1,
-    $2::text,
+    lower($2::text),
     $3,
     $4,
     $5::text,
     $6,
     $7::boolean
-WHERE NOT $7 OR NOT EXISTS (
-    SELECT 1 FROM users WHERE lower(email) = $2
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email) = lower($2::text)
 )
 ON CONFLICT (email) DO NOTHING
 RETURNING
@@ -15936,10 +15939,19 @@ func (q *Queries) FindStaticCredentialByEnvironmentSecret(ctx context.Context, a
 }
 
 const findUserByEmail = `-- name: FindUserByEmail :one
-SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup FROM users WHERE email = $1 AND deleted_at IS NULL FOR UPDATE
+SELECT id, slug, email, full_name, password, role, locale, oidc_provider, oidc_provider_id, avatar_url, phone_number, job_title, timezone, mfa_email_enabled, verified_at, email_verification_token_hash, email_verification_token_expires_at, password_reset_token_hash, password_reset_token_expires_at, created_at, updated_at, deleted_at, authentication_version, pending_invitation_signup
+FROM users
+WHERE id = COALESCE(
+    (SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL),
+    (SELECT min(id) FROM users
+     WHERE lower(email) = lower($1::text) AND deleted_at IS NULL
+     HAVING count(*) = 1)
+)
+AND deleted_at IS NULL
+FOR UPDATE
 `
 
-func (q *Queries) FindUserByEmail(ctx context.Context, email string) (User, error) {
+func (q *Queries) FindUserByEmail(ctx context.Context, email pgtype.Text) (User, error) {
 	row := q.db.QueryRow(ctx, findUserByEmail, email)
 	var i User
 	err := row.Scan(

@@ -287,21 +287,30 @@ INSERT INTO
     )
 SELECT
     sqlc.arg ('slug'),
-    sqlc.arg ('email')::text,
+    lower(sqlc.arg ('email')::text),
     sqlc.arg ('full_name'),
     sqlc.arg ('password'),
     sqlc.arg ('role')::text,
     sqlc.arg ('locale'),
     sqlc.arg ('pending_invitation_signup')::boolean
-WHERE NOT sqlc.arg ('pending_invitation_signup') OR NOT EXISTS (
-    SELECT 1 FROM users WHERE lower(email) = sqlc.arg ('email')
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email) = lower(sqlc.arg ('email')::text)
 )
 ON CONFLICT (email) DO NOTHING
 RETURNING
     *;
 
 -- name: FindUserByEmail :one
-SELECT * FROM users WHERE email = sqlc.arg ('email') AND deleted_at IS NULL FOR UPDATE;
+SELECT *
+FROM users
+WHERE id = COALESCE(
+    (SELECT id FROM users WHERE email = sqlc.arg ('email') AND deleted_at IS NULL),
+    (SELECT min(id) FROM users
+     WHERE lower(email) = lower(sqlc.arg ('email')::text) AND deleted_at IS NULL
+     HAVING count(*) = 1)
+)
+AND deleted_at IS NULL
+FOR UPDATE;
 
 -- name: FindUserBySlug :one
 SELECT * FROM users WHERE slug = sqlc.arg ('slug') AND deleted_at IS NULL;
@@ -354,17 +363,20 @@ INSERT INTO
         verified_at,
         locale
     )
-VALUES (
-        sqlc.arg ('slug'),
-        sqlc.arg ('email'),
-        sqlc.arg ('full_name'),
-        sqlc.arg ('oidc_provider')::text,
-        sqlc.arg ('oidc_provider_id'),
-        sqlc.arg ('avatar_url'),
-        sqlc.arg ('role')::text,
-        sqlc.arg ('verified_at'),
-        sqlc.arg ('locale')
-    )
+SELECT
+    sqlc.arg ('slug'),
+    lower(sqlc.arg ('email')::text),
+    sqlc.arg ('full_name'),
+    sqlc.arg ('oidc_provider')::text,
+    sqlc.arg ('oidc_provider_id'),
+    sqlc.arg ('avatar_url'),
+    sqlc.arg ('role')::text,
+    sqlc.arg ('verified_at'),
+    sqlc.arg ('locale')
+WHERE NOT EXISTS (
+    SELECT 1 FROM users WHERE lower(email) = lower(sqlc.arg ('email')::text)
+)
+ON CONFLICT (email) DO NOTHING
 RETURNING
     *;
 

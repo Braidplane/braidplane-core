@@ -138,8 +138,8 @@ func (r *usersRepository) CreateOIDCUser(
 
 	cur, err := dbgen.New(tx).CreateOIDCUser(ctx, userDB)
 	if err != nil {
-		if postgres.IsUniqueViolation(err, "users_email_key") {
-			return nil, ErrEmailAlreadyExists.With(err)
+		if xerror.Is(err, sql.ErrNoRows) {
+			return nil, ErrEmailAlreadyExists
 		}
 		if postgres.IsUniqueViolation(err, "users_slug_key") {
 			return nil, ErrSlugAlreadyExists.With(err)
@@ -174,7 +174,7 @@ func (r *usersRepository) FindByEmail(
 	tx postgres.DBTX,
 	email string,
 ) (*UserPublic, error) {
-	cur, err := dbgen.New(tx).FindUserByEmail(ctx, email)
+	cur, err := dbgen.New(tx).FindUserByEmail(ctx, pgtype.Text{String: email, Valid: true})
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound.With(err)
@@ -190,7 +190,7 @@ func (r *usersRepository) FindByEmailWithPassword(
 	tx postgres.DBTX,
 	email string,
 ) (*UserWithPassword, error) {
-	cur, err := dbgen.New(tx).FindUserByEmail(ctx, email)
+	cur, err := dbgen.New(tx).FindUserByEmail(ctx, pgtype.Text{String: email, Valid: true})
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound.With(err)

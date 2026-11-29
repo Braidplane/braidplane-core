@@ -135,8 +135,16 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	invitation, token = invite(email)
 	require.NoError(t, userService.VerifyEmail(ctx, verificationCode))
 	require.ErrorIs(t, userService.VerifyEmail(ctx, verificationCode), userssvc.ErrInvalidToken)
-	_, err = userService.LoginUser(ctx, email, password)
+	_, err = userService.LoginUser(ctx, "Invitee@example.com", password)
 	require.NoError(t, err)
+	require.NoError(t, userService.RequestPasswordReset(ctx, "Invitee@example.com"))
+	require.Equal(t, first.Slug, mail.LastPasswordResetUser.Slug)
+	_, err = register("Invitee@example.com", "")
+	require.ErrorIs(t, err, userssvc.ErrEmailAlreadyExists)
+	_, err = userService.LoginOrCreateOIDCUser(ctx, &model.OIDCUserInfo{
+		Email: "Invitee@example.com", Provider: "google", ProviderID: "fixture-oidc", Name: "Fixture Invitee",
+	})
+	require.ErrorIs(t, err, userssvc.ErrEmailAlreadyExists)
 	_, err = memberRepo.Find(ctx, pool, org, first.Slug)
 	require.ErrorIs(t, err, members.ErrNotFound)
 
@@ -169,18 +177,32 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	_, err = register(email, token)
 	require.ErrorIs(t, err, userssvc.ErrSignupInvitationUnavailable)
 
-	existing, err := userRepo.CreateUser(ctx, pool, &users.CreateParams{
-		Slug: "already-exists", Email: "Existing@example.com", FullName: "Existing User",
-		Password: password, Role: model.RoleUser, Locale: "en",
-	})
+	const existing = slug.Slug("already-exists")
+	_, err = pool.Exec(ctx, `INSERT INTO users (slug, email, password, role) VALUES ($1, 'Existing@example.com', $2, 'user')`, existing, password)
 	require.NoError(t, err)
-	require.NoError(t, userRepo.MarkEmailAsVerified(ctx, pool, existing.Slug, time.Now().UTC()))
+	require.NoError(t, userRepo.MarkEmailAsVerified(ctx, pool, existing, time.Now().UTC()))
+	_, err = userService.LoginUser(ctx, "Existing@example.com", password)
+	require.NoError(t, err)
 	_, token = invite("existing@example.com")
 	result, err := register("existing@example.com", token)
 	require.NoError(t, err)
 	require.Nil(t, result)
 	require.Equal(t, 1, mail.EnqueueEmailVerificationCalls)
-	accepted, err := memberService.AcceptMemberInvitation(ctx, existing.Slug, token, model.UserEventActor(existing.Slug))
+	accepted, err := memberService.AcceptMemberInvitation(ctx, existing, token, model.UserEventActor(existing))
 	require.NoError(t, err)
-	require.Equal(t, existing.Slug, accepted.Member.UserSlug)
+	require.Equal(t, existing, accepted.Member.UserSlug)
+
+	// Legacy case collisions retain exact login and recovery without an ambiguous fallback.
+	const legacy = slug.Slug("legacy-duplicate")
+	_, err = pool.Exec(ctx, `INSERT INTO users (slug, email, password, role, verified_at)
+		VALUES ($1, 'existing@example.com', $2, 'user', $3)`, legacy, password, time.Now().UTC())
+	require.NoError(t, err)
+	matched, err := userService.LoginUser(ctx, "Existing@example.com", password)
+	require.NoError(t, err)
+	require.Equal(t, existing, matched.Slug)
+	matched, err = userService.LoginUser(ctx, "existing@example.com", password)
+	require.NoError(t, err)
+	require.Equal(t, legacy, matched.Slug)
+	_, err = userService.LoginUser(ctx, "EXISTING@example.com", password)
+	require.ErrorIs(t, err, userssvc.ErrInvalidUsernameOrPassword)
 }
