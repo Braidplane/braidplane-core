@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -139,8 +140,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	audit := &projectAudit{}
 	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, nil, admission)
 	projectService := projectssvc.New(txm, projectRepo, nil, nil, nil, nil, nil, nil, audit)
+	dataSources := datasourcee2e.NewStack(t, db).Service(t, nil)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, dataSources,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -184,6 +187,69 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("data source reads keep the exact tenant scope and public fields", func(t *testing.T) {
+		const sourceList = "/data-sources"
+		const warehouse = sourceList + "/warehouse"
+		const repository = sourceList + "/repository"
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		exec(`
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
+    (31,10,'warehouse-key','static_secret','postgres','active','synthetic-warehouse-secret'::bytea),
+    (32,10,'repository-key','static_secret','git','active','synthetic-repository-secret'::bytea),
+    (33,20,'warehouse-key','static_secret','postgres','active','synthetic-foreign-secret'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,test_error) VALUES
+    (41,10,31,'warehouse','Local warehouse','postgres','{"host":"db.example.test","port":5432,"database":"orders","password":"legacy-fixture-secret"}',true,'legacy-fixture-diagnostic'),
+    (42,10,32,'repository','Local repository','git','{"repo_url":"https://fixture:legacy-fixture-secret@git.example.test/local.git?secret=legacy-fixture-secret"}',true,NULL),
+    (43,20,33,'warehouse','Foreign warehouse','postgres','{"host":"other.example.test","port":5432,"database":"orders"}',true,NULL);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (16,10,'Source reader','source-reader');
+INSERT INTO permissions (resource,action) VALUES ('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 16,id FROM permissions WHERE (resource,action)=('datasources','read');
+`)
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		subjects := []string{readOnly.AccessToken, machineToken}
+		for _, token := range subjects {
+			request(t, http.MethodGet, first+warehouse, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','datasources',41);
+`)
+		for _, token := range subjects {
+			detail := request(t, http.MethodGet, first+warehouse, token, "", http.StatusOK)
+			require.Contains(t, detail, "db.example.test")
+			require.Contains(t, detail, "Connection test failed.")
+			require.NotContains(t, detail, "legacy-fixture-")
+			require.NotContains(t, detail, "synthetic-warehouse-secret")
+			request(t, http.MethodGet, first+repository, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+warehouse, token, "", http.StatusUnauthorized)
+		}
+		older := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getDataSource:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(older.AccessToken))
+		refreshed, err := tokens.RotateUserRefreshToken(t.Context(), older.RefreshToken, clientID, resource)
+		require.NoError(t, err)
+		request(t, http.MethodGet, first+warehouse, refreshed.AccessToken, "", http.StatusForbidden)
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organization','organizations',10);
+`)
+		for _, token := range subjects {
+			list := request(t, http.MethodGet, first+sourceList, token, "", http.StatusOK)
+			require.Contains(t, list, "Local warehouse")
+			require.Contains(t, list, "https://git.example.test/local.git")
+			require.NotContains(t, list, "Foreign warehouse")
+			require.NotContains(t, list, "legacy-fixture-")
+			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
+		}
+	})
 	t.Run("read-only consent cannot rename before or after refresh", func(t *testing.T) {
 		grant := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		rotated, err := tokens.RotateUserRefreshToken(t.Context(), grant.RefreshToken, clientID, resource)

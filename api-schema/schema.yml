@@ -4030,7 +4030,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: List data sources
-      description: Lists all data sources in the organization.
+      description: >-
+        Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission.
+        Delegated responses include public connector settings and omit raw diagnostics.
+        Responses for sessions, PATs, and API keys may include stored diagnostics.
       tags:
         - data-sources
       operationId: listDataSources
@@ -4191,7 +4194,10 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}:
     get:
       summary: Get a data source
-      description: Retrieves a data source by slug.
+      description: >-
+        Retrieves a data source by slug. Delegated callers need read permission on the selected data source.
+        Delegated responses include public connector settings and omit raw diagnostics.
+        Responses for sessions, PATs, and API keys may include stored diagnostics.
       tags:
         - data-sources
       operationId: getDataSource

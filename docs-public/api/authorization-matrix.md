@@ -26,6 +26,14 @@ Project pipeline definitions, drafts and versions use the logical pipeline targe
 
 Listing a project's drift and impact reports requires `pipelines:read` at the project. When the caller supplies `pipeline_slug`, Core resolves the pipeline in that project and uses its `pipelines:read` decision. The same slug restricts the repository query. An unresolved pipeline returns HTTP 403. Both forms require organization-wide `datasources:read`.
 
+## Delegated data source reads
+
+Delegated users and organization machines can read a data source with
+`datasources:read` on that source. Listing data sources requires the
+permission at organization scope. Responses include public connection
+settings and schema metadata. Core strips legacy credential fields, URL
+credentials and query strings, and stored connection and import diagnostics.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.
