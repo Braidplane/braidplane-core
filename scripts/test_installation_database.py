@@ -33,7 +33,7 @@ class InstallationDatabaseTest(unittest.TestCase):
         # The fixture grants the migration owner its real database/schema authority.
         self.psql("ALTER DATABASE braidplane OWNER TO braidplane_migrator; ALTER SCHEMA public OWNER TO braidplane_migrator;")
         migrations = sorted((ROOT / "postgres/migrations").glob("*.up.sql"))
-        for migration in migrations[:-1]:
+        for migration in migrations:
             self.psql("SET ROLE braidplane_migrator;\n" + migration.read_text())
         self.psql("SET ROLE braidplane_migrator; CREATE TABLE public.core_schema_migrations(version bigint, dirty boolean);")
         def grants(path):
@@ -49,7 +49,6 @@ class InstallationDatabaseTest(unittest.TestCase):
         proposal_grant = "    public.claimed_proposal_authorization(uuid, uuid),\n"
         self.assertIn(proposal_grant, old_execution)
         self.psql(old_execution.replace(proposal_grant, ""))
-        self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.begin_retained_file(uuid,uuid,text,bigint,timestamptz)', 'EXECUTE');")
         self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_proposal_authorization(uuid,uuid)', 'EXECUTE');")
