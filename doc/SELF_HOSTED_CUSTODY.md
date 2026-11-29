@@ -109,7 +109,8 @@ separate unprivileged runtime login with customer-managed passwords. The runtime
 role must have no role memberships, own no application objects, and have none of
 SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. Keep migration and
 operator credentials out of running API/frontend/worker/executor containers.
-Run core migrations with the migration owner's credentials, then apply:
+The migration owner needs `CREATE` on the dedicated database to create Core’s
+operator schema. Run core migrations with those credentials, then apply:
 
 ```sh
 psql -v ON_ERROR_STOP=1 -v migrator_role=customer_migrator \

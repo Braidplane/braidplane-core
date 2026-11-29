@@ -2,7 +2,7 @@
 -- psql -v ON_ERROR_STOP=1 -v runtime_role=customer_runtime -v migrator_role=customer_migrator -f scripts/self-hosted-runtime-grants.sql
 -- Roles must already exist. This script creates no login credentials.
 BEGIN;
-CREATE OR REPLACE FUNCTION pg_temp.check_runtime_role(runtime_name text, migrator_name text)
+CREATE OR REPLACE FUNCTION pg_temp.restrict_runtime_role(runtime_name text, migrator_name text)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE runtime_oid oid;
 BEGIN
@@ -25,9 +25,12 @@ BEGIN
        OR pg_has_role(runtime_oid, (SELECT nspowner FROM pg_namespace WHERE nspname = 'public'), 'MEMBER') THEN
         RAISE EXCEPTION 'runtime role must not inherit migrator, database-owner or schema-owner authority';
     END IF;
+    IF to_regnamespace('braidplane_admin') IS NOT NULL THEN
+        EXECUTE format('REVOKE ALL ON SCHEMA braidplane_admin FROM %I', runtime_name);
+    END IF;
 END;
 $$;
-SELECT pg_temp.check_runtime_role(:'runtime_role', :'migrator_role');
+SELECT pg_temp.restrict_runtime_role(:'runtime_role', :'migrator_role');
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON SCHEMA public FROM :"runtime_role";
 GRANT USAGE ON SCHEMA public TO :"runtime_role";
