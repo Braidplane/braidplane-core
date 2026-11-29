@@ -83,13 +83,30 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends 
     && mkdir /build/libtasn1-sources \
     && cp ../*.orig.tar.* ../*+braidplane1.dsc ../*+braidplane1.debian.tar.* /build/libtasn1-sources/
 
+WORKDIR /expat-build
+# Rebuild Debian's fixed source against Bookworm without adding a binary repository.
+RUN printf '%s\n' 'deb-src http://deb.debian.org/debian-security trixie-security main' > /etc/apt/sources.list.d/expat-source.list \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends expat=2.9.0-1~deb13u1 \
+    && apt-get source expat=2.9.0-1~deb13u1 \
+    && cd expat-2.9.0 \
+    && sed -i '1s/~deb13u1)/~deb13u1+braidplane1)/' debian/changelog \
+    && dpkg-source -b . \
+    && dpkg-buildpackage -B -us -uc \
+    && make -C build check \
+    && mv ../libexpat1_*_*.deb /build/libexpat1.deb \
+    && mkdir /build/expat-sources \
+    && cp ../*.orig.tar.* ../*+braidplane1.dsc ../*+braidplane1.debian.tar.* /build/expat-sources/
+
 FROM debian:bookworm-20261104-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS backend
 RUN --mount=type=bind,from=debian-runtime-build,source=/build/openssh-client.deb,target=/tmp/openssh-client.deb \
     --mount=type=bind,from=debian-runtime-build,source=/build/libtasn1-6.deb,target=/tmp/libtasn1-6.deb \
+    --mount=type=bind,from=debian-runtime-build,source=/build/libexpat1.deb,target=/tmp/libexpat1.deb \
     apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git /tmp/openssh-client.deb /tmp/libtasn1-6.deb tzdata \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git /tmp/openssh-client.deb /tmp/libtasn1-6.deb /tmp/libexpat1.deb tzdata \
     && test "$(dpkg-query -W -f='${Version}' openssh-client)" = '1:9.2p1-2+deb12u10+braidplane1' \
     && test "$(dpkg-query -W -f='${Version}' libtasn1-6)" = '4.19.0-2+deb12u1+braidplane1' \
+    && test "$(dpkg-query -W -f='${Version}' libexpat1)" = '2.9.0-1~deb13u1+braidplane1' \
     && test "$(dpkg-query -W -f='${Version}' ca-certificates)" = '20250419~deb12u2' \
     && rm -rf /var/lib/apt/lists/* \
     && echo 'braidplane:x:65532:65532:Braidplane runtime:/tmp:/usr/sbin/nologin' >> /etc/passwd \
@@ -100,6 +117,7 @@ COPY --from=go-builder /out/mpl-sources /usr/share/licenses/braidplane/sources
 COPY --from=go-builder /out/runtime-sources /usr/share/licenses/braidplane/sources/runtime
 COPY --from=debian-runtime-build /build/libtasn1-sources /usr/share/licenses/braidplane/sources/runtime/libtasn1-6
 COPY --from=debian-runtime-build /build/openssh-sources /usr/share/licenses/braidplane/sources/runtime/openssh
+COPY --from=debian-runtime-build /build/expat-sources /usr/share/licenses/braidplane/sources/runtime/expat
 COPY --from=go-builder /out/braidplane-healthcheck /braidplane-healthcheck
 COPY --from=go-builder /out/braidplane-server /braidplane-server
 COPY --from=go-builder /out/braidplane-admin /braidplane-admin
