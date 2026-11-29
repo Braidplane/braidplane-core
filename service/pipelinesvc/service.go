@@ -3690,6 +3690,43 @@ func (s *service) executeResolvedVersion(
 		}
 	}
 
+	runReq := pipelineruntime.RunRequest{
+		DeploymentPlan:    deploymentRaw,
+		OrgSlug:           orgSlug,
+		ProjectSlug:       projectSlug,
+		EnvironmentSlug:   environmentSlug,
+		Pipeline:          pipeline,
+		PipelineVersionID: version.ID,
+		RuntimeInput:      runtimeInput,
+		EventInput:        eventInput,
+	}
+	if deployment != nil && version.ID == deployment.CurrentVersionID {
+		runReq.DeploymentID = &deployment.ID
+		runReq.DeploymentRevision = &deployment.Revision
+	}
+	if execution, ok := ctx.Value(artifactExecutionKey{}).(artifactCompletionExecution); ok && pipeline.UsesArtifactHandoff() {
+		if resolutionDigest == nil || runSlug == nil || protected || source.Type != model.PipelineRunSourceTypeCompletion {
+			return nil, errArtifactBinding
+		}
+		plan, err := deploymentplan.Read(deploymentRaw, *resolutionDigest)
+		if err != nil {
+			return nil, err
+		}
+		runReq.ArtifactReader = s.artifactReader(execution, orgSlug, projectSlug, environmentSlug, plan)
+		runReq.DeploymentID = &execution.snapshot.DeploymentID
+		runReq.DeploymentRevision = &execution.snapshot.DeploymentRevision
+	}
+	if pipeline.UsesArtifactHandoff() && runReq.ArtifactReader == nil {
+		producer, _ := ctx.Value(artifactProducerKey{}).(bool)
+		if !producer || runSlug == nil || protected || eventInput != nil {
+			return nil, errArtifactBinding
+		}
+		if err := s.admitArtifactProducer(ctx, orgSlug, projectSlug, environmentSlug, pipeline, source, resolutionDigest); err != nil {
+			return nil, err
+		}
+		runReq.ArtifactProducer = true
+	}
+
 	var proofLink *proofreceipts.LifecycleLink
 	var acceptedAt time.Time
 	accepted := false
@@ -3750,43 +3787,7 @@ func (s *service) executeResolvedVersion(
 		}
 	}
 
-	runReq := pipelineruntime.RunRequest{
-		DeploymentPlan:    deploymentRaw,
-		OrgSlug:           orgSlug,
-		ProjectSlug:       projectSlug,
-		EnvironmentSlug:   environmentSlug,
-		Pipeline:          pipeline,
-		PipelineVersionID: version.ID,
-		Source:            source,
-		RuntimeInput:      runtimeInput,
-		EventInput:        eventInput,
-	}
-	if deployment != nil && version.ID == deployment.CurrentVersionID {
-		runReq.DeploymentID = &deployment.ID
-		runReq.DeploymentRevision = &deployment.Revision
-	}
-	if execution, ok := ctx.Value(artifactExecutionKey{}).(artifactCompletionExecution); ok && pipeline.UsesArtifactHandoff() {
-		if resolutionDigest == nil || runSlug == nil || protected || source.Type != model.PipelineRunSourceTypeCompletion {
-			return nil, errArtifactBinding
-		}
-		plan, err := deploymentplan.Read(deploymentRaw, *resolutionDigest)
-		if err != nil {
-			return nil, err
-		}
-		runReq.ArtifactReader = s.artifactReader(execution, orgSlug, projectSlug, environmentSlug, plan)
-		runReq.DeploymentID = &execution.snapshot.DeploymentID
-		runReq.DeploymentRevision = &execution.snapshot.DeploymentRevision
-	}
-	if pipeline.UsesArtifactHandoff() && runReq.ArtifactReader == nil {
-		producer, _ := ctx.Value(artifactProducerKey{}).(bool)
-		if !producer || runSlug == nil || protected || eventInput != nil {
-			return nil, errArtifactBinding
-		}
-		if err := s.admitArtifactProducer(ctx, orgSlug, projectSlug, environmentSlug, pipeline, source, resolutionDigest); err != nil {
-			return nil, err
-		}
-		runReq.ArtifactProducer = true
-	}
+	runReq.Source = source
 	if resolutionDigest != nil {
 		runReq.DeploymentResolutionDigest = *resolutionDigest
 		runReq.Pipeline = nil

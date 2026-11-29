@@ -21,6 +21,8 @@ CREATE FUNCTION public.pipeline_artifact_handoffs_active() RETURNS boolean
     ), false);
 $$;
 
+REVOKE ALL ON FUNCTION public.pipeline_artifact_handoffs_active() FROM PUBLIC;
+
 ALTER TABLE public.pipeline_completion_snapshots
     ADD COLUMN artifact_delivery_id uuid,
     ADD CONSTRAINT pipeline_completion_artifact_receipt_fkey

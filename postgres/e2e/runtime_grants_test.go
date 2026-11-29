@@ -32,10 +32,11 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 		_, err := pool.Exec(context.Background(), "DROP OWNED BY "+runtimeID+", "+migratorID+"; DROP ROLE "+runtimeID+", "+migratorID)
 		require.NoError(t, err)
 	})
-	const storageFunction = "public.qualified_ftp_artifact_storage(text,text,text,text,text)"
-	var allowed bool
-	require.NoError(t, conn.QueryRow(t.Context(), "SELECT has_function_privilege($1, $2, 'EXECUTE')", migratorRole, storageFunction).Scan(&allowed))
-	require.False(t, allowed, "an unrelated role must lack the qualification capability before grants are applied")
+	for _, capability := range []string{"public.pipeline_artifact_handoffs_active()", "public.qualified_ftp_artifact_storage(text,text,text,text,text)"} {
+		var allowed bool
+		require.NoError(t, conn.QueryRow(t.Context(), "SELECT has_function_privilege($1, $2, 'EXECUTE')", migratorRole, capability).Scan(&allowed))
+		require.False(t, allowed, capability)
+	}
 	_, err = conn.Exec(t.Context(), "SELECT * FROM braidplane_admin.pipeline_artifact_activation, braidplane_admin.ftp_artifact_qualifications LIMIT 0")
 	require.NoError(t, err, "both admin tables must exist")
 	_, err = conn.Exec(t.Context(), `INSERT INTO braidplane_admin.ftp_artifact_qualifications
@@ -63,6 +64,9 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 	defer func() { _, err := conn.Exec(context.Background(), "RESET ROLE"); require.NoError(t, err) }()
 	_, err = conn.Exec(t.Context(), "INSERT INTO fixture_runtime_grants(value) VALUES ('synthetic'); UPDATE fixture_runtime_grants SET value='updated'; DELETE FROM fixture_runtime_grants")
 	require.NoError(t, err)
+	var active bool
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT public.pipeline_artifact_handoffs_active()").Scan(&active))
+	require.False(t, active, "runtime role must see the closed default gate")
 	_, err = conn.Exec(t.Context(), "SELECT * FROM public.qualified_ftp_artifact_storage('fixture','fixture','fixture','fixture','fixture')")
 	require.NoError(t, err, "runtime role must be able to look up qualified storage")
 	version, err := postgres.LatestEmbeddedMigrationVersion()

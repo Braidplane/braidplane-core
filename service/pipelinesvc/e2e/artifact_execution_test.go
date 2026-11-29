@@ -32,6 +32,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/postgres/retention"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
@@ -46,6 +47,18 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	workerjobs "github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
+
+type handoffFixtureProofLinks struct {
+	proofreceipts.LifecycleRepository
+	consumer *proofreceipts.LifecycleLink
+}
+
+func (r *handoffFixtureProofLinks) FindDeploymentLink(ctx context.Context, db postgres.DBTX, org, project, env, pipeline slug.Slug) (*proofreceipts.LifecycleLink, error) {
+	if r.consumer != nil && pipeline == "consumer" {
+		return r.consumer, nil
+	}
+	return r.LifecycleRepository.FindDeploymentLink(ctx, db, org, project, env, pipeline)
+}
 
 type handoffFixtureOperations struct {
 	queriessvc.Service
@@ -234,10 +247,11 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	runRepo := pipelineruns.New()
 	var readClockOffset time.Duration
 	executionClock := testutil.FakeClock{NowFn: func() time.Time { return time.Now().Add(readClockOffset) }}
+	proofLinks := &handoffFixtureProofLinks{LifecycleRepository: newTestProofLinks()}
 	svc, err := pipelinesvc.New(plans, deploymentresolutions.NewRepository(), store, pool, txm, runRepo, incrementalcheckpoints.New(),
 		pipelineruntime.NewRunStore(txm, pool, clock.New(), testutil.FakeRunSucceededNotifier{}, runRepo), driftimpact.New(), executor,
 		allowAuthorizationService{}, &fakes.AdmissionService{}, sources, &fakes.ProjectsService{}, &ownershipGitSourceResolver{}, executionClock, jobs, noopPipelineGitProducer{},
-		events, resolutionRuntimeResolver{refs}, testSinkEffectLedger(t, txm), newTestProofLinks(), testutil.FakeRunSucceededNotifier{},
+		events, resolutionRuntimeResolver{refs}, testSinkEffectLedger(t, txm), proofLinks, testutil.FakeRunSucceededNotifier{},
 		pipelinesvc.WithFTPArtifactExecution(privateResolver, broker))
 	require.NoError(t, err)
 	deploy := func(p *pipelinespec.Pipeline, revision int64) string {
@@ -256,6 +270,24 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	deploy(producerSpec, 0)
 	consumerHash := deploy(consumerSpec, 0)
 	deploy(ordinarySpec, 0)
+	t.Run("direct refusal leaves no proof-linked run", func(t *testing.T) {
+		deployed, err := svc.GetDeployment(ctx, org, project, env, "consumer")
+		require.NoError(t, err)
+		proofLinks.consumer = &proofreceipts.LifecycleLink{
+			SpecHash:   consumerHash,
+			Identifier: "consumer:" + consumerHash + ":" + deployed.DeployedAt.UTC().Format(time.RFC3339Nano),
+		}
+		t.Cleanup(func() { proofLinks.consumer = nil })
+		run := slug.Slug("unbound-proof-run")
+		_, err = svc.Execute(ctx, org, project, env, "consumer", &run, nil, actor, pipelinerun.RunSourceSummary{
+			Type: model.PipelineRunSourceTypeAPI, Entrypoint: model.PipelineRunSourceEntrypointAPI,
+			ActorType: actor.Type, ActorSlug: actor.Slug, Summary: "Synthetic proof-linked refusal",
+		}, nil)
+		require.ErrorContains(t, err, "artifact_binding_refused")
+		var exists bool
+		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug=$2)`, envID, run).Scan(&exists))
+		require.False(t, exists)
+	})
 	triggerRepo := pipelinetriggers.NewRepository()
 	triggers := pipelinetriggersvc.New(true, txm, triggerRepo, svc, events, nil)
 	_, err = triggers.CreatePipelineTrigger(ctx, org, project, env, model.NewPipelineTrigger{

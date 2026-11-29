@@ -14641,6 +14641,7 @@
             "$ref": "#/components/schemas/PipelineCompletionCondition"
           },
           "execution_grant_enabled": {
+            "description": "",
             "type": "boolean"
           },
           "upstream_pipeline_slug": {

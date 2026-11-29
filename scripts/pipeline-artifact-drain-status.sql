@@ -5,6 +5,8 @@ WITH artifact_snapshots AS (
     WHERE artifact_delivery_id IS NOT NULL
         OR trigger_configuration #> '{completion_config,artifact_handoff}' IS NOT NULL
 ), artifact_attempts AS (
+    -- This includes completion retries by their root. Their pipeline run owns
+    -- execution state, while the retry ledger preserves the enqueue decision.
     SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug, r.run_slug, r.status
     FROM pipeline_runs r
     JOIN project_environments pe ON pe.id = r.project_environment_id
@@ -18,7 +20,7 @@ WITH artifact_snapshots AS (
             WHERE s.organization_id = pe.organization_id AND s.project_environment_id = pe.id
                 AND s.child_run_slug = COALESCE(NULLIF(r.source_root_run_slug, ''), r.run_slug))
 ), artifact_requests AS (
-    SELECT id, state FROM execution_requests
+    SELECT id, state, started_at FROM execution_requests
     WHERE kind IN ('ftp_artifact_prepare', 'ftp_artifact_publish', 'ftp_artifact_read')
 ), counts AS (
     SELECT
@@ -27,7 +29,8 @@ WITH artifact_snapshots AS (
             WHERE trigger_type = 'completion' AND enabled AND completion_config->'artifact_handoff' IS NOT NULL) AS enabled_triggers,
         (SELECT count(*) FROM artifact_snapshots WHERE state IN ('pending', 'accepted')) AS open_snapshots,
         (SELECT count(*) FROM artifact_attempts WHERE status IN ('queued', 'running')) AS open_attempts,
-        (SELECT count(*) FROM artifact_requests WHERE state IN ('pending', 'running')) AS open_requests,
+        (SELECT count(*) FROM artifact_requests
+            WHERE state IN ('pending', 'running') OR (state = 'cancelled' AND started_at IS NOT NULL)) AS open_requests,
         (SELECT count(*) FROM river_job j
             WHERE j.state IN ('available', 'pending', 'retryable', 'running', 'scheduled')
                 AND ((j.kind = 'pipeline_run_execution' AND (

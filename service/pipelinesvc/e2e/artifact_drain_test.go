@@ -142,6 +142,17 @@ func testArtifactDrain(
 	require.NoError(t, host.Stop(ctx))
 	require.Zero(t, providerCalls.Load())
 
+	startedCancellation := uuid.New()
+	_, err = pool.Exec(ctx, `INSERT INTO execution_requests
+        (id,organization_id,data_source_id,kind,state,request_ciphertext,started_at,completed_at,deadline_at,expires_at)
+        VALUES ($1,$2,$3,'ftp_artifact_publish','cancelled',$4,clock_timestamp(),clock_timestamp(),
+            clock_timestamp()+interval '1 minute',clock_timestamp()+interval '1 hour')`, startedCancellation, orgID, sourceID, ciphertext)
+	require.NoError(t, err)
+	require.Equal(t, artifactDrainStatus{gateClosed: true, requests: 1}, status(), "an unresolved started cancellation blocks even with no worker job")
+	_, err = pool.Exec(ctx, `DELETE FROM execution_requests WHERE id=$1`, startedCancellation)
+	require.NoError(t, err)
+	require.Equal(t, artifactDrainStatus{gateClosed: true, drained: true}, status())
+
 	var requestState, jobState string
 	var response []byte
 	require.NoError(t, pool.QueryRow(ctx, `SELECT state,result_ciphertext FROM execution_requests WHERE id=$1`, read).Scan(&requestState, &response))

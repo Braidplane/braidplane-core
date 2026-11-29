@@ -821,7 +821,9 @@ compatible workers.
 Before changing binaries, run [the database drain check](scripts/pipeline-artifact-drain-status.sql)
 as the migration owner. Proceed only when it returns `database_drained = true`
 and your process inventory confirms no old owner can resume. The query counts
-only artifact work, so ordinary queued work can remain. Keep activation closed
+queued and running artifact retries through their execution runs. It also
+blocks on canceled broker requests that started and still have an unresolved
+processing obligation. Ordinary queued work can remain. Keep activation closed
 throughout mixed operation and retain the schema and historical receipts.
 The runtime migration preflight still requires the binary's expected catalog.
 Stop if the target binary rejects the retained catalog or its retention worker

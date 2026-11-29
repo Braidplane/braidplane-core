@@ -128,8 +128,11 @@ func testCompletionReadFence(
 	require.Equal(t, before+2, calls.Load())
 
 	exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false`)
+	defer func() {
+		_, err := pool.Exec(context.WithoutCancel(ctx), `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true`)
+		require.NoError(t, err)
+	}()
 	_, err = api.ReadFTPArtifact(ctx, legacy)
 	require.ErrorContains(t, err, "artifact_binding_refused")
 	require.Equal(t, before+2, calls.Load())
-	exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = true`)
 }
