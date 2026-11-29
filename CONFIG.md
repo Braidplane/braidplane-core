@@ -824,7 +824,9 @@ and your process inventory confirms no old owner can resume. The query counts
 only artifact work, so ordinary queued work can remain. Keep activation closed
 throughout mixed operation and retain the schema and historical receipts.
 The runtime migration preflight still requires the binary's expected catalog.
-Stop if the target binary rejects the retained catalog.
+Stop if the target binary rejects the retained catalog or its retention worker
+cannot preserve producer runs while retained snapshots reference their receipts.
+Keep compatible retention workers for this history.
 
 ### Backend Application Configuration
 

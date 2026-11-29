@@ -675,7 +675,7 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 
 const artifactProducerCompletionAuthority = `-- name: ArtifactProducerCompletionAuthority :one
 SELECT COALESCE((
-    SELECT public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false)
+    SELECT authority.facts
     FROM pipeline_triggers t
     JOIN project_environments pe ON pe.id = t.project_environment_id AND pe.project_id = t.project_id AND pe.deleted_at IS NULL
     JOIN organizations o ON o.id = pe.organization_id AND o.slug = $1
@@ -712,12 +712,15 @@ SELECT COALESCE((
         ON consumer_storage.config_digest = consumer_target->>'config_digest'
         AND consumer_storage.directory = producer_storage.directory
         AND consumer_storage.credential_reference = producer_storage.credential_reference
-    WHERE t.enabled AND t.trigger_type = 'completion' AND t.version_policy = 'pinned'
+    CROSS JOIN LATERAL (SELECT public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false) AS facts) authority
+    WHERE authority.facts->>'valid' = 'true'
+        AND t.enabled AND t.trigger_type = 'completion' AND t.version_policy = 'pinned'
         AND t.completion_config->>'condition' = 'success' AND t.completion_config->>'execution_grant_enabled' = 'true'
         AND t.completion_config->>'upstream_pipeline_slug' = $4::text
         AND t.completion_config#>>'{artifact_handoff,upstream_sink_step_slug}' = $6::text
         AND consumer_version.spec_jsonb @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object(
             'slug', consumer_target->>'step', 'query', jsonb_build_object('artifact_input', true))))
+    ORDER BY t.id
     LIMIT 1
 ), '{}'::jsonb)::jsonb
 `
@@ -1691,7 +1694,8 @@ const checkFTPArtifactRead = `-- name: CheckFTPArtifactRead :one
 SELECT public.check_ftp_artifact_read(
     $1::uuid, $2::uuid, $3::uuid, $4::bigint,
     $5::bigint, $6::timestamptz, $7::jsonb,
-    $8::text, $9::text, $10::bigint, $11::text
+    $8::text, $9::text, $10::bigint, $11::text,
+    $12::bigint
 )::boolean
 `
 
@@ -1707,6 +1711,7 @@ type CheckFTPArtifactReadParams struct {
 	Target               string
 	SizeBytes            int64
 	Sha256               string
+	CompletionSnapshotID int64
 }
 
 func (q *Queries) CheckFTPArtifactRead(ctx context.Context, arg CheckFTPArtifactReadParams) (bool, error) {
@@ -1722,6 +1727,7 @@ func (q *Queries) CheckFTPArtifactRead(ctx context.Context, arg CheckFTPArtifact
 		arg.Target,
 		arg.SizeBytes,
 		arg.Sha256,
+		arg.CompletionSnapshotID,
 	)
 	var column_1 bool
 	err := row.Scan(&column_1)

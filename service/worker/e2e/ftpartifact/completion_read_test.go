@@ -120,10 +120,14 @@ func testCompletionReadFence(
 	require.Equal(t, before+2, calls.Load())
 	require.Equal(t, beforeWrites, writes.Load())
 
-	// A legacy reader carries only the phase A request fields.
-	exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false`)
+	// Legacy readers cannot skip the delegated authority on a bound receipt.
 	legacy := req
 	legacy.CompletionSnapshotID, legacy.ConsumerAttempt = 0, ""
+	_, err = api.ReadFTPArtifact(ctx, legacy)
+	require.ErrorContains(t, err, "artifact_binding_refused")
+	require.Equal(t, before+2, calls.Load())
+
+	exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false`)
 	_, err = api.ReadFTPArtifact(ctx, legacy)
 	require.ErrorContains(t, err, "artifact_binding_refused")
 	require.Equal(t, before+2, calls.Load())

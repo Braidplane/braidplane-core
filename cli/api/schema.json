@@ -12081,7 +12081,12 @@
           "s3_object_write_failed",
           "worker_ownership_lost",
           "event_input_rejected",
-          "destination_constraint_violation"
+          "destination_constraint_violation",
+          "artifact_read_transient",
+          "artifact_read_unavailable",
+          "artifact_changed",
+          "artifact_binding_refused",
+          "artifact_expired"
         ],
         "type": "string"
       },

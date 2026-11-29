@@ -43,6 +43,9 @@ const (
 // ErrFTPArtifactSubmissionUnknown means the submission transaction may have committed.
 var ErrFTPArtifactSubmissionUnknown = xerror.New(xerror.KindInternal, "FTP_ARTIFACT_SUBMISSION_UNKNOWN", "FTP artifact submission outcome is unknown")
 
+// ErrFTPArtifactExpired means the verified read reached the receipt deadline.
+const ErrFTPArtifactExpired = FTPArtifactError("artifact_expired")
+
 var errFTPArtifactSubmissionRefused = xerror.New(xerror.KindInvalidInput, "FTP_ARTIFACT_SUBMISSION_REFUSED", "FTP artifact submission refused")
 
 // FTPArtifactError describes a local refusal or a completed broker outcome.
@@ -59,7 +62,7 @@ func (e FTPArtifactError) RetryableRead() bool { return e == artifactReadTransie
 // ArtifactReadReason returns the bounded read result used by pipeline completion.
 func (e FTPArtifactError) ArtifactReadReason() string {
 	switch e {
-	case artifactReadUnavailable, artifactReadChanged, artifactReadTransient, artifactBindingRefused:
+	case artifactReadUnavailable, artifactReadChanged, artifactReadTransient, artifactBindingRefused, ErrFTPArtifactExpired:
 		return string(e)
 	default:
 		return ""
@@ -235,7 +238,7 @@ func (b *Broker) checkFTPArtifactDispatch(ctx context.Context, authority request
 			return FTPArtifactError(artifactBindingRefused)
 		}
 		if read != nil {
-			allowed, err = requestrepo.New().CheckFTPArtifactRead(ctx, db, authority, read.ProjectEnvironmentID, read.ReadQueryID, read.ReadQueryUpdatedAt)
+			allowed, err = requestrepo.New().CheckFTPArtifactRead(ctx, db, authority, read.ProjectEnvironmentID, read.ReadQueryID, read.ReadQueryUpdatedAt, read.CompletionSnapshotID)
 			if err != nil {
 				return err
 			}

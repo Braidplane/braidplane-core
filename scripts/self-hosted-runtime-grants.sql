@@ -37,6 +37,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"runtime_role";
 REVOKE ALL ON TABLE public.core_schema_migrations FROM PUBLIC;
 REVOKE ALL ON TABLE public.core_schema_migrations FROM :"runtime_role";
 GRANT SELECT ON TABLE public.core_schema_migrations TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.qualified_ftp_artifact_storage(text, text, text, text, text) TO :"runtime_role";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"runtime_role";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public

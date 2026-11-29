@@ -78,7 +78,7 @@ func (Repository) FTPArtifactSubmissionToken(ctx context.Context, db postgres.DB
 	return uuid.UUID{UUID: token.Bytes}, err
 }
 
-func (Repository) CheckFTPArtifactRead(ctx context.Context, db postgres.DBTX, permit FTPArtifactPermit, environmentID, queryID int64, queryRevision time.Time) (bool, error) {
+func (Repository) CheckFTPArtifactRead(ctx context.Context, db postgres.DBTX, permit FTPArtifactPermit, environmentID, queryID int64, queryRevision time.Time, completionSnapshotID int) (bool, error) {
 	return dbgen.New(db).CheckFTPArtifactRead(ctx, dbgen.CheckFTPArtifactReadParams{
 		RequestID:            pgtype.UUID{Bytes: permit.RequestID.UUID, Valid: true},
 		Claim:                pgtype.UUID{Bytes: permit.ClaimToken.UUID, Valid: true},
@@ -86,6 +86,7 @@ func (Repository) CheckFTPArtifactRead(ctx context.Context, db postgres.DBTX, pe
 		ProjectEnvironmentID: environmentID,
 		QueryID:              queryID,
 		QueryUpdatedAt:       pgtype.Timestamptz{Time: queryRevision, Valid: true},
+		CompletionSnapshotID: int64(completionSnapshotID),
 		Statement:            permit.Statement,
 		ConfigDigest:         permit.ConfigDigest,
 		Target:               permit.FinalPath,

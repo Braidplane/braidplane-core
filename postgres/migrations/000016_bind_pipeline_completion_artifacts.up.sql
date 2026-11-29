@@ -296,9 +296,9 @@ CREATE OR REPLACE FUNCTION public.check_connector_dispatch(request_id uuid, expe
     );
 $$;
 
-CREATE OR REPLACE FUNCTION public.check_ftp_artifact_read(
+CREATE FUNCTION public.check_ftp_artifact_read(
     request_id uuid, claim uuid, receipt_id uuid, environment_id bigint, query_id bigint, query_updated_at timestamptz,
-    statement jsonb, config_digest text, target text, bytes bigint, digest text
+    statement jsonb, config_digest text, target text, bytes bigint, digest text, completion_snapshot_id bigint
 ) RETURNS boolean
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public'
@@ -326,7 +326,25 @@ CREATE OR REPLACE FUNCTION public.check_ftp_artifact_read(
           AND q.id <> d.write_query_id AND q.deleted_at IS NULL AND q.updated_at = check_ftp_artifact_read.query_updated_at AND q.data = check_ftp_artifact_read.statement
           AND d.source_config_digest = check_ftp_artifact_read.config_digest AND d.final_path = check_ftp_artifact_read.target AND d.size_bytes = check_ftp_artifact_read.bytes AND d.sha256 = check_ftp_artifact_read.digest
           AND d.confirmed_at + INTERVAL '24 hours' > clock_timestamp()
+          AND (completion_snapshot_id > 0 OR NOT EXISTS (
+              SELECT 1 FROM public.pipeline_completion_snapshots s
+              WHERE (s.organization_id, s.project_environment_id, s.artifact_delivery_id) =
+                    (d.organization_id, d.project_environment_id, d.id)
+          ))
     );
+$$;
+
+REVOKE ALL ON FUNCTION public.check_ftp_artifact_read(uuid, uuid, uuid, bigint, bigint, timestamptz, jsonb, text, text, bigint, text, bigint) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION public.check_ftp_artifact_read(
+    request_id uuid, claim uuid, receipt_id uuid, environment_id bigint, query_id bigint, query_updated_at timestamptz,
+    statement jsonb, config_digest text, target text, bytes bigint, digest text
+) RETURNS boolean
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+    SELECT public.check_ftp_artifact_read(request_id, claim, receipt_id, environment_id, query_id,
+        query_updated_at, statement, config_digest, target, bytes, digest, 0::bigint);
 $$;
 
 -- The executor can evaluate current authority for its claimed read only. The
@@ -381,7 +399,10 @@ CREATE TABLE braidplane_admin.ftp_artifact_qualifications (
     data_source_id bigint NOT NULL,
     binding_revision text NOT NULL CHECK (binding_revision <> ''),
     config_digest text NOT NULL CHECK (config_digest <> ''),
-    credential_reference text NOT NULL CHECK (credential_reference <> ''),
+    credential_reference text NOT NULL CHECK (
+        credential_reference ~ '^[a-z0-9][a-z0-9-]*/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+        AND pg_input_is_valid(split_part(credential_reference, '/', 2), 'timestamptz')
+    ),
     directory text NOT NULL CHECK (directory ~ '^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*$'),
     PRIMARY KEY (project_environment_id, data_source_id, binding_revision)
 );
@@ -408,6 +429,8 @@ RETURNS TABLE(environment_id bigint, binding_revision text, config_digest text, 
         AND public.pipeline_artifact_handoffs_active()
     FOR SHARE OF q;
 $$;
+
+REVOKE ALL ON FUNCTION public.qualified_ftp_artifact_storage(text, text, text, text, text) FROM PUBLIC;
 
 -- A hard project or environment removal also removes its artifact history.
 -- Keeping an artifact snapshot here would block the receipt's scope cascade.

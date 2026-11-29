@@ -46,4 +46,5 @@ const (
 	FailureReasonCodeArtifactReadUnavailable // artifact_read_unavailable
 	FailureReasonCodeArtifactChanged         // artifact_changed
 	FailureReasonCodeArtifactBindingRefused  // artifact_binding_refused
+	FailureReasonCodeArtifactExpired         // artifact_expired
 )

@@ -4315,6 +4315,9 @@ func New(
 	}
 	sinkRuntime := pipelineruntime.NewSinkRuntime(queryExecutor, sinkEffectLedger)
 	if artifact := resolvedOptions.artifact; artifact != nil {
+		if artifact.queries == nil || artifact.broker == nil {
+			return nil, xerror.Unexpected().Detail("FTP artifact query resolver and broker are required")
+		}
 		produce := NewFTPArtifactProducer(txm, pipelinesinkeffects.New(), artifact.queries, artifact.broker,
 			func(ctx context.Context, org, project, env, source slug.Slug, bindingRevision string) (QualifiedFTPStorage, error) {
 				return qualifiedFTPStorage(ctx, txm, org, project, env, source, bindingRevision)

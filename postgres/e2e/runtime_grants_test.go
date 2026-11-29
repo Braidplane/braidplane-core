@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,6 +32,17 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 		_, err := pool.Exec(context.Background(), "DROP OWNED BY "+runtimeID+", "+migratorID+"; DROP ROLE "+runtimeID+", "+migratorID)
 		require.NoError(t, err)
 	})
+	const storageFunction = "public.qualified_ftp_artifact_storage(text,text,text,text,text)"
+	var allowed bool
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT has_function_privilege($1, $2, 'EXECUTE')", migratorRole, storageFunction).Scan(&allowed))
+	require.False(t, allowed, "an unrelated role must lack the qualification capability before grants are applied")
+	_, err = conn.Exec(t.Context(), "SELECT * FROM braidplane_admin.pipeline_artifact_activation, braidplane_admin.ftp_artifact_qualifications LIMIT 0")
+	require.NoError(t, err, "both admin tables must exist")
+	_, err = conn.Exec(t.Context(), `INSERT INTO braidplane_admin.ftp_artifact_qualifications
+        VALUES (-1, -1, 'fixture', 'fixture', 'fixture/2026-02-30T00:00:00Z', 'fixture')`)
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "23514", pgErr.Code, "a malformed credential revision must fail the qualification constraint")
 	script, err := os.ReadFile("../../scripts/self-hosted-runtime-grants.sql")
 	require.NoError(t, err)
 	sql := strings.NewReplacer(`:'runtime_role'`, "'"+runtimeRole+"'", `:'migrator_role'`, "'"+migratorRole+"'", `:"runtime_role"`, runtimeID, `:"migrator_role"`, migratorID).Replace(string(script))
@@ -51,6 +63,8 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 	defer func() { _, err := conn.Exec(context.Background(), "RESET ROLE"); require.NoError(t, err) }()
 	_, err = conn.Exec(t.Context(), "INSERT INTO fixture_runtime_grants(value) VALUES ('synthetic'); UPDATE fixture_runtime_grants SET value='updated'; DELETE FROM fixture_runtime_grants")
 	require.NoError(t, err)
+	_, err = conn.Exec(t.Context(), "SELECT * FROM public.qualified_ftp_artifact_storage('fixture','fixture','fixture','fixture','fixture')")
+	require.NoError(t, err, "runtime role must be able to look up qualified storage")
 	version, err := postgres.LatestEmbeddedMigrationVersion()
 	require.NoError(t, err)
 	preflight, err := postgres.NewMigrationPreflight(conn, "core_schema_migrations", version)
@@ -64,6 +78,7 @@ func TestSelfHostedRuntimeGrantsDenySchemaAndLedgerChanges(t *testing.T) {
 		"DELETE FROM braidplane_admin.ftp_artifact_qualifications",
 	} {
 		_, err := conn.Exec(t.Context(), denied)
-		require.Error(t, err, denied)
+		require.ErrorAs(t, err, &pgErr, denied)
+		require.Equal(t, "42501", pgErr.Code, denied)
 	}
 }

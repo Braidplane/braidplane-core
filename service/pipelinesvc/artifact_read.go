@@ -48,9 +48,8 @@ type ftpArtifactRuntime struct {
 // WithFTPArtifactExecution installs the private, brokered artifact connector path.
 func WithFTPArtifactExecution(queries queriessvc.Service, broker ftpArtifactExecution) ServiceOption {
 	return func(o *serviceOptions) {
-		if resolver, ok := queries.(ftpArtifactOperations); ok && broker != nil {
-			o.artifact = &ftpArtifactRuntime{queries: resolver, broker: broker}
-		}
+		resolver, _ := queries.(ftpArtifactOperations)
+		o.artifact = &ftpArtifactRuntime{queries: resolver, broker: broker}
 	}
 }
 
@@ -197,6 +196,9 @@ func (s *service) artifactReader(execution artifactCompletionExecution, org, pro
 			return nil, errArtifactBinding
 		}
 		started := s.executionClock.Now()
+		if !started.Before(snapshot.ArtifactExpiresAt) {
+			return nil, executionbroker.ErrFTPArtifactExpired
+		}
 		rows, err := s.artifact.broker.ReadFTPArtifact(ctx, executionbroker.FTPArtifactRequest{
 			ConnectorExecutionRequest: req, SavedQueryData: binding.pin.Data,
 			CompletionSnapshotID: snapshot.ID, ConsumerAttempt: execution.attempt,
@@ -206,9 +208,13 @@ func (s *service) artifactReader(execution artifactCompletionExecution, org, pro
 				SizeBytes: receipt.SizeBytes, SHA256: receipt.Sha256,
 			},
 		})
+		finished := s.executionClock.Now()
+		if !finished.Before(snapshot.ArtifactExpiresAt) {
+			return nil, executionbroker.ErrFTPArtifactExpired
+		}
 		if err != nil {
 			return nil, err
 		}
-		return result.NewFTPResult(rows, s.executionClock.Now().Sub(started).Milliseconds(), nil), nil
+		return result.NewFTPResult(rows, finished.Sub(started).Milliseconds(), nil), nil
 	}
 }

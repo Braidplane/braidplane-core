@@ -67,12 +67,16 @@ func (q handoffFixtureOperations) ResolveFTPArtifactRead(_ context.Context, _, _
 
 type handoffFixtureTransport struct {
 	artifactFixtureBroker
-	receipts []uuid.UUID
-	reads    []executionbroker.FTPArtifactRequest
+	receipts  []uuid.UUID
+	reads     []executionbroker.FTPArtifactRequest
+	afterRead func()
 }
 
 func (b *handoffFixtureTransport) ReadFTPArtifact(_ context.Context, req executionbroker.FTPArtifactRequest) (*result.FileResult, error) {
 	b.reads = append(b.reads, req)
+	if b.afterRead != nil {
+		b.afterRead()
+	}
 	if len(b.reads) == 1 {
 		return nil, executionbroker.FTPArtifactError("artifact_read_transient")
 	}
@@ -144,7 +148,7 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	for query, statement := range map[slug.Slug]string{
 		"source":  `{"operation":"read","format":"csv","path":"orders.csv"}`,
 		"deliver": `{"operation":"write","format":"csv","path":"orders.csv"}`,
-		"verify":  `{"operation":"read","format":"csv","path":"orders.csv"}`,
+		"verify":  `{"operation":"read","format":"csv","path":"receipt-placeholder.csv"}`,
 		"record":  `{"operation":"write","format":"csv","path":"result.csv"}`,
 	} {
 		raw, err := json.Marshal(map[string]any{"statement": statement})
@@ -228,9 +232,11 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	executor := &handoffFixtureSink{}
 	jobs := &resolutionRunProducer{}
 	runRepo := pipelineruns.New()
+	var readClockOffset time.Duration
+	executionClock := testutil.FakeClock{NowFn: func() time.Time { return time.Now().Add(readClockOffset) }}
 	svc, err := pipelinesvc.New(plans, deploymentresolutions.NewRepository(), store, pool, txm, runRepo, incrementalcheckpoints.New(),
 		pipelineruntime.NewRunStore(txm, pool, clock.New(), testutil.FakeRunSucceededNotifier{}, runRepo), driftimpact.New(), executor,
-		allowAuthorizationService{}, &fakes.AdmissionService{}, sources, &fakes.ProjectsService{}, &ownershipGitSourceResolver{}, clock.New(), jobs, noopPipelineGitProducer{},
+		allowAuthorizationService{}, &fakes.AdmissionService{}, sources, &fakes.ProjectsService{}, &ownershipGitSourceResolver{}, executionClock, jobs, noopPipelineGitProducer{},
 		events, resolutionRuntimeResolver{refs}, testSinkEffectLedger(t, txm), newTestProofLinks(), testutil.FakeRunSucceededNotifier{},
 		pipelinesvc.WithFTPArtifactExecution(privateResolver, broker))
 	require.NoError(t, err)
@@ -337,29 +343,43 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	require.Equal(t, 2, executor.readCalls)
 	require.Equal(t, []any{[]any{map[string]any{"id": "delivered-second"}}, []any{map[string]any{"id": "delivered-first"}}}, executor.writes)
 
-	start("producer-before-disable")
-	require.Len(t, jobs.args, 6)
-	require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, jobs.args[5]))
+	t.Run("expiry during verification prevents output", func(t *testing.T) {
+		parent := startRun("producer", "expires-during-read")
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		child := jobs.args[len(jobs.args)-1]
+		broker.afterRead = func() { readClockOffset = 24 * time.Hour }
+		t.Cleanup(func() { broker.afterRead, readClockOffset = nil, 0 })
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, child))
+		failed, err := svc.GetRun(ctx, org, project, env, child.RunSlug.String())
+		require.NoError(t, err)
+		require.Equal(t, "failed", failed.Metadata.Status)
+		require.Equal(t, pipelinerun.FailureReasonCodeArtifactExpired, failed.Timeline.Failure.ReasonCode)
+		require.Len(t, executor.writes, 2, "expired results must never reach the sink")
+	})
+	readsBeforeRefusals := len(broker.reads)
+
+	parent := startRun("producer", "producer-before-disable")
+	require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
 	require.NoError(t, dispatcher.Dispatch(ctx))
-	require.Len(t, jobs.args, 7)
-	waiting := jobs.args[6]
+	waiting := jobs.args[len(jobs.args)-1]
+	queued := len(jobs.args)
 	exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=false`)
 	require.NoError(t, dispatcher.Dispatch(ctx), "repair must terminalize refused work instead of requeueing it")
-	require.Len(t, jobs.args, 7)
+	require.Len(t, jobs.args, queued)
 	refused, err := svc.GetRun(ctx, org, project, env, waiting.RunSlug.String())
 	require.NoError(t, err)
 	require.Equal(t, "failed", refused.Metadata.Status)
 	require.Contains(t, refused.Timeline.Failure.Error, "artifact_disabled")
 	require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, waiting), "a stale delivery cannot restart refused work")
-	require.Len(t, broker.reads, 3)
+	require.Len(t, broker.reads, readsBeforeRefusals)
 	require.NoError(t, dispatcher.Dispatch(ctx))
 	var decision string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT a.decision_reason FROM pipeline_trigger_retry_attempts a
         WHERE a.project_environment_id=$1 AND a.root_run_slug=$2 AND a.retry_of_run_slug=$2`, envID, waiting.RunSlug).Scan(&decision))
 	require.Equal(t, "artifact_disabled", decision)
 
-	var replacementHash string
-	t.Run("a trigger edit cannot repin an accepted child", func(t *testing.T) {
+	t.Run("drain after a trigger edit", func(t *testing.T) {
 		exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true`)
 		parent := startRun("producer", "before-trigger-edit")
 		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
@@ -372,7 +392,7 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		replacement := *consumerSpec
 		replacement.Metadata.Name = "Replacement consumer"
 		materializePipelines(t, ctx, store, org, project, producerSpec, &replacement, ordinarySpec)
-		replacementHash = deploy(&replacement, current.Revision)
+		replacementHash := deploy(&replacement, current.Revision)
 		require.NotEqual(t, consumerHash, replacementHash)
 		check, err := triggers.CheckCompletionSnapshot(ctx, org, project, env, child.CompletionSnapshotID)
 		require.NoError(t, err)
@@ -393,23 +413,20 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		require.NoError(t, err)
 		require.Equal(t, "failed", run.Metadata.Status)
 		require.Contains(t, run.Timeline.Failure.Error, "trigger_changed")
-		require.Len(t, broker.reads, 3)
+		require.Len(t, broker.reads, readsBeforeRefusals)
 		require.NoError(t, dispatcher.Dispatch(ctx))
-	})
 
-	t.Run("drain before replacing workers", func(t *testing.T) {
-		exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true`)
 		acceptedParent := startRun("producer", "drain-accepted")
 		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, acceptedParent))
 		require.NoError(t, dispatcher.Dispatch(ctx))
-		child := jobs.args[len(jobs.args)-1]
-		require.NotZero(t, child.CompletionSnapshotID)
-		require.Equal(t, replacementHash, child.PipelineVersionHash, "a later closure uses the new authorized trigger revision")
+		drainChild := jobs.args[len(jobs.args)-1]
+		require.NotZero(t, drainChild.CompletionSnapshotID)
+		require.Equal(t, replacementHash, drainChild.PipelineVersionHash, "a later closure uses the new authorized trigger revision")
 		pendingParent := startRun("producer", "drain-pending")
 		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, pendingParent))
 		ordinary := startRun("ordinary", "drain-ordinary")
-		testArtifactDrain(t, ctx, pool, txm, dispatcher, runRepo, orgID, envID, sourceID, child, ordinary, broker.reads[2])
-		require.Len(t, broker.reads, 3, "compatible control workers must terminalize before reading")
+		testArtifactDrain(t, ctx, pool, txm, dispatcher, runRepo, orgID, envID, sourceID, drainChild, ordinary, broker.reads[2])
+		require.Len(t, broker.reads, readsBeforeRefusals, "compatible control workers must terminalize before reading")
 	})
 
 	t.Run("terminal snapshots keep their producer receipts until pruned", func(t *testing.T) {

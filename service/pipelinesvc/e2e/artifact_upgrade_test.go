@@ -104,12 +104,13 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 
 	var gate bool
 	var jobState string
-	require.NoError(t, pool.QueryRow(ctx, `SELECT public.pipeline_artifact_handoffs_active(), state::text
-        FROM river_job WHERE kind='pipeline_run_execution' AND args->>'run_slug'='ordinary-queued'`).Scan(&gate, &jobState))
+	var persisted jobs.PipelineRunExecutionArgs
+	require.NoError(t, pool.QueryRow(ctx, `SELECT public.pipeline_artifact_handoffs_active(), state::text, args
+        FROM river_job WHERE kind='pipeline_run_execution' AND args->>'run_slug'='ordinary-queued'`).Scan(&gate, &jobState, &persisted))
 	require.False(t, gate)
 	require.Equal(t, "available", jobState)
 	executor, _ := newCompletionTestExecutor(t, pool)
-	require.NoError(t, executor.ExecuteQueuedPipelineRun(ctx, args))
+	require.NoError(t, executor.ExecuteQueuedPipelineRun(ctx, persisted))
 	run, err := executor.GetRun(ctx, org, defaultProjectSlug, env, "ordinary-queued")
 	require.NoError(t, err)
 	require.Equal(t, "succeeded", run.Metadata.Status)

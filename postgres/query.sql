@@ -14171,7 +14171,8 @@ SELECT COALESCE((
 SELECT public.check_ftp_artifact_read(
     sqlc.arg(request_id)::uuid, sqlc.arg(claim)::uuid, sqlc.arg(receipt_id)::uuid, sqlc.arg(project_environment_id)::bigint,
     sqlc.arg(query_id)::bigint, sqlc.arg(query_updated_at)::timestamptz, sqlc.arg(statement)::jsonb,
-    sqlc.arg(config_digest)::text, sqlc.arg(target)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text
+    sqlc.arg(config_digest)::text, sqlc.arg(target)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text,
+    sqlc.arg(completion_snapshot_id)::bigint
 )::boolean;
 
 -- name: FTPArtifactCompletionAuthority :one
@@ -14230,7 +14231,7 @@ FROM public.qualified_ftp_artifact_storage(
 
 -- name: ArtifactProducerCompletionAuthority :one
 SELECT COALESCE((
-    SELECT public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false)
+    SELECT authority.facts
     FROM pipeline_triggers t
     JOIN project_environments pe ON pe.id = t.project_environment_id AND pe.project_id = t.project_id AND pe.deleted_at IS NULL
     JOIN organizations o ON o.id = pe.organization_id AND o.slug = sqlc.arg('org_slug')
@@ -14267,12 +14268,15 @@ SELECT COALESCE((
         ON consumer_storage.config_digest = consumer_target->>'config_digest'
         AND consumer_storage.directory = producer_storage.directory
         AND consumer_storage.credential_reference = producer_storage.credential_reference
-    WHERE t.enabled AND t.trigger_type = 'completion' AND t.version_policy = 'pinned'
+    CROSS JOIN LATERAL (SELECT public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false) AS facts) authority
+    WHERE authority.facts->>'valid' = 'true'
+        AND t.enabled AND t.trigger_type = 'completion' AND t.version_policy = 'pinned'
         AND t.completion_config->>'condition' = 'success' AND t.completion_config->>'execution_grant_enabled' = 'true'
         AND t.completion_config->>'upstream_pipeline_slug' = sqlc.arg('pipeline_slug')::text
         AND t.completion_config#>>'{artifact_handoff,upstream_sink_step_slug}' = sqlc.arg('sink_slug')::text
         AND consumer_version.spec_jsonb @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object(
             'slug', consumer_target->>'step', 'query', jsonb_build_object('artifact_input', true))))
+    ORDER BY t.id
     LIMIT 1
 ), '{}'::jsonb)::jsonb;
 
