@@ -1,8 +1,9 @@
-package main
+package e2e
 
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -18,6 +19,10 @@ func TestArtifactHandoffOperatorCLI(t *testing.T) {
 	}
 	pool := e2edb.OpenIsolatedPostgresPool(t, "operator artifact handoff")
 	ctx := t.Context()
+	binary := filepath.Join(t.TempDir(), "braidplane-admin")
+	build := exec.CommandContext(ctx, "bash", "../../scripts/go-toolchain.sh", "build", "-o", binary, "../../cmd/admin")
+	output, err := build.CombinedOutput()
+	require.NoError(t, err, "%s", output)
 	cfg := pool.Config().ConnConfig
 	configPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(configPath, nil, 0o600))
@@ -33,12 +38,14 @@ func TestArtifactHandoffOperatorCLI(t *testing.T) {
 	check := func(want string, args ...string) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		require.NoError(t, runAdminCLI(append([]string{"artifact-handoff"}, args...), &stdout, &stderr))
+		command := exec.CommandContext(ctx, binary, append([]string{"artifact-handoff"}, args...)...)
+		command.Stdout, command.Stderr = &stdout, &stderr
+		require.NoError(t, command.Run(), "%s", stderr.String())
 		require.Equal(t, want+"\n", stdout.String())
 		require.Empty(t, stderr.String())
 	}
 	check("artifact handoff disabled", "status")
-	_, err := pool.Exec(ctx, `WITH org AS (
+	_, err = pool.Exec(ctx, `WITH org AS (
         INSERT INTO organizations (slug,name) VALUES ('fixture','Fixture') RETURNING id
     ), project AS (
         INSERT INTO projects (organization_id,slug,name) SELECT id,'example','Example' FROM org RETURNING id
