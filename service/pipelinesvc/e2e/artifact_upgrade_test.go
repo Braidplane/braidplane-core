@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -93,6 +94,26 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 		return err
 	}))
 
+	legacyReceipt := uuid.New().String()
+	const legacyDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const finalPath, stagingPath = "/fixture/final.csv", "/fixture/staged.csv"
+	var legacyConfirmed time.Time
+	require.NoError(t, pool.QueryRow(ctx, `WITH effect AS (
+        INSERT INTO pipeline_sink_effects(project_environment_id,run_slug,sink_step_slug,idempotency_key,idempotency_class,
+            replay_method,replay_decision,state,succeeded_at)
+        VALUES ($1,'template','deliver',$2,'deduplicated_by_ledger','effect_ledger','fixture','succeeded',clock_timestamp())
+        RETURNING project_environment_id,run_slug,sink_step_slug,idempotency_key
+    ) INSERT INTO pipeline_artifact_deliveries (id,organization_id,project_id,project_environment_id,producer_attempt_slug,
+        sink_step_slug,effect_key,producer_version_id,deployment_id,deployment_resolution_digest,write_query_id,write_query_updated_at,
+        data_source_id,source_config_digest,credential_id,credential_updated_at,final_path,staging_path,size_bytes,sha256,
+        publish_request_id,submitted_at,submission_token,permit_spent_at,confirmed_at)
+    SELECT $2::uuid,pe.organization_id,pe.project_id,pe.id,r.run_slug,effect.sink_step_slug,effect.idempotency_key,
+        r.pipeline_version_id,123,'fixture-deployment',1,NOW(),1,'fixture-source',1,NOW(),$3,$4,4,$5,
+        gen_random_uuid(),NOW(),gen_random_uuid(),NOW(),NOW()
+    FROM effect JOIN pipeline_runs r ON (r.project_environment_id,r.run_slug)=(effect.project_environment_id,effect.run_slug)
+    JOIN project_environments pe ON pe.id=effect.project_environment_id
+    RETURNING confirmed_at`, environment, legacyReceipt, finalPath, stagingPath, legacyDigest).Scan(&legacyConfirmed))
+
 	changed, err = postgres.ApplyMigrationCatalog(migrationURL, upgraded)
 	require.NoError(t, err)
 	require.True(t, changed)
@@ -101,6 +122,29 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 	require.EqualValues(t, 16, state.Version)
 	_, err = postgres.EvaluateMigrationPreflight(state, 15)
 	require.ErrorContains(t, err, "ahead of required version 15")
+
+	var kind, format, gotFinalPath, gotStagingPath, digest string
+	var size int64
+	var confirmed time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT storage_kind,artifact_format,final_path,staging_path,size_bytes,sha256,confirmed_at
+        FROM pipeline_artifact_deliveries WHERE id=$1 AND project_environment_id=$2`, legacyReceipt, environment).
+		Scan(&kind, &format, &gotFinalPath, &gotStagingPath, &size, &digest, &confirmed))
+	require.Equal(t, "ftp", kind)
+	require.Equal(t, "csv", format)
+	require.Equal(t, finalPath, gotFinalPath)
+	require.Equal(t, stagingPath, gotStagingPath)
+	require.EqualValues(t, 4, size)
+	require.Equal(t, legacyDigest, digest)
+	require.Equal(t, legacyConfirmed, confirmed)
+	for _, statement := range []string{
+		`UPDATE pipeline_artifact_deliveries SET storage_kind='s3' WHERE id=$1`,
+		`UPDATE pipeline_artifact_deliveries SET artifact_format='parquet' WHERE id=$1`,
+	} {
+		_, err := pool.Exec(ctx, statement, legacyReceipt)
+		var rewrite *pgconn.PgError
+		require.ErrorAs(t, err, &rewrite)
+		require.Equal(t, "23514", rewrite.Code)
+	}
 
 	var gate bool
 	var jobState string

@@ -374,9 +374,11 @@ func TestFTPArtifactHandoff(t *testing.T) {
 			var effectState string
 			require.NoError(t, pool.QueryRow(ctx, `SELECT state FROM pipeline_sink_effects WHERE project_environment_id=$1 AND run_slug='produce'`, envID).Scan(&effectState))
 			require.Equal(t, "in_progress", effectState)
-			beforeConfirmation, err := pipelinesinkeffects.FindFTPArtifactIntent(ctx, pool, org, envID, evidence.DeliveryID)
+			beforeConfirmation, err := pipelinesinkeffects.FindArtifactDelivery(ctx, pool, org, envID, evidence.DeliveryID)
 			require.NoError(t, err)
 			require.False(t, beforeConfirmation.ConfirmedAt.Valid)
+			require.Equal(t, "ftp", beforeConfirmation.StorageKind)
+			require.Equal(t, "csv", beforeConfirmation.ArtifactFormat)
 
 			confirmed, err := pipelinesinkeffects.ConfirmFTPArtifactDelivery(ctx, pool, org, envID, evidence.DeliveryID, req.PublishRequestID)
 			require.NoError(t, err)
@@ -579,7 +581,7 @@ func TestFTPArtifactHandoff(t *testing.T) {
 			confirmed, err = pipelinesinkeffects.ConfirmFTPArtifactDelivery(ctx, pool, org, envID, uncertain.DeliveryID, uncertain.PublishRequestID)
 			require.NoError(t, err)
 			require.False(t, confirmed)
-			receipt, err := pipelinesinkeffects.FindFTPArtifactIntent(ctx, pool, org, envID, uncertain.DeliveryID)
+			receipt, err := pipelinesinkeffects.FindArtifactDelivery(ctx, pool, org, envID, uncertain.DeliveryID)
 			require.NoError(t, err)
 			require.True(t, receipt.PermitSpentAt.Valid)
 			require.False(t, receipt.ConfirmedAt.Valid)

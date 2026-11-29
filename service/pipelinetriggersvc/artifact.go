@@ -49,31 +49,8 @@ func validateArtifactCompletionEndpoints(ctx context.Context, db postgres.DBTX, 
 		producerTarget.ConfigDigest != consumerTarget.ConfigDigest {
 		return refused
 	}
-	producerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
-		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: producerTarget.DataSource.String(),
-		BindingRevision: producerTarget.BindingRevision,
-	})
-	if xerror.Is(err, pgx.ErrNoRows) {
-		return refused
-	}
-	if err != nil {
-		return xerror.Unexpected().With(err)
-	}
-	consumerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
-		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: consumerTarget.DataSource.String(),
-		BindingRevision: consumerTarget.BindingRevision,
-	})
-	if xerror.Is(err, pgx.ErrNoRows) {
-		return refused
-	}
-	if err != nil {
-		return xerror.Unexpected().With(err)
-	}
-	if producerStorage.Directory.String != consumerStorage.Directory.String ||
-		producerStorage.CredentialReference.String != consumerStorage.CredentialReference.String ||
-		producerStorage.ConfigDigest.String != producerTarget.ConfigDigest ||
-		consumerStorage.ConfigDigest.String != consumerTarget.ConfigDigest {
-		return refused
+	if err := validateFTPArtifactStoragePair(ctx, db, org, project, env, producerTarget, consumerTarget, refused); err != nil {
+		return err
 	}
 	compiled, err := contractplan.Read(consumer.CompiledPlan, consumer.CompiledDigest)
 	if err != nil {
@@ -107,6 +84,36 @@ func validateArtifactCompletionEndpoints(ctx context.Context, db postgres.DBTX, 
 		}
 	}
 	return refused
+}
+
+func validateFTPArtifactStoragePair(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, producerTarget, consumerTarget deploymentplan.Target, refused *xerror.Error) error {
+	producerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
+		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: producerTarget.DataSource.String(),
+		BindingRevision: producerTarget.BindingRevision,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return refused
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	consumerStorage, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
+		OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: consumerTarget.DataSource.String(),
+		BindingRevision: consumerTarget.BindingRevision,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return refused
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if producerStorage.Directory.String != consumerStorage.Directory.String ||
+		producerStorage.CredentialReference.String != consumerStorage.CredentialReference.String ||
+		producerStorage.ConfigDigest.String != producerTarget.ConfigDigest ||
+		consumerStorage.ConfigDigest.String != consumerTarget.ConfigDigest {
+		return refused
+	}
+	return nil
 }
 
 func artifactEndpoint(plan *deploymentplan.Plan, step slug.Slug, role string) deploymentplan.Target {

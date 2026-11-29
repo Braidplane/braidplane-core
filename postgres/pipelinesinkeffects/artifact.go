@@ -22,8 +22,8 @@ func CreateFTPArtifactIntent(ctx context.Context, tx postgres.DBTX, intent dbgen
 	return rows == 1, nil
 }
 
-func FindFTPArtifactIntent(ctx context.Context, db postgres.DBTX, org slug.Slug, environmentID int64, deliveryID uuid.UUID) (dbgen.PipelineArtifactDelivery, error) {
-	return dbgen.New(db).FindFTPArtifactIntent(ctx, dbgen.FindFTPArtifactIntentParams{
+func FindArtifactDelivery(ctx context.Context, db postgres.DBTX, org slug.Slug, environmentID int64, deliveryID uuid.UUID) (dbgen.PipelineArtifactDelivery, error) {
+	return dbgen.New(db).FindArtifactDelivery(ctx, dbgen.FindArtifactDeliveryParams{
 		DeliveryID:           pgtype.UUID{Bytes: deliveryID.UUID, Valid: true},
 		OrgSlug:              org.String(),
 		ProjectEnvironmentID: environmentID,
@@ -45,7 +45,7 @@ func ConfirmFTPArtifactDelivery(ctx context.Context, tx postgres.DBTX, org slug.
 	return ok, nil
 }
 
-// FindFTPArtifactQuery looks up the current ID of the pinned saved operation.
-func FindFTPArtifactQuery(ctx context.Context, db postgres.DBTX, org, source, query slug.Slug) (dbgen.Query, error) {
+// FindArtifactQuery looks up the current ID of the pinned saved operation.
+func FindArtifactQuery(ctx context.Context, db postgres.DBTX, org, source, query slug.Slug) (dbgen.Query, error) {
 	return dbgen.New(db).FindQueryBySlug(ctx, dbgen.FindQueryBySlugParams{OrgSlug: org, DataSourceSlug: source, QuerySlug: query})
 }

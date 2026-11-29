@@ -14186,12 +14186,12 @@ INSERT INTO pipeline_artifact_deliveries (
     id, organization_id, project_id, project_environment_id, producer_attempt_slug, sink_step_slug, effect_key,
     producer_version_id, deployment_id, deployment_resolution_digest, write_query_id, write_query_updated_at,
     data_source_id, source_config_digest, credential_id, credential_updated_at, final_path, staging_path,
-    size_bytes, sha256, publish_request_id
+    size_bytes, sha256, publish_request_id, storage_kind, artifact_format
 )
 SELECT sqlc.arg(delivery_id)::uuid, org.id, pe.project_id, pe.id, run.run_slug, effect.sink_step_slug, effect.idempotency_key,
     run.pipeline_version_id, run.deployment_id, run.deployment_resolution_digest, q.id, q.updated_at,
     source.id, sqlc.arg(config_digest)::text, credential.id, credential.updated_at, sqlc.arg(final_path)::text,
-    sqlc.arg(staging_path)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text, sqlc.arg(publish_request_id)::uuid
+    sqlc.arg(staging_path)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text, sqlc.arg(publish_request_id)::uuid, 'ftp', 'csv'
 FROM organizations AS org
 JOIN project_environments AS pe ON pe.organization_id = org.id
 JOIN environments AS env ON env.organization_id = org.id AND env.id = pe.environment_id
@@ -14216,7 +14216,7 @@ WHERE org.slug = sqlc.arg(org_slug)::text AND pe.id = sqlc.arg(project_environme
     AND q.deleted_at IS NULL AND q.data = sqlc.arg(statement)::jsonb
 ON CONFLICT DO NOTHING;
 
--- name: FindFTPArtifactIntent :one
+-- name: FindArtifactDelivery :one
 SELECT d.* FROM pipeline_artifact_deliveries AS d
 JOIN organizations AS org ON org.id = d.organization_id
 WHERE d.id = sqlc.arg(delivery_id)::uuid AND org.slug = sqlc.arg(org_slug)::text

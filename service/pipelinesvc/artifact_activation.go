@@ -18,8 +18,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
-	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
 func requireArtifactGate(ctx context.Context, db postgres.DBTX) error {
@@ -79,34 +77,33 @@ func (s *service) validateArtifactTargets(ctx context.Context, plan *deploymentp
 				break
 			}
 		}
-		var pin contractplan.OperationContent
-		if operation.DataSourceType != model.DataSourceTypeFTP || target.BindingRevision == "" || json.Unmarshal(operation.Content, &pin) != nil {
-			return errArtifactBinding
-		}
-		raw, err := queriessvc.ExtractQueryStatement(pin.Data)
-		if err != nil {
-			return errArtifactBinding.With(err)
-		}
-		stmt, err := remotefile.DecodeStatement(raw)
-		if err != nil {
-			return errArtifactBinding.With(err)
-		}
-		storage, err := qualifiedFTPStorage(ctx, s.txm, plan.Organization, plan.Project, plan.Environment, target.DataSource, target.BindingRevision)
-		if err != nil {
+		if err := s.validateFTPArtifactTarget(ctx, plan, step, operation, target, write); err != nil {
 			return err
 		}
-		if storage.BindingRevision != target.BindingRevision || storage.ConfigDigest != target.ConfigDigest {
+	}
+	return nil
+}
+
+func (s *service) validateFTPArtifactTarget(ctx context.Context, plan *deploymentplan.Plan, step pipelinespec.Step, operation contractplan.Operation, target deploymentplan.Target, write bool) error {
+	var pin contractplan.OperationContent
+	if operation.DataSourceType != model.DataSourceTypeFTP || target.BindingRevision == "" || json.Unmarshal(operation.Content, &pin) != nil {
+		return errArtifactBinding
+	}
+	stmt, err := decodeFTPArtifactOperation(&pin, write)
+	if err != nil {
+		return errArtifactBinding.With(err)
+	}
+	storage, err := qualifiedFTPStorage(ctx, s.txm, plan.Organization, plan.Project, plan.Environment, target.DataSource, target.BindingRevision)
+	if err != nil {
+		return err
+	}
+	if storage.BindingRevision != target.BindingRevision || storage.ConfigDigest != target.ConfigDigest {
+		return errArtifactBinding
+	}
+	if write {
+		sinkPath, _ := step.Sink.Config["path"].(string)
+		if path.Dir(sinkPath) != storage.Directory || path.Base(sinkPath) != stmt.Path {
 			return errArtifactBinding
-		}
-		filename := path.Base(stmt.Path)
-		if write {
-			sinkPath, _ := step.Sink.Config["path"].(string)
-			if path.Dir(sinkPath) != storage.Directory || path.Base(sinkPath) != filename {
-				return errArtifactBinding
-			}
-		}
-		if err := validateArtifactOperation(&pin, filename, write); err != nil {
-			return err
 		}
 	}
 	return nil

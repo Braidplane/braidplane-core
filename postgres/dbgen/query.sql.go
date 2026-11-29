@@ -4213,12 +4213,12 @@ INSERT INTO pipeline_artifact_deliveries (
     id, organization_id, project_id, project_environment_id, producer_attempt_slug, sink_step_slug, effect_key,
     producer_version_id, deployment_id, deployment_resolution_digest, write_query_id, write_query_updated_at,
     data_source_id, source_config_digest, credential_id, credential_updated_at, final_path, staging_path,
-    size_bytes, sha256, publish_request_id
+    size_bytes, sha256, publish_request_id, storage_kind, artifact_format
 )
 SELECT $1::uuid, org.id, pe.project_id, pe.id, run.run_slug, effect.sink_step_slug, effect.idempotency_key,
     run.pipeline_version_id, run.deployment_id, run.deployment_resolution_digest, q.id, q.updated_at,
     source.id, $2::text, credential.id, credential.updated_at, $3::text,
-    $4::text, $5::bigint, $6::text, $7::uuid
+    $4::text, $5::bigint, $6::text, $7::uuid, 'ftp', 'csv'
 FROM organizations AS org
 JOIN project_environments AS pe ON pe.organization_id = org.id
 JOIN environments AS env ON env.organization_id = org.id AND env.id = pe.environment_id
@@ -11361,6 +11361,54 @@ func (q *Queries) FindAnyPipelineDraftBySlug(ctx context.Context, arg FindAnyPip
 	return i, err
 }
 
+const findArtifactDelivery = `-- name: FindArtifactDelivery :one
+SELECT d.id, d.organization_id, d.project_id, d.project_environment_id, d.producer_attempt_slug, d.sink_step_slug, d.effect_key, d.producer_version_id, d.deployment_id, d.deployment_resolution_digest, d.write_query_id, d.write_query_updated_at, d.data_source_id, d.source_config_digest, d.credential_id, d.credential_updated_at, d.final_path, d.staging_path, d.size_bytes, d.sha256, d.publish_request_id, d.submitted_at, d.submission_token, d.permit_spent_at, d.confirmed_at, d.storage_kind, d.artifact_format FROM pipeline_artifact_deliveries AS d
+JOIN organizations AS org ON org.id = d.organization_id
+WHERE d.id = $1::uuid AND org.slug = $2::text
+    AND d.project_environment_id = $3::bigint
+`
+
+type FindArtifactDeliveryParams struct {
+	DeliveryID           pgtype.UUID
+	OrgSlug              string
+	ProjectEnvironmentID int64
+}
+
+func (q *Queries) FindArtifactDelivery(ctx context.Context, arg FindArtifactDeliveryParams) (PipelineArtifactDelivery, error) {
+	row := q.db.QueryRow(ctx, findArtifactDelivery, arg.DeliveryID, arg.OrgSlug, arg.ProjectEnvironmentID)
+	var i PipelineArtifactDelivery
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.ProjectEnvironmentID,
+		&i.ProducerAttemptSlug,
+		&i.SinkStepSlug,
+		&i.EffectKey,
+		&i.ProducerVersionID,
+		&i.DeploymentID,
+		&i.DeploymentResolutionDigest,
+		&i.WriteQueryID,
+		&i.WriteQueryUpdatedAt,
+		&i.DataSourceID,
+		&i.SourceConfigDigest,
+		&i.CredentialID,
+		&i.CredentialUpdatedAt,
+		&i.FinalPath,
+		&i.StagingPath,
+		&i.SizeBytes,
+		&i.Sha256,
+		&i.PublishRequestID,
+		&i.SubmittedAt,
+		&i.SubmissionToken,
+		&i.PermitSpentAt,
+		&i.ConfirmedAt,
+		&i.StorageKind,
+		&i.ArtifactFormat,
+	)
+	return i, err
+}
+
 const findCurrentDataSourceSchemaImportAttempt = `-- name: FindCurrentDataSourceSchemaImportAttempt :one
 SELECT
     ds.slug,
@@ -11988,52 +12036,6 @@ func (q *Queries) FindEventBySlug(ctx context.Context, arg FindEventBySlugParams
 		&i.EventClass,
 		&i.RequestID,
 		&i.SchemaVersion,
-	)
-	return i, err
-}
-
-const findFTPArtifactIntent = `-- name: FindFTPArtifactIntent :one
-SELECT d.id, d.organization_id, d.project_id, d.project_environment_id, d.producer_attempt_slug, d.sink_step_slug, d.effect_key, d.producer_version_id, d.deployment_id, d.deployment_resolution_digest, d.write_query_id, d.write_query_updated_at, d.data_source_id, d.source_config_digest, d.credential_id, d.credential_updated_at, d.final_path, d.staging_path, d.size_bytes, d.sha256, d.publish_request_id, d.submitted_at, d.submission_token, d.permit_spent_at, d.confirmed_at FROM pipeline_artifact_deliveries AS d
-JOIN organizations AS org ON org.id = d.organization_id
-WHERE d.id = $1::uuid AND org.slug = $2::text
-    AND d.project_environment_id = $3::bigint
-`
-
-type FindFTPArtifactIntentParams struct {
-	DeliveryID           pgtype.UUID
-	OrgSlug              string
-	ProjectEnvironmentID int64
-}
-
-func (q *Queries) FindFTPArtifactIntent(ctx context.Context, arg FindFTPArtifactIntentParams) (PipelineArtifactDelivery, error) {
-	row := q.db.QueryRow(ctx, findFTPArtifactIntent, arg.DeliveryID, arg.OrgSlug, arg.ProjectEnvironmentID)
-	var i PipelineArtifactDelivery
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.ProjectEnvironmentID,
-		&i.ProducerAttemptSlug,
-		&i.SinkStepSlug,
-		&i.EffectKey,
-		&i.ProducerVersionID,
-		&i.DeploymentID,
-		&i.DeploymentResolutionDigest,
-		&i.WriteQueryID,
-		&i.WriteQueryUpdatedAt,
-		&i.DataSourceID,
-		&i.SourceConfigDigest,
-		&i.CredentialID,
-		&i.CredentialUpdatedAt,
-		&i.FinalPath,
-		&i.StagingPath,
-		&i.SizeBytes,
-		&i.Sha256,
-		&i.PublishRequestID,
-		&i.SubmittedAt,
-		&i.SubmissionToken,
-		&i.PermitSpentAt,
-		&i.ConfirmedAt,
 	)
 	return i, err
 }

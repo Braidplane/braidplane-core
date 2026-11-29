@@ -814,6 +814,8 @@ type PipelineArtifactDelivery struct {
 	SubmissionToken            pgtype.UUID
 	PermitSpentAt              pgtype.Timestamptz
 	ConfirmedAt                pgtype.Timestamptz
+	StorageKind                string
+	ArtifactFormat             string
 }
 
 type PipelineCheckpoint struct {

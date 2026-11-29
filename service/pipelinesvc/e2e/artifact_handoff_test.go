@@ -52,10 +52,10 @@ func testArtifactCompletionClosure(t *testing.T, pool *pgxpool.Pool, env int64) 
 		exec(`INSERT INTO pipeline_artifact_deliveries(id,organization_id,project_id,project_environment_id,producer_attempt_slug,
             sink_step_slug,effect_key,producer_version_id,deployment_id,deployment_resolution_digest,write_query_id,write_query_updated_at,
             data_source_id,source_config_digest,credential_id,credential_updated_at,final_path,staging_path,size_bytes,sha256,
-            publish_request_id,submitted_at,submission_token,permit_spent_at,confirmed_at)
+            publish_request_id,submitted_at,submission_token,permit_spent_at,confirmed_at,storage_kind,artifact_format)
             SELECT $4::uuid,pe.organization_id,r.project_id,r.project_environment_id,r.run_slug,$3,$4::text,r.pipeline_version_id,
                 r.deployment_id,r.deployment_resolution_digest,1,now(),1,'fixture-source',1,now(),'/fixture/final.csv','/fixture/staging.csv',
-                4,repeat('f',64),$5::uuid,now(),$6::uuid,now(),now() - $7::integer * INTERVAL '1 hour'
+                4,repeat('f',64),$5::uuid,now(),$6::uuid,now(),now() - $7::integer * INTERVAL '1 hour','ftp','csv'
             FROM pipeline_runs r JOIN project_environments pe ON pe.id=r.project_environment_id
             WHERE r.project_environment_id=$1 AND r.run_slug=$2`, env, run, sink, receipt, uuid.NewString(), uuid.NewString(), ageHours)
 		return receipt

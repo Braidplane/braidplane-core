@@ -23,6 +23,29 @@ $$;
 
 REVOKE ALL ON FUNCTION public.pipeline_artifact_handoffs_active() FROM PUBLIC;
 
+-- Catalog 15 only produced FTP CSV receipts. Set those values for existing
+-- rows, then require each writer to declare the artifact it actually produced.
+ALTER TABLE public.pipeline_artifact_deliveries
+    ADD COLUMN storage_kind text NOT NULL DEFAULT 'ftp' CHECK (storage_kind <> ''),
+    ADD COLUMN artifact_format text NOT NULL DEFAULT 'csv' CHECK (artifact_format <> '');
+ALTER TABLE public.pipeline_artifact_deliveries
+    ALTER COLUMN storage_kind DROP DEFAULT,
+    ALTER COLUMN artifact_format DROP DEFAULT;
+
+CREATE FUNCTION public.reject_artifact_delivery_kind_rewrite() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'artifact storage kind and format are immutable' USING ERRCODE = '23514';
+END;
+$$;
+
+CREATE TRIGGER reject_artifact_delivery_kind_rewrite
+    BEFORE UPDATE OF storage_kind, artifact_format ON public.pipeline_artifact_deliveries
+    FOR EACH ROW WHEN ((OLD.storage_kind, OLD.artifact_format) IS DISTINCT FROM (NEW.storage_kind, NEW.artifact_format))
+    EXECUTE FUNCTION public.reject_artifact_delivery_kind_rewrite();
+
 ALTER TABLE public.pipeline_completion_snapshots
     ADD COLUMN artifact_delivery_id uuid,
     ADD CONSTRAINT pipeline_completion_artifact_receipt_fkey
@@ -228,6 +251,7 @@ BEGIN
         (effect.project_environment_id, effect.run_slug, effect.sink_step_slug, effect.idempotency_key) =
         (d.project_environment_id, d.producer_attempt_slug, d.sink_step_slug, d.effect_key)
     WHERE d.id = delivery_id AND d.publish_request_id = spend_ftp_artifact_permit.request_id
+      AND d.storage_kind = 'ftp' AND d.artifact_format = 'csv'
       AND org.id = request.organization_id AND org.slug = org_slug
       AND NOT env.protected AND pe.deleted_at IS NULL AND env.deleted_at IS NULL
       AND run.status = 'running' AND run.pipeline_version_id = d.producer_version_id
@@ -278,6 +302,7 @@ CREATE OR REPLACE FUNCTION public.check_connector_dispatch(request_id uuid, expe
                 JOIN public.queries AS q ON q.id = delivery.write_query_id AND q.data_source_id = source.id
                 WHERE delivery.publish_request_id = request.id AND delivery.organization_id = organization.id
                     AND delivery.data_source_id = source.id AND delivery.permit_spent_at IS NOT NULL
+                    AND delivery.storage_kind = 'ftp' AND delivery.artifact_format = 'csv'
                     AND delivery.credential_id = credential.id AND delivery.credential_updated_at = credential.updated_at
                     AND pe.deleted_at IS NULL AND env.deleted_at IS NULL AND NOT env.protected
                     AND run.status = 'running' AND run.pipeline_version_id = delivery.producer_version_id
@@ -319,6 +344,7 @@ CREATE FUNCTION public.check_ftp_artifact_read(
             (effect.project_environment_id, effect.run_slug, effect.sink_step_slug, effect.idempotency_key) =
             (d.project_environment_id, d.producer_attempt_slug, d.sink_step_slug, d.effect_key)
         WHERE r.id = check_ftp_artifact_read.request_id AND r.kind = 'ftp_artifact_read' AND r.state = 'running'
+          AND d.storage_kind = 'ftp' AND d.artifact_format = 'csv'
           AND public.pipeline_artifact_handoffs_active()
           AND r.claim_token = check_ftp_artifact_read.claim AND r.cancel_requested_at IS NULL
           AND r.deadline_at > clock_timestamp() AND r.lease_expires_at > clock_timestamp()

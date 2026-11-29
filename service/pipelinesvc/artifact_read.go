@@ -22,7 +22,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -91,17 +90,8 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 			break
 		}
 	}
-	if op.DataSourceType != model.DataSourceTypeFTP || binding.target.BindingRevision == "" ||
-		json.Unmarshal(op.Content, &binding.pin) != nil {
+	if binding.target.BindingRevision == "" || json.Unmarshal(op.Content, &binding.pin) != nil {
 		return artifactReadBinding{}, errArtifactBinding
-	}
-	statement, err := queriessvc.ExtractQueryStatement(binding.pin.Data)
-	if err != nil {
-		return artifactReadBinding{}, errArtifactBinding.With(err)
-	}
-	read, err := remotefile.DecodeStatement(statement)
-	if err != nil || validateArtifactOperation(&binding.pin, path.Base(read.Path), false) != nil {
-		return artifactReadBinding{}, errArtifactBinding.With(err)
 	}
 	revision, err := time.Parse(time.RFC3339Nano, op.Revision)
 	if err != nil {
@@ -109,7 +99,7 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 	}
 
 	return postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (artifactReadBinding, error) {
-		receipt, err := pipelinesinkeffects.FindFTPArtifactIntent(ctx, db, org, snapshot.ArtifactEnvironmentID, snapshot.ArtifactDeliveryID)
+		receipt, err := pipelinesinkeffects.FindArtifactDelivery(ctx, db, org, snapshot.ArtifactEnvironmentID, snapshot.ArtifactDeliveryID)
 		if xerror.Is(err, pgx.ErrNoRows) {
 			return artifactReadBinding{}, errArtifactBinding
 		}
@@ -118,10 +108,17 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 		}
 		if !receipt.ConfirmedAt.Valid || receipt.ProducerAttemptSlug != snapshot.FinalAttemptRunSlug.String() ||
 			receipt.SinkStepSlug != snapshot.ArtifactHandoff.UpstreamSinkStepSlug.String() ||
-			receipt.SourceConfigDigest != binding.target.ConfigDigest {
+			receipt.SourceConfigDigest != binding.target.ConfigDigest || receipt.StorageKind != op.DataSourceType.String() {
 			return artifactReadBinding{}, errArtifactBinding
 		}
-		query, err := pipelinesinkeffects.FindFTPArtifactQuery(ctx, db, org, binding.target.DataSource, op.Slug)
+		if receipt.StorageKind != model.DataSourceTypeFTP.String() {
+			return artifactReadBinding{}, errArtifactBinding
+		}
+		stmt, err := decodeFTPArtifactOperation(&binding.pin, false)
+		if err != nil || receipt.ArtifactFormat != stmt.Format.String() {
+			return artifactReadBinding{}, errArtifactBinding.With(err)
+		}
+		query, err := pipelinesinkeffects.FindArtifactQuery(ctx, db, org, binding.target.DataSource, op.Slug)
 		if xerror.Is(err, pgx.ErrNoRows) {
 			return artifactReadBinding{}, errArtifactBinding
 		}
@@ -180,41 +177,45 @@ func (s *service) artifactReader(execution artifactCompletionExecution, org, pro
 		if err != nil {
 			return nil, err
 		}
-		req, err := s.artifact.queries.ResolveFTPArtifactRead(ctx, org, binding.target.DataSource, binding.pin)
-		if err != nil {
-			return nil, err
-		}
-		receipt := binding.receipt
-		storage, err := qualifiedFTPStorage(ctx, s.txm, org, project, env, binding.target.DataSource, binding.target.BindingRevision)
-		if err != nil {
-			return nil, err
-		}
-		var cfg ftp.Config
-		if json.Unmarshal(req.ConfigJSON, &cfg) != nil || storage.EnvironmentID != receipt.ProjectEnvironmentID ||
-			storage.BindingRevision != binding.target.BindingRevision || storage.ConfigDigest != req.PinnedConfigDigest ||
-			storage.CredentialReference != req.CredentialReference || path.Join("/", strings.TrimSpace(cfg.BasePath), storage.Directory) != path.Dir(receipt.FinalPath) {
-			return nil, errArtifactBinding
-		}
-		started := s.executionClock.Now()
-		if !started.Before(snapshot.ArtifactExpiresAt) {
-			return nil, executionbroker.ErrFTPArtifactExpired
-		}
-		rows, err := s.artifact.broker.ReadFTPArtifact(ctx, executionbroker.FTPArtifactRequest{
-			ConnectorExecutionRequest: req, SavedQueryData: binding.pin.Data,
-			CompletionSnapshotID: snapshot.ID, ConsumerAttempt: execution.attempt,
-			ProjectEnvironmentID: receipt.ProjectEnvironmentID, ReadQueryID: int64(binding.query.ID), ReadQueryUpdatedAt: binding.query.UpdatedAt.Time,
-			ArtifactEvidence: ftp.ArtifactEvidence{
-				DeliveryID: snapshot.ArtifactDeliveryID, FinalPath: receipt.FinalPath, StagingPath: receipt.StagingPath,
-				SizeBytes: receipt.SizeBytes, SHA256: receipt.Sha256,
-			},
-		})
-		finished := s.executionClock.Now()
-		if !finished.Before(snapshot.ArtifactExpiresAt) {
-			return nil, executionbroker.ErrFTPArtifactExpired
-		}
-		if err != nil {
-			return nil, err
-		}
-		return result.NewFTPResult(rows, finished.Sub(started).Milliseconds(), nil), nil
+		return s.readFTPArtifact(ctx, org, project, env, binding, snapshot, execution.attempt)
 	}
+}
+
+func (s *service) readFTPArtifact(ctx context.Context, org, project, env slug.Slug, binding artifactReadBinding, snapshot *model.PipelineCompletionSnapshot, attempt slug.Slug) (*result.ExecutionResult, error) {
+	req, err := s.artifact.queries.ResolveFTPArtifactRead(ctx, org, binding.target.DataSource, binding.pin)
+	if err != nil {
+		return nil, err
+	}
+	receipt := binding.receipt
+	storage, err := qualifiedFTPStorage(ctx, s.txm, org, project, env, binding.target.DataSource, binding.target.BindingRevision)
+	if err != nil {
+		return nil, err
+	}
+	var cfg ftp.Config
+	if json.Unmarshal(req.ConfigJSON, &cfg) != nil || storage.EnvironmentID != receipt.ProjectEnvironmentID ||
+		storage.BindingRevision != binding.target.BindingRevision || storage.ConfigDigest != req.PinnedConfigDigest ||
+		storage.CredentialReference != req.CredentialReference || path.Join("/", strings.TrimSpace(cfg.BasePath), storage.Directory) != path.Dir(receipt.FinalPath) {
+		return nil, errArtifactBinding
+	}
+	started := s.executionClock.Now()
+	if !started.Before(snapshot.ArtifactExpiresAt) {
+		return nil, executionbroker.ErrFTPArtifactExpired
+	}
+	rows, err := s.artifact.broker.ReadFTPArtifact(ctx, executionbroker.FTPArtifactRequest{
+		ConnectorExecutionRequest: req, SavedQueryData: binding.pin.Data,
+		CompletionSnapshotID: snapshot.ID, ConsumerAttempt: attempt,
+		ProjectEnvironmentID: receipt.ProjectEnvironmentID, ReadQueryID: int64(binding.query.ID), ReadQueryUpdatedAt: binding.query.UpdatedAt.Time,
+		ArtifactEvidence: ftp.ArtifactEvidence{
+			DeliveryID: snapshot.ArtifactDeliveryID, FinalPath: receipt.FinalPath, StagingPath: receipt.StagingPath,
+			SizeBytes: receipt.SizeBytes, SHA256: receipt.Sha256,
+		},
+	})
+	finished := s.executionClock.Now()
+	if !finished.Before(snapshot.ArtifactExpiresAt) {
+		return nil, executionbroker.ErrFTPArtifactExpired
+	}
+	if err != nil {
+		return nil, err
+	}
+	return result.NewFTPResult(rows, finished.Sub(started).Milliseconds(), nil), nil
 }
