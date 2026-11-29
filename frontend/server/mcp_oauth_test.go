@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -72,12 +73,14 @@ func TestMCPOAuthProxyRendersConsentAndPreservesProtocolResponses(t *testing.T) 
 		require.Equal(t, want, res.StatusCode)
 		return res.Header, string(body)
 	}
-	header, body := call(http.MethodGet, httpsecurity.MCPAuthorizePath, http.StatusOK)
+	consentURL := httpsecurity.MCPAuthorizePath + "?client_id=fixture&state=preserved"
+	header, body := call(http.MethodGet, consentURL, http.StatusOK)
 	require.Contains(t, header.Get(fiber.HeaderContentType), "text/html")
 	require.Equal(t, "no-store", header.Get(fiber.HeaderCacheControl))
 	require.Contains(t, body, "Authorize MCP access")
 	require.Contains(t, body, "&lt;example&gt;")
 	require.Contains(t, body, `action="/oauth/mcp/authorize"`)
+	require.Contains(t, body, `href="/workspace?return_to=`+url.QueryEscape(consentURL)+`"`)
 	_, body = call(http.MethodPost, httpsecurity.MCPAuthorizePath, http.StatusOK)
 	require.Contains(t, body, "Return to the client")
 	require.Contains(t, body, "https://client.example.test/return?code=synthetic")

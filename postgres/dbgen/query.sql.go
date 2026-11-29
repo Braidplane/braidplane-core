@@ -1663,6 +1663,7 @@ JOIN organizations o ON o.id = m.organization_id
 WHERE u.slug = $1 AND o.slug = $2
     AND u.authentication_version = $3
     AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+FOR SHARE OF u, m
 `
 
 type CheckMCPOAuthMachineAdminSessionParams struct {

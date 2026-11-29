@@ -14055,7 +14055,8 @@ JOIN organization_members m ON m.user_id = u.id
 JOIN organizations o ON o.id = m.organization_id
 WHERE u.slug = sqlc.arg('user_slug') AND o.slug = sqlc.arg('organization_slug')
     AND u.authentication_version = sqlc.arg('authentication_version')
-    AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL;
+    AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+FOR SHARE OF u, m;
 
 -- name: CreateMCPOAuthPendingConsent :exec
 INSERT INTO mcp_oauth_pending_consents (nonce_hash, grant_id, session_hash, redirect_uri, challenge, client_state, expires_at)

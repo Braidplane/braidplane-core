@@ -67,7 +67,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 	app.Post("/synthetic-select-first", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "first") })
 	app.Post("/synthetic-select-second", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "second") })
 	authorize, err := transport.NewMCPOAuthConsentHandler(service, store, func(c fiber.Ctx, prompt model.MCPConsentPrompt, action, csrf string) error {
-		return views.MCPConsentPage(prompt, action, csrf).Render(c.Context(), c.Response().BodyWriter())
+		return views.MCPConsentPage(prompt, action, csrf, "").Render(c.Context(), c.Response().BodyWriter())
 	}, func(c fiber.Ctx, callback string) error {
 		return views.MCPConsentContinuation(callback).Render(c.Context(), c.Response().BodyWriter())
 	})

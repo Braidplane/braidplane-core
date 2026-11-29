@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/proxy"
 
+	"github.com/Braidplane/braidplane-core/frontend"
 	"github.com/Braidplane/braidplane-core/frontend/views"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -14,6 +15,7 @@ import (
 )
 
 func registerMCPOAuthProxyRoutes(app *fiber.App, backendURL, authority string) {
+	defer frontend.CheckCommunityRoutes(app)()
 	guard := httpsecurity.MCPOAuthIngress(authority)
 	forward := func(c fiber.Ctx) error {
 		injectAPIProxyHeaders(c.Context(), c)
@@ -61,7 +63,8 @@ func renderMCPConsentView(c fiber.Ctx) error {
 	case c.Method() == fiber.MethodGet && view.Prompt != nil && view.Prompt.ID != "" && view.CSRF != "" && view.Callback == "":
 		c.Response().ResetBody()
 		c.Type("html", "utf-8")
-		return views.MCPConsentPage(*view.Prompt, httpsecurity.MCPAuthorizePath, view.CSRF).Render(c.Context(), c.Response().BodyWriter())
+		workspace := url.URL{Path: "/workspace", RawQuery: url.Values{"return_to": {c.OriginalURL()}}.Encode()}
+		return views.MCPConsentPage(*view.Prompt, httpsecurity.MCPAuthorizePath, view.CSRF, workspace.String()).Render(c.Context(), c.Response().BodyWriter())
 	case c.Method() == fiber.MethodPost && view.Prompt == nil && view.CSRF == "":
 		callback, err := url.Parse(view.Callback)
 		if err != nil || (callback.Scheme != "https" && callback.Scheme != "http") || callback.Hostname() == "" || callback.User != nil {

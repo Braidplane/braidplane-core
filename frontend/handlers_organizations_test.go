@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 )
 
 func TestNormalizeSelectedProjectSlugClearsStaleSelections(t *testing.T) {
@@ -2631,6 +2633,53 @@ func TestRouter_HandleSwitchOrganization_SetsActiveOrganizationAndRedirects(t *t
 
 	activeOrg := getActiveOrganizationSlugFromSession(t, app, authCookie)
 	require.Equal(t, "acme-hq", activeOrg)
+}
+
+func TestMCPWorkspaceSelectionResumesAuthorizationFromNewSession(t *testing.T) {
+	t.Parallel()
+	apiServer := newSwitchMembershipAPIServer(t)
+	t.Cleanup(apiServer.Close)
+	store := session.NewStore()
+	router, err := newHandlerTestRouter(apiServer.URL, slog.New(slog.DiscardHandler), store)
+	require.NoError(t, err)
+	router.SetMCPOAuthEnabled(true)
+	app := fiber.New()
+	registerTestSessionRoute(app, store)
+	router.RegisterRoutes(app, CommunityPresentation{})
+
+	authCookie := getAuthenticatedSessionCookie(t, app)
+	require.Empty(t, getActiveOrganizationSlugFromSession(t, app, authCookie))
+	authorize := httpsecurity.MCPAuthorizePath + "?client_id=fixture&state=preserved"
+	returnQuery := "?return_to=" + url.QueryEscape(authorize)
+	call := func(method, path string, withCSRF bool) *http.Response {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), method, path, nil)
+		req.Header.Set("Cookie", authCookie)
+		if withCSRF {
+			addCSRFToken(t, app, req)
+		}
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		return resp
+	}
+	picker := call(http.MethodGet, "/workspace"+returnQuery, false)
+	require.Equal(t, http.StatusOK, picker.StatusCode)
+	require.Equal(t, "no-store", picker.Header.Get("Cache-Control"))
+	require.Equal(t, "no-referrer", picker.Header.Get("Referrer-Policy"))
+	body, err := io.ReadAll(picker.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), "Choose a workspace")
+	require.Contains(t, string(body), "/organizations/acme-hq/switch")
+	require.Contains(t, string(body), "Acme HQ")
+	require.Contains(t, string(body), `name="_csrf"`)
+	require.Empty(t, getActiveOrganizationSlugFromSession(t, app, authCookie))
+	require.Equal(t, http.StatusForbidden, call(http.MethodPost, "/organizations/foreign/switch"+returnQuery, true).StatusCode)
+	require.Equal(t, http.StatusForbidden, call(http.MethodPost, "/organizations/acme-hq/switch"+returnQuery, false).StatusCode)
+	selected := call(http.MethodPost, "/organizations/acme-hq/switch"+returnQuery, true)
+	require.Equal(t, http.StatusSeeOther, selected.StatusCode)
+	require.Equal(t, authorize, selected.Header.Get("Location"))
+	require.Equal(t, "acme-hq", getActiveOrganizationSlugFromSession(t, app, authCookie))
 }
 
 func TestRouter_HandleSwitchOrganization_RejectsOrganizationWithoutMembershipProof(t *testing.T) {
