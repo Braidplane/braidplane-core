@@ -173,6 +173,14 @@ test("moderation fixture has three repeatable read-only cases", async ({ page },
             await expect(overview).toBeVisible();
             await expect(overview).toContainText(outcome);
             await expect(overview).toContainText(state === "unconfigured" ? "Not deployed" : "aaaaaaaaaaaa");
+            const deployments = table.locator('td[data-label="Deployments"]');
+            await expect(table.getByRole("columnheader", { name: "Deployments" })).toHaveCSS("text-align", "start");
+            await expect(deployments).toHaveCSS("vertical-align", "top");
+            await expect(deployments).toHaveText(state === "unconfigured" ? "Not deployed" : "Deployed");
+            if (state !== "unconfigured") {
+                const latestRun = table.locator('td[data-label="Latest target run"] time');
+                await expect(latestRun).toHaveText(/1 Oct 2026\s*10:00 UTC/);
+            }
             await expect(shell).toHaveAttribute("data-existing-shell", "");
             expect((await preview.boundingBox()).width).toBeGreaterThan((await table.boundingBox()).width);
             await preview.getByRole("radio", { name: "Overview", exact: true }).press("ArrowRight");

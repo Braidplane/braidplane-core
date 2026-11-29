@@ -135,11 +135,13 @@ templ PipelinesPageContent(orgSlug string, activeProjectSlug string, activeEnvir
 								<td role="cell" data-label="Deployments">
 									if deploymentsUnavailable {
 										<span class="text-warning">{ pipelineDeploymentStateLabel(row.Deployments, true) }</span>
-									} else {
-										if len(row.Deployments) > 0 {
-											<p class="font-medium">Deployed</p>
+									} else if len(row.Deployments) > 0 {
+										<span class="badge badge-outline">Deployed</span>
+										if len(row.Deployments) > 1 {
+											<p class="mt-1 text-xs text-base-content/70">{ fmt.Sprintf("%d environments", len(row.Deployments)) }</p>
 										}
-										@PipelineDeploymentBadges(row.Deployments, false)
+									} else {
+										<span class="badge badge-ghost badge-outline">Not deployed</span>
 									}
 								</td>
 								<td role="cell" data-label="Latest target run">
@@ -332,7 +334,15 @@ templ pipelineLatestRunSummary(orgSlug string, activeProjectSlug string, activeE
 		<span class={ pipelineLatestRunBadgeClass(latestRun.Status) }>{ pipelineLatestRunStatusLabel(latestRun, ok, unavailable) }</span>
 	} else {
 		<a class={ pipelineLatestRunBadgeClass(latestRun.Status) } href={ templ.URL(buildEnvironmentRunDetailHref(orgSlug, activeProjectSlug, activeEnvironmentSlug, latestRun.RunSlug)) }>{ pipelineLatestRunStatusLabel(latestRun, ok, unavailable) }</a>
-		<p class="mt-1 text-xs text-base-content/70">{ pipelineLatestRunTimingLabel(latestRun) }</p>
+		if !latestRun.StartedAt.IsZero() {
+			<p class="mt-1 text-xs text-base-content/70">
+				<time datetime={ formatPipelineTimestamp(latestRun.StartedAt) } class="block">
+					{ latestRun.StartedAt.UTC().Format("2 Jan 2006") }
+					<span class="block">{ latestRun.StartedAt.UTC().Format("15:04 UTC") }</span>
+				</time>
+				<span class="block">{ runDurationLabel(latestRun.DurationMs) }</span>
+			</p>
+		}
 	}
 }
 
