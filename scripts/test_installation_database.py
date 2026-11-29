@@ -43,13 +43,13 @@ class InstallationDatabaseTest(unittest.TestCase):
             return "SET ROLE braidplane_migrator;\n" + sql
         baseline = grants(ROOT / "scripts/self-hosted-runtime-grants.sql")
         execution = grants(ROOT / "scripts/installation/execution-grants.sql")
+        self.psql(baseline)
         old_execution = execution[:execution.index("    public.begin_retained_file(")].rstrip().removesuffix(",") + "\nTO :\"executor_role\";\nCOMMIT;\n"
         old_execution = old_execution.replace(':"executor_role"', '"braidplane_executor"')
         proposal_grant = "    public.claimed_proposal_authorization(uuid, uuid),\n"
         self.assertIn(proposal_grant, old_execution)
         self.psql(old_execution.replace(proposal_grant, ""))
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
-        self.psql(baseline)
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.begin_retained_file(uuid,uuid,text,bigint,timestamptz)', 'EXECUTE');")
         self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_proposal_authorization(uuid,uuid)', 'EXECUTE');")

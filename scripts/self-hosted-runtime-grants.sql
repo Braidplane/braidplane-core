@@ -28,6 +28,10 @@ BEGIN
     IF to_regnamespace('braidplane_admin') IS NOT NULL THEN
         EXECUTE format('REVOKE ALL ON SCHEMA braidplane_admin FROM %I', runtime_name);
     END IF;
+    IF to_regprocedure('public.pipeline_artifact_handoffs_active()') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION public.pipeline_artifact_handoffs_active(),
+            public.qualified_ftp_artifact_storage(text, text, text, text, text) TO %I', runtime_name);
+    END IF;
 END;
 $$;
 SELECT pg_temp.restrict_runtime_role(:'runtime_role', :'migrator_role');
@@ -40,8 +44,6 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"runtime_role";
 REVOKE ALL ON TABLE public.core_schema_migrations FROM PUBLIC;
 REVOKE ALL ON TABLE public.core_schema_migrations FROM :"runtime_role";
 GRANT SELECT ON TABLE public.core_schema_migrations TO :"runtime_role";
-GRANT EXECUTE ON FUNCTION public.pipeline_artifact_handoffs_active(),
-    public.qualified_ftp_artifact_storage(text, text, text, text, text) TO :"runtime_role";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"runtime_role";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_role" IN SCHEMA public
