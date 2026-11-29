@@ -328,11 +328,16 @@ CREATE FUNCTION public.check_ftp_artifact_read(
           AND q.id <> d.write_query_id AND q.deleted_at IS NULL AND q.updated_at = check_ftp_artifact_read.query_updated_at AND q.data = check_ftp_artifact_read.statement
           AND d.source_config_digest = check_ftp_artifact_read.config_digest AND d.final_path = check_ftp_artifact_read.target AND d.size_bytes = check_ftp_artifact_read.bytes AND d.sha256 = check_ftp_artifact_read.digest
           AND d.confirmed_at + INTERVAL '24 hours' > clock_timestamp()
-          AND (completion_snapshot_id > 0 OR NOT EXISTS (
+          AND CASE WHEN completion_snapshot_id > 0 THEN EXISTS (
+              SELECT 1 FROM public.pipeline_completion_snapshots s
+              WHERE s.id = completion_snapshot_id AND s.state = 'accepted'
+                AND (s.organization_id, s.project_environment_id, s.artifact_delivery_id) =
+                    (d.organization_id, d.project_environment_id, d.id)
+          ) ELSE NOT EXISTS (
               SELECT 1 FROM public.pipeline_completion_snapshots s
               WHERE (s.organization_id, s.project_environment_id, s.artifact_delivery_id) =
                     (d.organization_id, d.project_environment_id, d.id)
-          ))
+          ) END
     );
 $$;
 

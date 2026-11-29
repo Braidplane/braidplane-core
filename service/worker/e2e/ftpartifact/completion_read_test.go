@@ -83,6 +83,10 @@ func testCompletionReadFence(
 	wrongAttempt.ConsumerAttempt = "wrong-attempt"
 	_, err := api.ReadFTPArtifact(ctx, wrongAttempt)
 	require.ErrorContains(t, err, "artifact_binding_refused")
+	wrongSnapshot := req
+	wrongSnapshot.CompletionSnapshotID += 1000
+	_, err = api.ReadFTPArtifact(ctx, wrongSnapshot)
+	require.ErrorContains(t, err, "artifact_binding_refused")
 	wrongReceipt := req
 	wrongReceipt.DeliveryID = uuid.New()
 	_, err = api.ReadFTPArtifact(ctx, wrongReceipt)
