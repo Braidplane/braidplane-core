@@ -484,4 +484,30 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		require.NoError(t, err)
 		require.False(t, hasEvidence())
 	})
+
+	t.Run("producer and consumer must use distinct saved operations", func(t *testing.T) {
+		exec(t, `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true`)
+		exec(t, `UPDATE pipeline_triggers SET enabled=false, revision=revision+1 WHERE project_environment_id=$1 AND slug='handoff'`, envID)
+		exec(t, `UPDATE queries SET updated_at=clock_timestamp(), data=jsonb_build_object('statement',$2::text)
+            WHERE data_source_id=$1 AND slug='deliver'`, sourceID, `{"operation":"read","format":"csv","path":"receipt-placeholder.csv"}`)
+		current, err := svc.GetDeployment(ctx, org, project, env, "consumer")
+		require.NoError(t, err)
+		candidate := *consumerSpec
+		candidate.Steps = append([]pipelinespec.Step(nil), consumerSpec.Steps...)
+		read := *candidate.Steps[0].Query
+		read.OperationRef = "deliver"
+		candidate.Steps[0].Query = &read
+		materializePipelines(t, ctx, store, org, project, producerSpec, &candidate, ordinarySpec)
+		hash := deploy(t, &candidate, current.Revision)
+		_, err = triggers.CreatePipelineTrigger(ctx, org, project, env, model.NewPipelineTrigger{
+			Name: "Same operation", Slug: "same-operation", Type: model.PipelineTriggerTypeCompletion, Enabled: true, PipelineSlug: "consumer",
+			VersionPolicy: model.PipelineTriggerVersionPolicy{Mode: model.PipelineTriggerVersionPolicyModePinned, PinnedVersionHash: &hash},
+			RetryPolicy:   model.PipelineTriggerRetryPolicy{MaxAttempts: 1, BackoffStrategy: model.PipelineTriggerBackoffStrategyNone},
+			CompletionConfig: &model.PipelineTriggerCompletionConfig{
+				UpstreamPipelineSlug: "producer", Condition: model.PipelineCompletionConditionSuccess, ExecutionGrantEnabled: true,
+				ArtifactHandoff: &model.PipelineArtifactHandoff{UpstreamSinkStepSlug: "write", DownstreamQueryStepSlug: "read"},
+			},
+		}, actor)
+		require.ErrorContains(t, err, "artifact delivery and input require distinct saved operations")
+	})
 }

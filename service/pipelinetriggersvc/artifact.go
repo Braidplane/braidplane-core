@@ -49,41 +49,57 @@ func validateArtifactCompletionEndpoints(ctx context.Context, db postgres.DBTX, 
 		producerTarget.ConfigDigest != consumerTarget.ConfigDigest {
 		return refused
 	}
-	if err := validateFTPArtifactStoragePair(ctx, db, org, project, env, producerTarget, consumerTarget, refused); err != nil {
-		return err
-	}
-	compiled, err := contractplan.Read(consumer.CompiledPlan, consumer.CompiledDigest)
+	producerOperation, err := ftpArtifactEndpointOperation(producer, producerTarget)
 	if err != nil {
 		return refused.With(err)
 	}
+	consumerOperation, err := ftpArtifactEndpointOperation(consumer, consumerTarget)
+	if err != nil {
+		return refused.With(err)
+	}
+	// Saved query slugs are unique within the shared data source.
+	if producerOperation.Slug == consumerOperation.Slug {
+		return ErrInvalidPipelineTriggerInput.Detail("artifact delivery and input require distinct saved operations")
+	}
+	if err := validateFTPArtifactStoragePair(ctx, db, org, project, env, producerTarget, consumerTarget, refused); err != nil {
+		return err
+	}
+	var user, key slug.Slug
+	switch actor.Type {
+	case model.EventActorTypeUser:
+		user = *actor.Slug
+	case model.EventActorTypeAPIKey:
+		key = *actor.Slug
+	default:
+		return refused
+	}
+	facts, err := authstore.Resolve(ctx, db, org, user, key, model.AuthorizationTarget{
+		Kind: "queries", Slug: consumerOperation.Slug, DataSourceSlug: consumerTarget.DataSource,
+	})
+	if err != nil {
+		return err
+	}
+	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourceQueries, facts)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return refused
+	}
+	return nil
+}
+
+func ftpArtifactEndpointOperation(plan *deploymentplan.Plan, target deploymentplan.Target) (contractplan.Operation, error) {
+	compiled, err := contractplan.Read(plan.CompiledPlan, plan.CompiledDigest)
+	if err != nil {
+		return contractplan.Operation{}, err
+	}
 	for _, operation := range compiled.Operations {
-		if operation.Step != binding.DownstreamQueryStepSlug || operation.Role != "query" || operation.DataSourceType != model.DataSourceTypeFTP {
-			continue
-		}
-		var user, key slug.Slug
-		switch actor.Type {
-		case model.EventActorTypeUser:
-			user = *actor.Slug
-		case model.EventActorTypeAPIKey:
-			key = *actor.Slug
-		default:
-			return refused
-		}
-		facts, err := authstore.Resolve(ctx, db, org, user, key, model.AuthorizationTarget{
-			Kind: "queries", Slug: operation.Slug, DataSourceSlug: consumerTarget.DataSource,
-		})
-		if err != nil {
-			return err
-		}
-		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourceQueries, facts)
-		if err != nil {
-			return err
-		}
-		if allowed {
-			return nil
+		if operation.Step == target.Step && operation.Role == target.Role && operation.DataSourceType == model.DataSourceTypeFTP {
+			return operation, nil
 		}
 	}
-	return refused
+	return contractplan.Operation{}, deploymentplan.ErrInvalid
 }
 
 func validateFTPArtifactStoragePair(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, producerTarget, consumerTarget deploymentplan.Target, refused *xerror.Error) error {
