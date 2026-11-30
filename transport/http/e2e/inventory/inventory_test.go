@@ -171,8 +171,8 @@ func newFixture(t *testing.T) fixture {
 	server := transport.NewServer(
 		userService, nil, nil, nil, policy, orgService,
 		nil, projectService, nil, nil, nil, nil, nil, nil, nil, nil, keyService, patService, nil, nil, nil, nil, nil, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, "", "", false, false, nil, inventorysvc.New(txm),
-	)
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, "", "", false, false, nil,
+	).WithInventoryService(inventorysvc.New(txm))
 	doc, err := openapi3.NewLoader().LoadFromData(schema.Source())
 	require.NoError(t, err)
 	validateRequest, err := transport.NewOpenAPIRequestValidator(doc)
