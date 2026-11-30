@@ -345,7 +345,11 @@ func (s *server) ListDataSources(
 
 	apiList := make([]api.DataSource, 0, len(dsList.Items))
 	for i := range dsList.Items {
-		apiList = append(apiList, dataSourceToHTTP(&dsList.Items[i]))
+		response, err := dataSourceReadResponse(c.Context(), &dsList.Items[i])
+		if err != nil {
+			return mapServiceError(err)
+		}
+		apiList = append(apiList, response)
 	}
 
 	return c.JSON(api.DataSourceListResponse{
@@ -385,7 +389,11 @@ func (s *server) GetDataSource(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(dataSourceToHTTP(ds))
+	response, err := dataSourceReadResponse(c.Context(), ds)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	return c.JSON(response)
 }
 
 // dataSourceBranchesToHTTP maps service branch records into API response records.

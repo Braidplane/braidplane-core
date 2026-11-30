@@ -29565,7 +29565,7 @@ type ClientInterface interface {
 
 	// ListDataSources List data sources
 	//
-	// Lists all data sources in the organization.
+	// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources (the `ListDataSources` operationId).
 	ListDataSources(ctx context.Context, slug SlugParam, params *ListDataSourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -29615,7 +29615,7 @@ type ClientInterface interface {
 
 	// GetDataSource Get a data source
 	//
-	// Retrieves a data source by slug.
+	// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug} (the `GetDataSource` operationId).
 	GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32906,7 +32906,7 @@ func (c *Client) GetEffectivePermissions(ctx context.Context, slug SlugParam, pa
 
 // ListDataSources List data sources
 //
-// Lists all data sources in the organization.
+// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Corresponds with GET /organizations/{slug}/data-sources (the `ListDataSources` operationId).
 func (c *Client) ListDataSources(ctx context.Context, slug SlugParam, params *ListDataSourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -33016,7 +33016,7 @@ func (c *Client) DeleteDataSource(ctx context.Context, slug SlugParam, dsSlug Da
 
 // GetDataSource Get a data source
 //
-// Retrieves a data source by slug.
+// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug} (the `GetDataSource` operationId).
 func (c *Client) GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -53915,7 +53915,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListDataSourcesWithResponse List data sources
 	//
-	// Lists all data sources in the organization.
+	// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -53969,7 +53969,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetDataSourceWithResponse Get a data source
 	//
-	// Retrieves a data source by slug.
+	// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -71867,7 +71867,7 @@ func (c *ClientWithResponses) GetEffectivePermissionsWithResponse(ctx context.Co
 
 // ListDataSourcesWithResponse List data sources
 //
-// Lists all data sources in the organization.
+// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -71957,7 +71957,7 @@ func (c *ClientWithResponses) DeleteDataSourceWithResponse(ctx context.Context, 
 
 // GetDataSourceWithResponse Get a data source
 //
-// Retrieves a data source by slug.
+// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Returns a wrapper object for the known response body format(s).
 //

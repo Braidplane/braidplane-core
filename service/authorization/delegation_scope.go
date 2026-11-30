@@ -42,7 +42,9 @@ func DelegationScopeKeys(source Source) []string {
 // ReadOnlyUserDelegationScopeKeys returns reviewed reads at their current mapping revision.
 func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
-	for _, operationID := range []string{"getOrganization", "getProject", "listProjects"} {
+	for _, operationID := range []string{
+		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources",
+	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
 		if key != "" && strings.HasPrefix(op.route, "GET ") && len(op.selectors) > 0 &&
@@ -70,6 +72,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View projects"
 		case "updateProject":
 			operation = "Rename projects"
+		case "getDataSource":
+			operation = "View a data source and its connection settings"
+		case "listDataSources":
+			operation = "List data sources in the organization"
 		}
 		descriptions = append(descriptions, operation)
 	}
