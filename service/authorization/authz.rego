@@ -96,6 +96,13 @@ grants_action(permission) if {
 allow if {
     not input.org_scoped
     input.user.role == "super_admin"
+    input.resource == "instance_inventory"
+    input.action == "read"
+}
+
+allow if {
+    not input.org_scoped
+    input.user.role == "super_admin"
     input.resource == "users"
     input.action in {"read", "update"}
 }

@@ -24,6 +24,7 @@ type adminCLI struct {
 	Revoke          userCommand            `cmd:"" help:"Revoke instance administrator access."`
 	ArtifactHandoff artifactHandoffCommand `cmd:"" help:"Manage artifact handoff for this deployment."`
 	CredentialRekey rekeyCommand           `cmd:"" help:"Re-encrypt stored credentials with the current key."`
+	Inventory       inventoryCommand       `cmd:"" help:"Read instance inventory over HTTP with a personal access token."`
 }
 
 type userCommand struct {
@@ -50,7 +51,7 @@ func parseAdminCLI(args []string, stdout, stderr io.Writer) (kongcmd.ParseResult
 		return kongcmd.ParseResult[adminCLI]{}, nil, xerror.Wrapf("extract administrator configuration arguments: %w", err)
 	}
 	result, err := kongcmd.Parse(commandArgs, adminCLI{}, "braidplane-admin",
-		"Run local instance administration using protected installation configuration.", stdout, stderr,
+		"Run instance administration and read inventory.", stdout, stderr,
 		func(code int) error {
 			return xerror.ValidationFailed().Detailf("administrator command exited with status %d", code)
 		})
@@ -70,6 +71,8 @@ func runAdminCLI(args []string, stdout, stderr io.Writer) error {
 		return runCredentialRekeyCLI(configArgs, result.CLI.CredentialRekey, stdout)
 	}
 	switch command {
+	case "inventory users", "inventory organizations":
+		return runInventoryCLI(context.Background(), command, result.CLI.Inventory, stdout)
 	case "artifact-handoff status", "artifact-handoff enable", "artifact-handoff disable", "artifact-handoff qualify":
 		return runArtifactHandoffCLI(configArgs, command, result.CLI.ArtifactHandoff.Qualify, stdout)
 	}

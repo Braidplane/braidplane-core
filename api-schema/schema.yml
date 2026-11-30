@@ -20,7 +20,49 @@ security:
 
 paths:
 
+  /admin/inventory/users:
+    get:
+      summary: List instance users
+      description: Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
+      tags: [instance-inventory]
+      operationId: listInventoryUsers
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/InventoryCursorParam'
+        - name: slug
+          in: query
+          schema:
+            type: string
+        - name: email
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Instance user page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryUserPage'
 
+  /admin/inventory/organizations:
+    get:
+      summary: List instance organizations
+      description: Requires a personal access token for a current instance super admin.
+      tags: [instance-inventory]
+      operationId: listInventoryOrganizations
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/InventoryCursorParam'
+      responses:
+        '200':
+          description: Instance organization page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryOrganizationPage'
 
 
 
@@ -10091,6 +10133,13 @@ components:
         pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
 
     # Reusable pagination parameters
+    InventoryCursorParam:
+      name: cursor
+      in: query
+      description: The next_cursor from the previous page of the same inventory query.
+      schema:
+        type: string
+
     LimitParam:
       name: limit
       in: query
@@ -10711,6 +10760,44 @@ components:
         example: 6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
 
   schemas:
+    InventoryUser:
+      type: object
+      required: [slug, name, role, verified, created_at]
+      properties:
+        slug: {type: string}
+        name: {type: string}
+        role: {type: string}
+        verified: {type: boolean}
+        created_at: {type: string, format: date-time}
+
+    InventoryOrganization:
+      type: object
+      required: [slug, name, created_at]
+      properties:
+        slug: {type: string}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+
+    InventoryUserPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryUser'
+        next_cursor: {type: string}
+
+    InventoryOrganizationPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryOrganization'
+        next_cursor: {type: string}
+
 
 
     NewODCSContract:

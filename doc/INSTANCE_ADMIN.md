@@ -1,4 +1,4 @@
-# Local instance administrator provisioning
+# Instance administration
 
 The local operator executable is built from `cmd/admin` as `out/braidplane-admin`.
 The backend container includes it at `/braidplane-admin`; select that executable
@@ -10,6 +10,42 @@ The target must already be a verified account. Grant and revoke are idempotent. 
 
 The role is global and grants no organization membership. Its audit records have
 no tenant foreign key.
+
+## Read instance inventory
+
+On the instance, sign in as a verified global `super_admin`. Create a personal
+access token under **Account → Security → Personal access tokens**. Leave token
+management off and set an expiry. Load the token into `BRAIDPLANE_PAT` from
+your secret manager and set the API URL on your workstation.
+
+```sh
+export BRAIDPLANE_SERVER_URL='https://braidplane.example/api'
+braidplane-admin inventory organizations --limit 1
+braidplane-admin inventory users
+braidplane-admin inventory users --slug operator
+braidplane-admin inventory users --email operator@example.test
+```
+
+The server checks the user's current global role on every request. Use the
+exact stored email address for email lookup. The response identifies accounts
+by slug and includes their name, global role, verification status, and
+creation time.
+
+```json
+{
+  "items": [{"slug": "acme", "name": "Acme", "created_at": "2026-01-01T12:00:00Z"}],
+  "next_cursor": "acme"
+}
+```
+
+Pass `--cursor acme` with the same command and filters to fetch the next page.
+The final page omits `next_cursor`. The default page size is 20 and the maximum
+is 100. The regular `braidplane organization list` follows your memberships.
+
+Retain backend logs at info level for `instance.inventory.read` audit events.
+These events record the actor, action, scope, and outcome. Omit query strings
+from reverse-proxy access logs because email lookup sends the filter as a
+query parameter.
 
 ## First administrator with closed registration
 

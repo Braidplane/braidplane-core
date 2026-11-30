@@ -14511,3 +14511,21 @@ JOIN LATERAL (
     LIMIT 1
 ) consumer_resolution ON true
 WHERE o.slug = sqlc.arg('org_slug');
+
+-- Instance inventory is pre-tenant and intentionally projects only operator-facing metadata.
+-- name: ListInventoryUsers :many
+SELECT slug, full_name, role, (verified_at IS NOT NULL) AS verified, created_at
+FROM users
+WHERE deleted_at IS NULL
+    AND slug > sqlc.arg('after_slug')::text
+    AND (sqlc.arg('filter_slug')::text = '' OR slug = sqlc.arg('filter_slug'))
+    AND (sqlc.arg('exact_email')::text = '' OR email = sqlc.arg('exact_email'))
+ORDER BY slug
+LIMIT sqlc.arg('page_limit')::integer;
+
+-- name: ListInventoryOrganizations :many
+SELECT slug, name, created_at
+FROM organizations
+WHERE slug > sqlc.arg('after_slug')::text
+ORDER BY slug
+LIMIT sqlc.arg('page_limit')::integer;

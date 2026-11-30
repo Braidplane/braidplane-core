@@ -105,6 +105,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 	"github.com/Braidplane/braidplane-core/service/gitlabproofwebhooksvc"
+	"github.com/Braidplane/braidplane-core/service/inventorysvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	slacknotifications "github.com/Braidplane/braidplane-core/service/notificationsvc/provider/slack"
@@ -1418,6 +1419,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				cfg.Auth.SelfServiceRegistrationEnabled,
 				accountPolicy.RegistrationEnabled,
 				extension,
+				inventorysvc.New(txm),
 			)
 
 			swagger, err := extension.Document()
@@ -1471,6 +1473,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				tracing.HTTPMiddleware("backend"),
 				metricsMeter.HTTPMiddleware(),
 				logging.HTTPMiddleware(backendLogger, cfg.Logging.LogHTTPRequests),
+				http.NewInventoryAuditMiddleware(backendLogger, store),
 				cors.New(backendCORSConfig(cfg.CORS)),
 				http.NewBackendSecurityMiddlewareForApp(
 					store,

@@ -105,7 +105,7 @@ func TestFixtureServer(t *testing.T) {
 		}
 		return c.JSON(fiber.Map{"slug": userSlug.String(), "full_name": "Google Browser Test"})
 	})
-	api.RegisterHandlers(backend.Group("/api"), transporthttp.NewServer(usersService, nil, oidcService, store, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, appURL, callbackURL, true, true, nil))
+	api.RegisterHandlers(backend.Group("/api"), transporthttp.NewServer(usersService, nil, oidcService, store, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, appURL, callbackURL, true, true, nil, nil))
 	backendListener := listen(t, "127.0.0.1:0")
 	go func() { _ = backend.Listener(backendListener, fiber.ListenConfig{DisableStartupMessage: true}) }()
 

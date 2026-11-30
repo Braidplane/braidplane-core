@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -21,12 +22,18 @@ func TestPublicOpenAPIDocumentExcludesPrivateAdministration(t *testing.T) {
 	require.NoError(t, err)
 	public, err := PublicOpenAPIDocument(internal)
 	require.NoError(t, err)
-	for _, private := range []string{"/admin/", "AdminDemo", "AdminIdentity", "current global super_admin authorization", "tester email addresses are returned", "settlement-review-reset", "SettlementReviewResetStatus"} {
+	for _, private := range []string{"AdminDemo", "AdminIdentity", "current global super_admin authorization", "tester email addresses are returned", "settlement-review-reset", "SettlementReviewResetStatus"} {
 		require.NotContains(t, string(public), private)
 	}
 	projected, err := openapi3.NewLoader().LoadFromData(public)
 	require.NoError(t, err)
 	require.NotNil(t, projected.Paths.Value("/organizations"))
+	require.NotNil(t, projected.Paths.Value("/admin/inventory/organizations"))
+	for path := range projected.Paths.Map() {
+		if strings.HasPrefix(path, "/admin/") {
+			require.True(t, strings.HasPrefix(path, "/admin/inventory/"), path)
+		}
+	}
 	require.Nil(t, projected.Paths.Value("/admin/demos"))
 	require.Nil(t, internal.Paths.Value("/admin/demos"))
 	require.NotContains(t, internal.Components.Schemas, "AdminDemo")

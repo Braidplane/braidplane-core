@@ -28,6 +28,9 @@ const (
 	ResourceNotifications     // notifications
 	ResourceAlertPolicies     // alert_policies
 	ResourceAlertDestinations // alert_destinations
+
+	// Additional global resources follow the tenant constants to preserve their values.
+	ResourceInstanceInventory // instance_inventory
 )
 
 // Action represents an authorization action type.

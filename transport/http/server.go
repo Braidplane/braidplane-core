@@ -29,6 +29,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
+	"github.com/Braidplane/braidplane-core/service/inventorysvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
@@ -123,9 +124,11 @@ func NewServer(
 	selfServiceRegistrationEnabled bool,
 	externalOnboardingEnabled bool,
 	memberAdmission memberAdmissionService,
+	inventoryService *inventorysvc.Service,
 ) *Server {
 	return &server{
 		memberAdmission:                memberAdmission,
+		inventoryService:               inventoryService,
 		usersService:                   usersService,
 		accountClosureService:          accountClosureService,
 		oidcService:                    oidcService,
@@ -168,6 +171,7 @@ func NewServer(
 
 type server struct {
 	memberAdmission                memberAdmissionService
+	inventoryService               *inventorysvc.Service
 	runRecencyService              runRecencyService
 	proofConfigurationService      *proofconfigsvc.Service
 	usersService                   userssvc.UsersService
