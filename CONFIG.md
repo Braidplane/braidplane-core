@@ -817,6 +817,8 @@ The command records the current binding, configuration, and credential revisions
 Repeat it for the other pipeline if its binding revision differs. Both bindings
 must qualify the same directory and credential. Requalify after changing any
 of those inputs. An existing receipt stays bound to its original revision and bytes.
+The producer and consumer operations must use the same CSV delimiter and header
+setting. Both default to a comma and a header row.
 
 After verifying the fleet and qualifying storage, open activation:
 

@@ -469,6 +469,12 @@ CREATE FUNCTION public.remove_scoped_artifact_completion_history() RETURNS trigg
     SET search_path TO 'pg_catalog', 'public'
     AS $$
 BEGIN
+    -- Use the normal pending-to-terminal transition to release completion capacity.
+    UPDATE public.pipeline_completion_snapshots
+    SET state = 'refused', decision_reason = 'trigger_deleted', completed_at = CURRENT_TIMESTAMP
+    WHERE organization_id = OLD.organization_id AND project_environment_id = OLD.id
+      AND artifact_delivery_id IS NOT NULL AND state = 'pending';
+
     DELETE FROM public.pipeline_completion_snapshots
     WHERE organization_id = OLD.organization_id AND project_environment_id = OLD.id
       AND artifact_delivery_id IS NOT NULL;

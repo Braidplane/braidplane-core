@@ -2695,6 +2695,9 @@ func (r *Runner) Run(
 			queryFailureKind := failureKindDataSource
 			queryFailureError := dataSourceFailureSummary(execErr, queryFailureReasonCode)
 			queryFailureActionHint := dataSourceActionHint(execErr)
+			if queryFailureReasonCode == pipelinerun.FailureReasonCodeArtifactExpired {
+				queryFailureActionHint = "Run the producer again to deliver a fresh artifact."
+			}
 			queryFailureContract := contractFailureDiagnostic(execErr)
 			if queryFailureContract != nil || xerror.Is(execErr, ErrQueryOutputContractSchemaMismatch) {
 				queryFailureKind = failureKindPlatform

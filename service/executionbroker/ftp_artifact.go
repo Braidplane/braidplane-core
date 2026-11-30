@@ -202,6 +202,10 @@ func (b *Broker) processFTPArtifact(ctx context.Context, request requestrepo.Req
 		len(req.Content) != 0 || b.factory == nil || path.Base(stmt.Path) != stmt.Path || !strings.HasSuffix(stmt.Path, ".csv") {
 		return fail(artifactBindingRefused)
 	}
+	if req.CompletionSnapshotID > 0 {
+		delimiter, header := ftp.ArtifactCSVDialect(stmt.Delimiter, stmt.HasHeader)
+		options.Delimiter, options.HasHeader = delimiter, &header
+	}
 	return b.readFTPArtifact(ctx, request, req, options)
 }
 

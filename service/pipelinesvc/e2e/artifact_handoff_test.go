@@ -112,6 +112,24 @@ func testArtifactCompletionClosure(t *testing.T, pool *pgxpool.Pool, env int64) 
 	require.NoError(t, err)
 	require.Equal(t, "artifact_expired", expired.DecisionReason)
 
+	t.Run("hard removal releases capacity for pending artifact snapshots", func(t *testing.T) {
+		scope, err := tx.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, scope.Rollback(ctx)) }()
+		const capacity = `SELECT count(*) FROM pipeline_completion_capacity
+            WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1) AND closure_id=$2`
+		var closureID int64
+		require.NoError(t, scope.QueryRow(ctx, `SELECT closure_id FROM pipeline_completion_snapshots
+            WHERE project_environment_id=$1 AND final_attempt_run_slug='exact-attempt'`, env).Scan(&closureID))
+		var count int
+		require.NoError(t, scope.QueryRow(ctx, capacity, org, closureID).Scan(&count))
+		require.Equal(t, 1, count)
+		_, err = scope.Exec(ctx, `DELETE FROM project_environments WHERE id=$1`, env)
+		require.NoError(t, err)
+		require.NoError(t, scope.QueryRow(ctx, capacity, org, closureID).Scan(&count))
+		require.Zero(t, count)
+	})
+
 	exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=false`)
 	exec(`UPDATE pipeline_triggers SET completion_config=completion_config-'artifact_handoff',revision=revision+1
           WHERE project_environment_id=$1 AND slug='after-upstream'`, env)

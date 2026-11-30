@@ -19,9 +19,11 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -118,6 +120,9 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 		if err != nil || receipt.ArtifactFormat != stmt.Format.String() {
 			return artifactReadBinding{}, errArtifactBinding.With(err)
 		}
+		if err := s.checkArtifactCSVDialect(ctx, db, snapshot, plan, receipt, stmt); err != nil {
+			return artifactReadBinding{}, err
+		}
 		query, err := pipelinesinkeffects.FindArtifactQuery(ctx, db, org, binding.target.DataSource, op.Slug)
 		if xerror.Is(err, pgx.ErrNoRows) {
 			return artifactReadBinding{}, errArtifactBinding
@@ -161,6 +166,49 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 		binding.receipt, binding.query = receipt, query
 		return binding, nil
 	})
+}
+
+func (s *service) checkArtifactCSVDialect(ctx context.Context, db postgres.DBTX, snapshot *model.PipelineCompletionSnapshot, plan *deploymentplan.Plan, receipt dbgen.PipelineArtifactDelivery, reader remotefile.Statement) error {
+	if len(snapshot.AncestorPipelines) == 0 {
+		return errArtifactBinding
+	}
+	// Closure appends the exact producer to the immutable ancestor chain.
+	producer := slug.Slug(snapshot.AncestorPipelines[len(snapshot.AncestorPipelines)-1])
+	raw, err := s.resolutions.Find(ctx, db, plan.Organization, plan.Project, plan.Environment, producer, receipt.DeploymentResolutionDigest)
+	if xerror.Is(err, deploymentresolutions.ErrNotFound) {
+		return errArtifactBinding
+	}
+	if err != nil {
+		return err
+	}
+	producerPlan, err := deploymentplan.Read(raw, receipt.DeploymentResolutionDigest)
+	if err != nil || !producerPlan.Matches(plan.Organization, plan.Project, plan.Environment, producer) {
+		return errArtifactBinding.With(err)
+	}
+	compiled, err := contractplan.Read(producerPlan.CompiledPlan, producerPlan.CompiledDigest)
+	if err != nil {
+		return errArtifactBinding.With(err)
+	}
+	for _, operation := range compiled.Operations {
+		if operation.Role != "sink" || operation.Step.String() != receipt.SinkStepSlug {
+			continue
+		}
+		var pin contractplan.OperationContent
+		if err := json.Unmarshal(operation.Content, &pin); err != nil {
+			return errArtifactBinding.With(err)
+		}
+		writer, err := decodeFTPArtifactOperation(&pin, true)
+		if err != nil {
+			return errArtifactBinding.With(err)
+		}
+		writeDelimiter, writeHeader := ftp.ArtifactCSVDialect(writer.Delimiter, writer.HasHeader)
+		readDelimiter, readHeader := ftp.ArtifactCSVDialect(reader.Delimiter, reader.HasHeader)
+		if writeDelimiter == readDelimiter && writeHeader == readHeader {
+			return nil
+		}
+		break
+	}
+	return errArtifactBinding
 }
 
 func (s *service) artifactReader(execution artifactCompletionExecution, org, project, env slug.Slug, plan *deploymentplan.Plan) pipelineruntime.ArtifactReader {

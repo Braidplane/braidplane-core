@@ -2,6 +2,7 @@ package ftp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,6 +30,11 @@ type ArtifactEvidence struct {
 	StagingPath string
 	SizeBytes   int64
 	SHA256      string
+}
+
+// ArtifactCSVDialect aligns completion reads with the writer's CSV defaults.
+func ArtifactCSVDialect(delimiter string, header *bool) (string, bool) {
+	return cmp.Or(delimiter, ","), header == nil || *header
 }
 
 // PrepareArtifactCSV performs no provider I/O. The directory must come from a

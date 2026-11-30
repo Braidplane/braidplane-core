@@ -159,10 +159,11 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	})
 	credentialReference := "ftp-credential/" + credentialRevision.UTC().Format(time.RFC3339Nano)
 	for query, statement := range map[slug.Slug]string{
-		"source":  `{"operation":"read","format":"csv","path":"orders.csv"}`,
-		"deliver": `{"operation":"write","format":"csv","path":"orders.csv"}`,
-		"verify":  `{"operation":"read","format":"csv","path":"receipt-placeholder.csv"}`,
-		"record":  `{"operation":"write","format":"csv","path":"result.csv"}`,
+		"source":               `{"operation":"read","format":"csv","path":"orders.csv"}`,
+		"deliver":              `{"operation":"write","format":"csv","path":"orders.csv"}`,
+		"verify":               `{"operation":"read","format":"csv","path":"receipt-placeholder.csv"}`,
+		"record":               `{"operation":"write","format":"csv","path":"result.csv"}`,
+		"verify-other-dialect": `{"operation":"read","format":"csv","path":"receipt-placeholder.csv","delimiter":";","has_header":false}`,
 	} {
 		raw, err := json.Marshal(map[string]any{"statement": statement})
 		require.NoError(t, err)
@@ -412,6 +413,7 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		require.NoError(t, err)
 		require.Equal(t, "failed", failed.Metadata.Status)
 		require.Equal(t, pipelinerun.FailureReasonCodeArtifactExpired, failed.Timeline.Failure.ReasonCode)
+		require.Equal(t, "Run the producer again to deliver a fresh artifact.", failed.Timeline.Failure.ActionHint)
 		require.Len(t, executor.writes, 2, "expired results must never reach the sink")
 	})
 	readsBeforeRefusals := len(broker.reads)
@@ -509,6 +511,40 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		_, err = repo.DeletePipelineRunsBefore(ctx, pool, org, cutoff)
 		require.NoError(t, err)
 		require.False(t, hasEvidence())
+	})
+
+	t.Run("mismatched CSV dialect refuses the completion before reading", func(t *testing.T) {
+		exec(t, `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true`)
+		current, err := svc.GetDeployment(ctx, org, project, env, "consumer")
+		require.NoError(t, err)
+		candidate := *consumerSpec
+		candidate.Steps = append([]pipelinespec.Step(nil), consumerSpec.Steps...)
+		read := *candidate.Steps[0].Query
+		read.OperationRef = "verify-other-dialect"
+		candidate.Steps[0].Query = &read
+		materializePipelines(t, ctx, store, org, project, producerSpec, &candidate, ordinarySpec)
+		hash := deploy(t, &candidate, current.Revision)
+		trigger, err := triggers.GetPipelineTrigger(ctx, org, project, env, "handoff")
+		require.NoError(t, err)
+		trigger.VersionPolicy.PinnedVersionHash = &hash
+		// The downgrade fixture removed the artifact binding from this trigger.
+		trigger.CompletionConfig.ArtifactHandoff = &model.PipelineArtifactHandoff{UpstreamSinkStepSlug: "write", DownstreamQueryStepSlug: "read"}
+		_, err = triggers.UpdatePipelineTrigger(ctx, org, project, env, "handoff", model.UpdatePipelineTrigger{
+			Name: trigger.Name, Type: trigger.Type, Enabled: true, PipelineSlug: trigger.PipelineSlug,
+			VersionPolicy: trigger.VersionPolicy, RetryPolicy: trigger.RetryPolicy, CompletionConfig: trigger.CompletionConfig,
+		}, actor)
+		require.NoError(t, err)
+		parent := startRun(t, "producer", "mismatched-csv")
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
+		queued, reads := len(jobs.args), len(broker.reads)
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		require.Len(t, jobs.args, queued)
+		require.Len(t, broker.reads, reads)
+		var state, reason string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT state, decision_reason FROM pipeline_completion_snapshots
+            WHERE project_environment_id=$1 AND root_run_slug=$2`, envID, parent.RunSlug).Scan(&state, &reason))
+		require.Equal(t, "refused", state)
+		require.Equal(t, "artifact_binding_refused", reason)
 	})
 
 	t.Run("producer and consumer must use distinct saved operations", func(t *testing.T) {
