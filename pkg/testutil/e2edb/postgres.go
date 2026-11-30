@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,6 +29,19 @@ func PostgresConfigFromEnv() PostgresConfig {
 		cfg.DatabaseURL = databaseURL
 	}
 	return cfg
+}
+
+// DatabaseURLFor selects an isolated fixture database, including when the base URL sets a query override.
+func (c PostgresConfig) DatabaseURLFor(database string) (string, error) {
+	target, err := url.Parse(c.DatabaseURL)
+	if err != nil {
+		return "", xerror.Wrapf("parse fixture database URL: %w", err)
+	}
+	params := target.Query()
+	params.Del("database")
+	params.Del("dbname")
+	target.Path, target.RawQuery = "/"+database, params.Encode()
+	return target.String(), nil
 }
 
 func OpenPostgresPool(t testing.TB, testName string) *pgxpool.Pool {
@@ -63,16 +77,15 @@ func OpenIsolatedPostgresPool(t testing.TB, testName string) *pgxpool.Pool {
 		_, err := admin.Exec(ctx, "DROP DATABASE "+identifier+" WITH (FORCE)")
 		require.NoError(t, err)
 	})
-	target, err := url.Parse(PostgresConfigFromEnv().DatabaseURL)
+	target, err := PostgresConfigFromEnv().DatabaseURLFor(database)
 	require.NoError(t, err)
-	target.Path = "/" + database
-	selected, err := postgres.MigrationDatabaseURL(target.String(), "core_schema_migrations")
+	selected, err := postgres.MigrationDatabaseURL(target, "core_schema_migrations")
 	require.NoError(t, err)
 	catalog, err := postgres.EmbeddedMigrationCatalog()
 	require.NoError(t, err)
 	_, err = postgres.ApplyMigrationCatalog(selected, catalog)
 	require.NoError(t, err)
-	pool, err := pgxpool.New(context.Background(), target.String())
+	pool, err := pgxpool.New(context.Background(), target)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return pool

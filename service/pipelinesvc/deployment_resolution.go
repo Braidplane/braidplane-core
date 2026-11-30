@@ -82,7 +82,9 @@ func (s *service) resolveDeployment(ctx context.Context, db postgres.DBTX, org, 
 		return "", err
 	}
 	if portable.UsesArtifactHandoff() {
-		return "", errArtifactHandoffDisabled
+		if err := requireArtifactGate(ctx, db); err != nil {
+			return "", err
+		}
 	}
 	if err := pipelinevalidate.Validate(portable); err != nil {
 		return "", err
@@ -127,6 +129,11 @@ func (s *service) resolveDeployment(ctx context.Context, db postgres.DBTX, org, 
 				return "", deploymentplan.ErrInvalid.With(err)
 			}
 			plan.Targets = append(plan.Targets, target)
+		}
+	}
+	if portable.UsesArtifactHandoff() {
+		if err := s.validateArtifactTargets(ctx, &plan, compiled); err != nil {
+			return "", err
 		}
 	}
 	if old != nil {
@@ -239,9 +246,6 @@ func (s *service) executionPipeline(ctx context.Context, org, project, environme
 		if err != nil {
 			return nil, nil, err
 		}
-		if resolution.Pipeline.UsesArtifactHandoff() {
-			return nil, nil, deploymentplan.ErrInvalid
-		}
 		return resolution.Pipeline, raw, nil
 	}
 	pipeline, err := pipelineFromVersion(version)
@@ -275,12 +279,32 @@ func (s *service) ValidateCompletionExecutionContext(ctx context.Context, org, p
 	if err != nil || !plan.Matches(org, project, environment, snapshot.PipelineSlug) {
 		return deploymentplan.ErrInvalid.With(err)
 	}
+	var artifactQuery slug.Slug
 	for _, step := range plan.Pipeline.Steps {
 		if step.Input != nil {
 			return xerror.InvalidInput(xerror.PipelineTrigger).Detail("completion triggers do not supply event input")
 		}
+		if step.Query != nil && step.Query.ArtifactInput {
+			artifactQuery = step.Slug
+		}
+		if step.Sink != nil && step.Sink.ArtifactDelivery {
+			return deploymentplan.ErrInvalid.Detail("artifact producers cannot run through completion")
+		}
 	}
-	// Completion ordering supplies no payload or per-run input mapping.
+	binding := snapshot.ArtifactHandoff
+	if binding == nil {
+		if artifactQuery != "" {
+			return deploymentplan.ErrInvalid.Detail("artifact consumers require an authorized artifact completion")
+		}
+	} else {
+		if artifactQuery == "" || artifactQuery != binding.DownstreamQueryStepSlug || snapshot.ArtifactDeliveryID.IsNil() {
+			return errArtifactBinding
+		}
+		if _, err := s.resolveArtifactRead(ctx, org, snapshot, plan); err != nil {
+			return err
+		}
+	}
+	// Completion ordering supplies no generic input mapping.
 	if err := pipelineruntimevars.ResolvePipelineInput(plan.Pipeline, nil); err != nil {
 		return err
 	}

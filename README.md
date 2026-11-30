@@ -27,7 +27,13 @@ You can [explore the settlement example below](#settlement-example) without an
 account or data source. The screenshots show the pipeline and its completed run
 with sample data.
 
-Community Core is in Alpha. See the [latest non-prerelease on GitHub](https://github.com/Braidplane/braidplane-core/releases/latest).
+Community Core is in Alpha. Expect frequent regressions. Production readiness
+varies by feature and release. Until further notice, minor releases under v0 can
+break backward compatibility without a deprecation period. As we learn which
+customers rely on Core, we may plan releases more carefully around their upgrade
+needs.
+
+See the [latest non-prerelease on GitHub](https://github.com/Braidplane/braidplane-core/releases/latest).
 Tags ending in `-rc.N` are release candidates. The
 [Core stability guide](docs-public/core-stability.md) describes what was
 verified for v0.2.0 and what remains for v1.0.

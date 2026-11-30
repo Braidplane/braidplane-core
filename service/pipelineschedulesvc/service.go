@@ -845,6 +845,7 @@ type RetryDecisionInput struct {
 	BaseAt                  time.Time
 	ElapsedBaseAt           time.Time
 	RetryRandom             func(int64) int64
+	RefusalReason           string
 }
 
 // recordRetryDecisionInTx stores retry state and enqueues queued attempts in the caller transaction.
@@ -1029,6 +1030,10 @@ func BuildRetryAttempt(input RetryDecisionInput) (TriggerRetryAttemptRecord, boo
 	decisionReason := ""
 	shouldEnqueue := true
 	switch {
+	case input.RefusalReason != "":
+		status = model.PipelineTriggerRetryAttemptStatusSkipped
+		decisionReason = input.RefusalReason
+		shouldEnqueue = false
 	case !input.RetryPolicy.Enabled || input.RetryPolicy.MaxAttempts <= 1:
 		status = model.PipelineTriggerRetryAttemptStatusSkipped
 		decisionReason = "retry_policy_disabled"

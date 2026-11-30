@@ -796,6 +796,8 @@ func validateQueryOutputContractMatchesSchema(
 
 // RunRequest contains inputs that affect run metadata generation.
 type RunRequest struct {
+	ArtifactReader             ArtifactReader
+	ArtifactProducer           bool
 	executionContext           *pipelineruntimevars.ExecutionContext
 	DeploymentID               *int64
 	DeploymentRevision         *int64
@@ -1314,7 +1316,15 @@ func (r *Runner) Run(
 		return nil, ErrNilPipeline
 	}
 	if req.Pipeline.UsesArtifactHandoff() {
-		return nil, xerror.InvalidInput(xerror.Pipeline).Detail("artifact handoff is not enabled")
+		for _, step := range req.Pipeline.Steps {
+			if step.Sink != nil && step.Sink.ArtifactDelivery &&
+				(!req.ArtifactProducer || deployment == nil || !req.Source.AllowsArtifactProduction(req.RunSlug)) ||
+				step.Query != nil && step.Query.ArtifactInput &&
+					(deployment == nil || req.ArtifactReader == nil || req.Source.Type != model.PipelineRunSourceTypeCompletion ||
+						operations[step.Slug].Role != "query") {
+				return nil, xerror.InvalidInput(xerror.Pipeline).Detail("artifact handoff is not enabled")
+			}
+		}
 	}
 	if r.executor == nil {
 		return nil, ErrQueryExecutorNotProvided
@@ -2574,6 +2584,8 @@ func (r *Runner) Run(
 					},
 				)
 			}
+		case step.Query.ArtifactInput:
+			execResult, execErr = req.ArtifactReader(ctx, operations[step.Slug])
 		case operations[step.Slug].Role == "query":
 			execResult, _, execErr = executeCapturedOperation(ctx, r.executor, req.OrgSlug, step.Query.DataSourceSlug, operations[step.Slug], resolvedParams, nil)
 		case usesInlineQueryOperation:
@@ -2683,6 +2695,9 @@ func (r *Runner) Run(
 			queryFailureKind := failureKindDataSource
 			queryFailureError := dataSourceFailureSummary(execErr, queryFailureReasonCode)
 			queryFailureActionHint := dataSourceActionHint(execErr)
+			if queryFailureReasonCode == pipelinerun.FailureReasonCodeArtifactExpired {
+				queryFailureActionHint = "Run the producer again to deliver a fresh artifact."
+			}
 			queryFailureContract := contractFailureDiagnostic(execErr)
 			if queryFailureContract != nil || xerror.Is(execErr, ErrQueryOutputContractSchemaMismatch) {
 				queryFailureKind = failureKindPlatform
@@ -3148,6 +3163,13 @@ func preflightFailureReasonCode(failureSide string) pipelinerun.FailureReasonCod
 // sourceFailureReasonCode classifies source-step failures using stable typed
 // errors so persisted diagnostics do not depend on provider error text.
 func sourceFailureReasonCode(err error) pipelinerun.FailureReasonCode {
+	var artifactRead interface{ ArtifactReadReason() string }
+	if xerror.As(err, &artifactRead) {
+		reason, parseErr := pipelinerun.FailureReasonCodeString(artifactRead.ArtifactReadReason())
+		if parseErr == nil {
+			return reason
+		}
+	}
 	switch {
 	case xerror.Is(err, xerror.SourceQueryInvalid()):
 		return pipelinerun.FailureReasonCodeSourceQueryInvalid

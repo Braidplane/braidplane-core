@@ -966,6 +966,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	if err != nil {
 		return xerror.Wrapf("failed to create queries service: %w", err)
 	}
+	artifactExecution := pipelinesvc.WithFTPArtifactExecution(queriesService, executionRequestBroker)
 	queriesService = queriessvc.NewServiceWithLogging(queriesService, backendLogger)
 
 	projectOptions := make([]projectssvc.Option, 0, 1)
@@ -1060,7 +1061,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		Timeout:              cfg.ExecutionLimits.TransformTimeout.TimeDuration(),
 	})}
 
-	pipelineOptions = append(pipelineOptions, pipelinesvc.WithTransformExecutor(executionRequestBroker))
+	pipelineOptions = append(pipelineOptions, pipelinesvc.WithTransformExecutor(executionRequestBroker), artifactExecution)
 
 	pipelinesService, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		pipelineStore,

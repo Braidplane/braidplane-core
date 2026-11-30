@@ -8,6 +8,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
@@ -27,6 +28,7 @@ type CompletionDispatchRef struct {
 	EnvironmentSlug slug.Slug
 	ExecutionArgs   []byte
 	FailedRunSlug   slug.Slug
+	Artifact        bool
 }
 
 func (r *repository) FenceCompletionRetryDecision(ctx context.Context, db postgres.DBTX, org slug.Slug, id int) (time.Time, error) {
@@ -90,7 +92,7 @@ func (r *repository) ListCompletionRepairsForSystem(ctx context.Context, db post
 	}
 	refs := make([]CompletionDispatchRef, 0, len(rows))
 	for _, row := range rows {
-		refs = append(refs, CompletionDispatchRef{ID: row.ID, OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug, EnvironmentSlug: row.EnvironmentSlug, ExecutionArgs: row.ExecutionArgs})
+		refs = append(refs, CompletionDispatchRef{ID: row.ID, OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug, EnvironmentSlug: row.EnvironmentSlug, ExecutionArgs: row.ExecutionArgs, Artifact: row.Artifact.Bool})
 	}
 	return refs, nil
 }
@@ -169,6 +171,23 @@ func (r *repository) LoadCompletionSnapshot(ctx context.Context, db postgres.DBT
 		VersionHash: row.SelectedVersionHash.String, DeploymentRevision: row.SelectedDeploymentRevision.Int64,
 		ResolutionDigest: row.SelectedResolutionDigest.String, Materialization: row.SelectedMaterialization,
 		CausalDepth: int(row.CausalDepth), State: row.State, DecisionReason: row.DecisionReason.String,
+	}
+	var captured struct {
+		CompletionConfig *model.PipelineTriggerCompletionConfig `json:"completion_config"`
+		ActorType        model.EventActorType                   `json:"updated_by_actor_type"`
+		ActorSlug        *slug.Slug                             `json:"updated_by_actor_slug"`
+	}
+	if err := json.Unmarshal(row.TriggerConfiguration, &captured); err != nil {
+		return nil, xerror.Unexpected().With(err)
+	}
+	if captured.CompletionConfig != nil {
+		snapshot.ArtifactHandoff = captured.CompletionConfig.ArtifactHandoff
+	}
+	if row.ArtifactDeliveryID.Valid {
+		snapshot.ArtifactDeliveryID = uuid.UUID{UUID: row.ArtifactDeliveryID.Bytes}
+		snapshot.ArtifactExpiresAt = row.ArtifactExpiresAt.Time
+		snapshot.ArtifactEnvironmentID = row.ProjectEnvironmentID
+		snapshot.ArtifactEditor = model.EventActor{Type: captured.ActorType, Slug: captured.ActorSlug}
 	}
 	if err := json.Unmarshal(row.RetryPolicy, &snapshot.RetryPolicy); err != nil {
 		return nil, xerror.Unexpected().With(err)

@@ -18,9 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -51,7 +49,7 @@ type ftpArtifactBroker interface {
 func NewFTPArtifactProducer(
 	txm postgres.TransactionManager, repo pipelinesinkeffects.Repository,
 	queries ftpArtifactQueryResolver, broker ftpArtifactBroker,
-	qualification func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (QualifiedFTPStorage, error),
+	qualification func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string) (QualifiedFTPStorage, error),
 ) pipelineruntime.ArtifactProducer {
 	return func(ctx context.Context, input *pipelineruntime.SinkRuntimeInput, rows []map[string]any, effect pipelinerun.SinkEffectAttempt) error {
 		if txm == nil || repo == nil || queries == nil || broker == nil || qualification == nil {
@@ -63,10 +61,11 @@ func NewFTPArtifactProducer(
 			return deploymentplan.ErrInvalid
 		}
 		target, _ := input.SinkConfig["path"].(string)
-		if err := validateArtifactOperation(pin, path.Base(target), true); err != nil {
-			return err
+		stmt, err := queriessvc.DecodeFTPArtifactOperation(pin, true)
+		if err != nil || stmt.Path != path.Base(target) {
+			return deploymentplan.ErrInvalid.With(err)
 		}
-		storage, err := qualification(ctx, org, project, environment, source)
+		storage, err := qualification(ctx, org, project, environment, source, input.BindingRevision)
 		if err != nil || storage.Organization != org || storage.Project != project || storage.Environment != environment ||
 			storage.Source != source || storage.EnvironmentID <= 0 || storage.Directory != path.Dir(target) ||
 			storage.BindingRevision != input.BindingRevision || storage.ConfigDigest == "" || storage.CredentialReference == "" {
@@ -113,29 +112,6 @@ func NewFTPArtifactProducer(
 	}
 }
 
-func validateArtifactOperation(pin *contractplan.OperationContent, filename string, write bool) error {
-	if pin == nil || pin.ResourceScope != nil || len(pin.Parameters) != 0 {
-		return deploymentplan.ErrInvalid
-	}
-	raw, err := queriessvc.ExtractQueryStatement(pin.Data)
-	if err != nil {
-		return deploymentplan.ErrInvalid.With(err)
-	}
-	stmt, err := remotefile.DecodeStatement(raw)
-	if err != nil || stmt.Format != filedata.QueryFormatCSV || stmt.Overwrite != nil || stmt.ContentSet ||
-		stmt.Path != filename || strings.ContainsAny(filename, "/\\{}") || filename == ".csv" || !strings.HasSuffix(filename, ".csv") {
-		return deploymentplan.ErrInvalid.With(err)
-	}
-	wanted := remotefile.OperationRead
-	if write {
-		wanted = remotefile.OperationWrite
-	}
-	if remotefile.OperationOrDefault(stmt.Operation) != wanted || (write && stmt.Operation != wanted) {
-		return deploymentplan.ErrInvalid
-	}
-	return nil
-}
-
 func (s sinkEffectLedgerService) beginFTPArtifact(ctx context.Context, input *pipelineruntime.SinkRuntimeInput, attempt pipelinerun.SinkEffectAttempt, req executionbroker.FTPArtifactRequest) error {
 	credential, revision, ok := strings.Cut(req.CredentialReference, "/")
 	credentialUpdatedAt, err := time.Parse(time.RFC3339Nano, revision)
@@ -147,7 +123,7 @@ func (s sinkEffectLedgerService) beginFTPArtifact(ctx context.Context, input *pi
 		return deploymentplan.ErrInvalid.With(err)
 	}
 	return s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		query, err := pipelinesinkeffects.FindFTPArtifactWriteQuery(ctx, tx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationRef)
+		query, err := pipelinesinkeffects.FindArtifactQuery(ctx, tx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationRef)
 		if err != nil || !query.UpdatedAt.Time.Equal(writeUpdatedAt) {
 			return deploymentplan.ErrInvalid.With(err)
 		}
@@ -197,7 +173,7 @@ func (s sinkEffectLedgerService) probeFTPArtifact(ctx context.Context, org slug.
 	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(postgres.WithoutTransaction(ctx)), 2*time.Second)
 	defer cancel()
 	return postgres.InRead(probeCtx, s.txm, func(ctx context.Context, db postgres.DBTX) (dbgen.PipelineArtifactDelivery, error) {
-		row, err := pipelinesinkeffects.FindFTPArtifactIntent(ctx, db, org, req.ProjectEnvironmentID, req.DeliveryID)
+		row, err := pipelinesinkeffects.FindArtifactDelivery(ctx, db, org, req.ProjectEnvironmentID, req.DeliveryID)
 		if err == nil && (!row.PublishRequestID.Valid || row.PublishRequestID.Bytes != req.PublishRequestID.UUID) {
 			return dbgen.PipelineArtifactDelivery{}, deploymentplan.ErrInvalid
 		}

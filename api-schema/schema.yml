@@ -19767,7 +19767,7 @@ components:
 
     PipelineTriggerCompletionConfig:
       type: object
-      description: Same-project and same-environment upstream dependency. No payload is transferred. Each revision carries a revocable execution grant issued by the authorizing actor; false revokes pending execution authority.
+      description: Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries an execution grant issued by the authorizing actor.
       additionalProperties: false
       properties:
         upstream_pipeline_slug:
@@ -19776,7 +19776,21 @@ components:
           $ref: '#/components/schemas/PipelineCompletionCondition'
         execution_grant_enabled:
           type: boolean
+          description: Set to false to revoke pending execution authority for this trigger.
+        artifact_handoff:
+          $ref: '#/components/schemas/PipelineArtifactHandoff'
       required: [upstream_pipeline_slug, condition, execution_grant_enabled]
+
+    PipelineArtifactHandoff:
+      type: object
+      description: Bind the exact delivered artifact from a producer sink to a pinned consumer query. Requires the success completion condition, a pinned consumer version, and an enabled execution grant.
+      additionalProperties: false
+      properties:
+        upstream_sink_step_slug:
+          $ref: '#/components/schemas/Slug'
+        downstream_query_step_slug:
+          $ref: '#/components/schemas/Slug'
+      required: [upstream_sink_step_slug, downstream_query_step_slug]
 
     PipelineTriggerCompletionWithoutCompletionConfig:
       type: object
@@ -22272,6 +22286,11 @@ components:
         - worker_ownership_lost
         - event_input_rejected
         - destination_constraint_violation
+        - artifact_read_transient
+        - artifact_read_unavailable
+        - artifact_changed
+        - artifact_binding_refused
+        - artifact_expired
       example: s3_object_write_failed
 
     PipelineRunContractFailureDiagnostic:

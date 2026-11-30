@@ -1,0 +1,163 @@
+package pipelinesvc
+
+import (
+	"context"
+	"encoding/json"
+	"path"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
+)
+
+func requireArtifactGate(ctx context.Context, db postgres.DBTX) error {
+	active, err := dbgen.New(db).PipelineArtifactHandoffsActive(ctx)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if !active {
+		return errArtifactHandoffDisabled
+	}
+	return nil
+}
+
+func qualifiedFTPStorage(ctx context.Context, txm postgres.TransactionManager, org, project, env, source slug.Slug, bindingRevision string) (QualifiedFTPStorage, error) {
+	return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (QualifiedFTPStorage, error) {
+		row, err := dbgen.New(db).QualifiedFTPArtifactStorage(ctx, dbgen.QualifiedFTPArtifactStorageParams{
+			OrgSlug: org.String(), ProjectSlug: project.String(), EnvironmentSlug: env.String(), SourceSlug: source.String(), BindingRevision: bindingRevision,
+		})
+		if xerror.Is(err, pgx.ErrNoRows) {
+			return QualifiedFTPStorage{}, errArtifactBinding
+		}
+		if err != nil {
+			return QualifiedFTPStorage{}, xerror.Unexpected().With(err)
+		}
+		return QualifiedFTPStorage{
+			Organization: org, Project: project, Environment: env, Source: source,
+			EnvironmentID: row.EnvironmentID.Int64, BindingRevision: row.BindingRevision.String, ConfigDigest: row.ConfigDigest.String,
+			CredentialReference: row.CredentialReference.String, Directory: row.Directory.String,
+		}, nil
+	})
+}
+
+func (s *service) validateArtifactTargets(ctx context.Context, plan *deploymentplan.Plan, compiled *contractplan.Plan) error {
+	if s.artifact == nil {
+		return errArtifactHandoffDisabled
+	}
+	for _, step := range plan.Pipeline.Steps {
+		write := step.Sink != nil && step.Sink.ArtifactDelivery
+		if !write && (step.Query == nil || !step.Query.ArtifactInput) {
+			continue
+		}
+		role := "query"
+		if write {
+			role = "sink"
+		}
+		var operation contractplan.Operation
+		var target deploymentplan.Target
+		for _, item := range compiled.Operations {
+			if item.Step == step.Slug && item.Role == role {
+				operation = item
+				break
+			}
+		}
+		for _, item := range plan.Targets {
+			if item.Step == step.Slug && item.Role == role {
+				target = item
+				break
+			}
+		}
+		if err := s.validateFTPArtifactTarget(ctx, plan, step, operation, target, write); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *service) validateFTPArtifactTarget(ctx context.Context, plan *deploymentplan.Plan, step pipelinespec.Step, operation contractplan.Operation, target deploymentplan.Target, write bool) error {
+	var pin contractplan.OperationContent
+	if operation.DataSourceType != model.DataSourceTypeFTP || target.BindingRevision == "" || json.Unmarshal(operation.Content, &pin) != nil {
+		return errArtifactBinding
+	}
+	stmt, err := queriessvc.DecodeFTPArtifactOperation(&pin, write)
+	if err != nil {
+		return errArtifactBinding.With(err)
+	}
+	storage, err := qualifiedFTPStorage(ctx, s.txm, plan.Organization, plan.Project, plan.Environment, target.DataSource, target.BindingRevision)
+	if err != nil {
+		return err
+	}
+	if storage.BindingRevision != target.BindingRevision || storage.ConfigDigest != target.ConfigDigest {
+		return errArtifactBinding
+	}
+	if write {
+		sinkPath, _ := step.Sink.Config["path"].(string)
+		if path.Dir(sinkPath) != storage.Directory || path.Base(sinkPath) != stmt.Path {
+			return errArtifactBinding
+		}
+	}
+	return nil
+}
+
+type artifactProducerKey struct{}
+
+func (s *service) admitArtifactProducer(ctx context.Context, org, project, env slug.Slug, pipeline *pipelinespec.Pipeline, source pipelinerun.RunSourceSummary, digest *string) error {
+	if s.artifact == nil || digest == nil || !source.AllowsArtifactProduction(source.RootRunSlug.String()) {
+		return errArtifactBinding
+	}
+	for _, step := range pipeline.Steps {
+		if step.Sink == nil || !step.Sink.ArtifactDelivery {
+			continue
+		}
+		return s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+			protected, err := pipelinetriggers.NewRepository().LockPipelineTriggerTopology(ctx, db, org, project, env)
+			if err != nil {
+				return err
+			}
+			if protected {
+				return errArtifactBinding
+			}
+			if err := requireArtifactGate(ctx, db); err != nil {
+				return err
+			}
+			raw, err := dbgen.New(db).ArtifactProducerCompletionAuthority(ctx, dbgen.ArtifactProducerCompletionAuthorityParams{
+				OrgSlug: org, ProjectSlug: project, EnvironmentSlug: env,
+				PipelineSlug: pipeline.Metadata.Slug.String(), ProducerDigest: *digest, SinkSlug: step.Slug.String(),
+			})
+			if err != nil {
+				return xerror.Unexpected().With(err)
+			}
+			var endpoints struct {
+				Authority     model.CompletionAuthoritySnapshot `json:"authority"`
+				WriterContent json.RawMessage                   `json:"writer_content"`
+				ReaderContent json.RawMessage                   `json:"reader_content"`
+			}
+			if err := json.Unmarshal(raw, &endpoints); err != nil {
+				return xerror.Unexpected().With(err)
+			}
+			if !queriessvc.MatchFTPArtifactCSVDialects(endpoints.WriterContent, endpoints.ReaderContent) {
+				return errArtifactBinding
+			}
+			allowed, err := authorization.CanCapturedCompletionAuthority(ctx, endpoints.Authority)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return errArtifactBinding
+			}
+			return nil
+		})
+	}
+	return errArtifactBinding
+}

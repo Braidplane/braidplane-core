@@ -132,6 +132,7 @@ func TestArtifactDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name, confirm, outcome       string
 		source                       pipelinerun.RunSourceSummary
+		backend                      model.SinkBackend
 		empty, unqualified, stalePin bool
 		publishes, renames           int
 	}{
@@ -143,6 +144,7 @@ func TestArtifactDelivery(t *testing.T) {
 		{name: "commit-rollback", source: manual, confirm: "rollback", outcome: "unknown", publishes: 1, renames: 1},
 		{name: "commit-reply-lost", source: manual, confirm: "lost", outcome: "confirmed", publishes: 1, renames: 1},
 		{name: "empty", source: api, empty: true, outcome: "no_op"},
+		{name: "unsupported-backend", source: api, backend: model.SinkBackendS3, empty: true, outcome: "failed"},
 		{name: "unqualified", source: manual, unqualified: true, outcome: "failed"},
 		{name: "intent-refused", source: manual, stalePin: true, outcome: "failed"},
 		{name: "schedule", source: pipelinerun.RunSourceSummary{Type: model.PipelineRunSourceTypeSchedule}, outcome: "failed"},
@@ -198,14 +200,14 @@ func TestArtifactDelivery(t *testing.T) {
 				return nil
 			}
 			producer := pipelinesvc.NewFTPArtifactProducer(txm, pipelinesinkeffects.New(), request, broker,
-				func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (pipelinesvc.QualifiedFTPStorage, error) {
+				func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string) (pipelinesvc.QualifiedFTPStorage, error) {
 					q := qualification
 					if tc.unqualified {
 						q.BindingRevision = "another-revision"
 					}
 					return q, nil
 				})
-			runtime := pipelineruntime.NewSinkRuntimeWithArtifactProducer(nil, nil, producer)
+			runtime := pipelineruntime.NewSinkRuntimeWithArtifactProducer(nil, nil, model.SinkBackendFTP, producer)
 			rows := []map[string]any{{"id": "102"}}
 			if tc.empty {
 				rows = nil
@@ -215,9 +217,13 @@ func TestArtifactDelivery(t *testing.T) {
 				selectedPin, err = json.Marshal(map[string]any{"statement": statement, "row_limit": 11})
 				require.NoError(t, err)
 			}
+			backend := tc.backend
+			if backend == model.SinkBackendUnknown {
+				backend = model.SinkBackendFTP
+			}
 			input := pipelineruntime.SinkRuntimeInput{
 				ArtifactDelivery: true, RunSource: tc.source, ExclusiveEffectClaim: true, OrgSlug: org, ProjectSlug: project, EnvironmentSlug: env,
-				RunSlug: tc.name, ReplayIdentity: tc.name, SinkStepSlug: "sink", SinkBackend: model.SinkBackendFTP,
+				RunSlug: tc.name, ReplayIdentity: tc.name, SinkStepSlug: "sink", SinkBackend: backend,
 				SinkDataSourceSlug: source, SinkOperationRef: query, SinkConfig: map[string]any{"path": "reserved/orders.csv"},
 				IdempotencyClass: pipelinespec.SinkIdempotencyClassUnsafe, IdempotencyKey: "effect", BindingRevision: "approved-revision",
 				OperationRevision: queryRevision.Format(time.RFC3339Nano), OperationSnapshot: &contractplan.OperationContent{Data: selectedPin},

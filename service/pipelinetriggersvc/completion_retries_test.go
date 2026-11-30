@@ -94,6 +94,62 @@ func TestCompletionFollowUpRetryPersistsTiming(t *testing.T) {
 	}
 }
 
+func TestArtifactCompletionRetryRequiresTransientReadBeforeExpiry(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name    string
+		failure *pipelinerun.FailureContext
+		expires time.Time
+		reason  string
+	}{
+		{name: "verified read before expiry", failure: &pipelinerun.FailureContext{Step: "read", ReasonCode: pipelinerun.FailureReasonCodeArtifactReadTransient}, expires: base.Add(11 * time.Second)},
+		{name: "retry exactly at expiry", failure: &pipelinerun.FailureContext{Step: "read", ReasonCode: pipelinerun.FailureReasonCodeArtifactReadTransient}, expires: base.Add(10 * time.Second), reason: "artifact_expired"},
+		{name: "broker wait or ordinary source failure", failure: &pipelinerun.FailureContext{Step: "read", ReasonCode: pipelinerun.FailureReasonCodeDataSourceTimeout}, expires: base.Add(time.Hour), reason: "artifact_failure_not_retryable"},
+		{name: "failure after a sink effect", failure: &pipelinerun.FailureContext{Step: "write", ReasonCode: pipelinerun.FailureReasonCodeArtifactReadTransient}, expires: base.Add(time.Hour), reason: "artifact_failure_not_retryable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := &model.PipelineCompletionSnapshot{
+				State: "accepted", ChildRunSlug: "completion-1", PipelineSlug: "child",
+				TriggerSlug: "artifact-trigger", TriggerRevision: 1, VersionHash: "pinned",
+				ArtifactHandoff: &model.PipelineArtifactHandoff{DownstreamQueryStepSlug: "read"}, ArtifactExpiresAt: tc.expires,
+				RetryPolicy: model.PipelineTriggerRetryPolicy{
+					Enabled: true, MaxAttempts: 2, BackoffStrategy: model.PipelineTriggerBackoffStrategyFixed,
+					InitialDelaySeconds: 10, MaxDelaySeconds: 10,
+					RetryableFailureKinds: []model.PipelineTriggerRetryFailureKind{model.PipelineTriggerRetryFailureKindDataSource},
+				},
+			}
+			kind := "data_source"
+			ref := pipelinetriggers.CompletionDispatchRef{ID: 1, FailedRunSlug: snapshot.ChildRunSlug}
+			repo := &completionRetryRepository{evaluatedAt: base}
+			executor := &completionRetryExecutor{runs: map[string]*pipelinesvc.PipelineRunDetail{
+				ref.FailedRunSlug.String(): {
+					Metadata: pipelinesvc.PipelineRunMetadata{
+						RunSlug: ref.FailedRunSlug.String(), PipelineSlug: "child", PipelineVersionSpecHash: "pinned",
+						Status: "failed", StartedAt: base, FailureKind: &kind,
+						Source: pipelinerun.RunSourceSummary{AttemptNumber: 1, RootRunSlug: snapshot.ChildRunSlug},
+					},
+					Timeline: pipelinerun.RunTimeline{Failure: tc.failure},
+				},
+			}}
+			dispatcher := &CompletionDispatcher{
+				txm: testutil.FakeTransactionManager{}, repo: repo, executor: executor, checker: completionRetryChecker{snapshot},
+			}
+			require.NoError(t, dispatcher.finalizeAttempt(t.Context(), ref))
+			require.Len(t, repo.records, 1)
+			record := repo.records[0]
+			require.Equal(t, tc.reason, record.DecisionReason)
+			if tc.reason != "" {
+				require.Empty(t, executor.accepted)
+				return
+			}
+			require.Equal(t, []time.Time{base.Add(10 * time.Second)}, executor.accepted)
+			require.Equal(t, "completion-1-retry-2", record.RunSlug.String())
+			require.Equal(t, snapshot.VersionHash, record.PipelineVersionSpecHash)
+		})
+	}
+}
+
 type completionRetryChecker struct {
 	snapshot *model.PipelineCompletionSnapshot
 }

@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-const _FailureReasonCodeName = "unknowndata_source_credentials_failedsource_query_failedsource_result_shape_mismatchtransform_runtime_failedtransform_contract_mismatchsink_contract_mismatchs3_object_write_failedresource_scope_rejecteddata_source_permission_denieddata_source_connection_faileddata_source_timeoutsource_query_invalidsource_schema_reference_invalidworker_ownership_lostevent_input_rejecteddestination_constraint_violation"
+const _FailureReasonCodeName = "unknowndata_source_credentials_failedsource_query_failedsource_result_shape_mismatchtransform_runtime_failedtransform_contract_mismatchsink_contract_mismatchs3_object_write_failedresource_scope_rejecteddata_source_permission_denieddata_source_connection_faileddata_source_timeoutsource_query_invalidsource_schema_reference_invalidworker_ownership_lostevent_input_rejecteddestination_constraint_violationartifact_read_transientartifact_read_unavailableartifact_changedartifact_binding_refusedartifact_expired"
 
-var _FailureReasonCodeIndex = [...]uint16{0, 7, 37, 56, 84, 108, 135, 157, 179, 202, 231, 260, 279, 299, 330, 351, 371, 403}
+var _FailureReasonCodeIndex = [...]uint16{0, 7, 37, 56, 84, 108, 135, 157, 179, 202, 231, 260, 279, 299, 330, 351, 371, 403, 426, 451, 467, 491, 507}
 
-const _FailureReasonCodeLowerName = "unknowndata_source_credentials_failedsource_query_failedsource_result_shape_mismatchtransform_runtime_failedtransform_contract_mismatchsink_contract_mismatchs3_object_write_failedresource_scope_rejecteddata_source_permission_denieddata_source_connection_faileddata_source_timeoutsource_query_invalidsource_schema_reference_invalidworker_ownership_lostevent_input_rejecteddestination_constraint_violation"
+const _FailureReasonCodeLowerName = "unknowndata_source_credentials_failedsource_query_failedsource_result_shape_mismatchtransform_runtime_failedtransform_contract_mismatchsink_contract_mismatchs3_object_write_failedresource_scope_rejecteddata_source_permission_denieddata_source_connection_faileddata_source_timeoutsource_query_invalidsource_schema_reference_invalidworker_ownership_lostevent_input_rejecteddestination_constraint_violationartifact_read_transientartifact_read_unavailableartifact_changedartifact_binding_refusedartifact_expired"
 
 func (i FailureReasonCode) String() string {
 	if i < 0 || i >= FailureReasonCode(len(_FailureReasonCodeIndex)-1) {
@@ -42,9 +42,14 @@ func _FailureReasonCodeNoOp() {
 	_ = x[FailureReasonCodeWorkerOwnershipLost-(14)]
 	_ = x[FailureReasonCodeEventInputRejected-(15)]
 	_ = x[FailureReasonCodeDestinationConstraintViolation-(16)]
+	_ = x[FailureReasonCodeArtifactReadTransient-(17)]
+	_ = x[FailureReasonCodeArtifactReadUnavailable-(18)]
+	_ = x[FailureReasonCodeArtifactChanged-(19)]
+	_ = x[FailureReasonCodeArtifactBindingRefused-(20)]
+	_ = x[FailureReasonCodeArtifactExpired-(21)]
 }
 
-var _FailureReasonCodeValues = []FailureReasonCode{FailureReasonCodeUnknown, FailureReasonCodeDataSourceCredentialsFailed, FailureReasonCodeSourceQueryFailed, FailureReasonCodeSourceResultShapeMismatch, FailureReasonCodeTransformRuntimeFailed, FailureReasonCodeTransformContractMismatch, FailureReasonCodeSinkContractMismatch, FailureReasonCodeS3ObjectWriteFailed, FailureReasonCodeResourceScopeRejected, FailureReasonCodeDataSourcePermissionDenied, FailureReasonCodeDataSourceConnectionFailed, FailureReasonCodeDataSourceTimeout, FailureReasonCodeSourceQueryInvalid, FailureReasonCodeSourceSchemaReferenceInvalid, FailureReasonCodeWorkerOwnershipLost, FailureReasonCodeEventInputRejected, FailureReasonCodeDestinationConstraintViolation}
+var _FailureReasonCodeValues = []FailureReasonCode{FailureReasonCodeUnknown, FailureReasonCodeDataSourceCredentialsFailed, FailureReasonCodeSourceQueryFailed, FailureReasonCodeSourceResultShapeMismatch, FailureReasonCodeTransformRuntimeFailed, FailureReasonCodeTransformContractMismatch, FailureReasonCodeSinkContractMismatch, FailureReasonCodeS3ObjectWriteFailed, FailureReasonCodeResourceScopeRejected, FailureReasonCodeDataSourcePermissionDenied, FailureReasonCodeDataSourceConnectionFailed, FailureReasonCodeDataSourceTimeout, FailureReasonCodeSourceQueryInvalid, FailureReasonCodeSourceSchemaReferenceInvalid, FailureReasonCodeWorkerOwnershipLost, FailureReasonCodeEventInputRejected, FailureReasonCodeDestinationConstraintViolation, FailureReasonCodeArtifactReadTransient, FailureReasonCodeArtifactReadUnavailable, FailureReasonCodeArtifactChanged, FailureReasonCodeArtifactBindingRefused, FailureReasonCodeArtifactExpired}
 
 var _FailureReasonCodeNameToValueMap = map[string]FailureReasonCode{
 	_FailureReasonCodeName[0:7]:          FailureReasonCodeUnknown,
@@ -81,6 +86,16 @@ var _FailureReasonCodeNameToValueMap = map[string]FailureReasonCode{
 	_FailureReasonCodeLowerName[351:371]: FailureReasonCodeEventInputRejected,
 	_FailureReasonCodeName[371:403]:      FailureReasonCodeDestinationConstraintViolation,
 	_FailureReasonCodeLowerName[371:403]: FailureReasonCodeDestinationConstraintViolation,
+	_FailureReasonCodeName[403:426]:      FailureReasonCodeArtifactReadTransient,
+	_FailureReasonCodeLowerName[403:426]: FailureReasonCodeArtifactReadTransient,
+	_FailureReasonCodeName[426:451]:      FailureReasonCodeArtifactReadUnavailable,
+	_FailureReasonCodeLowerName[426:451]: FailureReasonCodeArtifactReadUnavailable,
+	_FailureReasonCodeName[451:467]:      FailureReasonCodeArtifactChanged,
+	_FailureReasonCodeLowerName[451:467]: FailureReasonCodeArtifactChanged,
+	_FailureReasonCodeName[467:491]:      FailureReasonCodeArtifactBindingRefused,
+	_FailureReasonCodeLowerName[467:491]: FailureReasonCodeArtifactBindingRefused,
+	_FailureReasonCodeName[491:507]:      FailureReasonCodeArtifactExpired,
+	_FailureReasonCodeLowerName[491:507]: FailureReasonCodeArtifactExpired,
 }
 
 var _FailureReasonCodeNames = []string{
@@ -101,6 +116,11 @@ var _FailureReasonCodeNames = []string{
 	_FailureReasonCodeName[330:351],
 	_FailureReasonCodeName[351:371],
 	_FailureReasonCodeName[371:403],
+	_FailureReasonCodeName[403:426],
+	_FailureReasonCodeName[426:451],
+	_FailureReasonCodeName[451:467],
+	_FailureReasonCodeName[467:491],
+	_FailureReasonCodeName[491:507],
 }
 
 // FailureReasonCodeString retrieves an enum value from the enum constants string name.

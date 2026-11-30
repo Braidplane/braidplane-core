@@ -132,11 +132,24 @@ func (s *CompletionDispatcher) accept(ctx context.Context, ref pipelinetriggers.
 }
 
 func (s *CompletionDispatcher) repair(ctx context.Context, ref pipelinetriggers.CompletionDispatchRef) error {
+	if ref.Artifact {
+		ctx = postgres.WithConsistentSnapshot(ctx)
+	}
 	return s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		snapshot, err := s.repo.LoadCompletionSnapshot(ctx, db, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, ref.ID)
-		if err != nil {
-			return err
+		var snapshot *model.PipelineCompletionSnapshot
+		var err error
+		if ref.Artifact {
+			snapshot, err = s.checker.CheckCompletionSnapshot(ctx, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, ref.ID)
+		} else {
+			snapshot, err = s.repo.LoadCompletionSnapshot(ctx, db, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, ref.ID)
 		}
+		if err != nil {
+			var typed *xerror.Error
+			if !ref.Artifact || snapshot == nil || !xerror.As(err, &typed) || typed.Kind() != xerror.KindInvalidInput {
+				return err
+			}
+		}
+		refused := err != nil
 		if snapshot.State != "accepted" {
 			return nil
 		}
@@ -152,6 +165,9 @@ func (s *CompletionDispatcher) repair(ctx context.Context, ref pipelinetriggers.
 			args.PipelineSlug != snapshot.PipelineSlug || args.DeploymentResolutionDigest == nil || *args.DeploymentResolutionDigest != snapshot.ResolutionDigest ||
 			args.OrganizationSlug != ref.OrgSlug || args.ProjectSlug != ref.ProjectSlug || args.EnvironmentSlug != ref.EnvironmentSlug {
 			return xerror.Unexpected().Detail("saved completion execution identity does not match its snapshot")
+		}
+		if refused {
+			return s.executor.ExecuteCompletionPipelineRun(ctx, args, s.checker)
 		}
 		_, err = s.producer.EnqueuePipelineRunExecution(ctx, db, args)
 		return err

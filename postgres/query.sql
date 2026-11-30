@@ -7837,6 +7837,15 @@ WHERE pr.project_environment_id = pe.id
             AND snapshot.root_run_slug = COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)
             AND snapshot.completed_at IS NULL)
     AND NOT EXISTS (
+        SELECT 1 FROM pipeline_completion_snapshots snapshot
+        JOIN pipeline_artifact_deliveries receipt
+            ON (receipt.organization_id, receipt.project_environment_id, receipt.id) =
+               (snapshot.organization_id, snapshot.project_environment_id, snapshot.artifact_delivery_id)
+        WHERE receipt.organization_id = o.id
+            AND receipt.project_environment_id = pr.project_environment_id
+            AND receipt.producer_attempt_slug = pr.run_slug
+    )
+    AND NOT EXISTS (
         SELECT 1
         FROM pipeline_run_terminal_obligations obligation
         LEFT JOIN pipeline_run_logical_closures closure
@@ -13220,21 +13229,65 @@ WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
     AND e.slug = sqlc.arg('environment_slug') AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
     AND pt.trigger_type = 'completion';
 
+-- name: GetArtifactHandoffActivation :one
+SELECT enabled FROM braidplane_admin.pipeline_artifact_activation WHERE singleton;
+
+-- name: SetArtifactHandoffActivation :one
+UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = sqlc.arg('enabled')
+WHERE singleton RETURNING enabled;
+
+-- name: LockFTPArtifactQualificationBinding :one
+SELECT pe.id AS environment_id, ds.id AS source_id, b.updated_at AS binding_updated_at,
+    ds.slug AS source_slug, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+FROM data_source_bindings b
+JOIN project_environments pe ON pe.id = b.project_environment_id AND pe.project_id = b.project_id
+    AND pe.organization_id = b.organization_id AND pe.deleted_at IS NULL
+JOIN organizations o ON o.id = pe.organization_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL AND NOT e.protected
+JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
+JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
+JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.type = 'ftp'
+    AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = o.id
+    AND c.kind = 'static_secret' AND c.status = 'active'
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug') AND ps.slug = sqlc.arg('pipeline_slug')
+    AND ref.slug = sqlc.arg('data_source_ref_slug')
+FOR SHARE OF b, pe, p, e, ps, ref, ds, c;
+
+-- name: SetFTPArtifactQualification :exec
+INSERT INTO braidplane_admin.ftp_artifact_qualifications (project_environment_id, data_source_id,
+    binding_revision, config_digest, credential_reference, directory)
+VALUES (sqlc.arg('environment_id'), sqlc.arg('source_id'), sqlc.arg('binding_revision'),
+    sqlc.arg('config_digest'), sqlc.arg('credential_reference'), sqlc.arg('directory'))
+ON CONFLICT (project_environment_id, data_source_id, binding_revision) DO UPDATE
+SET config_digest = EXCLUDED.config_digest, credential_reference = EXCLUDED.credential_reference,
+    directory = EXCLUDED.directory;
+
+-- name: PipelineArtifactHandoffsActive :one
+SELECT public.pipeline_artifact_handoffs_active() AS active;
+
 -- name: LoadPipelineCompletionSnapshot :one
 SELECT snapshot.*,
+    receipt.confirmed_at + INTERVAL '24 hours' AS artifact_expires_at,
     CASE
         WHEN pe.id IS NULL OR pe.deleted_at IS NOT NULL OR e.deleted_at IS NOT NULL THEN 'environment_missing'
         WHEN e.protected THEN 'protected_environment'
-        WHEN snapshot.state = 'pending' AND pt.id IS NULL THEN 'trigger_deleted'
-        WHEN snapshot.state = 'pending' AND NOT pt.enabled THEN 'trigger_disabled'
-        WHEN snapshot.state = 'pending' AND pt.revision <> snapshot.trigger_revision THEN 'trigger_changed'
-        WHEN snapshot.state = 'pending' AND (grant_record.trigger_id IS NULL OR grant_record.revoked_at IS NOT NULL) THEN 'grant_revoked'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND pt.id IS NULL THEN 'trigger_deleted'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND NOT pt.enabled THEN 'trigger_disabled'
+        WHEN snapshot.artifact_delivery_id IS NOT NULL AND pt.completion_config->>'execution_grant_enabled' <> 'true' THEN 'grant_revoked'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND pt.revision <> snapshot.trigger_revision THEN 'trigger_changed'
+        WHEN (snapshot.state = 'pending' OR snapshot.artifact_delivery_id IS NOT NULL) AND (grant_record.trigger_id IS NULL OR grant_record.revoked_at IS NOT NULL) THEN 'grant_revoked'
         WHEN ps.id IS NULL OR ps.deleted_at IS NOT NULL THEN 'pipeline_missing'
         WHEN pv.id IS NULL THEN 'selected_version_missing'
         WHEN deployment.id IS NULL THEN 'selected_deployment_missing'
         WHEN cardinality(snapshot.ancestor_pipeline_slugs) <> snapshot.causal_depth THEN 'ancestor_context_missing'
         WHEN snapshot.downstream_pipeline_slug = ANY(snapshot.ancestor_pipeline_slugs) THEN 'ancestor_pipeline_repeated'
         WHEN resolution.digest IS NULL OR resolution.materialization <> snapshot.selected_materialization THEN 'execution_context_missing'
+        WHEN snapshot.artifact_delivery_id IS NOT NULL AND NOT pipeline_artifact_handoffs_active() THEN 'artifact_disabled'
+        WHEN snapshot.artifact_delivery_id IS NOT NULL AND receipt.id IS NULL THEN 'artifact_binding_refused'
+        WHEN receipt.confirmed_at + INTERVAL '24 hours' <= clock_timestamp() THEN 'artifact_expired'
         ELSE ''
     END::text AS resource_refusal,
     jsonb_build_object(
@@ -13249,6 +13302,9 @@ SELECT snapshot.*,
     pipeline_completion_scoped_authority(snapshot.organization_id, snapshot.project_environment_id,
         snapshot.trigger_configuration, snapshot.state = 'accepted') AS current_authority
 FROM pipeline_completion_snapshots snapshot
+LEFT JOIN pipeline_artifact_deliveries receipt
+    ON (receipt.organization_id, receipt.project_environment_id, receipt.id) =
+       (snapshot.organization_id, snapshot.project_environment_id, snapshot.artifact_delivery_id)
 JOIN organizations o ON o.id = snapshot.organization_id
 JOIN projects p ON p.organization_id = o.id AND p.slug = sqlc.arg('project_slug')
 LEFT JOIN project_environments pe ON pe.id = snapshot.project_environment_id AND pe.project_id = p.id
@@ -13295,17 +13351,17 @@ WHERE snapshot.organization_id = o.id AND o.slug = sqlc.arg('org_slug')
 -- name: ListPipelineCompletionRepairsForSystem :many
 -- Repair queued attempts only. A running attempt may already have provider effects.
 WITH candidates AS (
-    SELECT id, organization_id, project_environment_id, execution_args, child_run_slug AS run_slug
+    SELECT id, organization_id, project_environment_id, execution_args, child_run_slug AS run_slug, artifact_delivery_id IS NOT NULL AS artifact
     FROM pipeline_completion_snapshots WHERE state = 'accepted'
     UNION ALL
     SELECT snapshot.id, snapshot.organization_id, snapshot.project_environment_id,
-        retry.completion_execution_args, retry.run_slug
+        retry.completion_execution_args, retry.run_slug, snapshot.artifact_delivery_id IS NOT NULL
     FROM pipeline_completion_snapshots snapshot
     JOIN pipeline_trigger_retry_attempts retry ON retry.project_environment_id = snapshot.project_environment_id
         AND retry.root_run_slug = snapshot.child_run_slug AND retry.source_type = 'completion'
     WHERE snapshot.state = 'accepted'
 )
-SELECT candidate.id, o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug, candidate.execution_args
+SELECT candidate.id, o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug, candidate.execution_args, candidate.artifact
 FROM candidates candidate
 JOIN organizations o ON o.id = candidate.organization_id
 JOIN project_environments pe ON pe.id = candidate.project_environment_id
@@ -14233,20 +14289,27 @@ SELECT COALESCE((
 SELECT public.check_ftp_artifact_read(
     sqlc.arg(request_id)::uuid, sqlc.arg(claim)::uuid, sqlc.arg(receipt_id)::uuid, sqlc.arg(project_environment_id)::bigint,
     sqlc.arg(query_id)::bigint, sqlc.arg(query_updated_at)::timestamptz, sqlc.arg(statement)::jsonb,
-    sqlc.arg(config_digest)::text, sqlc.arg(target)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text
+    sqlc.arg(config_digest)::text, sqlc.arg(target)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text,
+    sqlc.arg(completion_snapshot_id)::bigint
 )::boolean;
+
+-- name: FTPArtifactCompletionAuthority :one
+SELECT COALESCE(public.ftp_artifact_completion_authority(
+    sqlc.arg('request_id')::uuid, sqlc.arg('claim')::uuid, sqlc.arg('snapshot_id')::bigint,
+    sqlc.arg('attempt_slug')::text, sqlc.arg('receipt_id')::uuid, sqlc.arg('query_id')::bigint
+), '{}'::jsonb)::jsonb;
 
 -- name: CreateFTPArtifactIntent :execrows
 INSERT INTO pipeline_artifact_deliveries (
     id, organization_id, project_id, project_environment_id, producer_attempt_slug, sink_step_slug, effect_key,
     producer_version_id, deployment_id, deployment_resolution_digest, write_query_id, write_query_updated_at,
     data_source_id, source_config_digest, credential_id, credential_updated_at, final_path, staging_path,
-    size_bytes, sha256, publish_request_id
+    size_bytes, sha256, publish_request_id, storage_kind, artifact_format
 )
 SELECT sqlc.arg(delivery_id)::uuid, org.id, pe.project_id, pe.id, run.run_slug, effect.sink_step_slug, effect.idempotency_key,
     run.pipeline_version_id, run.deployment_id, run.deployment_resolution_digest, q.id, q.updated_at,
     source.id, sqlc.arg(config_digest)::text, credential.id, credential.updated_at, sqlc.arg(final_path)::text,
-    sqlc.arg(staging_path)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text, sqlc.arg(publish_request_id)::uuid
+    sqlc.arg(staging_path)::text, sqlc.arg(size_bytes)::bigint, sqlc.arg(sha256)::text, sqlc.arg(publish_request_id)::uuid, 'ftp', 'csv'
 FROM organizations AS org
 JOIN project_environments AS pe ON pe.organization_id = org.id
 JOIN environments AS env ON env.organization_id = org.id AND env.id = pe.environment_id
@@ -14271,8 +14334,116 @@ WHERE org.slug = sqlc.arg(org_slug)::text AND pe.id = sqlc.arg(project_environme
     AND q.deleted_at IS NULL AND q.data = sqlc.arg(statement)::jsonb
 ON CONFLICT DO NOTHING;
 
--- name: FindFTPArtifactIntent :one
+-- name: FindArtifactDelivery :one
 SELECT d.* FROM pipeline_artifact_deliveries AS d
 JOIN organizations AS org ON org.id = d.organization_id
 WHERE d.id = sqlc.arg(delivery_id)::uuid AND org.slug = sqlc.arg(org_slug)::text
     AND d.project_environment_id = sqlc.arg(project_environment_id)::bigint;
+
+-- name: QualifiedFTPArtifactStorage :one
+SELECT environment_id, binding_revision, config_digest, credential_reference, directory
+FROM public.qualified_ftp_artifact_storage(
+    sqlc.arg('org_slug')::text, sqlc.arg('project_slug')::text,
+    sqlc.arg('environment_slug')::text, sqlc.arg('source_slug')::text, sqlc.arg('binding_revision')::text
+);
+
+-- name: ArtifactProducerCompletionAuthority :one
+SELECT COALESCE((
+    SELECT jsonb_build_object('authority', authority.facts, 'writer_content', writer->'content', 'reader_content', reader->'content')
+    FROM pipeline_triggers t
+    JOIN project_environments pe ON pe.id = t.project_environment_id AND pe.project_id = t.project_id AND pe.deleted_at IS NULL
+    JOIN organizations o ON o.id = pe.organization_id AND o.slug = sqlc.arg('org_slug')
+    JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id AND p.slug = sqlc.arg('project_slug')
+    JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.slug = sqlc.arg('environment_slug')
+        AND e.deleted_at IS NULL AND NOT e.protected
+    JOIN pipeline_completion_trigger_revisions grant_record ON grant_record.project_environment_id = pe.id
+        AND grant_record.trigger_id = t.id AND grant_record.revision = t.revision AND grant_record.revoked_at IS NULL
+    JOIN pipeline_deployment_resolutions producer_plan ON producer_plan.project_environment_id = pe.id
+        AND producer_plan.pipeline_slug = sqlc.arg('pipeline_slug')::text AND producer_plan.digest = sqlc.arg('producer_digest')::text
+    JOIN pipeline_versions consumer_version ON consumer_version.project_id = pe.project_id AND consumer_version.id = t.pinned_pipeline_version_id
+        AND consumer_version.pipeline_slug = t.pipeline_slug
+    JOIN pipeline_deployments consumer ON consumer.project_environment_id = pe.id AND consumer.pipeline_slug = t.pipeline_slug
+    JOIN LATERAL (
+        SELECT dr.materialization
+        FROM pipeline_deployment_resolutions dr
+        JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
+            AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
+        WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+        ORDER BY dr.created_at DESC, dr.id DESC LIMIT 1
+    ) consumer_plan ON true
+    JOIN LATERAL jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb->'targets') AS producer_target
+        ON producer_target->>'role' = 'sink' AND producer_target->>'step' = sqlc.arg('sink_slug')::text
+    JOIN LATERAL jsonb_array_elements(convert_from(consumer_plan.materialization, 'UTF8')::jsonb->'targets') AS consumer_target
+        ON consumer_target->>'role' = 'query'
+        AND consumer_target->>'step' = t.completion_config#>>'{artifact_handoff,downstream_query_step_slug}'
+        AND consumer_target->>'data_source' = producer_target->>'data_source'
+        AND consumer_target->>'config_digest' = producer_target->>'config_digest'
+    JOIN LATERAL jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb#>'{compiled_plan,operations}') AS writer
+        ON writer->>'role' = 'sink' AND writer->>'step' = producer_target->>'step'
+    JOIN LATERAL jsonb_array_elements(convert_from(consumer_plan.materialization, 'UTF8')::jsonb#>'{compiled_plan,operations}') AS reader
+        ON reader->>'role' = 'query' AND reader->>'step' = consumer_target->>'step'
+    JOIN data_sources artifact_source ON artifact_source.organization_id = o.id AND artifact_source.slug = producer_target->>'data_source'
+    JOIN queries write_query ON write_query.data_source_id = artifact_source.id AND write_query.slug = writer->>'slug'
+        AND write_query.deleted_at IS NULL AND write_query.updated_at = (writer->>'revision')::timestamptz
+        AND write_query.data = writer#>'{content,data}'
+    JOIN queries read_query ON read_query.data_source_id = artifact_source.id AND read_query.slug = reader->>'slug'
+        AND read_query.deleted_at IS NULL AND read_query.id <> write_query.id AND read_query.updated_at = (reader->>'revision')::timestamptz
+        AND read_query.data = reader#>'{content,data}'
+    JOIN LATERAL public.qualified_ftp_artifact_storage(o.slug, p.slug, e.slug,
+        producer_target->>'data_source', producer_target->>'binding_revision') AS producer_storage
+        ON producer_storage.config_digest = producer_target->>'config_digest'
+    JOIN LATERAL public.qualified_ftp_artifact_storage(o.slug, p.slug, e.slug,
+        consumer_target->>'data_source', consumer_target->>'binding_revision') AS consumer_storage
+        ON consumer_storage.config_digest = consumer_target->>'config_digest'
+        AND consumer_storage.directory = producer_storage.directory
+        AND consumer_storage.credential_reference = producer_storage.credential_reference
+    CROSS JOIN LATERAL (SELECT public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false) AS facts) authority
+    WHERE authority.facts->>'valid' = 'true'
+        AND t.enabled AND t.trigger_type = 'completion' AND t.version_policy = 'pinned'
+        AND t.completion_config->>'condition' = 'success' AND t.completion_config->>'execution_grant_enabled' = 'true'
+        AND t.completion_config->>'upstream_pipeline_slug' = sqlc.arg('pipeline_slug')::text
+        AND t.completion_config#>>'{artifact_handoff,upstream_sink_step_slug}' = sqlc.arg('sink_slug')::text
+        AND NOT EXISTS (
+            SELECT 1 FROM (VALUES (producer_plan.pipeline_slug, producer_target), (consumer.pipeline_slug, consumer_target)) AS endpoint(pipeline_slug, target)
+            WHERE NOT EXISTS (
+                SELECT 1 FROM pipeline_specs ps
+                JOIN data_source_refs ref ON ref.pipeline_spec_id = ps.id AND ref.slug = endpoint.target->>'reference'
+                JOIN data_source_bindings b ON b.pipeline_spec_id = ps.id AND b.data_source_ref_id = ref.id
+                    AND b.project_environment_id = pe.id AND b.organization_id = o.id AND b.project_id = p.id
+                JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id
+                    AND ds.slug = endpoint.target->>'data_source'
+                WHERE ps.project_id = p.id AND ps.slug = endpoint.pipeline_slug AND ps.deleted_at IS NULL
+                    AND b.updated_at = NULLIF(endpoint.target->>'binding_revision', '')::timestamptz
+                FOR SHARE OF b
+            )
+        )
+        AND consumer_version.spec_jsonb @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object(
+            'slug', consumer_target->>'step', 'query', jsonb_build_object('artifact_input', true))))
+    ORDER BY t.id
+    LIMIT 1
+), '{}'::jsonb)::jsonb;
+
+-- name: LoadArtifactCompletionPlans :one
+SELECT producer_resolution.materialization AS producer_plan, producer_resolution.digest AS producer_digest,
+    consumer_resolution.materialization AS consumer_plan, consumer_resolution.digest AS consumer_digest
+FROM organizations o
+JOIN projects p ON p.organization_id = o.id AND p.slug = sqlc.arg('project_slug')
+JOIN project_environments pe ON pe.project_id = p.id AND pe.organization_id = o.id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+    AND e.slug = sqlc.arg('environment_slug') AND e.deleted_at IS NULL AND NOT e.protected
+JOIN pipeline_deployments producer ON producer.project_environment_id = pe.id AND producer.pipeline_slug = sqlc.arg('producer_slug')::text
+JOIN pipeline_deployment_resolutions producer_resolution ON producer_resolution.project_environment_id = pe.id
+    AND producer_resolution.pipeline_slug = producer.pipeline_slug AND producer_resolution.digest = producer.current_resolution_digest
+JOIN pipeline_deployments consumer ON consumer.project_environment_id = pe.id AND consumer.pipeline_slug = sqlc.arg('consumer_slug')::text
+JOIN pipeline_versions consumer_version ON consumer_version.project_id = p.id AND consumer_version.pipeline_slug = consumer.pipeline_slug
+    AND consumer_version.spec_hash = sqlc.arg('consumer_version')::text
+JOIN LATERAL (
+    SELECT dr.materialization, dr.digest
+    FROM pipeline_deployment_resolutions dr
+    JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
+        AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
+    WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+    ORDER BY dr.created_at DESC, dr.id DESC
+    LIMIT 1
+) consumer_resolution ON true
+WHERE o.slug = sqlc.arg('org_slug');

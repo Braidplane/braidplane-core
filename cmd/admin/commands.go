@@ -19,10 +19,11 @@ import (
 )
 
 type adminCLI struct {
-	Bootstrap       bootstrapCommand `cmd:"" help:"Create the first instance administrator; read the password from stdin."`
-	Grant           userCommand      `cmd:"" help:"Grant instance administrator access to a verified user."`
-	Revoke          userCommand      `cmd:"" help:"Revoke instance administrator access."`
-	CredentialRekey rekeyCommand     `cmd:"" help:"Re-encrypt stored credentials with the current key."`
+	Bootstrap       bootstrapCommand       `cmd:"" help:"Create the first instance administrator; read the password from stdin."`
+	Grant           userCommand            `cmd:"" help:"Grant instance administrator access to a verified user."`
+	Revoke          userCommand            `cmd:"" help:"Revoke instance administrator access."`
+	ArtifactHandoff artifactHandoffCommand `cmd:"" help:"Manage artifact handoff for this deployment."`
+	CredentialRekey rekeyCommand           `cmd:"" help:"Re-encrypt stored credentials with the current key."`
 }
 
 type userCommand struct {
@@ -67,6 +68,10 @@ func runAdminCLI(args []string, stdout, stderr io.Writer) error {
 	}
 	if command == "credential-rekey" {
 		return runCredentialRekeyCLI(configArgs, result.CLI.CredentialRekey, stdout)
+	}
+	switch command {
+	case "artifact-handoff status", "artifact-handoff enable", "artifact-handoff disable", "artifact-handoff qualify":
+		return runArtifactHandoffCLI(configArgs, command, result.CLI.ArtifactHandoff.Qualify, stdout)
 	}
 	user := result.CLI.Revoke.User
 	grant := command == "grant"

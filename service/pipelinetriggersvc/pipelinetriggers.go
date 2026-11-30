@@ -40,6 +40,9 @@ func (s *service) CreatePipelineTrigger(
 	if err := validateVersionPolicy(newTrigger.VersionPolicy); err != nil {
 		return nil, err
 	}
+	if err := validateArtifactCompletionConfig(newTrigger.CompletionConfig, newTrigger.VersionPolicy, newTrigger.Enabled); err != nil {
+		return nil, err
+	}
 	if err := validateRetryPolicy(newTrigger.RetryPolicy); err != nil {
 		return nil, err
 	}
@@ -82,6 +85,11 @@ func (s *service) CreatePipelineTrigger(
 		)
 		if err != nil {
 			return err
+		}
+		if newTrigger.Enabled {
+			if err := validateArtifactCompletionEndpoints(ctx, tx, orgSlug, projectSlug, environmentSlug, newTrigger.PipelineSlug, newTrigger.CompletionConfig, resolvedVersionPolicy, actor); err != nil {
+				return err
+			}
 		}
 		newTrigger.VersionPolicy = resolvedVersionPolicy
 
@@ -306,6 +314,9 @@ func (s *service) UpdatePipelineTrigger(
 	if err := validateVersionPolicy(update.VersionPolicy); err != nil {
 		return nil, err
 	}
+	if err := validateArtifactCompletionConfig(update.CompletionConfig, update.VersionPolicy, update.Enabled); err != nil {
+		return nil, err
+	}
 	if err := validateRetryPolicy(update.RetryPolicy); err != nil {
 		return nil, err
 	}
@@ -348,6 +359,11 @@ func (s *service) UpdatePipelineTrigger(
 		)
 		if err != nil {
 			return err
+		}
+		if update.Enabled {
+			if err := validateArtifactCompletionEndpoints(ctx, tx, orgSlug, projectSlug, environmentSlug, update.PipelineSlug, update.CompletionConfig, resolvedVersionPolicy, actor); err != nil {
+				return err
+			}
 		}
 		update.VersionPolicy = resolvedVersionPolicy
 
@@ -520,6 +536,17 @@ func validateTriggerTypeConfig(
 		}
 	default:
 		return ErrInvalidPipelineTriggerInput.Detail("unsupported trigger type")
+	}
+	return nil
+}
+
+func validateArtifactCompletionConfig(config *model.PipelineTriggerCompletionConfig, policy model.PipelineTriggerVersionPolicy, enabled bool) error {
+	if config == nil || config.ArtifactHandoff == nil {
+		return nil
+	}
+	if config.Condition != model.PipelineCompletionConditionSuccess || enabled && !config.ExecutionGrantEnabled ||
+		policy.Mode != model.PipelineTriggerVersionPolicyModePinned {
+		return ErrInvalidPipelineTriggerInput.Detail("artifact handoffs require success, an execution grant and a pinned consumer version")
 	}
 	return nil
 }

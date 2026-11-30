@@ -51,14 +51,14 @@ type sinkQueryExecutor interface {
 // ArtifactProducer receives a validated sink input and an exclusive effect identity.
 type ArtifactProducer func(context.Context, *SinkRuntimeInput, []map[string]any, pipelinerun.SinkEffectAttempt) error
 
-// NewSinkRuntimeWithArtifactProducer assembles the dormant producer path for
-// isolated verification. Product runners still refuse artifact declarations.
-func NewSinkRuntimeWithArtifactProducer(queryExec sinkQueryExecutor, ledger pipelinerun.SinkEffectLedger, producer ArtifactProducer) SinkRuntime {
-	return &sinkRuntime{queryExecutor: queryExec, effectLedger: ledger, artifactProducer: producer}
+// NewSinkRuntimeWithArtifactProducer installs the artifact producer for backend.
+func NewSinkRuntimeWithArtifactProducer(queryExec sinkQueryExecutor, ledger pipelinerun.SinkEffectLedger, backend model.SinkBackend, producer ArtifactProducer) SinkRuntime {
+	return &sinkRuntime{queryExecutor: queryExec, effectLedger: ledger, artifactBackend: backend, artifactProducer: producer}
 }
 
 type sinkRuntime struct {
 	artifactProducer ArtifactProducer
+	artifactBackend  model.SinkBackend
 	queryExecutor    sinkQueryExecutor
 	effectLedger     pipelinerun.SinkEffectLedger
 }
@@ -1505,11 +1505,12 @@ func sinkDeliveryOutcome(input *SinkRuntimeInput) string {
 }
 
 func (s *sinkRuntime) executeArtifactSink(ctx context.Context, input *SinkRuntimeInput) error {
-	if s.artifactProducer == nil || !input.RunSource.AllowsArtifactProduction(input.RunSlug) ||
+	if s.artifactProducer == nil || s.artifactBackend == model.SinkBackendUnknown ||
+		input.SinkBackend != s.artifactBackend || !input.RunSource.AllowsArtifactProduction(input.RunSlug) ||
 		!input.ExclusiveEffectClaim || input.RunSlug != input.ReplayIdentity ||
-		input.IdempotencyKey == "" || input.SinkBackend != model.SinkBackendFTP || input.SinkDataSourceReadOnly ||
+		input.IdempotencyKey == "" || input.SinkDataSourceReadOnly ||
 		input.IdempotencyClass != pipelinespec.SinkIdempotencyClassUnsafe {
-		return errSinkNotConfigured.Detail("artifact delivery requires an exclusive FTP sink attempt")
+		return errSinkNotConfigured.Detail("artifact delivery requires an exclusive attempt for its configured sink backend")
 	}
 	payload, ok := input.SourceResult.Payload()
 	if !ok || payload == nil || payload.Representation != model.ContractRepresentationRows {

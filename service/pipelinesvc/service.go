@@ -21,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
@@ -47,6 +48,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/incrementalcheckpoints"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
 	pipelinevalidationsrepo "github.com/Braidplane/braidplane-core/postgres/pipelinevalidations"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
@@ -748,6 +750,7 @@ type pipelineRuntimeResolver interface {
 }
 
 type serviceOptions struct {
+	artifact          *ftpArtifactRuntime
 	transformLimits   transformsql.Limits
 	transformExecutor pipelineruntime.TransformExecutor
 }
@@ -770,6 +773,7 @@ func WithTransformLimits(limits transformsql.Limits) ServiceOption {
 }
 
 type service struct {
+	artifact              *ftpArtifactRuntime
 	notificationProducer  notificationsvc.CandidateProducer
 	compiledPlans         *compiledplans.Repository
 	resolutions           *deploymentresolutions.Repository
@@ -2142,9 +2146,6 @@ func (s *service) Deploy(
 	if err != nil {
 		return nil, err
 	}
-	if versionPipeline.UsesArtifactHandoff() {
-		return nil, errArtifactHandoffDisabled
-	}
 	if err := pipelinevalidate.Validate(versionPipeline); err != nil {
 		return nil, xerror.Wrapf("invalid deployment pipeline: %w", err)
 	}
@@ -2467,6 +2468,11 @@ func (s *service) startRun(
 		}
 	}
 
+	artifact := pipeline.UsesArtifactHandoff()
+	if artifact && (windows != nil || protection.Protected) {
+		return nil, errArtifactBinding
+	}
+
 	acceptedAt := s.executionClock.Now().UTC()
 	acceptedRunSlug, err := acceptedPipelineRunSlug(runSlug, pipelineSlug, acceptedAt)
 	if err != nil {
@@ -2485,6 +2491,11 @@ func (s *service) startRun(
 
 	var run *pipelineruns.PipelineRun
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if artifact {
+			if err := s.admitArtifactProducer(ctx, orgSlug, projectSlug, environmentSlug, pipeline, source, deployment.CurrentResolutionDigest); err != nil {
+				return err
+			}
+		}
 		created, _, err := s.createQueuedRun(ctx, tx, orgSlug, projectSlug, environmentSlug, pipelineSlug,
 			acceptedRunSlug, deployment.CurrentVersionID, source, acceptedAt, deployment, incremental)
 		if err != nil {
@@ -2585,6 +2596,7 @@ func (s *service) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs, checker CompletionAuthorityChecker) error {
 	startedAt := s.executionClock.Now().UTC()
 	var refusal error
+	var artifactSnapshot *model.PipelineCompletionSnapshot
 	if err := s.admission.CheckWriteAccess(ctx, args.OrganizationSlug); err != nil {
 		if xerror.Is(err, admissionsvc.ErrAdmissionDenied) {
 			if checker == nil {
@@ -2606,6 +2618,7 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 		claimCtx = postgres.WithConsistentSnapshot(ctx)
 	}
 	if err := s.txm.RunInTx(claimCtx, func(ctx context.Context, tx postgres.DBTX) error {
+		var artifact bool
 		if checker != nil {
 			snapshot, err := checker.CheckCompletionSnapshot(ctx, args.OrganizationSlug, args.ProjectSlug, args.EnvironmentSlug, args.CompletionSnapshotID)
 			if err != nil {
@@ -2614,6 +2627,13 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 					return err
 				}
 				refusal = err
+				if snapshot.ArtifactHandoff != nil && snapshot.DecisionReason == errArtifactBinding.Message() {
+					refusal = errArtifactBinding
+				}
+			}
+			artifact = snapshot.ArtifactHandoff != nil
+			if artifact {
+				artifactSnapshot = snapshot
 			}
 			expectedRun := snapshot.ChildRunSlug
 			if args.Source.AttemptNumber > 1 {
@@ -2652,6 +2672,11 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 			claimed = false
 			return nil
 		}
+		if err == nil && artifact && refusal != nil {
+			// Commit the refusal with the claim so a crash leaves no running artifact attempt.
+			claimed = false
+			return s.completeQueuedRunFailure(ctx, args, startedAt, refusal)
+		}
 		return err
 	}); err != nil {
 		return err
@@ -2674,6 +2699,11 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 		return s.completeQueuedRunFailure(ctx, args, startedAt, err)
 	}
 
+	if artifactSnapshot != nil {
+		ctx = context.WithValue(ctx, artifactExecutionKey{}, artifactCompletionExecution{snapshot: artifactSnapshot, checker: checker, attempt: args.RunSlug})
+	} else if checker == nil && args.Source.AllowsArtifactProduction(args.RunSlug.String()) {
+		ctx = context.WithValue(ctx, artifactProducerKey{}, true)
+	}
 	run, err := s.executeResolvedVersion(
 		ctx,
 		args.OrganizationSlug,
@@ -3251,6 +3281,9 @@ func (s *service) completeQueuedRunFailure(
 		failure := prevalidation.Failure
 		timeline.Failure = &failure
 	}
+	if xerror.Is(runErr, errArtifactBinding) {
+		timeline.Failure.ReasonCode = pipelinerun.FailureReasonCodeArtifactBindingRefused
+	}
 	if xerror.Is(runErr, errWorkerOwnershipLost) {
 		timeline.Failure.ReasonCode = pipelinerun.FailureReasonCodeWorkerOwnershipLost
 		timeline.Failure.ActionHint = "After native queue rescue, recover retained inputs only when ownership is fenced and every sink is repeat-safe. Reconcile provider outcomes if repair inputs are unavailable."
@@ -3663,6 +3696,43 @@ func (s *service) executeResolvedVersion(
 		}
 	}
 
+	runReq := pipelineruntime.RunRequest{
+		DeploymentPlan:    deploymentRaw,
+		OrgSlug:           orgSlug,
+		ProjectSlug:       projectSlug,
+		EnvironmentSlug:   environmentSlug,
+		Pipeline:          pipeline,
+		PipelineVersionID: version.ID,
+		RuntimeInput:      runtimeInput,
+		EventInput:        eventInput,
+	}
+	if deployment != nil && version.ID == deployment.CurrentVersionID {
+		runReq.DeploymentID = &deployment.ID
+		runReq.DeploymentRevision = &deployment.Revision
+	}
+	if execution, ok := ctx.Value(artifactExecutionKey{}).(artifactCompletionExecution); ok && pipeline.UsesArtifactHandoff() {
+		if resolutionDigest == nil || runSlug == nil || protected || source.Type != model.PipelineRunSourceTypeCompletion {
+			return nil, errArtifactBinding
+		}
+		plan, err := deploymentplan.Read(deploymentRaw, *resolutionDigest)
+		if err != nil {
+			return nil, err
+		}
+		runReq.ArtifactReader = s.artifactReader(execution, orgSlug, projectSlug, environmentSlug, plan)
+		runReq.DeploymentID = &execution.snapshot.DeploymentID
+		runReq.DeploymentRevision = &execution.snapshot.DeploymentRevision
+	}
+	if pipeline.UsesArtifactHandoff() && runReq.ArtifactReader == nil {
+		producer, _ := ctx.Value(artifactProducerKey{}).(bool)
+		if !producer || runSlug == nil || protected || eventInput != nil {
+			return nil, errArtifactBinding
+		}
+		if err := s.admitArtifactProducer(ctx, orgSlug, projectSlug, environmentSlug, pipeline, source, resolutionDigest); err != nil {
+			return nil, err
+		}
+		runReq.ArtifactProducer = true
+	}
+
 	var proofLink *proofreceipts.LifecycleLink
 	var acceptedAt time.Time
 	accepted := false
@@ -3723,21 +3793,7 @@ func (s *service) executeResolvedVersion(
 		}
 	}
 
-	runReq := pipelineruntime.RunRequest{
-		DeploymentPlan:    deploymentRaw,
-		OrgSlug:           orgSlug,
-		ProjectSlug:       projectSlug,
-		EnvironmentSlug:   environmentSlug,
-		Pipeline:          pipeline,
-		PipelineVersionID: version.ID,
-		Source:            source,
-		RuntimeInput:      runtimeInput,
-		EventInput:        eventInput,
-	}
-	if deployment != nil && version.ID == deployment.CurrentVersionID {
-		runReq.DeploymentID = &deployment.ID
-		runReq.DeploymentRevision = &deployment.Revision
-	}
+	runReq.Source = source
 	if resolutionDigest != nil {
 		runReq.DeploymentResolutionDigest = *resolutionDigest
 		runReq.Pipeline = nil
@@ -4264,12 +4320,23 @@ func New(
 			),
 		)
 	}
+	sinkRuntime := pipelineruntime.NewSinkRuntime(queryExecutor, sinkEffectLedger)
+	if artifact := resolvedOptions.artifact; artifact != nil {
+		if artifact.queries == nil || artifact.broker == nil {
+			return nil, xerror.Unexpected().Detail("FTP artifact query resolver and broker are required")
+		}
+		produce := NewFTPArtifactProducer(txm, pipelinesinkeffects.New(), artifact.queries, artifact.broker,
+			func(ctx context.Context, org, project, env, source slug.Slug, bindingRevision string) (QualifiedFTPStorage, error) {
+				return qualifiedFTPStorage(ctx, txm, org, project, env, source, bindingRevision)
+			})
+		sinkRuntime = pipelineruntime.NewSinkRuntimeWithArtifactProducer(queryExecutor, sinkEffectLedger, model.SinkBackendFTP, produce)
+	}
 	runtime, err := pipelineruntime.NewRunner(
 		runnerQueryExecutorAdapter{executor: queryExecutor},
 		clk,
 		runStore,
 		dataSourceService,
-		pipelineruntime.NewSinkRuntime(queryExecutor, sinkEffectLedger),
+		sinkRuntime,
 		runnerOptions...,
 	)
 	if err != nil {
@@ -4277,6 +4344,7 @@ func New(
 	}
 
 	return &service{
+		artifact:             resolvedOptions.artifact,
 		notificationProducer: notificationProducer,
 		compiledPlans:        compiledPlans, resolutions: resolutions,
 		txm:                   txm,

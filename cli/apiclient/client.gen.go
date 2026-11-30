@@ -3432,6 +3432,11 @@ func (e PipelineRunFailureKind) Valid() bool {
 
 // Defines values for PipelineRunFailureReasonCode.
 const (
+	ArtifactBindingRefused         PipelineRunFailureReasonCode = "artifact_binding_refused"
+	ArtifactChanged                PipelineRunFailureReasonCode = "artifact_changed"
+	ArtifactExpired                PipelineRunFailureReasonCode = "artifact_expired"
+	ArtifactReadTransient          PipelineRunFailureReasonCode = "artifact_read_transient"
+	ArtifactReadUnavailable        PipelineRunFailureReasonCode = "artifact_read_unavailable"
 	DataSourceConnectionFailed     PipelineRunFailureReasonCode = "data_source_connection_failed"
 	DataSourceCredentialsFailed    PipelineRunFailureReasonCode = "data_source_credentials_failed"
 	DataSourcePermissionDenied     PipelineRunFailureReasonCode = "data_source_permission_denied"
@@ -3453,6 +3458,16 @@ const (
 // Valid indicates whether the value is a known member of the PipelineRunFailureReasonCode enum.
 func (e PipelineRunFailureReasonCode) Valid() bool {
 	switch e {
+	case ArtifactBindingRefused:
+		return true
+	case ArtifactChanged:
+		return true
+	case ArtifactExpired:
+		return true
+	case ArtifactReadTransient:
+		return true
+	case ArtifactReadUnavailable:
+		return true
 	case DataSourceConnectionFailed:
 		return true
 	case DataSourceCredentialsFailed:
@@ -10417,6 +10432,12 @@ type Pipeline struct {
 	UpdatedAt              Timestamp          `json:"updated_at"`
 }
 
+// PipelineArtifactHandoff defines model for PipelineArtifactHandoff.
+type PipelineArtifactHandoff struct {
+	DownstreamQueryStepSlug Slug `json:"downstream_query_step_slug"`
+	UpstreamSinkStepSlug    Slug `json:"upstream_sink_step_slug"`
+}
+
 // PipelineBackfillRequest defines model for PipelineBackfillRequest.
 type PipelineBackfillRequest struct {
 	SourceWindows map[string]PipelineBackfillWindow `json:"source_windows"`
@@ -11922,6 +11943,7 @@ type PipelineTriggerBackoffStrategy string
 
 // PipelineTriggerCompletionConfig defines model for PipelineTriggerCompletionConfig.
 type PipelineTriggerCompletionConfig struct {
+	ArtifactHandoff       *PipelineArtifactHandoff    `json:"artifact_handoff,omitempty"`
 	Condition             PipelineCompletionCondition `json:"condition"`
 	ExecutionGrantEnabled bool                        `json:"execution_grant_enabled"`
 	UpstreamPipelineSlug  Slug                        `json:"upstream_pipeline_slug"`

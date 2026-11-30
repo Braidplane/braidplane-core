@@ -7,6 +7,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
@@ -24,6 +25,15 @@ func (s *service) validateCompletionTarget(ctx context.Context, tx postgres.DBTX
 	}
 	if (enabled || trigger == "") && protected {
 		return ErrInvalidPipelineTriggerInput.Detail("completion triggers cannot target protected environments")
+	}
+	if config.ArtifactHandoff != nil && (enabled || trigger == "") {
+		active, err := dbgen.New(tx).PipelineArtifactHandoffsActive(ctx)
+		if err != nil {
+			return xerror.Unexpected().With(err)
+		}
+		if !active {
+			return ErrInvalidPipelineTriggerInput.Detail("artifact handoff is not enabled")
+		}
 	}
 	exists, err := s.repo.PipelineExists(ctx, tx, org, project, config.UpstreamPipelineSlug)
 	if err != nil {
@@ -49,6 +59,10 @@ func validateCompletionGraph(edges []pipelinetriggers.CompletionEdge, trigger, d
 		adjacency[edge.Config.UpstreamPipelineSlug] = append(adjacency[edge.Config.UpstreamPipelineSlug], edge.PipelineSlug)
 		if edge.Enabled && edge.Config.UpstreamPipelineSlug == config.UpstreamPipelineSlug {
 			outgoing++
+			if enabled && config.ArtifactHandoff != nil && edge.Config.ArtifactHandoff != nil &&
+				edge.Config.ArtifactHandoff.UpstreamSinkStepSlug == config.ArtifactHandoff.UpstreamSinkStepSlug {
+				return ErrInvalidPipelineTriggerInput.Detail("the producer sink already has an enabled artifact completion trigger")
+			}
 		}
 	}
 	if enabled && outgoing >= 10 {
@@ -91,6 +105,13 @@ func (s *service) CheckCompletionSnapshot(ctx context.Context, org, project, env
 			return err
 		}
 		reason := snapshot.DecisionReason
+		var artifactRefusal string
+		if snapshot.State == "pending" || snapshot.State == "accepted" {
+			switch reason {
+			case "artifact_binding_refused", "artifact_disabled", "artifact_expired":
+				artifactRefusal, reason = reason, ""
+			}
+		}
 		if reason == "capacity_waiting" || reason == "dispatch_retry_pending" {
 			reason = ""
 		}
@@ -121,12 +142,18 @@ func (s *service) CheckCompletionSnapshot(ctx context.Context, org, project, env
 			}
 		}
 		if reason == "" {
+			reason = artifactRefusal
+		}
+		if reason == "" {
 			if err := s.completionValidator.ValidateCompletionExecutionContext(ctx, org, project, environment, snapshot); err != nil {
 				var typed *xerror.Error
 				if !xerror.As(err, &typed) || typed.Kind() == xerror.KindInternal || typed.Kind() == xerror.KindTimeout || typed.Kind() == xerror.KindConnectionFailed || typed.Kind() == xerror.KindUnavailable {
 					return err
 				}
 				reason = "execution_context_unavailable"
+				if snapshot.ArtifactHandoff != nil {
+					reason = "artifact_binding_refused"
+				}
 			}
 		}
 		if reason != "" {
@@ -134,6 +161,7 @@ func (s *service) CheckCompletionSnapshot(ctx context.Context, org, project, env
 			refusal = ErrInvalidPipelineTriggerInput.Detail(reason)
 			switch reason {
 			case "ancestor_context_missing", "ancestor_pipeline_repeated", "authority_revoked",
+				"artifact_binding_refused", "artifact_disabled", "artifact_expired", "artifact_not_delivered",
 				"causal_depth_exceeded", "completion_already_resolved", "dispatch_failed",
 				"environment_missing", "execution_context_missing", "execution_context_unavailable",
 				"grant_revoked", "pipeline_missing", "protected_environment", "selected_deployment_missing",

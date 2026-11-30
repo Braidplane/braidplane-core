@@ -280,6 +280,20 @@ type AuthorizationTargetLocator struct {
 	DataSourceSlug  string
 }
 
+type BraidplaneAdminFtpArtifactQualification struct {
+	ProjectEnvironmentID int64
+	DataSourceID         int64
+	BindingRevision      string
+	ConfigDigest         string
+	CredentialReference  string
+	Directory            string
+}
+
+type BraidplaneAdminPipelineArtifactActivation struct {
+	Singleton bool
+	Enabled   bool
+}
+
 type Credential struct {
 	ID               int
 	OrganizationID   int32
@@ -800,6 +814,8 @@ type PipelineArtifactDelivery struct {
 	SubmissionToken            pgtype.UUID
 	PermitSpentAt              pgtype.Timestamptz
 	ConfirmedAt                pgtype.Timestamptz
+	StorageKind                string
+	ArtifactFormat             string
 }
 
 type PipelineCheckpoint struct {
@@ -876,6 +892,7 @@ type PipelineCompletionSnapshot struct {
 	NextEvaluationAt           pgtype.Timestamptz
 	SelectedDeploymentID       pgtype.Int8
 	AncestorPipelineSlugs      []string
+	ArtifactDeliveryID         pgtype.UUID
 }
 
 type PipelineCompletionTombstone struct {

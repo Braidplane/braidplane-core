@@ -706,14 +706,32 @@ func pipelineTriggerCompletionConfigFromAPI(value *api.PipelineTriggerCompletion
 	if err != nil || condition == model.PipelineCompletionConditionUnknown {
 		return nil, xerror.InvalidInput(xerror.PipelineTrigger).Detail("completion condition must be success or final_failure")
 	}
-	return &model.PipelineTriggerCompletionConfig{UpstreamPipelineSlug: upstream, Condition: condition, ExecutionGrantEnabled: value.ExecutionGrantEnabled}, nil
+	config := &model.PipelineTriggerCompletionConfig{UpstreamPipelineSlug: upstream, Condition: condition, ExecutionGrantEnabled: value.ExecutionGrantEnabled}
+	if binding := value.ArtifactHandoff; binding != nil {
+		sink, err := slug.New(binding.UpstreamSinkStepSlug)
+		if err != nil {
+			return nil, err
+		}
+		query, err := slug.New(binding.DownstreamQueryStepSlug)
+		if err != nil {
+			return nil, err
+		}
+		config.ArtifactHandoff = &model.PipelineArtifactHandoff{UpstreamSinkStepSlug: sink, DownstreamQueryStepSlug: query}
+	}
+	return config, nil
 }
 
 func pipelineTriggerCompletionConfigToAPI(value *model.PipelineTriggerCompletionConfig) *api.PipelineTriggerCompletionConfig {
 	if value == nil {
 		return nil
 	}
-	return &api.PipelineTriggerCompletionConfig{UpstreamPipelineSlug: value.UpstreamPipelineSlug.String(), Condition: api.PipelineCompletionCondition(value.Condition.String()), ExecutionGrantEnabled: value.ExecutionGrantEnabled}
+	config := &api.PipelineTriggerCompletionConfig{UpstreamPipelineSlug: value.UpstreamPipelineSlug.String(), Condition: api.PipelineCompletionCondition(value.Condition.String()), ExecutionGrantEnabled: value.ExecutionGrantEnabled}
+	if binding := value.ArtifactHandoff; binding != nil {
+		config.ArtifactHandoff = &api.PipelineArtifactHandoff{
+			UpstreamSinkStepSlug: binding.UpstreamSinkStepSlug.String(), DownstreamQueryStepSlug: binding.DownstreamQueryStepSlug.String(),
+		}
+	}
+	return config
 }
 
 func (s *server) canReadCompletionEndpoints(c fiber.Ctx, org, project slug.Slug, trigger *model.PipelineTrigger) error {

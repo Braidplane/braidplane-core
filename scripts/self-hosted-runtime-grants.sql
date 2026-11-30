@@ -28,6 +28,10 @@ BEGIN
     IF to_regnamespace('braidplane_admin') IS NOT NULL THEN
         EXECUTE format('REVOKE ALL ON SCHEMA braidplane_admin FROM %I', runtime_name);
     END IF;
+    IF to_regprocedure('public.pipeline_artifact_handoffs_active()') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION public.pipeline_artifact_handoffs_active(),
+            public.qualified_ftp_artifact_storage(text, text, text, text, text) TO %I', runtime_name);
+    END IF;
 END;
 $$;
 SELECT pg_temp.restrict_runtime_role(:'runtime_role', :'migrator_role');
