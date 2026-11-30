@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
@@ -27,6 +28,17 @@ func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSour
 	safe := *source
 	safe.Config = config
 	safe.SchemaImportDiagnostic = nil
+	switch schema := safe.Schema.(type) {
+	case datasourcessvc.Schema[datasourcessvc.HTTPSchemaPayload]:
+		schema.Payload.Operations = slices.Clone(schema.Payload.Operations)
+		for i := range schema.Payload.Operations {
+			schema.Payload.Operations[i].Diagnostics = nil
+		}
+		safe.Schema = schema
+	case datasourcessvc.Schema[datasourcessvc.FileSchemaPayload]:
+		schema.Payload.Diagnostics = nil
+		safe.Schema = schema
+	}
 	if safe.TestError != nil {
 		safe.TestError = new("Connection test failed.")
 	}

@@ -146,3 +146,51 @@ func TestDelegatedDataSourceReadRetainsStatusWithoutRawDiagnostics(t *testing.T)
 	require.Equal(t, "legacy import diagnostic", standard.SchemaDiagnostic.Message)
 	require.Equal(t, "legacy provider diagnostic", *standard.Credential.Oauth.FailureMessage)
 }
+
+func TestDelegatedDataSourceReadOmitsCachedSchemaDiagnostics(t *testing.T) {
+	const diagnostic = "legacy cached diagnostic"
+	for _, tc := range []struct {
+		source   datasourcessvc.DataSource
+		metadata string
+	}{
+		{datasourcessvc.DataSource{
+			Type:   model.DataSourceTypeHTTP,
+			Config: []byte(`{"base_url":"https://api.example.test"}`),
+			Schema: datasourcessvc.Schema[datasourcessvc.HTTPSchemaPayload]{
+				Payload: datasourcessvc.HTTPSchemaPayload{Operations: []datasourcessvc.SchemaOperation{
+					{ID: "listOrders", Method: "GET", Path: "/orders", Diagnostics: []string{diagnostic}},
+				}},
+			},
+		}, "listOrders"},
+		{datasourcessvc.DataSource{
+			Type:   model.DataSourceTypeFTP,
+			Config: []byte(`{"host":"files.example.test","port":21}`),
+			Schema: datasourcessvc.Schema[datasourcessvc.FileSchemaPayload]{
+				Type: "ftp",
+				Payload: datasourcessvc.FileSchemaPayload{
+					Files:       []datasourcessvc.SchemaFile{{Name: "orders.csv"}},
+					Diagnostics: []datasourcessvc.SchemaFileDiagnostic{{Message: diagnostic}},
+				},
+			},
+		}, "orders.csv"},
+	} {
+		t.Run(tc.source.Type.String(), func(t *testing.T) {
+			ctx := t.Context()
+			delegatedCtx := authorization.WithDelegatedPrincipal(ctx,
+				authorization.DelegatedPrincipal{Organization: "tenant", User: "member", PrincipalID: "member:1"},
+				nil, func(context.Context, postgres.DBTX) error { return nil })
+			delegated, err := dataSourceReadResponse(delegatedCtx, &tc.source)
+			require.NoError(t, err)
+			data, err := delegated.Schema.MarshalJSON()
+			require.NoError(t, err)
+			require.Contains(t, string(data), tc.metadata)
+			require.NotContains(t, string(data), diagnostic)
+
+			native, err := dataSourceReadResponse(ctx, &tc.source)
+			require.NoError(t, err)
+			data, err = native.Schema.MarshalJSON()
+			require.NoError(t, err)
+			require.Contains(t, string(data), diagnostic)
+		})
+	}
+}
