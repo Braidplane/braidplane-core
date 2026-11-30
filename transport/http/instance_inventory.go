@@ -14,7 +14,14 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/inventorysvc"
 )
+
+// WithInventoryService sets the inventory service before the handlers are registered.
+func (s *server) WithInventoryService(service *inventorysvc.Service) *Server {
+	s.inventoryService = service
+	return s
+}
 
 func (s *server) ListInventoryUsers(c fiber.Ctx, params api.ListInventoryUsersParams) error {
 	if err := s.canReadInventory(c); err != nil {
@@ -70,7 +77,13 @@ func (s *server) canReadInventory(c fiber.Ctx) error {
 	} else {
 		input.UserSlug = reqctx.GetUserSlug(c, s.sessionStore)
 	}
-	return s.canWithInput(c, input)
+	if err := s.canWithInput(c, input); err != nil {
+		return err
+	}
+	if s.inventoryService == nil {
+		return apierror.InternalServerError()
+	}
+	return nil
 }
 
 func inventorySlug(param *string) (slug.Slug, error) {

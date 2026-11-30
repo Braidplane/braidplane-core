@@ -1419,8 +1419,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				cfg.Auth.SelfServiceRegistrationEnabled,
 				accountPolicy.RegistrationEnabled,
 				extension,
-				inventorysvc.New(txm),
-			)
+			).WithInventoryService(inventorysvc.New(txm))
 
 			swagger, err := extension.Document()
 			if err != nil {

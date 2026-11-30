@@ -124,11 +124,9 @@ func NewServer(
 	selfServiceRegistrationEnabled bool,
 	externalOnboardingEnabled bool,
 	memberAdmission memberAdmissionService,
-	inventoryService *inventorysvc.Service,
 ) *Server {
 	return &server{
 		memberAdmission:                memberAdmission,
-		inventoryService:               inventoryService,
 		usersService:                   usersService,
 		accountClosureService:          accountClosureService,
 		oidcService:                    oidcService,

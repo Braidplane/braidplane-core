@@ -26,3 +26,14 @@ func TestInventoryAuditMatchesCaseInsensitiveRoutes(t *testing.T) {
 	require.Equal(t, "no-store", response.Header.Get(fiber.HeaderCacheControl))
 	require.Contains(t, audit.String(), `"action":"listInventoryUsers"`)
 }
+
+func TestInventoryRequiresConfiguredService(t *testing.T) {
+	app, _ := newTestApp(t, testServerConfig{
+		authService: allowAuthorizationService(),
+		middleware:  []fiber.Handler{patPrincipalMiddleware(false)},
+	})
+	response, err := app.Test(httptest.NewRequestWithContext(t.Context(), fiber.MethodGet, "/admin/inventory/users", nil))
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, fiber.StatusInternalServerError, response.StatusCode)
+}
