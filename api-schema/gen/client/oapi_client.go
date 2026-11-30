@@ -11547,6 +11547,38 @@ type IntrospectSchemaResponse struct {
 	union json.RawMessage
 }
 
+// InventoryDataSource defines model for InventoryDataSource.
+type InventoryDataSource struct {
+	Active             bool   `json:"active"`
+	Name               string `json:"name"`
+	SchemaImportStatus string `json:"schema_import_status"`
+	Slug               string `json:"slug"`
+	Type               string `json:"type"`
+}
+
+// InventoryDataSourcePage defines model for InventoryDataSourcePage.
+type InventoryDataSourcePage struct {
+	Items      []InventoryDataSource `json:"items"`
+	NextCursor *string               `json:"next_cursor,omitempty"`
+}
+
+// InventoryDeployment defines model for InventoryDeployment.
+type InventoryDeployment struct {
+	DeployedAt      time.Time `json:"deployed_at"`
+	EnvironmentSlug string    `json:"environment_slug"`
+	Paused          bool      `json:"paused"`
+	PipelineSlug    string    `json:"pipeline_slug"`
+	ProjectSlug     string    `json:"project_slug"`
+	Revision        int64     `json:"revision"`
+	VersionSpecHash string    `json:"version_spec_hash"`
+}
+
+// InventoryDeploymentPage defines model for InventoryDeploymentPage.
+type InventoryDeploymentPage struct {
+	Items      []InventoryDeployment `json:"items"`
+	NextCursor *string               `json:"next_cursor,omitempty"`
+}
+
 // InventoryOrganization defines model for InventoryOrganization.
 type InventoryOrganization struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -11558,6 +11590,33 @@ type InventoryOrganization struct {
 type InventoryOrganizationPage struct {
 	Items      []InventoryOrganization `json:"items"`
 	NextCursor *string                 `json:"next_cursor,omitempty"`
+}
+
+// InventoryPipeline defines model for InventoryPipeline.
+type InventoryPipeline struct {
+	Name        string `json:"name"`
+	ProjectSlug string `json:"project_slug"`
+	Slug        string `json:"slug"`
+	SyncStatus  string `json:"sync_status"`
+}
+
+// InventoryPipelinePage defines model for InventoryPipelinePage.
+type InventoryPipelinePage struct {
+	Items      []InventoryPipeline `json:"items"`
+	NextCursor *string             `json:"next_cursor,omitempty"`
+}
+
+// InventoryProject defines model for InventoryProject.
+type InventoryProject struct {
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+}
+
+// InventoryProjectPage defines model for InventoryProjectPage.
+type InventoryProjectPage struct {
+	Items      []InventoryProject `json:"items"`
+	NextCursor *string            `json:"next_cursor,omitempty"`
 }
 
 // InventoryUser defines model for InventoryUser.
@@ -20009,6 +20068,11 @@ type EventRequestIdFilterParam = string
 // InventoryCursorParam defines model for InventoryCursorParam.
 type InventoryCursorParam = string
 
+// InventoryOrganizationSlugParam URL-friendly identifier
+//
+// Example: acme-corp
+type InventoryOrganizationSlugParam = Slug
+
 // InvitationSlugParam URL-friendly identifier
 //
 // Example: acme-corp
@@ -20170,6 +20234,42 @@ type ValidationSlugParam = Slug
 
 // ListInventoryOrganizationsParams defines parameters for ListInventoryOrganizations.
 type ListInventoryOrganizationsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryDataSourcesParams defines parameters for ListInventoryDataSources.
+type ListInventoryDataSourcesParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryDeploymentsParams defines parameters for ListInventoryDeployments.
+type ListInventoryDeploymentsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryPipelinesParams defines parameters for ListInventoryPipelines.
+type ListInventoryPipelinesParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryProjectsParams defines parameters for ListInventoryProjects.
+type ListInventoryProjectsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -29229,6 +29329,34 @@ type ClientInterface interface {
 	// Corresponds with GET /admin/inventory/organizations (the `ListInventoryOrganizations` operationId).
 	ListInventoryOrganizations(ctx context.Context, params *ListInventoryOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListInventoryDataSources List data sources in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/data-sources (the `ListInventoryDataSources` operationId).
+	ListInventoryDataSources(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDataSourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListInventoryDeployments List pipeline deployments in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/deployments (the `ListInventoryDeployments` operationId).
+	ListInventoryDeployments(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListInventoryPipelines List pipelines in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/pipelines (the `ListInventoryPipelines` operationId).
+	ListInventoryPipelines(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryPipelinesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListInventoryProjects List projects in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/projects (the `ListInventoryProjects` operationId).
+	ListInventoryProjects(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryProjectsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListInventoryUsers List instance users
 	//
 	// Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
@@ -31974,6 +32102,74 @@ type ClientInterface interface {
 // Corresponds with GET /admin/inventory/organizations (the `ListInventoryOrganizations` operationId).
 func (c *Client) ListInventoryOrganizations(ctx context.Context, params *ListInventoryOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListInventoryOrganizationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListInventoryDataSources List data sources in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/data-sources (the `ListInventoryDataSources` operationId).
+func (c *Client) ListInventoryDataSources(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDataSourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListInventoryDataSourcesRequest(c.Server, organizationSlug, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListInventoryDeployments List pipeline deployments in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/deployments (the `ListInventoryDeployments` operationId).
+func (c *Client) ListInventoryDeployments(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListInventoryDeploymentsRequest(c.Server, organizationSlug, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListInventoryPipelines List pipelines in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/pipelines (the `ListInventoryPipelines` operationId).
+func (c *Client) ListInventoryPipelines(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryPipelinesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListInventoryPipelinesRequest(c.Server, organizationSlug, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListInventoryProjects List projects in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/projects (the `ListInventoryProjects` operationId).
+func (c *Client) ListInventoryProjects(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryProjectsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListInventoryProjectsRequest(c.Server, organizationSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -38141,6 +38337,298 @@ func NewListInventoryOrganizationsRequest(server string, params *ListInventoryOr
 	}
 
 	operationPath := fmt.Sprintf("/admin/inventory/organizations")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListInventoryDataSourcesRequest constructs an http.Request for the ListInventoryDataSources method
+func NewListInventoryDataSourcesRequest(server string, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDataSourcesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "organization_slug", organizationSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/admin/inventory/organizations/%s/data-sources", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListInventoryDeploymentsRequest constructs an http.Request for the ListInventoryDeployments method
+func NewListInventoryDeploymentsRequest(server string, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDeploymentsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "organization_slug", organizationSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/admin/inventory/organizations/%s/deployments", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListInventoryPipelinesRequest constructs an http.Request for the ListInventoryPipelines method
+func NewListInventoryPipelinesRequest(server string, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryPipelinesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "organization_slug", organizationSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/admin/inventory/organizations/%s/pipelines", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListInventoryProjectsRequest constructs an http.Request for the ListInventoryProjects method
+func NewListInventoryProjectsRequest(server string, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryProjectsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "organization_slug", organizationSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/admin/inventory/organizations/%s/projects", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -53731,6 +54219,42 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /admin/inventory/organizations (the `ListInventoryOrganizations` operationId).
 	ListInventoryOrganizationsWithResponse(ctx context.Context, params *ListInventoryOrganizationsParams, reqEditors ...RequestEditorFn) (*ListInventoryOrganizationsResponse, error)
 
+	// ListInventoryDataSourcesWithResponse List data sources in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/data-sources (the `ListInventoryDataSources` operationId).
+	ListInventoryDataSourcesWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDataSourcesParams, reqEditors ...RequestEditorFn) (*ListInventoryDataSourcesResponse, error)
+
+	// ListInventoryDeploymentsWithResponse List pipeline deployments in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/deployments (the `ListInventoryDeployments` operationId).
+	ListInventoryDeploymentsWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDeploymentsParams, reqEditors ...RequestEditorFn) (*ListInventoryDeploymentsResponse, error)
+
+	// ListInventoryPipelinesWithResponse List pipelines in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/pipelines (the `ListInventoryPipelines` operationId).
+	ListInventoryPipelinesWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryPipelinesParams, reqEditors ...RequestEditorFn) (*ListInventoryPipelinesResponse, error)
+
+	// ListInventoryProjectsWithResponse List projects in one organization
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/inventory/organizations/{organization_slug}/projects (the `ListInventoryProjects` operationId).
+	ListInventoryProjectsWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryProjectsParams, reqEditors ...RequestEditorFn) (*ListInventoryProjectsResponse, error)
+
 	// ListInventoryUsersWithResponse List instance users
 	//
 	// Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
@@ -56834,6 +57358,170 @@ func (r ListInventoryOrganizationsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListInventoryOrganizationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListInventoryDataSourcesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryDataSourcePage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListInventoryDataSourcesResponse) GetJSON200() *InventoryDataSourcePage {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListInventoryDataSourcesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListInventoryDataSourcesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListInventoryDataSourcesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListInventoryDataSourcesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListInventoryDeploymentsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryDeploymentPage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListInventoryDeploymentsResponse) GetJSON200() *InventoryDeploymentPage {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListInventoryDeploymentsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListInventoryDeploymentsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListInventoryDeploymentsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListInventoryDeploymentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListInventoryPipelinesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryPipelinePage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListInventoryPipelinesResponse) GetJSON200() *InventoryPipelinePage {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListInventoryPipelinesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListInventoryPipelinesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListInventoryPipelinesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListInventoryPipelinesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListInventoryProjectsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryProjectPage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListInventoryProjectsResponse) GetJSON200() *InventoryProjectPage {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListInventoryProjectsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListInventoryProjectsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListInventoryProjectsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListInventoryProjectsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -71423,6 +72111,66 @@ func (c *ClientWithResponses) ListInventoryOrganizationsWithResponse(ctx context
 	return ParseListInventoryOrganizationsResponse(rsp)
 }
 
+// ListInventoryDataSourcesWithResponse List data sources in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/data-sources (the `ListInventoryDataSources` operationId).
+func (c *ClientWithResponses) ListInventoryDataSourcesWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDataSourcesParams, reqEditors ...RequestEditorFn) (*ListInventoryDataSourcesResponse, error) {
+	rsp, err := c.ListInventoryDataSources(ctx, organizationSlug, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListInventoryDataSourcesResponse(rsp)
+}
+
+// ListInventoryDeploymentsWithResponse List pipeline deployments in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/deployments (the `ListInventoryDeployments` operationId).
+func (c *ClientWithResponses) ListInventoryDeploymentsWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryDeploymentsParams, reqEditors ...RequestEditorFn) (*ListInventoryDeploymentsResponse, error) {
+	rsp, err := c.ListInventoryDeployments(ctx, organizationSlug, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListInventoryDeploymentsResponse(rsp)
+}
+
+// ListInventoryPipelinesWithResponse List pipelines in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/pipelines (the `ListInventoryPipelines` operationId).
+func (c *ClientWithResponses) ListInventoryPipelinesWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryPipelinesParams, reqEditors ...RequestEditorFn) (*ListInventoryPipelinesResponse, error) {
+	rsp, err := c.ListInventoryPipelines(ctx, organizationSlug, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListInventoryPipelinesResponse(rsp)
+}
+
+// ListInventoryProjectsWithResponse List projects in one organization
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/inventory/organizations/{organization_slug}/projects (the `ListInventoryProjects` operationId).
+func (c *ClientWithResponses) ListInventoryProjectsWithResponse(ctx context.Context, organizationSlug InventoryOrganizationSlugParam, params *ListInventoryProjectsParams, reqEditors ...RequestEditorFn) (*ListInventoryProjectsResponse, error) {
+	rsp, err := c.ListInventoryProjects(ctx, organizationSlug, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListInventoryProjectsResponse(rsp)
+}
+
 // ListInventoryUsersWithResponse List instance users
 //
 // Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
@@ -76552,6 +77300,110 @@ func ParseListInventoryOrganizationsResponse(rsp *http.Response) (*ListInventory
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest InventoryOrganizationPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListInventoryDataSourcesResponse parses an HTTP response from a ListInventoryDataSourcesWithResponse call
+func ParseListInventoryDataSourcesResponse(rsp *http.Response) (*ListInventoryDataSourcesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListInventoryDataSourcesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InventoryDataSourcePage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListInventoryDeploymentsResponse parses an HTTP response from a ListInventoryDeploymentsWithResponse call
+func ParseListInventoryDeploymentsResponse(rsp *http.Response) (*ListInventoryDeploymentsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListInventoryDeploymentsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InventoryDeploymentPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListInventoryPipelinesResponse parses an HTTP response from a ListInventoryPipelinesWithResponse call
+func ParseListInventoryPipelinesResponse(rsp *http.Response) (*ListInventoryPipelinesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListInventoryPipelinesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InventoryPipelinePage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListInventoryProjectsResponse parses an HTTP response from a ListInventoryProjectsWithResponse call
+func ParseListInventoryProjectsResponse(rsp *http.Response) (*ListInventoryProjectsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListInventoryProjectsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InventoryProjectPage
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

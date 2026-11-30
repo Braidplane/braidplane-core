@@ -29,6 +29,10 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 	bearerOnly := map[string]bool{
 		"listInventoryUsers":         true,
 		"listInventoryOrganizations": true,
+		"listInventoryProjects":      true,
+		"listInventoryDataSources":   true,
+		"listInventoryPipelines":     true,
+		"listInventoryDeployments":   true,
 	}
 	sessionOnly := map[string]bool{
 		"requestAccountDeletion":           true,

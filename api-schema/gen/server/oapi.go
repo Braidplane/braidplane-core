@@ -11546,6 +11546,38 @@ type IntrospectSchemaResponse struct {
 	union json.RawMessage
 }
 
+// InventoryDataSource defines model for InventoryDataSource.
+type InventoryDataSource struct {
+	Active             bool   `json:"active"`
+	Name               string `json:"name"`
+	SchemaImportStatus string `json:"schema_import_status"`
+	Slug               string `json:"slug"`
+	Type               string `json:"type"`
+}
+
+// InventoryDataSourcePage defines model for InventoryDataSourcePage.
+type InventoryDataSourcePage struct {
+	Items      []InventoryDataSource `json:"items"`
+	NextCursor *string               `json:"next_cursor,omitempty"`
+}
+
+// InventoryDeployment defines model for InventoryDeployment.
+type InventoryDeployment struct {
+	DeployedAt      time.Time `json:"deployed_at"`
+	EnvironmentSlug string    `json:"environment_slug"`
+	Paused          bool      `json:"paused"`
+	PipelineSlug    string    `json:"pipeline_slug"`
+	ProjectSlug     string    `json:"project_slug"`
+	Revision        int64     `json:"revision"`
+	VersionSpecHash string    `json:"version_spec_hash"`
+}
+
+// InventoryDeploymentPage defines model for InventoryDeploymentPage.
+type InventoryDeploymentPage struct {
+	Items      []InventoryDeployment `json:"items"`
+	NextCursor *string               `json:"next_cursor,omitempty"`
+}
+
 // InventoryOrganization defines model for InventoryOrganization.
 type InventoryOrganization struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -11557,6 +11589,33 @@ type InventoryOrganization struct {
 type InventoryOrganizationPage struct {
 	Items      []InventoryOrganization `json:"items"`
 	NextCursor *string                 `json:"next_cursor,omitempty"`
+}
+
+// InventoryPipeline defines model for InventoryPipeline.
+type InventoryPipeline struct {
+	Name        string `json:"name"`
+	ProjectSlug string `json:"project_slug"`
+	Slug        string `json:"slug"`
+	SyncStatus  string `json:"sync_status"`
+}
+
+// InventoryPipelinePage defines model for InventoryPipelinePage.
+type InventoryPipelinePage struct {
+	Items      []InventoryPipeline `json:"items"`
+	NextCursor *string             `json:"next_cursor,omitempty"`
+}
+
+// InventoryProject defines model for InventoryProject.
+type InventoryProject struct {
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+}
+
+// InventoryProjectPage defines model for InventoryProjectPage.
+type InventoryProjectPage struct {
+	Items      []InventoryProject `json:"items"`
+	NextCursor *string            `json:"next_cursor,omitempty"`
 }
 
 // InventoryUser defines model for InventoryUser.
@@ -20008,6 +20067,11 @@ type EventRequestIdFilterParam = string
 // InventoryCursorParam defines model for InventoryCursorParam.
 type InventoryCursorParam = string
 
+// InventoryOrganizationSlugParam URL-friendly identifier
+//
+// Example: acme-corp
+type InventoryOrganizationSlugParam = Slug
+
 // InvitationSlugParam URL-friendly identifier
 //
 // Example: acme-corp
@@ -20169,6 +20233,42 @@ type ValidationSlugParam = Slug
 
 // ListInventoryOrganizationsParams defines parameters for ListInventoryOrganizations.
 type ListInventoryOrganizationsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryDataSourcesParams defines parameters for ListInventoryDataSources.
+type ListInventoryDataSourcesParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryDeploymentsParams defines parameters for ListInventoryDeployments.
+type ListInventoryDeploymentsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryPipelinesParams defines parameters for ListInventoryPipelines.
+type ListInventoryPipelinesParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryProjectsParams defines parameters for ListInventoryProjects.
+type ListInventoryProjectsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -29152,6 +29252,18 @@ type ServerInterface interface {
 	// ListInventoryOrganizations List instance organizations
 	// (GET /admin/inventory/organizations)
 	ListInventoryOrganizations(c fiber.Ctx, params ListInventoryOrganizationsParams) error
+	// ListInventoryDataSources List data sources in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/data-sources)
+	ListInventoryDataSources(c fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryDataSourcesParams) error
+	// ListInventoryDeployments List pipeline deployments in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/deployments)
+	ListInventoryDeployments(c fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryDeploymentsParams) error
+	// ListInventoryPipelines List pipelines in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/pipelines)
+	ListInventoryPipelines(c fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryPipelinesParams) error
+	// ListInventoryProjects List projects in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/projects)
+	ListInventoryProjects(c fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryProjectsParams) error
 	// ListInventoryUsers List instance users
 	// (GET /admin/inventory/users)
 	ListInventoryUsers(c fiber.Ctx, params ListInventoryUsersParams) error
@@ -29953,6 +30065,214 @@ func (siw *ServerInterfaceWrapper) ListInventoryOrganizations(c fiber.Ctx) error
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListInventoryOrganizations(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListInventoryDataSources operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryDataSources(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_slug" -------------
+	var organizationSlug InventoryOrganizationSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_slug", c.Params("organization_slug"), &organizationSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter organization_slug: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInventoryDataSourcesParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListInventoryDataSources(c, organizationSlug, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListInventoryDeployments operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryDeployments(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_slug" -------------
+	var organizationSlug InventoryOrganizationSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_slug", c.Params("organization_slug"), &organizationSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter organization_slug: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInventoryDeploymentsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListInventoryDeployments(c, organizationSlug, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListInventoryPipelines operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryPipelines(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_slug" -------------
+	var organizationSlug InventoryOrganizationSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_slug", c.Params("organization_slug"), &organizationSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter organization_slug: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInventoryPipelinesParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListInventoryPipelines(c, organizationSlug, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListInventoryProjects operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryProjects(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_slug" -------------
+	var organizationSlug InventoryOrganizationSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_slug", c.Params("organization_slug"), &organizationSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter organization_slug: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInventoryProjectsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListInventoryProjects(c, organizationSlug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -41820,6 +42140,14 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/admin/inventory/organizations", wrapper.ListInventoryOrganizations)
 
+	router.Get(options.BaseURL+"/admin/inventory/organizations/:organization_slug/data-sources", wrapper.ListInventoryDataSources)
+
+	router.Get(options.BaseURL+"/admin/inventory/organizations/:organization_slug/deployments", wrapper.ListInventoryDeployments)
+
+	router.Get(options.BaseURL+"/admin/inventory/organizations/:organization_slug/pipelines", wrapper.ListInventoryPipelines)
+
+	router.Get(options.BaseURL+"/admin/inventory/organizations/:organization_slug/projects", wrapper.ListInventoryProjects)
+
 	router.Get(options.BaseURL+"/admin/inventory/users", wrapper.ListInventoryUsers)
 
 	router.Post(options.BaseURL+"/auth/email/resend-verification", wrapper.ResendVerificationEmail)
@@ -42339,6 +42667,78 @@ type ListInventoryOrganizationsResponseObject interface {
 type ListInventoryOrganizations200JSONResponse InventoryOrganizationPage
 
 func (response ListInventoryOrganizations200JSONResponse) VisitListInventoryOrganizationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListInventoryDataSourcesRequestObject struct {
+	OrganizationSlug InventoryOrganizationSlugParam `json:"organization_slug"`
+	Params           ListInventoryDataSourcesParams
+}
+
+type ListInventoryDataSourcesResponseObject interface {
+	VisitListInventoryDataSourcesResponse(ctx fiber.Ctx) error
+}
+
+type ListInventoryDataSources200JSONResponse InventoryDataSourcePage
+
+func (response ListInventoryDataSources200JSONResponse) VisitListInventoryDataSourcesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListInventoryDeploymentsRequestObject struct {
+	OrganizationSlug InventoryOrganizationSlugParam `json:"organization_slug"`
+	Params           ListInventoryDeploymentsParams
+}
+
+type ListInventoryDeploymentsResponseObject interface {
+	VisitListInventoryDeploymentsResponse(ctx fiber.Ctx) error
+}
+
+type ListInventoryDeployments200JSONResponse InventoryDeploymentPage
+
+func (response ListInventoryDeployments200JSONResponse) VisitListInventoryDeploymentsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListInventoryPipelinesRequestObject struct {
+	OrganizationSlug InventoryOrganizationSlugParam `json:"organization_slug"`
+	Params           ListInventoryPipelinesParams
+}
+
+type ListInventoryPipelinesResponseObject interface {
+	VisitListInventoryPipelinesResponse(ctx fiber.Ctx) error
+}
+
+type ListInventoryPipelines200JSONResponse InventoryPipelinePage
+
+func (response ListInventoryPipelines200JSONResponse) VisitListInventoryPipelinesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListInventoryProjectsRequestObject struct {
+	OrganizationSlug InventoryOrganizationSlugParam `json:"organization_slug"`
+	Params           ListInventoryProjectsParams
+}
+
+type ListInventoryProjectsResponseObject interface {
+	VisitListInventoryProjectsResponse(ctx fiber.Ctx) error
+}
+
+type ListInventoryProjects200JSONResponse InventoryProjectPage
+
+func (response ListInventoryProjects200JSONResponse) VisitListInventoryProjectsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
 
@@ -53175,6 +53575,18 @@ type StrictServerInterface interface {
 	// ListInventoryOrganizations List instance organizations
 	// (GET /admin/inventory/organizations)
 	ListInventoryOrganizations(ctx context.Context, request ListInventoryOrganizationsRequestObject) (ListInventoryOrganizationsResponseObject, error)
+	// ListInventoryDataSources List data sources in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/data-sources)
+	ListInventoryDataSources(ctx context.Context, request ListInventoryDataSourcesRequestObject) (ListInventoryDataSourcesResponseObject, error)
+	// ListInventoryDeployments List pipeline deployments in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/deployments)
+	ListInventoryDeployments(ctx context.Context, request ListInventoryDeploymentsRequestObject) (ListInventoryDeploymentsResponseObject, error)
+	// ListInventoryPipelines List pipelines in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/pipelines)
+	ListInventoryPipelines(ctx context.Context, request ListInventoryPipelinesRequestObject) (ListInventoryPipelinesResponseObject, error)
+	// ListInventoryProjects List projects in one organization
+	// (GET /admin/inventory/organizations/{organization_slug}/projects)
+	ListInventoryProjects(ctx context.Context, request ListInventoryProjectsRequestObject) (ListInventoryProjectsResponseObject, error)
 	// ListInventoryUsers List instance users
 	// (GET /admin/inventory/users)
 	ListInventoryUsers(ctx context.Context, request ListInventoryUsersRequestObject) (ListInventoryUsersResponseObject, error)
@@ -53974,6 +54386,118 @@ func (sh *strictHandler) ListInventoryOrganizations(ctx fiber.Ctx, params ListIn
 		return err
 	} else if validResponse, ok := response.(ListInventoryOrganizationsResponseObject); ok {
 		if err := validResponse.VisitListInventoryOrganizationsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListInventoryDataSources operation middleware
+func (sh *strictHandler) ListInventoryDataSources(ctx fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryDataSourcesParams) error {
+	var request ListInventoryDataSourcesRequestObject
+
+	request.OrganizationSlug = organizationSlug
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInventoryDataSources(ctx.Context(), request.(ListInventoryDataSourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryDataSources")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListInventoryDataSourcesResponseObject); ok {
+		if err := validResponse.VisitListInventoryDataSourcesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListInventoryDeployments operation middleware
+func (sh *strictHandler) ListInventoryDeployments(ctx fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryDeploymentsParams) error {
+	var request ListInventoryDeploymentsRequestObject
+
+	request.OrganizationSlug = organizationSlug
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInventoryDeployments(ctx.Context(), request.(ListInventoryDeploymentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryDeployments")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListInventoryDeploymentsResponseObject); ok {
+		if err := validResponse.VisitListInventoryDeploymentsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListInventoryPipelines operation middleware
+func (sh *strictHandler) ListInventoryPipelines(ctx fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryPipelinesParams) error {
+	var request ListInventoryPipelinesRequestObject
+
+	request.OrganizationSlug = organizationSlug
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInventoryPipelines(ctx.Context(), request.(ListInventoryPipelinesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryPipelines")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListInventoryPipelinesResponseObject); ok {
+		if err := validResponse.VisitListInventoryPipelinesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListInventoryProjects operation middleware
+func (sh *strictHandler) ListInventoryProjects(ctx fiber.Ctx, organizationSlug InventoryOrganizationSlugParam, params ListInventoryProjectsParams) error {
+	var request ListInventoryProjectsRequestObject
+
+	request.OrganizationSlug = organizationSlug
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInventoryProjects(ctx.Context(), request.(ListInventoryProjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryProjects")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListInventoryProjectsResponseObject); ok {
+		if err := validResponse.VisitListInventoryProjectsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

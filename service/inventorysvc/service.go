@@ -3,6 +3,7 @@ package inventorysvc
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/validate"
@@ -45,6 +46,39 @@ func (s *Service) Organizations(ctx context.Context, limit int32, after slug.Slu
 	return readPage(ctx, s, limit, func(ctx context.Context, q *dbgen.Queries, pageLimit int32) ([]dbgen.ListInventoryOrganizationsRow, error) {
 		return q.ListInventoryOrganizations(ctx, dbgen.ListInventoryOrganizationsParams{AfterSlug: after.String(), PageLimit: pageLimit})
 	}, func(row dbgen.ListInventoryOrganizationsRow) string { return row.Slug.String() })
+}
+
+func (s *Service) Projects(ctx context.Context, org slug.Slug, limit int32, after slug.Slug) (Page[dbgen.ListInventoryProjectsRow], error) {
+	return readPage(ctx, s, limit, func(ctx context.Context, q *dbgen.Queries, pageLimit int32) ([]dbgen.ListInventoryProjectsRow, error) {
+		return q.ListInventoryProjects(ctx, dbgen.ListInventoryProjectsParams{OrgSlug: org, AfterSlug: after.String(), PageLimit: pageLimit})
+	}, func(row dbgen.ListInventoryProjectsRow) string { return row.Slug.String() })
+}
+
+func (s *Service) DataSources(ctx context.Context, org slug.Slug, limit int32, after slug.Slug) (Page[dbgen.ListInventoryDataSourcesRow], error) {
+	return readPage(ctx, s, limit, func(ctx context.Context, q *dbgen.Queries, pageLimit int32) ([]dbgen.ListInventoryDataSourcesRow, error) {
+		return q.ListInventoryDataSources(ctx, dbgen.ListInventoryDataSourcesParams{OrgSlug: org, AfterSlug: after.String(), PageLimit: pageLimit})
+	}, func(row dbgen.ListInventoryDataSourcesRow) string { return row.Slug.String() })
+}
+
+func (s *Service) Pipelines(ctx context.Context, org slug.Slug, limit int32, afterProject, afterPipeline slug.Slug) (Page[dbgen.ListInventoryPipelinesRow], error) {
+	return readPage(ctx, s, limit, func(ctx context.Context, q *dbgen.Queries, pageLimit int32) ([]dbgen.ListInventoryPipelinesRow, error) {
+		return q.ListInventoryPipelines(ctx, dbgen.ListInventoryPipelinesParams{
+			OrgSlug: org, AfterProject: afterProject.String(), AfterSlug: afterPipeline.String(), PageLimit: pageLimit,
+		})
+	}, func(row dbgen.ListInventoryPipelinesRow) string {
+		return row.ProjectSlug.String() + ":" + row.Slug.String()
+	})
+}
+
+func (s *Service) Deployments(ctx context.Context, org slug.Slug, limit int32, afterProject, afterEnvironment, afterPipeline slug.Slug) (Page[dbgen.ListInventoryDeploymentsRow], error) {
+	return readPage(ctx, s, limit, func(ctx context.Context, q *dbgen.Queries, pageLimit int32) ([]dbgen.ListInventoryDeploymentsRow, error) {
+		return q.ListInventoryDeployments(ctx, dbgen.ListInventoryDeploymentsParams{
+			OrgSlug: org, AfterProject: afterProject.String(), AfterEnvironment: afterEnvironment.String(),
+			AfterPipeline: afterPipeline.String(), PageLimit: pageLimit,
+		})
+	}, func(row dbgen.ListInventoryDeploymentsRow) string {
+		return strings.Join([]string{row.ProjectSlug.String(), row.EnvironmentSlug.String(), row.PipelineSlug}, ":")
+	})
 }
 
 func readPage[T any](ctx context.Context, s *Service, limit int32, read func(context.Context, *dbgen.Queries, int32) ([]T, error), cursor func(T) string) (Page[T], error) {

@@ -14529,3 +14529,54 @@ FROM organizations
 WHERE slug > sqlc.arg('after_slug')::text
 ORDER BY slug
 LIMIT sqlc.arg('page_limit')::integer;
+
+-- name: ListInventoryProjects :many
+SELECT p.slug, p.name, p.created_at
+FROM projects p
+JOIN organizations o ON o.id = p.organization_id
+WHERE o.slug = sqlc.arg('org_slug')
+    AND p.slug > sqlc.arg('after_slug')::text
+ORDER BY p.slug
+LIMIT sqlc.arg('page_limit')::integer;
+
+-- name: ListInventoryDataSources :many
+SELECT ds.slug, ds.name, ds.type, ds.is_active, ds.schema_import_status
+FROM data_sources ds
+JOIN organizations o ON o.id = ds.organization_id
+WHERE o.slug = sqlc.arg('org_slug')
+    AND ds.deleted_at IS NULL
+    AND ds.slug > sqlc.arg('after_slug')::text
+ORDER BY ds.slug
+LIMIT sqlc.arg('page_limit')::integer;
+
+-- name: ListInventoryPipelines :many
+SELECT p.slug AS project_slug, ps.slug, ps.name, ps.sync_status
+FROM pipeline_specs ps
+JOIN projects p ON p.id = ps.project_id
+JOIN organizations o ON o.id = p.organization_id
+WHERE o.slug = sqlc.arg('org_slug')
+    AND ps.deleted_at IS NULL
+    AND (p.slug, ps.slug) > (sqlc.arg('after_project')::text, sqlc.arg('after_slug')::text)
+ORDER BY p.slug, ps.slug
+LIMIT sqlc.arg('page_limit')::integer;
+
+-- name: ListInventoryDeployments :many
+SELECT p.slug AS project_slug, e.slug AS environment_slug, pd.pipeline_slug, pd.revision,
+    pv.spec_hash AS version_spec_hash, COALESCE(pec.paused, false)::boolean AS paused, pd.deployed_at
+FROM pipeline_deployments pd
+JOIN project_environments pe ON pe.id = pd.project_environment_id AND pe.project_id = pd.project_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = pe.organization_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = pd.pipeline_slug
+JOIN pipeline_versions pv ON pv.id = pd.current_version_id
+    AND pv.project_id = p.id AND pv.pipeline_slug = pd.pipeline_slug
+LEFT JOIN pipeline_execution_controls pec ON pec.project_environment_id = pe.id
+    AND pec.project_id = p.id AND pec.pipeline_slug = pd.pipeline_slug
+WHERE o.slug = sqlc.arg('org_slug')
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND ps.deleted_at IS NULL
+    AND (p.slug, e.slug, pd.pipeline_slug) > (
+        sqlc.arg('after_project')::text, sqlc.arg('after_environment')::text, sqlc.arg('after_pipeline')::text
+    )
+ORDER BY p.slug, e.slug, pd.pipeline_slug
+LIMIT sqlc.arg('page_limit')::integer;

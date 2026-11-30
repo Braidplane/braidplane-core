@@ -63,6 +63,101 @@ func (s *server) ListInventoryOrganizations(c fiber.Ctx, params api.ListInventor
 	return c.JSON(api.InventoryOrganizationPage{Items: items, NextCursor: page.NextCursor})
 }
 
+func (s *server) ListInventoryProjects(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryProjectsParams) error {
+	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 1)
+	if err != nil {
+		return err
+	}
+	page, err := s.inventoryService.Projects(c.Context(), org, inventoryLimit(params.Limit), after[0])
+	if err != nil {
+		return mapServiceError(err)
+	}
+	items := make([]api.InventoryProject, 0, len(page.Items))
+	for _, row := range page.Items {
+		items = append(items, api.InventoryProject{Slug: row.Slug.String(), Name: row.Name, CreatedAt: row.CreatedAt.Time.UTC()})
+	}
+	return c.JSON(api.InventoryProjectPage{Items: items, NextCursor: page.NextCursor})
+}
+
+func (s *server) ListInventoryDataSources(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryDataSourcesParams) error {
+	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 1)
+	if err != nil {
+		return err
+	}
+	page, err := s.inventoryService.DataSources(c.Context(), org, inventoryLimit(params.Limit), after[0])
+	if err != nil {
+		return mapServiceError(err)
+	}
+	items := make([]api.InventoryDataSource, 0, len(page.Items))
+	for _, row := range page.Items {
+		items = append(items, api.InventoryDataSource{
+			Slug: row.Slug.String(), Name: row.Name, Type: row.Type, Active: row.IsActive, SchemaImportStatus: row.SchemaImportStatus,
+		})
+	}
+	return c.JSON(api.InventoryDataSourcePage{Items: items, NextCursor: page.NextCursor})
+}
+
+func (s *server) ListInventoryPipelines(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryPipelinesParams) error {
+	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 2)
+	if err != nil {
+		return err
+	}
+	page, err := s.inventoryService.Pipelines(c.Context(), org, inventoryLimit(params.Limit), after[0], after[1])
+	if err != nil {
+		return mapServiceError(err)
+	}
+	items := make([]api.InventoryPipeline, 0, len(page.Items))
+	for _, row := range page.Items {
+		items = append(items, api.InventoryPipeline{
+			ProjectSlug: row.ProjectSlug.String(), Slug: row.Slug.String(), Name: row.Name, SyncStatus: row.SyncStatus,
+		})
+	}
+	return c.JSON(api.InventoryPipelinePage{Items: items, NextCursor: page.NextCursor})
+}
+
+func (s *server) ListInventoryDeployments(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryDeploymentsParams) error {
+	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 3)
+	if err != nil {
+		return err
+	}
+	page, err := s.inventoryService.Deployments(c.Context(), org, inventoryLimit(params.Limit), after[0], after[1], after[2])
+	if err != nil {
+		return mapServiceError(err)
+	}
+	items := make([]api.InventoryDeployment, 0, len(page.Items))
+	for _, row := range page.Items {
+		items = append(items, api.InventoryDeployment{
+			ProjectSlug: row.ProjectSlug.String(), EnvironmentSlug: row.EnvironmentSlug.String(), PipelineSlug: row.PipelineSlug,
+			Revision: row.Revision, VersionSpecHash: row.VersionSpecHash, Paused: row.Paused, DeployedAt: row.DeployedAt.Time.UTC(),
+		})
+	}
+	return c.JSON(api.InventoryDeploymentPage{Items: items, NextCursor: page.NextCursor})
+}
+
+func (s *server) inventoryResourceRequest(c fiber.Ctx, organization string, cursor *string, cursorParts int) (slug.Slug, [3]slug.Slug, error) {
+	var after [3]slug.Slug
+	if err := s.canReadInventory(c); err != nil {
+		return "", after, err
+	}
+	org, err := slug.New(organization)
+	if err != nil {
+		return "", after, apierror.ValidationFailed("Invalid organization slug")
+	}
+	if cursor != nil {
+		parts := strings.SplitN(*cursor, ":", cursorParts)
+		if len(parts) != cursorParts {
+			return "", after, apierror.ValidationFailed("Invalid inventory cursor")
+		}
+		for i, part := range parts {
+			after[i], err = slug.New(part)
+			if err != nil {
+				return "", after, apierror.ValidationFailed("Invalid inventory cursor")
+			}
+		}
+	}
+	return org, after, nil
+}
+
 func (s *server) canReadInventory(c fiber.Ctx) error {
 	input := authorization.Input{Action: model.Read, Resource: model.ResourceInstanceInventory}
 	if key, ok := reqctx.GetAPIKeyPrincipal(c); ok {
@@ -90,13 +185,31 @@ func inventoryLimit(limit *api.LimitParam) int32 {
 // NewInventoryAuditMiddleware records attempts even when authentication or validation rejects the request.
 func NewInventoryAuditMiddleware(logger *slog.Logger, store *session.Store) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		path := strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(c.Path()), "/api"), "/")
+		path := strings.TrimSuffix(c.Path(), "/")
+		const apiPrefix = "/api"
+		if len(path) >= len(apiPrefix) && strings.EqualFold(path[:len(apiPrefix)], apiPrefix) {
+			path = path[len(apiPrefix):]
+		}
+		route := strings.ToLower(path)
 		method := c.Method()
 		if method == fiber.MethodHead {
 			method = fiber.MethodGet
 		}
-		operation := authorization.OperationForRoute(method, path)
-		if !strings.HasPrefix(path, "/admin/inventory/") || operation == "" {
+		if !strings.HasPrefix(route, "/admin/inventory/") {
+			return c.Next()
+		}
+		scope := "instance"
+		var organization slug.Slug
+		const orgPrefix = "/admin/inventory/organizations/"
+		if strings.HasPrefix(route, orgPrefix) {
+			org, resource, found := strings.Cut(path[len(orgPrefix):], "/")
+			if found {
+				route, scope = orgPrefix+":organization_slug/"+strings.ToLower(resource), "organization"
+				organization, _ = slug.New(org)
+			}
+		}
+		operation := authorization.OperationForRoute(method, route)
+		if operation == "" {
 			return c.Next()
 		}
 		c.Set(fiber.HeaderCacheControl, "no-store")
@@ -125,9 +238,12 @@ func NewInventoryAuditMiddleware(logger *slog.Logger, store *session.Store) fibe
 		}
 		attrs := []slog.Attr{
 			slog.String("braidplane.event", "instance.inventory.read"),
-			slog.String("action", operation), slog.String("target_scope", "instance"),
+			slog.String("action", operation), slog.String("target_scope", scope),
 			slog.String("actor_type", actorType), slog.String("actor_slug", actorSlug),
 			slog.String("outcome", outcome), slog.Int("http.status_code", status),
+		}
+		if organization != "" {
+			attrs = append(attrs, slog.String("target_organization_slug", organization.String()))
 		}
 		if actorOrganization != "" {
 			attrs = append(attrs, slog.String("actor_organization_slug", actorOrganization))

@@ -12,13 +12,18 @@ import (
 	"time"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 type inventoryCommand struct {
-	ServerURL     string                `name:"server-url" env:"BRAIDPLANE_SERVER_URL" help:"Base URL of the Braidplane API, including /api."`
-	Users         inventoryUsersCommand `cmd:"" help:"List instance users."`
-	Organizations inventoryPageFlags    `cmd:"" help:"List instance organizations."`
+	ServerURL     string                 `name:"server-url" env:"BRAIDPLANE_SERVER_URL" help:"Base URL of the Braidplane API, including /api."`
+	Users         inventoryUsersCommand  `cmd:"" help:"List instance users."`
+	Organizations inventoryPageFlags     `cmd:"" help:"List instance organizations."`
+	Projects      inventoryResourceFlags `cmd:"" help:"List projects in an organization."`
+	DataSources   inventoryResourceFlags `cmd:"" help:"List data sources in an organization."`
+	Pipelines     inventoryResourceFlags `cmd:"" help:"List pipelines in an organization."`
+	Deployments   inventoryResourceFlags `cmd:"" help:"List pipeline deployments in an organization."`
 }
 
 type inventoryPageFlags struct {
@@ -30,6 +35,21 @@ type inventoryUsersCommand struct {
 	inventoryPageFlags
 	Slug  *string `help:"Match a single user slug."`
 	Email *string `help:"Match a full stored email address."`
+}
+
+type inventoryResourceFlags struct {
+	inventoryPageFlags
+	Organization string `required:"" help:"Organization slug."`
+}
+
+func (opts *inventoryResourceFlags) Validate() error {
+	if opts.Organization == "" {
+		return xerror.ValidationFailed().Detail("--organization is required")
+	}
+	if _, err := slug.New(opts.Organization); err != nil {
+		return xerror.ValidationFailed().Detail("--organization must be a valid slug")
+	}
+	return nil
 }
 
 func runInventoryCLI(ctx context.Context, command string, flags inventoryCommand, stdout io.Writer) error {
@@ -61,7 +81,8 @@ func runInventoryCLI(ctx context.Context, command string, flags inventoryCommand
 		return xerror.Unexpected().Detail("create inventory API client")
 	}
 
-	if command == "inventory users" {
+	switch command {
+	case "inventory users":
 		opts := flags.Users
 		resp, err := client.ListInventoryUsersWithResponse(ctx, &api.ListInventoryUsersParams{
 			Limit: opts.Limit, Cursor: opts.Cursor, Slug: opts.Slug, Email: opts.Email,
@@ -70,15 +91,54 @@ func runInventoryCLI(ctx context.Context, command string, flags inventoryCommand
 			return xerror.Unexpected().Detail("inventory request failed")
 		}
 		return writeInventoryPage(stdout, resp.StatusCode(), resp.JSON200)
+	case "inventory organizations":
+		opts := flags.Organizations
+		resp, err := client.ListInventoryOrganizationsWithResponse(ctx, &api.ListInventoryOrganizationsParams{
+			Limit: opts.Limit, Cursor: opts.Cursor,
+		})
+		if err != nil {
+			return xerror.Unexpected().Detail("inventory request failed")
+		}
+		return writeInventoryPage(stdout, resp.StatusCode(), resp.JSON200)
+	case "inventory projects":
+		opts := flags.Projects
+		resp, err := client.ListInventoryProjectsWithResponse(ctx, opts.Organization, &api.ListInventoryProjectsParams{
+			Limit: opts.Limit, Cursor: opts.Cursor,
+		})
+		if err != nil {
+			return xerror.Unexpected().Detail("inventory request failed")
+		}
+		return writeInventoryPage(stdout, resp.StatusCode(), resp.JSON200)
+	case "inventory data-sources":
+		opts := flags.DataSources
+		resp, err := client.ListInventoryDataSourcesWithResponse(ctx, opts.Organization, &api.ListInventoryDataSourcesParams{
+			Limit: opts.Limit, Cursor: opts.Cursor,
+		})
+		if err != nil {
+			return xerror.Unexpected().Detail("inventory request failed")
+		}
+		return writeInventoryPage(stdout, resp.StatusCode(), resp.JSON200)
+	case "inventory pipelines":
+		opts := flags.Pipelines
+		resp, err := client.ListInventoryPipelinesWithResponse(ctx, opts.Organization, &api.ListInventoryPipelinesParams{
+			Limit: opts.Limit, Cursor: opts.Cursor,
+		})
+		if err != nil {
+			return xerror.Unexpected().Detail("inventory request failed")
+		}
+		return writeInventoryPage(stdout, resp.StatusCode(), resp.JSON200)
+	case "inventory deployments":
+		opts := flags.Deployments
+		resp, err := client.ListInventoryDeploymentsWithResponse(ctx, opts.Organization, &api.ListInventoryDeploymentsParams{
+			Limit: opts.Limit, Cursor: opts.Cursor,
+		})
+		if err != nil {
+			return xerror.Unexpected().Detail("inventory request failed")
+		}
+		return writeInventoryPage(stdout, resp.StatusCode(), resp.JSON200)
+	default:
+		return xerror.Unexpected().Detail("unknown inventory command")
 	}
-	opts := flags.Organizations
-	resp, err := client.ListInventoryOrganizationsWithResponse(ctx, &api.ListInventoryOrganizationsParams{
-		Limit: opts.Limit, Cursor: opts.Cursor,
-	})
-	if err != nil {
-		return xerror.Unexpected().Detail("inventory request failed")
-	}
-	return writeInventoryPage(stdout, resp.StatusCode(), resp.JSON200)
 }
 
 func writeInventoryPage[T any](stdout io.Writer, status int, page *T) error {

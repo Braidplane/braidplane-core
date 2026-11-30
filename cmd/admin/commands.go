@@ -71,7 +71,7 @@ func runAdminCLI(args []string, stdout, stderr io.Writer) error {
 		return runCredentialRekeyCLI(configArgs, result.CLI.CredentialRekey, stdout)
 	}
 	switch command {
-	case "inventory users", "inventory organizations":
+	case "inventory users", "inventory organizations", "inventory projects", "inventory data-sources", "inventory pipelines", "inventory deployments":
 		return runInventoryCLI(context.Background(), command, result.CLI.Inventory, stdout)
 	case "artifact-handoff status", "artifact-handoff enable", "artifact-handoff disable", "artifact-handoff qualify":
 		return runArtifactHandoffCLI(configArgs, command, result.CLI.ArtifactHandoff.Qualify, stdout)

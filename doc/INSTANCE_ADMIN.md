@@ -42,8 +42,25 @@ Pass `--cursor acme` with the same command and filters to fetch the next page.
 The final page omits `next_cursor`. The default page size is 20 and the maximum
 is 100. The regular `braidplane organization list` follows your memberships.
 
+### Inspect one organization
+
+```sh
+braidplane-admin inventory projects --organization acme
+braidplane-admin inventory data-sources --organization acme
+braidplane-admin inventory pipelines --organization acme
+braidplane-admin inventory deployments --organization acme --limit 20
+```
+
+Each command requires the organization slug. Use the same organization and
+command when passing a cursor. An empty page has `"items":[]`, including when
+the organization slug does not exist. Data sources show their type, active
+flag, and schema import status. Pipelines show their project and sync status.
+Deployments show the project, environment, pipeline, version spec hash,
+revision, deployment time, and whether execution is paused.
+
 Retain backend logs at info level for `instance.inventory.read` audit events.
-These events record the actor, action, scope, and outcome. Omit query strings
+These events record the actor, action, scope, outcome, and selected organization
+for resource reads. Omit query strings
 from reverse-proxy access logs because email lookup sends the filter as a
 query parameter.
 
