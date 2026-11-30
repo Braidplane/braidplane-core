@@ -235,6 +235,7 @@ func TestArtifactInspectionPermissions(t *testing.T) {
 		{name: "both endpoints", selected: "producer", producer: true, paired: true},
 		{name: "producer only", selected: "producer", deniedRun: "consumer", producer: true},
 		{name: "consumer only", selected: "consumer", deniedRun: "producer"},
+		{name: "producer attempt denied from run detail", selected: "producer-retry", deniedRun: "producer"},
 		{name: "source denied", selected: "producer", denySource: true},
 		{name: "source denied on child", selected: "consumer", denySource: true},
 		{name: "final child attempt denied", selected: "producer", deniedRun: "consumer-retry", producer: true},
@@ -280,7 +281,11 @@ func TestArtifactInspectionPermissions(t *testing.T) {
 					},
 				},
 			})
-			for _, suffix := range []string{"", "/completion", "/connected"} {
+			suffixes := []string{"", "/completion", "/connected"}
+			if tc.selected == "producer-retry" {
+				suffixes = suffixes[:1]
+			}
+			for _, suffix := range suffixes {
 				req := jsonRequest(t, http.MethodGet, "/organizations/acme/projects/etl/environments/dev/runs/"+tc.selected+suffix, nil)
 				response := authenticatedRequest(t, app, store, "test-user", req)
 				require.Equal(t, http.StatusOK, response.StatusCode)

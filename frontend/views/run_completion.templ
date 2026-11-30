@@ -69,7 +69,7 @@ templ PipelineRunCompletionPanel(org, project, environment, run string, inspecti
 			if !inspection.CurrentSubscriptionsLoaded {
 				<p class="text-sm text-base-content/70">Current subscriptions are unavailable or require trigger read permission.</p>
 			} else if len(inspection.CurrentSubscriptions)==0 {
-				<p class="text-sm">No completion trigger is currently configured for this pipeline in this environment.</p>
+				<p class="text-sm">No ordinary completion subscriptions are visible for this pipeline in this environment.</p>
 			} else {
 				for _, trigger:=range inspection.CurrentSubscriptions {
 					<div class="min-w-0 border-b border-base-300 pb-2 text-sm">

@@ -48,7 +48,7 @@ func (s *server) authorizedCompletion(c fiber.Ctx, org, project, environment slu
 	filtered := *evidence
 	filtered.Parent = nil
 	filtered.Children = []model.PipelineCompletionDecision{}
-	if err := s.filterArtifactDelivery(c, org, &filtered); err != nil {
+	if err := s.filterArtifactDelivery(c, org, project, environment, &filtered); err != nil {
 		return nil, err
 	}
 	if evidence.Parent != nil {
@@ -177,9 +177,16 @@ func (s *server) artifactSourceReadable(c fiber.Ctx, org, source slug.Slug) (boo
 		model.AuthorizationTarget{Kind: "datasources", Slug: source}))
 }
 
-func (s *server) filterArtifactDelivery(c fiber.Ctx, org slug.Slug, evidence *model.PipelineRunCompletion) error {
+func (s *server) filterArtifactDelivery(c fiber.Ctx, org, project, environment slug.Slug, evidence *model.PipelineRunCompletion) error {
 	if evidence.ArtifactDelivery == nil {
 		return nil
+	}
+	if err := s.canTarget(c, org, model.Read, model.ResourcePipelines, model.AuthorizationTarget{
+		Kind: "runs", Slug: evidence.ArtifactDelivery.ProducerAttemptSlug, ProjectSlug: project, EnvironmentSlug: environment,
+	}); err != nil {
+		evidence.ArtifactDelivery = nil
+		_, failure := optionalAuthorizationResult(err)
+		return failure
 	}
 	allowed, err := s.artifactSourceReadable(c, org, evidence.ArtifactDelivery.SourceSlug)
 	if !allowed {
@@ -250,7 +257,7 @@ func (s *server) GetPipelineRunConnected(c fiber.Ctx, orgParam api.SlugParam, pr
 			return nil, pipelinesvc.ErrPipelineRunNotFound
 		}
 		filtered := *evidence
-		if err := s.filterArtifactDelivery(c, org, &filtered); err != nil {
+		if err := s.filterArtifactDelivery(c, org, project, environment, &filtered); err != nil {
 			return nil, err
 		}
 		return &filtered, nil

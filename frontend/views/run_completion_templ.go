@@ -303,7 +303,7 @@ func PipelineRunCompletionPanel(org, project, environment, run string, inspectio
 					return templ_7745c5c3_Err
 				}
 			} else if len(inspection.CurrentSubscriptions) == 0 {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<p class=\"text-sm\">No completion trigger is currently configured for this pipeline in this environment.</p>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<p class=\"text-sm\">No ordinary completion subscriptions are visible for this pipeline in this environment.</p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

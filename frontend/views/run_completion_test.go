@@ -102,7 +102,7 @@ func TestCompletionStatePermutationsDoNotInventChildren(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			evidence := api.PipelineRunCompletion{RootRunSlug: "root"}
 			inspection := RunCompletionInspection{Evidence: &evidence, CurrentSubscriptionsLoaded: true}
-			want := "No completion trigger is currently configured"
+			want := "No ordinary completion subscriptions are visible"
 			switch scenario {
 			case "waiting":
 				evidence.WaitingForRetry = true
