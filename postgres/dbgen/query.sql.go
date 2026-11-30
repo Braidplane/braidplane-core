@@ -1755,6 +1755,7 @@ JOIN organizations o ON o.id = m.organization_id
 WHERE u.slug = $1 AND o.slug = $2
     AND u.authentication_version = $3
     AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+FOR SHARE OF u, m
 `
 
 type CheckMCPOAuthMachineAdminSessionParams struct {
@@ -20931,6 +20932,61 @@ func (q *Queries) ListInterruptedPipelineRunsForSystem(ctx context.Context, cuto
 	return items, nil
 }
 
+const listMCPOAuthUserClients = `-- name: ListMCPOAuthUserClients :many
+SELECT DISTINCT a.client_id COLLATE "C" AS client_id
+FROM active_mcp_oauth_user_grants a
+JOIN mcp_oauth_grants g ON g.grant_id = a.grant_id
+WHERE a.issuer = $1 AND a.audience = $2
+    AND a.user_slug = $3 AND a.organization_slug = $4
+    AND g.authentication_version = $5::bigint
+    AND a.client_id COLLATE "C" > $6::text COLLATE "C"
+    AND EXISTS (
+        SELECT 1 FROM mcp_oauth_credentials c
+        WHERE c.grant_id = g.grant_id AND c.kind IN ('code', 'refresh')
+            AND c.used_at IS NULL AND c.expires_at > clock_timestamp()
+    )
+ORDER BY client_id
+LIMIT $7::integer
+`
+
+type ListMCPOAuthUserClientsParams struct {
+	Issuer                string
+	Audience              string
+	UserSlug              string
+	OrganizationSlug      string
+	AuthenticationVersion int64
+	AfterClientID         string
+	RowLimit              int32
+}
+
+func (q *Queries) ListMCPOAuthUserClients(ctx context.Context, arg ListMCPOAuthUserClientsParams) ([]pgtype.Text, error) {
+	rows, err := q.db.Query(ctx, listMCPOAuthUserClients,
+		arg.Issuer,
+		arg.Audience,
+		arg.UserSlug,
+		arg.OrganizationSlug,
+		arg.AuthenticationVersion,
+		arg.AfterClientID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.Text
+	for rows.Next() {
+		var client_id pgtype.Text
+		if err := rows.Scan(&client_id); err != nil {
+			return nil, err
+		}
+		items = append(items, client_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotificationConnections = `-- name: ListNotificationConnections :many
 SELECT connection.slug, connection.name, connection.provider, c.status, c.updated_at,
        COALESCE(g.account, '{}'::jsonb)::jsonb AS account
@@ -27140,6 +27196,25 @@ SELECT pg_advisory_xact_lock(hashtextextended('instance-admin-role-changes', 0))
 func (q *Queries) LockInstanceAdminRoleChanges(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockInstanceAdminRoleChanges)
 	return err
+}
+
+const lockMCPOAuthBrowserUser = `-- name: LockMCPOAuthBrowserUser :one
+SELECT u.id FROM users u
+WHERE u.slug = $1 AND u.authentication_version = $2::bigint
+    AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+FOR SHARE
+`
+
+type LockMCPOAuthBrowserUserParams struct {
+	UserSlug              slug.Slug
+	AuthenticationVersion int64
+}
+
+func (q *Queries) LockMCPOAuthBrowserUser(ctx context.Context, arg LockMCPOAuthBrowserUserParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockMCPOAuthBrowserUser, arg.UserSlug, arg.AuthenticationVersion)
+	var id int
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockMCPOAuthGrant = `-- name: LockMCPOAuthGrant :one

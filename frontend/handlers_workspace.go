@@ -11,6 +11,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 	"github.com/Braidplane/braidplane-core/frontend/views"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -63,6 +64,14 @@ func (r *Router) handleWorkspaceGatePage(c fiber.Ctx) error {
 	organizations, status, listErrorResponse, err := r.listWorkspaceGateOrganizations(c)
 	if err != nil && status == fiber.StatusUnauthorized {
 		return redirectToLogin(c, c.OriginalURL())
+	}
+	if target, parseErr := url.Parse(returnTo); r.mcpOAuthEnabled && parseErr == nil && target.Path == httpsecurity.MCPAuthorizePath {
+		c.Set(fiber.HeaderReferrerPolicy, "no-referrer")
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		if err != nil {
+			return c.Status(fiber.StatusServiceUnavailable).SendString("Workspace membership is unavailable.")
+		}
+		return renderTempl(c, views.MCPWorkspaceSelectionPage(organizations, returnTo))
 	}
 	if err == nil && len(organizations) > 0 {
 		r.ensureActiveOrganizationMembership(c, organizations)

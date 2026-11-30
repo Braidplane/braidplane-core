@@ -26,6 +26,14 @@ Project pipeline definitions, drafts and versions use the logical pipeline targe
 
 Listing a project's drift and impact reports requires `pipelines:read` at the project. When the caller supplies `pipeline_slug`, Core resolves the pipeline in that project and uses its `pipelines:read` decision. The same slug restricts the repository query. An unresolved pipeline returns HTTP 403. Both forms require organization-wide `datasources:read`.
 
+## Delegated data source reads
+
+Delegated users and organization machines can read a data source with
+`datasources:read` on that source. Listing data sources requires the
+permission at organization scope. Responses include public connection
+settings and schema metadata. Core strips legacy credential fields, URL
+credentials and query strings, and stored connection and import diagnostics.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.
@@ -52,5 +60,11 @@ The browser matrix marks local actions with `local:`. These actions use the brow
 | GET configured metrics path | Process metrics when the operator enables collection and exposes the listener. |
 | POST /api/webhooks/github/pull-requests | GitHub delivery signature and event validation, with installation or proof-specific processing. |
 | POST /api/webhooks/gitlab/merge-requests/:routeKey | Server-resolved binding and verified GitLab signing token. |
+| GET /.well-known/oauth-authorization-server/oauth/mcp, /.well-known/oauth-protected-resource/api/mcp | Public metadata on a deployment that enables MCP OAuth. |
+| GET and POST /oauth/mcp/authorize | The verified browser session and current account or selected workspace. Approval also requires session-bound CSRF proof and a pending request for the same scope. |
+| POST /oauth/mcp/token and /oauth/mcp/revoke | The configured issuer and audience, verified client binding and the proof required for the token flow. Authorization codes require PKCE. |
+| GET and POST /oauth/mcp/grants | The current user and account or workspace scope. Disconnect requires CSRF proof. |
+| POST /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients | An organization member with recent authentication, CSRF proof and `api_keys:update` on the selected key. |
+| DELETE /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients/:client_id | An organization member with CSRF proof and `api_keys:delete` on the key bound to the selected client. |
 
 See [grant adoption and revocation](authorization-migration.md) for migration behavior, scope identifiers and administration.

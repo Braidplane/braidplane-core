@@ -193,16 +193,6 @@ func (s *TokenService) revokeToken(ctx context.Context, raw, resource string, is
 	})
 }
 
-// DisconnectUserClient revokes grants for the authenticated user's specified tenant and client.
-func (s *TokenService) DisconnectUserClient(ctx context.Context, user, organization slug.Slug, clientID string) error {
-	if user == "" || clientID == "" {
-		return ErrInvalidRequest
-	}
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		return mcpauth.DisconnectUserClient(ctx, tx, s.issuance(clientID), user, organization)
-	})
-}
-
 func (s *TokenService) issuance(clientID string) mcpauth.Issuance {
 	return mcpauth.Issuance{Issuer: s.deployment.issuer.String(), Audience: s.deployment.resource.String(), ClientID: clientID}
 }

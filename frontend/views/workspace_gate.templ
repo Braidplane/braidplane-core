@@ -1,7 +1,35 @@
 package views
 
+import (
+	"net/url"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+)
+
 templ WorkspaceGatePage(title string, usageType string, organizationWorkspaceName string, personalWorkspaceName string, returnTo string, pageError string, pageErrorDetails string, customSlug string) {
 	@AuthPage(title, true, WorkspaceGatePageContent(usageType, organizationWorkspaceName, personalWorkspaceName, returnTo, pageError, pageErrorDetails, customSlug))
+}
+
+templ MCPWorkspaceSelectionPage(organizations []api.OrganizationWithRole, returnTo string) {
+	@AuthPage("Choose a workspace | Braidplane", false, mcpWorkspaceSelection(organizations, returnTo))
+}
+
+templ mcpWorkspaceSelection(organizations []api.OrganizationWithRole, returnTo string) {
+	<div class="space-y-5">
+		<h1 class="text-2xl font-semibold">Choose a workspace</h1>
+		if len(organizations) == 0 {
+			<p>You don’t belong to any workspaces.</p>
+		} else {
+			<div class="space-y-2">
+				for _, organization := range organizations {
+					<form method="post" action={ templ.URL("/organizations/" + url.PathEscape(organization.Slug) + "/switch?return_to=" + url.QueryEscape(returnTo)) }>
+						<button type="submit" class="btn btn-outline w-full">{ organization.Name }</button>
+					</form>
+				}
+			</div>
+		}
+		<a class="btn btn-ghost" href={ templ.SafeURL(returnTo) }>Back to MCP approval</a>
+	</div>
 }
 
 templ WorkspaceGatePageContent(usageType string, organizationWorkspaceName string, personalWorkspaceName string, returnTo string, pageError string, pageErrorDetails string, customSlug string) {

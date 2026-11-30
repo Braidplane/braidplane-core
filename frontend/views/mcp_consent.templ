@@ -6,7 +6,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 )
 
-templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf string) {
+templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL string) {
 	<!DOCTYPE html>
 	<html lang="en" data-theme="control-room">
 		<head>
@@ -33,6 +33,9 @@ templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf string) {
 						}
 					</div>
 				</dl>
+				if workspaceURL != "" {
+					<a class="btn btn-outline btn-sm" href={ templ.SafeURL(workspaceURL) }>Choose a workspace</a>
+				}
 				<form method="post" action={ templ.SafeURL(action) } class="space-y-4">
 					<input type="hidden" name="_csrf" value={ csrf }/>
 					<input type="hidden" name="consent_id" value={ prompt.ID }/>

@@ -1450,6 +1450,16 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				return xerror.Wrapf("register GitLab Proof webhook route: %w", err)
 			}
 
+			abuseLimiter := &postgresAbuseLimiter{db: pool, repository: abusecontrols.New()}
+			sessionAuth := http.NewSessionAuthenticationMiddleware(usersService, store)
+			if err := registerMCPOAuth(app, cfg, txm, sessionAuth, http.MCPMachineAdministrationConfig{
+				Audit: eventProducer, Sessions: store, Policy: authorizationService, Admission: admissionService,
+				AbuseLimiter: abuseLimiter, RequestLimit: cfg.AbuseControls.CredentialAttempts,
+				RequestWindow: cfg.AbuseControls.ExpensiveWindow.TimeDuration(),
+			}); err != nil {
+				return xerror.Wrapf("register MCP OAuth: %w", err)
+			}
+
 			apiApp := fiber.New(fiber.Config{
 				ErrorHandler:       apierror.Middleware(),
 				ProxyHeader:        cfg.Server.ProxyHeader,
@@ -1465,7 +1475,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				http.NewBackendSecurityMiddlewareForApp(
 					store,
 					backendLogger,
-					&postgresAbuseLimiter{db: pool, repository: abusecontrols.New()},
+					abuseLimiter,
 					cfg.AbuseControls.AuthAttempts,
 					cfg.AbuseControls.AuthWindow.TimeDuration(),
 					cfg.AbuseControls.ExpensiveClientAttempts,
@@ -1474,7 +1484,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 					cfg.AbuseControls.ExpensiveWindow.TimeDuration(),
 				),
 				http.NewBearerAuthMiddleware(apiKeysService, patsService),
-				http.NewSessionAuthenticationMiddleware(usersService, store),
+				sessionAuth,
 				fiberRequestValidator,
 			)
 			if err := extension.RegisterRoutes(apiApp, coreServer); err != nil {

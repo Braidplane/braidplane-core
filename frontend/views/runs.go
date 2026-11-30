@@ -818,13 +818,6 @@ func runIncrementalDiagnosticsVisible(run api.PipelineRunRecord) bool {
 		len(run.IncrementalDiagnostics.Sources) > 0
 }
 
-func pipelineRunListItemStateClass(runSlug, selectedRunSlug string) string {
-	if strings.TrimSpace(runSlug) == strings.TrimSpace(selectedRunSlug) {
-		return "border-primary/60 bg-primary/15 shadow-sm shadow-primary/10"
-	}
-	return "border-base-300 bg-base-100"
-}
-
 func retryAttemptStatusBadgeClass(status api.PipelineTriggerRetryAttemptStatus) string {
 	switch status {
 	case api.PipelineTriggerRetryAttemptStatusQueued, api.PipelineTriggerRetryAttemptStatusRunning:

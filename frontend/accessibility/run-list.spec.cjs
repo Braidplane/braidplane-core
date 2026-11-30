@@ -31,6 +31,11 @@ test("run list filters, preview and pagination by keyboard", async ({ page }, te
         expect((await page.request.post(`${fixture.url}/_test/run/failed`)).ok()).toBe(true);
         await visit(page, runs);
         await expect(results).toHaveText("Recent runs");
+        const advancedFilters = page.locator(".inventory-filters > summary");
+        await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toBeHidden();
+        await activate(advancedFilters);
+        await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toBeVisible();
+        await advancedFilters.press("Enter");
         await tabTo(page, status);
         await page.keyboard.press("f");
         await expect(status).toHaveValue("failed");
@@ -39,7 +44,7 @@ test("run list filters, preview and pagination by keyboard", async ({ page }, te
         await expect(page).toHaveURL(/[?&]status=failed/);
         await expect(results).toBeFocused();
         await assess(page, testInfo, "run-list-filtered");
-        const run = page.getByRole("link", { name: "Quick look: run-inspection", exact: true });
+        const run = page.getByRole("link", { name: "Quick look: daily-sync run-inspection", exact: true });
         await activate(run);
         await expect(page.locator("#run-preview-heading")).toBeFocused();
         await expect(run).toHaveAttribute("aria-current", "true");
@@ -55,7 +60,7 @@ test("run list filters, preview and pagination by keyboard", async ({ page }, te
 
         await activate(page.getByRole("link", { name: "Next", exact: true }));
         await expect(page).toHaveURL(/[?&]cursor=page-2/);
-        await expect(page.getByRole("link", { name: "Quick look: run-older", exact: true })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Quick look: daily-sync run-older", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
         await expect(results).toHaveText("Failed runs");
         await activate(page.getByRole("link", { name: "Previous", exact: true }));

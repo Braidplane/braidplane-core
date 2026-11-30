@@ -14038,6 +14038,28 @@ WHERE c.credential_hash = sqlc.arg('credential_hash') AND c.kind = 'access'
 UPDATE mcp_oauth_grants SET revoked_at = clock_timestamp()
 WHERE grant_id = sqlc.arg('grant_id') AND revoked_at IS NULL;
 
+-- name: ListMCPOAuthUserClients :many
+SELECT DISTINCT a.client_id COLLATE "C" AS client_id
+FROM active_mcp_oauth_user_grants a
+JOIN mcp_oauth_grants g ON g.grant_id = a.grant_id
+WHERE a.issuer = sqlc.arg('issuer') AND a.audience = sqlc.arg('audience')
+    AND a.user_slug = sqlc.arg('user_slug') AND a.organization_slug = sqlc.arg('organization_slug')
+    AND g.authentication_version = sqlc.arg('authentication_version')::bigint
+    AND a.client_id COLLATE "C" > sqlc.arg('after_client_id')::text COLLATE "C"
+    AND EXISTS (
+        SELECT 1 FROM mcp_oauth_credentials c
+        WHERE c.grant_id = g.grant_id AND c.kind IN ('code', 'refresh')
+            AND c.used_at IS NULL AND c.expires_at > clock_timestamp()
+    )
+ORDER BY client_id
+LIMIT sqlc.arg('row_limit')::integer;
+
+-- name: LockMCPOAuthBrowserUser :one
+SELECT u.id FROM users u
+WHERE u.slug = sqlc.arg('user_slug') AND u.authentication_version = sqlc.arg('authentication_version')::bigint
+    AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+FOR SHARE;
+
 -- name: DisconnectMCPOAuthUserClient :exec
 UPDATE mcp_oauth_grants g SET revoked_at = clock_timestamp()
 FROM active_mcp_oauth_user_grants a
@@ -14089,7 +14111,8 @@ JOIN organization_members m ON m.user_id = u.id
 JOIN organizations o ON o.id = m.organization_id
 WHERE u.slug = sqlc.arg('user_slug') AND o.slug = sqlc.arg('organization_slug')
     AND u.authentication_version = sqlc.arg('authentication_version')
-    AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL;
+    AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+FOR SHARE OF u, m;
 
 -- name: CreateMCPOAuthPendingConsent :exec
 INSERT INTO mcp_oauth_pending_consents (nonce_hash, grant_id, session_hash, redirect_uri, challenge, client_state, expires_at)

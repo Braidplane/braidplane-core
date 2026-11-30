@@ -7,3 +7,12 @@ type MCPConsentPrompt struct {
 	User, Organization                                 slug.Slug
 	ReadOperations, ChangeOperations                   []string
 }
+
+// MCPConsentViewMediaType identifies consent data rendered by the Core frontend.
+const MCPConsentViewMediaType = "application/vnd.braidplane.mcp-consent+json"
+
+type MCPConsentView struct {
+	Prompt   *MCPConsentPrompt `json:"prompt,omitempty"`
+	CSRF     string            `json:"csrf,omitempty"`
+	Callback string            `json:"callback,omitempty"`
+}

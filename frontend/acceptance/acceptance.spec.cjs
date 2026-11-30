@@ -7,6 +7,7 @@ const {
     e2eSQLDataSourceSlug: source,
 } = require("../e2e/support/smoke-fixtures.cjs");
 const { withSSRFixture } = require("../e2e/support/ssr-fixture.cjs");
+const { withHTMXSettle } = require("../e2e/support/htmx-settle.cjs");
 
 async function capture(page, info, name) {
     await page.screenshot({ path: info.outputPath(`${name}.png`), fullPage: true, animations: "disabled" });
@@ -144,6 +145,7 @@ test("explicit full-page Back retains a deliberately scrolled source catalog", a
 
 test("moderation fixture has three repeatable read-only cases", async ({ page }, info) => {
     await withSSRFixture(process.env.E2E_PIPELINE_GIT_FIXTURE_BIN, async (fixture) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
         expect((await page.request.get(`${fixture.url}/_test/session`)).ok()).toBe(true);
         for (const [state, outcome] of [
             ["healthy", "succeeded"],
@@ -151,14 +153,45 @@ test("moderation fixture has three repeatable read-only cases", async ({ page },
             ["unconfigured", "no runs"],
         ]) {
             expect((await page.request.post(`${fixture.url}/_test/moderation/${state}`)).status()).toBe(204);
-            await page.goto(
-                `${fixture.url}/orgs/acme/projects/ops/pipelines?environment_slug=dev&pipeline_slug=daily-sync`,
-            );
+            const pathname = "/orgs/acme/projects/ops/pipelines";
+            await page.goto(`${fixture.url}${pathname}?environment_slug=dev`);
+            const shell = page.locator("#shell-layout");
+            await shell.evaluate((element) => element.setAttribute("data-existing-shell", ""));
+            await page.getByRole("searchbox", { name: "Search pipelines" }).fill("daily-sync");
+            const deployment = state === "unconfigured" ? "not_deployed" : "deployed";
+            await page.locator(".inventory-filters > summary").press("Enter");
+            await page.getByRole("combobox", { name: "Deploy", exact: true }).selectOption(deployment);
+            const params = { q: "daily-sync", environment_slug: "dev", deployment };
+            await withHTMXSettle(page, { pathname, params }, async () => {
+                await page.getByRole("button", { name: "Apply", exact: true }).click();
+            });
+            await expect(page).toHaveURL(/[?&]q=daily-sync/);
+            const table = page.getByRole("table", { name: "Canonical pipeline catalog" });
+            await table.locator("#pipeline-preview-daily-sync").press("Enter");
             const preview = page.getByRole("complementary", { name: "Quick look", exact: true });
-            await expect(preview).toContainText(outcome);
-            await expect(preview).toContainText(state === "unconfigured" ? "not deployed" : "dev:aaaaaaaaaaaa");
-            await expect(preview.locator("form,textarea,input,button")).toHaveCount(0);
+            const overview = preview.locator("#inventory-overview");
+            await expect(overview).toBeVisible();
+            await expect(overview).toContainText(outcome);
+            await expect(overview).toContainText(state === "unconfigured" ? "Not deployed" : "aaaaaaaaaaaa");
+            const deployments = table.locator('td[data-label="Deployments"]');
+            await expect(table.getByRole("columnheader", { name: "Deployments" })).toHaveCSS("text-align", "start");
+            await expect(deployments).toHaveCSS("vertical-align", "top");
+            await expect(deployments).toHaveText(state === "unconfigured" ? "Not deployed" : "Deployed");
+            if (state !== "unconfigured") {
+                const latestRun = table.locator('td[data-label="Latest target run"] time');
+                await expect(latestRun).toHaveText(/1 Oct 2026\s*10:00 UTC/);
+            }
+            await expect(shell).toHaveAttribute("data-existing-shell", "");
+            expect((await preview.boundingBox()).width).toBeGreaterThan((await table.boundingBox()).width);
+            await preview.getByRole("radio", { name: "Overview", exact: true }).press("ArrowRight");
+            await expect(preview.locator("#inventory-definition")).toBeVisible();
+            await preview.getByRole("radio", { name: "Definition", exact: true }).press("ArrowRight");
+            await expect(preview.locator("#inventory-runtime")).toBeVisible();
+            await expect(preview.locator("form,textarea,input:not([type=radio]),button")).toHaveCount(0);
+            await preview.getByRole("radio", { name: "Runtime", exact: true }).press("ArrowRight");
+            await expect(overview).toBeVisible();
             await capture(page, info, `moderation-${state}`);
+            const selected = page.url();
             await preview.getByRole("link", { name: "Open full page", exact: true }).click();
             await expect(page.getByRole("button", { name: /^(Run|Deploy|Revalidate)/ })).toHaveCount(0);
             if (state === "unconfigured")
@@ -172,6 +205,10 @@ test("moderation fixture has three repeatable read-only cases", async ({ page },
                     .click();
                 await expect(page.locator("[data-pipeline-run-preview]")).toContainText(outcome);
             }
+            await page.getByRole("link", { name: "Back to catalog", exact: true }).click();
+            await expect(page).toHaveURL(selected);
+            await expect(page.getByRole("combobox", { name: "Deploy", exact: true })).toHaveValue(deployment);
+            await expect(overview).toBeVisible();
         }
     });
 });

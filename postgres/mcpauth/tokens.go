@@ -100,6 +100,30 @@ func RevokeGrant(ctx context.Context, tx postgres.DBTX, id int64) error {
 	return mapError(dbgen.New(tx).RevokeMCPOAuthGrant(ctx, id))
 }
 
+func ListUserClients(ctx context.Context, db postgres.DBTX, issuance Issuance, user, org slug.Slug,
+	version int64, after string, limit int32,
+) ([]string, error) {
+	rows, err := dbgen.New(db).ListMCPOAuthUserClients(ctx, dbgen.ListMCPOAuthUserClientsParams{
+		Issuer: issuance.Issuer, Audience: issuance.Audience, UserSlug: user.String(), OrganizationSlug: org.String(),
+		AuthenticationVersion: version, AfterClientID: after, RowLimit: limit,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	clients := make([]string, len(rows))
+	for i, row := range rows {
+		clients[i] = row.String
+	}
+	return clients, nil
+}
+
+func LockBrowserUser(ctx context.Context, db postgres.DBTX, user slug.Slug, version int64) error {
+	_, err := dbgen.New(db).LockMCPOAuthBrowserUser(ctx, dbgen.LockMCPOAuthBrowserUserParams{
+		UserSlug: user, AuthenticationVersion: version,
+	})
+	return mapError(err)
+}
+
 func DisconnectUserClient(ctx context.Context, tx postgres.DBTX, issuance Issuance, user, org slug.Slug) error {
 	return mapError(dbgen.New(tx).DisconnectMCPOAuthUserClient(ctx, dbgen.DisconnectMCPOAuthUserClientParams{
 		Issuer: issuance.Issuer, Audience: issuance.Audience, ClientID: issuance.ClientID, UserSlug: user.String(), OrganizationSlug: org.String(),
