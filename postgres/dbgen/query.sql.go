@@ -21043,6 +21043,103 @@ func (q *Queries) ListInterruptedPipelineRunsForSystem(ctx context.Context, cuto
 	return items, nil
 }
 
+const listInventoryOrganizations = `-- name: ListInventoryOrganizations :many
+SELECT slug, name, created_at
+FROM organizations
+WHERE slug > $1::text
+ORDER BY slug
+LIMIT $2::integer
+`
+
+type ListInventoryOrganizationsParams struct {
+	AfterSlug string
+	PageLimit int32
+}
+
+type ListInventoryOrganizationsRow struct {
+	Slug      slug.Slug
+	Name      string
+	CreatedAt pgtype.Timestamp
+}
+
+func (q *Queries) ListInventoryOrganizations(ctx context.Context, arg ListInventoryOrganizationsParams) ([]ListInventoryOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryOrganizations, arg.AfterSlug, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryOrganizationsRow
+	for rows.Next() {
+		var i ListInventoryOrganizationsRow
+		if err := rows.Scan(&i.Slug, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryUsers = `-- name: ListInventoryUsers :many
+SELECT slug, full_name, role, (verified_at IS NOT NULL) AS verified, created_at
+FROM users
+WHERE deleted_at IS NULL
+    AND slug > $1::text
+    AND ($2::text = '' OR slug = $2)
+    AND ($3::text = '' OR email = $3)
+ORDER BY slug
+LIMIT $4::integer
+`
+
+type ListInventoryUsersParams struct {
+	AfterSlug  string
+	FilterSlug string
+	ExactEmail string
+	PageLimit  int32
+}
+
+type ListInventoryUsersRow struct {
+	Slug      slug.Slug
+	FullName  string
+	Role      string
+	Verified  pgtype.Bool
+	CreatedAt pgtype.Timestamp
+}
+
+// Instance inventory is pre-tenant and intentionally projects only operator-facing metadata.
+func (q *Queries) ListInventoryUsers(ctx context.Context, arg ListInventoryUsersParams) ([]ListInventoryUsersRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryUsers,
+		arg.AfterSlug,
+		arg.FilterSlug,
+		arg.ExactEmail,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryUsersRow
+	for rows.Next() {
+		var i ListInventoryUsersRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.FullName,
+			&i.Role,
+			&i.Verified,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMCPOAuthUserClients = `-- name: ListMCPOAuthUserClients :many
 SELECT DISTINCT a.client_id COLLATE "C" AS client_id
 FROM active_mcp_oauth_user_grants a

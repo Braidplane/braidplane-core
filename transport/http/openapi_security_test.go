@@ -26,6 +26,10 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 		"resendVerificationEmail": true,
 	}
 	require.Equal(t, openapi3.SecurityRequirements{{"BearerAuth": {}}, {"SessionAuth": {}}}, document.Security)
+	bearerOnly := map[string]bool{
+		"listInventoryUsers":         true,
+		"listInventoryOrganizations": true,
+	}
 	sessionOnly := map[string]bool{
 		"requestAccountDeletion":           true,
 		"updateUserPassword":               true,
@@ -65,10 +69,14 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 					return // Valid state resolves the permission target; covered by provider_connectors_test.go.
 				}
 				requiresSession := sessionOnly[operation.OperationID]
-				if requiresSession {
+				switch {
+				case requiresSession:
 					require.Equal(t, &openapi3.SecurityRequirements{{"SessionAuth": {}}}, operation.Security)
 					delete(sessionOnly, operation.OperationID)
-				} else {
+				case bearerOnly[operation.OperationID]:
+					require.Equal(t, &openapi3.SecurityRequirements{{"BearerAuth": {}}}, operation.Security)
+					delete(bearerOnly, operation.OperationID)
+				default:
 					require.Nil(t, operation.Security, "protected operation should inherit the default")
 				}
 				cfg := testServerConfig{
@@ -106,6 +114,7 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 	}
 	require.Empty(t, public, "reviewed public operation disappeared")
 	require.Empty(t, sessionOnly, "reviewed session-only operation disappeared")
+	require.Empty(t, bearerOnly, "reviewed bearer-only operation disappeared")
 	// Both generated projections must retain effective security, including exceptions.
 	raw, err := PublicOpenAPIDocument(document)
 	require.NoError(t, err)

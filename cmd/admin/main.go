@@ -1,4 +1,4 @@
-// Command admin runs local database-operator tasks using protected installation configuration.
+// Command admin runs database maintenance and reads instance inventory over HTTP.
 package main
 
 import (

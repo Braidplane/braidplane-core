@@ -11547,6 +11547,34 @@ type IntrospectSchemaResponse struct {
 	union json.RawMessage
 }
 
+// InventoryOrganization defines model for InventoryOrganization.
+type InventoryOrganization struct {
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+}
+
+// InventoryOrganizationPage defines model for InventoryOrganizationPage.
+type InventoryOrganizationPage struct {
+	Items      []InventoryOrganization `json:"items"`
+	NextCursor *string                 `json:"next_cursor,omitempty"`
+}
+
+// InventoryUser defines model for InventoryUser.
+type InventoryUser struct {
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	Slug      string    `json:"slug"`
+	Verified  bool      `json:"verified"`
+}
+
+// InventoryUserPage defines model for InventoryUserPage.
+type InventoryUserPage struct {
+	Items      []InventoryUser `json:"items"`
+	NextCursor *string         `json:"next_cursor,omitempty"`
+}
+
 // MFAChallenge defines model for MFAChallenge.
 type MFAChallenge struct {
 	// ChallengeToken Opaque one-time token identifying the pending MFA challenge
@@ -19978,6 +20006,9 @@ type EventOccurredFromFilterParam = time.Time
 // EventRequestIdFilterParam defines model for EventRequestIdFilterParam.
 type EventRequestIdFilterParam = string
 
+// InventoryCursorParam defines model for InventoryCursorParam.
+type InventoryCursorParam = string
+
 // InvitationSlugParam URL-friendly identifier
 //
 // Example: acme-corp
@@ -20136,6 +20167,26 @@ type UserSlugParam = Slug
 //
 // Example: acme-corp
 type ValidationSlugParam = Slug
+
+// ListInventoryOrganizationsParams defines parameters for ListInventoryOrganizations.
+type ListInventoryOrganizationsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryUsersParams defines parameters for ListInventoryUsers.
+type ListInventoryUsersParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Slug   *string               `form:"slug,omitempty" json:"slug,omitempty"`
+	Email  *string               `form:"email,omitempty" json:"email,omitempty"`
+}
 
 // InitiateGoogleAuthParams defines parameters for InitiateGoogleAuth.
 type InitiateGoogleAuthParams struct {
@@ -29171,6 +29222,20 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// ListInventoryOrganizations List instance organizations
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Corresponds with GET /admin/inventory/organizations (the `ListInventoryOrganizations` operationId).
+	ListInventoryOrganizations(ctx context.Context, params *ListInventoryOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListInventoryUsers List instance users
+	//
+	// Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
+	//
+	// Corresponds with GET /admin/inventory/users (the `ListInventoryUsers` operationId).
+	ListInventoryUsers(ctx context.Context, params *ListInventoryUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ResendVerificationEmailWithBody Resend verification email
 	//
 	// Sends a fresh verification email to an unverified account.
@@ -31900,6 +31965,40 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /webhooks/pipelines/{receiver_id} (the `ReceivePipelineWebhook` operationId).
 	ReceivePipelineWebhook(ctx context.Context, receiverId string, params *ReceivePipelineWebhookParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// ListInventoryOrganizations List instance organizations
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Corresponds with GET /admin/inventory/organizations (the `ListInventoryOrganizations` operationId).
+func (c *Client) ListInventoryOrganizations(ctx context.Context, params *ListInventoryOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListInventoryOrganizationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListInventoryUsers List instance users
+//
+// Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
+//
+// Corresponds with GET /admin/inventory/users (the `ListInventoryUsers` operationId).
+func (c *Client) ListInventoryUsers(ctx context.Context, params *ListInventoryUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListInventoryUsersRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // ResendVerificationEmailWithBody Resend verification email
@@ -38030,6 +38129,162 @@ func (c *Client) ReceivePipelineWebhook(ctx context.Context, receiverId string, 
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewListInventoryOrganizationsRequest constructs an http.Request for the ListInventoryOrganizations method
+func NewListInventoryOrganizationsRequest(server string, params *ListInventoryOrganizationsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/admin/inventory/organizations")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListInventoryUsersRequest constructs an http.Request for the ListInventoryUsers method
+func NewListInventoryUsersRequest(server string, params *ListInventoryUsersParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/admin/inventory/users")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Slug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "slug", *params.Slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Email != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "email", *params.Email, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewResendVerificationEmailRequest calls the generic ResendVerificationEmail builder with application/json body
@@ -53467,6 +53722,24 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// ListInventoryOrganizationsWithResponse List instance organizations
+	//
+	// Requires a personal access token for a current instance super admin.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/inventory/organizations (the `ListInventoryOrganizations` operationId).
+	ListInventoryOrganizationsWithResponse(ctx context.Context, params *ListInventoryOrganizationsParams, reqEditors ...RequestEditorFn) (*ListInventoryOrganizationsResponse, error)
+
+	// ListInventoryUsersWithResponse List instance users
+	//
+	// Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/inventory/users (the `ListInventoryUsers` operationId).
+	ListInventoryUsersWithResponse(ctx context.Context, params *ListInventoryUsersParams, reqEditors ...RequestEditorFn) (*ListInventoryUsersResponse, error)
+
 	// ResendVerificationEmailWithBodyWithResponse Resend verification email
 	//
 	// Sends a fresh verification email to an unverified account.
@@ -56524,6 +56797,88 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /webhooks/pipelines/{receiver_id} (the `ReceivePipelineWebhook` operationId).
 	ReceivePipelineWebhookWithResponse(ctx context.Context, receiverId string, params *ReceivePipelineWebhookParams, reqEditors ...RequestEditorFn) (*ReceivePipelineWebhookResponse, error)
+}
+
+type ListInventoryOrganizationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryOrganizationPage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListInventoryOrganizationsResponse) GetJSON200() *InventoryOrganizationPage {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListInventoryOrganizationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListInventoryOrganizationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListInventoryOrganizationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListInventoryOrganizationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListInventoryUsersResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryUserPage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListInventoryUsersResponse) GetJSON200() *InventoryUserPage {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListInventoryUsersResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListInventoryUsersResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListInventoryUsersResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListInventoryUsersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type ResendVerificationEmailResponse struct {
@@ -71053,6 +71408,36 @@ func (r ReceivePipelineWebhookResponse) ContentType() string {
 	return ""
 }
 
+// ListInventoryOrganizationsWithResponse List instance organizations
+//
+// Requires a personal access token for a current instance super admin.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/inventory/organizations (the `ListInventoryOrganizations` operationId).
+func (c *ClientWithResponses) ListInventoryOrganizationsWithResponse(ctx context.Context, params *ListInventoryOrganizationsParams, reqEditors ...RequestEditorFn) (*ListInventoryOrganizationsResponse, error) {
+	rsp, err := c.ListInventoryOrganizations(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListInventoryOrganizationsResponse(rsp)
+}
+
+// ListInventoryUsersWithResponse List instance users
+//
+// Requires a personal access token for a current instance super admin. Filters match a single slug or a full stored email address.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/inventory/users (the `ListInventoryUsers` operationId).
+func (c *ClientWithResponses) ListInventoryUsersWithResponse(ctx context.Context, params *ListInventoryUsersParams, reqEditors ...RequestEditorFn) (*ListInventoryUsersResponse, error) {
+	rsp, err := c.ListInventoryUsers(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListInventoryUsersResponse(rsp)
+}
+
 // ResendVerificationEmailWithBodyWithResponse Resend verification email
 //
 // Sends a fresh verification email to an unverified account.
@@ -76149,6 +76534,58 @@ func (c *ClientWithResponses) ReceivePipelineWebhookWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseReceivePipelineWebhookResponse(rsp)
+}
+
+// ParseListInventoryOrganizationsResponse parses an HTTP response from a ListInventoryOrganizationsWithResponse call
+func ParseListInventoryOrganizationsResponse(rsp *http.Response) (*ListInventoryOrganizationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListInventoryOrganizationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InventoryOrganizationPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListInventoryUsersResponse parses an HTTP response from a ListInventoryUsersWithResponse call
+func ParseListInventoryUsersResponse(rsp *http.Response) (*ListInventoryUsersResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListInventoryUsersResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InventoryUserPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseResendVerificationEmailResponse parses an HTTP response from a ResendVerificationEmailWithResponse call

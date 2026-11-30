@@ -11546,6 +11546,34 @@ type IntrospectSchemaResponse struct {
 	union json.RawMessage
 }
 
+// InventoryOrganization defines model for InventoryOrganization.
+type InventoryOrganization struct {
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+}
+
+// InventoryOrganizationPage defines model for InventoryOrganizationPage.
+type InventoryOrganizationPage struct {
+	Items      []InventoryOrganization `json:"items"`
+	NextCursor *string                 `json:"next_cursor,omitempty"`
+}
+
+// InventoryUser defines model for InventoryUser.
+type InventoryUser struct {
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	Slug      string    `json:"slug"`
+	Verified  bool      `json:"verified"`
+}
+
+// InventoryUserPage defines model for InventoryUserPage.
+type InventoryUserPage struct {
+	Items      []InventoryUser `json:"items"`
+	NextCursor *string         `json:"next_cursor,omitempty"`
+}
+
 // MFAChallenge defines model for MFAChallenge.
 type MFAChallenge struct {
 	// ChallengeToken Opaque one-time token identifying the pending MFA challenge
@@ -19977,6 +20005,9 @@ type EventOccurredFromFilterParam = time.Time
 // EventRequestIdFilterParam defines model for EventRequestIdFilterParam.
 type EventRequestIdFilterParam = string
 
+// InventoryCursorParam defines model for InventoryCursorParam.
+type InventoryCursorParam = string
+
 // InvitationSlugParam URL-friendly identifier
 //
 // Example: acme-corp
@@ -20135,6 +20166,26 @@ type UserSlugParam = Slug
 //
 // Example: acme-corp
 type ValidationSlugParam = Slug
+
+// ListInventoryOrganizationsParams defines parameters for ListInventoryOrganizations.
+type ListInventoryOrganizationsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListInventoryUsersParams defines parameters for ListInventoryUsers.
+type ListInventoryUsersParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor from the previous page of the same inventory query.
+	Cursor *InventoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Slug   *string               `form:"slug,omitempty" json:"slug,omitempty"`
+	Email  *string               `form:"email,omitempty" json:"email,omitempty"`
+}
 
 // InitiateGoogleAuthParams defines parameters for InitiateGoogleAuth.
 type InitiateGoogleAuthParams struct {
@@ -29098,6 +29149,12 @@ func (t *PublishPipelineDraft409JSONResponseBody) UnmarshalJSON(b []byte) error 
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListInventoryOrganizations List instance organizations
+	// (GET /admin/inventory/organizations)
+	ListInventoryOrganizations(c fiber.Ctx, params ListInventoryOrganizationsParams) error
+	// ListInventoryUsers List instance users
+	// (GET /admin/inventory/users)
+	ListInventoryUsers(c fiber.Ctx, params ListInventoryUsersParams) error
 	// ResendVerificationEmail Resend verification email
 	// (POST /auth/email/resend-verification)
 	ResendVerificationEmail(c fiber.Ctx) error
@@ -29864,6 +29921,108 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListInventoryOrganizations operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryOrganizations(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInventoryOrganizationsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListInventoryOrganizations(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListInventoryUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryUsers(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInventoryUsersParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "slug" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "slug", query, &params.Slug, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "email" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "email", query, &params.Email, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter email: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListInventoryUsers(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ResendVerificationEmail operation middleware
 func (siw *ServerInterfaceWrapper) ResendVerificationEmail(c fiber.Ctx) error {
@@ -41659,6 +41818,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 		router.Use(fiber.Handler(m))
 	}
 
+	router.Get(options.BaseURL+"/admin/inventory/organizations", wrapper.ListInventoryOrganizations)
+
+	router.Get(options.BaseURL+"/admin/inventory/users", wrapper.ListInventoryUsers)
+
 	router.Post(options.BaseURL+"/auth/email/resend-verification", wrapper.ResendVerificationEmail)
 
 	router.Post(options.BaseURL+"/auth/email/verify", wrapper.VerifyEmail)
@@ -42163,6 +42326,40 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/webhooks/pipelines/:receiver_id", wrapper.ReceivePipelineWebhook)
 
+}
+
+type ListInventoryOrganizationsRequestObject struct {
+	Params ListInventoryOrganizationsParams
+}
+
+type ListInventoryOrganizationsResponseObject interface {
+	VisitListInventoryOrganizationsResponse(ctx fiber.Ctx) error
+}
+
+type ListInventoryOrganizations200JSONResponse InventoryOrganizationPage
+
+func (response ListInventoryOrganizations200JSONResponse) VisitListInventoryOrganizationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListInventoryUsersRequestObject struct {
+	Params ListInventoryUsersParams
+}
+
+type ListInventoryUsersResponseObject interface {
+	VisitListInventoryUsersResponse(ctx fiber.Ctx) error
+}
+
+type ListInventoryUsers200JSONResponse InventoryUserPage
+
+func (response ListInventoryUsers200JSONResponse) VisitListInventoryUsersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
 }
 
 type ResendVerificationEmailRequestObject struct {
@@ -52975,6 +53172,12 @@ func (response ReceivePipelineWebhook413JSONResponse) VisitReceivePipelineWebhoo
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListInventoryOrganizations List instance organizations
+	// (GET /admin/inventory/organizations)
+	ListInventoryOrganizations(ctx context.Context, request ListInventoryOrganizationsRequestObject) (ListInventoryOrganizationsResponseObject, error)
+	// ListInventoryUsers List instance users
+	// (GET /admin/inventory/users)
+	ListInventoryUsers(ctx context.Context, request ListInventoryUsersRequestObject) (ListInventoryUsersResponseObject, error)
 	// ResendVerificationEmail Resend verification email
 	// (POST /auth/email/resend-verification)
 	ResendVerificationEmail(ctx context.Context, request ResendVerificationEmailRequestObject) (ResendVerificationEmailResponseObject, error)
@@ -53751,6 +53954,60 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListInventoryOrganizations operation middleware
+func (sh *strictHandler) ListInventoryOrganizations(ctx fiber.Ctx, params ListInventoryOrganizationsParams) error {
+	var request ListInventoryOrganizationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInventoryOrganizations(ctx.Context(), request.(ListInventoryOrganizationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryOrganizations")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListInventoryOrganizationsResponseObject); ok {
+		if err := validResponse.VisitListInventoryOrganizationsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListInventoryUsers operation middleware
+func (sh *strictHandler) ListInventoryUsers(ctx fiber.Ctx, params ListInventoryUsersParams) error {
+	var request ListInventoryUsersRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInventoryUsers(ctx.Context(), request.(ListInventoryUsersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryUsers")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListInventoryUsersResponseObject); ok {
+		if err := validResponse.VisitListInventoryUsersResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ResendVerificationEmail operation middleware
 func (sh *strictHandler) ResendVerificationEmail(ctx fiber.Ctx) error {
