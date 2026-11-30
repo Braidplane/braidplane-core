@@ -1,18 +1,25 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	ftpclient "github.com/jlaffaye/ftp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
+	"github.com/Braidplane/braidplane-core/pkg/depsports"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -23,6 +30,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
@@ -41,6 +49,8 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -84,12 +94,20 @@ type handoffFixtureTransport struct {
 	receipts  []uuid.UUID
 	reads     []executionbroker.FTPArtifactRequest
 	afterRead func()
+	provider  *ftp.Connector
 }
 
-func (b *handoffFixtureTransport) ReadFTPArtifact(_ context.Context, req executionbroker.FTPArtifactRequest) (*result.FileResult, error) {
+func (b *handoffFixtureTransport) ReadFTPArtifact(ctx context.Context, req executionbroker.FTPArtifactRequest) (*result.FileResult, error) {
 	b.reads = append(b.reads, req)
 	if b.afterRead != nil {
 		b.afterRead()
+	}
+	if b.provider != nil {
+		rows, err := b.provider.FetchArtifactCSV(ctx, req.ArtifactEvidence, 1024, filedata.ParseCSVOptions{})
+		if xerror.Is(err, ftp.ErrArtifactChanged) {
+			return nil, executionbroker.FTPArtifactError("artifact_changed")
+		}
+		return rows, err
 	}
 	if len(b.reads) == 1 {
 		return nil, executionbroker.FTPArtifactError("artifact_read_transient")
@@ -114,7 +132,11 @@ func (e *handoffFixtureSink) ExecuteSnapshot(ctx context.Context, _, _ slug.Slug
 	}
 	e.readCalls++
 	snapshot, _ := pipelinevars.ExecutionContextFrom(ctx)
-	return result.NewFTPResult(&result.FileResult{Rows: []map[string]any{{"id": snapshot.RunSlug}}, RowCount: 1, ColumnNames: []string{"id"}}, 0, nil), nil, nil
+	rows := []map[string]any{{"id": snapshot.RunSlug}}
+	if strings.HasPrefix(snapshot.RunSlug, "walkthrough-") {
+		rows = []map[string]any{{"id": "101"}, {"id": "102"}}
+	}
+	return result.NewFTPResult(&result.FileResult{Rows: rows, RowCount: len(rows), ColumnNames: []string{"id"}}, 0, nil), nil, nil
 }
 
 func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *testing.T) {
@@ -177,12 +199,19 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	makePipeline := func(name, query, sink slug.Slug, producer bool) *pipelinespec.Pipeline {
 		outputPath := "ordinary/result.csv"
 		if producer {
-			outputPath = "reserved/orders.csv"
+			outputPath = "nested/orders.csv"
+		}
+		querySQL := "SELECT id FROM fetched"
+		if !producer {
+			querySQL += " WHERE id <> '101'"
 		}
 		return &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: name, Name: name.String()}, Steps: []pipelinespec.Step{
 			{Kind: "query", Slug: "read", Query: &pipelinespec.QueryRef{DataSourceSlug: "files", OperationType: "ftp", OperationRef: query, ArtifactInput: !producer, OutputContract: rows}},
+			{Kind: "transform", Slug: "select-orders", Transform: &pipelinespec.TransformSpec{
+				SQL: querySQL, OutputKind: model.TransformOutputKindRows, Inputs: map[string]pipelinespec.StepInput{"fetched": {FromStep: "read"}},
+			}},
 			{Kind: "sink", Slug: "write", Sink: &pipelinespec.SinkSpec{
-				Input: &pipelinespec.StepInput{FromStep: "read"}, InputContract: rows,
+				Input: &pipelinespec.StepInput{FromStep: "select-orders"}, InputContract: rows,
 				DataSourceSlug: "files", OperationType: "ftp", OperationRef: sink, ArtifactDelivery: producer, IdempotencyClass: pipelinespec.SinkIdempotencyClassUnsafe, Config: map[string]any{"path": outputPath},
 			}},
 		}}
@@ -208,7 +237,7 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 			model.UpsertDataSourceBinding{DataSourceSlug: "physical-ftp"}, actor)
 		require.NoError(t, err)
 		exec(t, `INSERT INTO braidplane_admin.ftp_artifact_qualifications(project_environment_id,data_source_id,binding_revision,config_digest,credential_reference,directory)
-            VALUES($1,$2,$3,$4,$5,'reserved') ON CONFLICT DO NOTHING`, envID, sourceID, binding.UpdatedAt.UTC().Format(time.RFC3339Nano), digest, credentialReference)
+            VALUES($1,$2,$3,$4,$5,'nested') ON CONFLICT DO NOTHING`, envID, sourceID, binding.UpdatedAt.UTC().Format(time.RFC3339Nano), digest, credentialReference)
 	}
 	plans := compiledplans.NewRepository()
 	compiler, err := contractplansvc.New(pipelines.New(), txm, plans, queries.New(), odcscontracts.NewRepository(), store, refs)
@@ -227,6 +256,19 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 			case <-barrier.release:
 			case <-ctx.Done():
 				return ctx.Err()
+			}
+		}
+		if broker.provider != nil {
+			var input []any
+			if err := json.Unmarshal(req.Content, &input); err != nil {
+				return err
+			}
+			_, body, err := ftp.PrepareArtifactCSV(ftp.Config{}, req.Directory, "orders.csv", req.DeliveryID, 1024, input, filedata.ParseCSVOptions{})
+			if err != nil {
+				return err
+			}
+			if err := broker.provider.PublishArtifact(ctx, req.ArtifactEvidence, bytes.NewReader(body), func(context.Context) error { return nil }); err != nil {
+				return err
 			}
 		}
 		broker.receipts = append(broker.receipts, req.DeliveryID)
@@ -391,6 +433,14 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		return producerAttempt{done: done, release: barrier.release}
 	}
 	firstAttempt := runUntilPublish(jobs.args[0])
+	preparing, err := svc.GetRunCompletion(ctx, org, project, env, "producer-first")
+	require.NoError(t, err)
+	require.NotNil(t, preparing.ArtifactDelivery)
+	require.Equal(t, "not_dispatched", preparing.ArtifactDelivery.Status)
+	require.Nil(t, preparing.ArtifactDelivery.ConfirmedAt)
+	require.Nil(t, preparing.ArtifactDelivery.SHA256)
+	require.Nil(t, preparing.ArtifactDelivery.SizeBytes)
+	require.Nil(t, preparing.ArtifactDelivery.ExpiresAt)
 	secondAttempt := runUntilPublish(jobs.args[1])
 	close(firstAttempt.release)
 	require.NoError(t, <-firstAttempt.done)
@@ -426,6 +476,78 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	require.Equal(t, 2, broker.publishes)
 	require.Equal(t, 2, executor.readCalls)
 	require.Equal(t, []any{[]any{map[string]any{"id": "delivered-second"}}, []any{map[string]any{"id": "delivered-first"}}}, executor.writes)
+
+	producerEvidence, err := svc.GetRunCompletion(ctx, org, project, env, "producer-first")
+	require.NoError(t, err)
+	require.NotNil(t, producerEvidence.ArtifactDelivery)
+	require.Equal(t, broker.receipts[0], producerEvidence.ArtifactDelivery.ReceiptID)
+	require.Equal(t, "physical-ftp", producerEvidence.ArtifactDelivery.SourceSlug.String())
+	require.Equal(t, path.Base(broker.reads[0].FinalPath), producerEvidence.ArtifactDelivery.Basename)
+	require.Equal(t, broker.reads[0].SHA256, *producerEvidence.ArtifactDelivery.SHA256)
+	require.Equal(t, broker.reads[0].SizeBytes, *producerEvidence.ArtifactDelivery.SizeBytes)
+	require.Len(t, producerEvidence.Children, 1)
+	require.Equal(t, retry.RunSlug, *producerEvidence.Children[0].ChildFinalAttemptSlug)
+	childEvidence, err := svc.GetRunCompletion(ctx, org, project, env, retry.RunSlug)
+	require.NoError(t, err)
+	require.Nil(t, childEvidence.ArtifactDelivery)
+	require.NotNil(t, childEvidence.Parent)
+	require.Equal(t, producerEvidence.ArtifactDelivery.ReceiptID, childEvidence.Parent.ArtifactDelivery.ReceiptID)
+
+	t.Run("documented FTP walkthrough", func(t *testing.T) {
+		if os.Getenv("FTP_CONNECTOR_PORT") == "" {
+			t.Skip("requires the disposable FTP fixture")
+		}
+		provider, err := ftp.New(transportsecurity.WithPlaintext(ctx), ftp.Config{
+			Host: "127.0.0.1", Port: depsports.FTPConnectorPort(), BasePath: "/", AllowPrivateHosts: true,
+		}, ftp.Credentials{Username: "braidplane", Password: "braidplanepass"})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, provider.Close()) })
+		writes, inputReads := executor.writes, executor.readCalls
+		broker.provider = provider
+		t.Cleanup(func() {
+			broker.provider = nil
+			executor.writes, executor.readCalls = writes, inputReads
+		})
+
+		for _, changed := range []bool{false, true} {
+			run := slug.Slug("walkthrough-clean")
+			if changed {
+				run = "walkthrough-changed"
+			}
+			parent := startRun(t, "producer", run)
+			require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
+			require.NoError(t, dispatcher.Dispatch(ctx))
+			child := jobs.args[len(jobs.args)-1]
+			require.NotZero(t, child.CompletionSnapshotID)
+			if changed {
+				delivery, err := svc.GetRunCompletion(ctx, org, project, env, run)
+				require.NoError(t, err)
+				require.NotNil(t, delivery.ArtifactDelivery)
+				client, err := ftpclient.Dial(fmt.Sprintf("127.0.0.1:%d", depsports.FTPConnectorPort()), ftpclient.DialWithContext(ctx))
+				require.NoError(t, err)
+				require.NoError(t, client.Login("braidplane", "braidplanepass"))
+				require.NoError(t, client.Stor(path.Join("nested", delivery.ArtifactDelivery.Basename), strings.NewReader("id\n101\n103\n")))
+				require.NoError(t, client.Quit())
+			}
+			beforeWrites := len(executor.writes)
+			require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, child))
+			observed, err := svc.GetRun(ctx, org, project, env, child.RunSlug.String())
+			require.NoError(t, err)
+			if changed {
+				require.Equal(t, "failed", observed.Metadata.Status)
+				require.Equal(t, pipelinerun.FailureReasonCodeArtifactChanged, observed.Timeline.Failure.ReasonCode)
+				evidence, err := svc.GetRunCompletion(ctx, org, project, env, child.RunSlug)
+				require.NoError(t, err)
+				require.NotNil(t, evidence.Parent)
+				require.Equal(t, "artifact_changed", evidence.Parent.ChildArtifactFailureReason)
+				require.Len(t, executor.writes, beforeWrites)
+			} else {
+				require.Equal(t, "succeeded", observed.Metadata.Status)
+				require.Len(t, executor.writes, beforeWrites+1)
+				require.Equal(t, []any{map[string]any{"id": "102"}}, executor.writes[beforeWrites])
+			}
+		}
+	})
 
 	t.Run("expiry during verification prevents output", func(t *testing.T) {
 		parent := startRun(t, "producer", "expires-during-read")

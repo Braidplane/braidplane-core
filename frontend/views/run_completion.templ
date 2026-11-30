@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+ "time"
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 )
 
@@ -30,7 +31,7 @@ templ PipelineRunCompletionPanel(org, project, environment, run string, inspecti
 			if evidence.ContextUnavailable!=nil && *evidence.ContextUnavailable {
 				<p role="status" class="alert alert-warning">Some causal context is unavailable or cannot be shown with your access.</p>
 			}
-			<p class="text-sm">Completion follows the logical root after automatic retries. Dispatch decisions and child outcomes are separate; no payload is transferred.</p>
+			<p class="text-sm">Completion follows the logical root after automatic retries. Dispatch decisions and child outcomes are recorded separately.</p>
 			<div class="flex flex-wrap items-center gap-2 text-sm">
 				<span>Root</span>
 				<a class="link link-primary break-all font-mono" href={ templ.URL(completionRunHref(org, project, environment, evidence.RootRunSlug)) }>{ evidence.RootRunSlug }</a>
@@ -58,6 +59,7 @@ templ PipelineRunCompletionPanel(org, project, environment, run string, inspecti
 					</tbody>
 				</table>
 			</div>
+			@PipelineArtifactDeliveryDetails(evidence.ArtifactDelivery)
 			if evidence.Parent != nil {
 				<h3 class="text-base font-semibold">Exact parent</h3>
 				@PipelineCompletionDecisionDetails(org, project, environment, *evidence.Parent)
@@ -113,10 +115,58 @@ templ PipelineCompletionDecisionDetails(org, project, environment string, decisi
 		} else {
 			<p>No child run accepted.</p>
 		}
+        if decision.ChildFinalAttemptSlug != nil && (decision.ChildRunSlug == nil || *decision.ChildFinalAttemptSlug != *decision.ChildRunSlug) {
+            <p class="break-all">Final child attempt: <a class="link link-primary font-mono" href={ templ.URL(completionRunHref(org, project, environment, *decision.ChildFinalAttemptSlug)) }>{ *decision.ChildFinalAttemptSlug }</a></p>
+        }
+        if decision.ChildArtifactFailureReason != nil {
+            <p>Child artifact failure: <code>{ *decision.ChildArtifactFailureReason }</code></p>
+        }
+        @PipelineArtifactDeliveryDetails(decision.ArtifactDelivery)
 		<dl class="grid min-w-0 gap-2 sm:grid-cols-2">
 			<div><dt class="text-xs text-base-content/60">Selected immutable version</dt><dd class="break-all font-mono">{ completionText(decision.SelectedVersionHash) }</dd></div>
 			<div><dt class="text-xs text-base-content/60">Selected deployment revision</dt><dd>{ completionRevision(decision.SelectedDeploymentRevision) }</dd></div>
 			<div class="sm:col-span-2"><dt class="text-xs text-base-content/60">Selected resolution</dt><dd class="break-all font-mono">{ completionText(decision.SelectedResolutionDigest) }</dd></div>
 		</dl>
 	</div>
+}
+
+templ PipelineArtifactDeliveryDetails(delivery *api.PipelineArtifactDeliveryEvidence) {
+    if delivery != nil {
+        <div class="min-w-0 space-y-2 text-sm">
+            <h3 class="font-semibold">Artifact delivery</h3>
+            <dl class="grid min-w-0 gap-2 break-all sm:grid-cols-2">
+                <div><dt>Status</dt><dd>{ string(delivery.Status) }</dd></div>
+                if delivery.Reason != nil {
+                    <div><dt>Delivery reason</dt><dd>{ *delivery.Reason }</dd></div>
+                }
+                <div><dt>Receipt ID</dt><dd><code>{ delivery.ReceiptId.String() }</code></dd></div>
+                <div><dt>Producer attempt</dt><dd><code>{ delivery.ProducerAttemptSlug }</code></dd></div>
+                <div><dt>Producer sink</dt><dd><code>{ delivery.SinkStepSlug }</code></dd></div>
+                <div><dt>Producer version</dt><dd><code>{ delivery.ProducerVersionHash }</code></dd></div>
+                <div><dt>Producer deployment revision</dt><dd>{ completionRevision(delivery.ProducerDeploymentRevision) }</dd></div>
+                <div><dt>Producer resolution</dt><dd><code>{ delivery.ProducerResolutionDigest }</code></dd></div>
+                if delivery.Basename != nil {
+                    <div><dt>Filename</dt><dd><code>{ *delivery.Basename }</code></dd></div>
+                }
+                if delivery.SizeBytes != nil {
+                    <div><dt>Size</dt><dd>{ fmt.Sprintf("%d bytes", *delivery.SizeBytes) }</dd></div>
+                }
+                if delivery.Sha256 != nil {
+                    <div><dt>SHA-256</dt><dd><code>{ *delivery.Sha256 }</code></dd></div>
+                }
+                if delivery.ConfirmedAt != nil {
+                    <div><dt>Confirmed at</dt><dd>{ delivery.ConfirmedAt.UTC().Format(time.RFC3339) }</dd></div>
+                }
+                if delivery.ExpiresAt != nil {
+                    <div><dt>Expires at</dt><dd>{ delivery.ExpiresAt.UTC().Format(time.RFC3339) }</dd></div>
+                }
+                if delivery.HistoricalSourceSlug != nil {
+                    <div><dt>Historical data source</dt><dd><code>{ *delivery.HistoricalSourceSlug }</code></dd></div>
+                }
+                if delivery.SourceConfigDigest != nil {
+                    <div><dt>Source configuration digest</dt><dd><code>{ *delivery.SourceConfigDigest }</code></dd></div>
+                }
+            </dl>
+        </div>
+    }
 }

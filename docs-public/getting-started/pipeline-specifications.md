@@ -131,6 +131,86 @@ transform step. Query-parameter step references must point to an earlier query
 or transform step. Multiple query roots are allowed when they converge
 downstream.
 
+## FTP artifact handoff
+
+Use ordinary branching when two sinks can use the same query or transform
+output. Use an artifact handoff when the second pipeline must read the bytes
+that the first pipeline delivered to FTP. Each pipeline has its own run
+history, and the consumer reads the file named in the producer's receipt.
+
+The handoff is off by default. Try this example in a disposable, unprotected
+project environment with a dedicated FTP account and directory. Follow the
+[operator activation and drain instructions](https://github.com/Braidplane/braidplane-core/blob/main/CONFIG.md#ftp-artifact-handoff-activation)
+to qualify storage, verify the serving fleet, and open the gate for the fixture.
+Leave the gate closed in live environments until inspection and acceptance are
+complete.
+
+1. Seed a source query with two rows, with string IDs `101` and `102`.
+   In the producer `export-orders`, use a query followed by
+   `SELECT id FROM fetched` and a terminal FTP sink named `deliver`.
+   Add `artifact_delivery: true` in the sink block and use a literal
+   `config.path: nested/orders.csv`. The saved write operation uses
+   `orders.csv`. Core inserts the receipt UUID before `.csv`.
+2. In the consumer `select-orders`, add `artifact_input: true` to the
+   root query `verify`. Bind it to a distinct saved CSV read operation on
+   the same qualified source. Its filename is a fixed authoring placeholder.
+   Use `SELECT id FROM fetched WHERE id <> '101'` and connect the transform
+   to a second terminal sink outside the qualified directory. In both SQL
+   transforms, bind the prior query step to the input alias `fetched`.
+3. Commit the definitions in Git and review them there. After merge, import
+   them with `pipeline apply` and deploy both versions to `test`.
+   Create an enabled completion trigger pinned to the consumer version.
+   The grant issuer must be able to read the producer, update the trigger,
+   execute the consumer, and execute its saved read operation.
+
+   ```sh
+   braidplane pipeline trigger create --environment test --slug after-orders \
+     --name "After orders export" --pipeline select-orders --type completion \
+     --upstream-pipeline export-orders --completion-condition success \
+     --version-policy pinned --pinned-version-hash "$CONSUMER_VERSION_HASH" \
+     --execution-grant-enabled --enabled \
+     --upstream-sink deliver --downstream-query verify
+   ```
+
+4. Start the producer manually. Check that the second sink receives only
+   order `102`. Open **Completion** or **Connected runs** to compare the
+   attempts and pinned versions. Use `pipeline run get <run> --output text`
+   or `--output json` for the same authorized delivery evidence. Use
+   `pipeline run completion <run> --connected` for the connected JSON view.
+5. In the disposable fixture, repeat with a fresh producer run. Change
+   order `102` to `103` in that run's FTP file after publication and before
+   the consumer reads it. The consumer must fail with `artifact_changed`
+   and the second sink must receive zero writes.
+
+The repository's PostgreSQL and FTP fixture exercises both outcomes:
+
+```sh
+bash scripts/go-toolchain.sh test -count=1 \
+  -run '^TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle$' \
+  ./service/pipelinesvc/e2e
+```
+
+The receipt shows byte length and SHA-256 once publication is confirmed.
+Viewing paired evidence requires read access to both runs and the data source.
+A producer viewer with data-source read access can see their own receipt,
+including the historical source slug and configuration digest. Use those values
+to look up the qualified directory in the operator's records.
+
+For an uncertain publication, pause producer intake in the pipeline's
+environment controls and wait for in-flight work to settle. Disabling the
+trigger prevents pending handoff work from starting. Ask the FTP operator to
+check the final and staging files using the receipt ID, filename and recorded
+source configuration. Establish whether the file reached other readers before
+deciding how to proceed. Core holds the original write and does not replay or
+delete it automatically. A new manual run uses a fresh filename.
+
+Only a completed read that reports a transient FTP failure can retry under the
+captured policy. The retry uses the same receipt and consumer deployment and
+does not repeat the producer write. The receipt expires 24 hours after
+confirmation. The retry policy may end sooner. A missing, changed, expired or
+no longer authorized artifact blocks the consumer before its sink. Keep the
+file through expiry and until its readers have stopped.
+
 ## Connections and operations
 
 `data_source_ref` is a logical name, not the slug of a saved connection.

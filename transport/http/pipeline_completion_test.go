@@ -10,7 +10,9 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -221,5 +223,103 @@ func TestRunInspectionRequiresAuthorityOnTheWholeAttemptGroup(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestArtifactInspectionPermissions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, selected, deniedRun    string
+		denySource, producer, paired bool
+	}{
+		{name: "both endpoints", selected: "producer", producer: true, paired: true},
+		{name: "producer only", selected: "producer", deniedRun: "consumer", producer: true},
+		{name: "consumer only", selected: "consumer", deniedRun: "producer"},
+		{name: "source denied", selected: "producer", denySource: true},
+		{name: "source denied on child", selected: "consumer", denySource: true},
+		{name: "final child attempt denied", selected: "producer", deniedRun: "consumer-retry", producer: true},
+		{name: "authorized child retry", selected: "consumer", paired: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			receipt := &model.PipelineArtifactDeliveryEvidence{
+				ReceiptID: uuid.New(), SourceSlug: "historical-source", SourceConfigDigest: "historic-config",
+				ProducerAttemptSlug: "producer", SinkStepSlug: "write", ProducerVersionHash: "producer-version",
+				ProducerResolutionDigest: "producer-resolution", Basename: "orders-123.csv", Status: "confirmed", SHA256: new("fixture-digest"),
+			}
+			decision := model.PipelineCompletionDecision{
+				RootRunSlug: "producer", FinalAttemptRunSlug: "producer", TriggerSlug: "private-edge", State: "accepted",
+				DownstreamPipelineSlug: "consumer-pipeline", ChildRunSlug: new(slug.Slug("consumer")), ChildFinalAttemptSlug: new(slug.Slug("consumer-retry")),
+				SelectedVersionHash: new("consumer-version"), ArtifactBound: true, ArtifactSourceSlug: receipt.SourceSlug, ArtifactDelivery: receipt,
+			}
+			app, store := newTestApp(t, testServerConfig{
+				authService: fakeAuthService{CanFn: func(_ context.Context, input authorization.Input) (bool, error) {
+					if input.Resource == model.ResourceDataSources {
+						require.Equal(t, model.AuthorizationTarget{Kind: "datasources", Slug: receipt.SourceSlug}, input.Target)
+						return !tc.denySource, nil
+					}
+					return tc.deniedRun == "" || input.Target.Slug.String() != tc.deniedRun, nil
+				}},
+				pipelinesService: &fakePipelinesService{
+					GetRunFn: func(_ context.Context, _, _, _ slug.Slug, run string) (*pipelinesvc.PipelineRunDetail, error) {
+						detail := &pipelinesvc.PipelineRunDetail{HasArtifactEvidence: true}
+						if run == "consumer" {
+							detail.Metadata.Source.Type = model.PipelineRunSourceTypeCompletion
+							detail.Timeline.Failure = &pipelinerun.FailureContext{
+								ReasonCode: pipelinerun.FailureReasonCodeArtifactChanged, Error: "artifact_changed",
+								DataSourceSlug: "historical-source", ActionHint: "retry-specific hint",
+							}
+						}
+						return detail, nil
+					},
+					GetRunCompletionFn: func(_ context.Context, _, _, _, run slug.Slug) (*model.PipelineRunCompletion, error) {
+						if run == "consumer" {
+							return &model.PipelineRunCompletion{PipelineSlug: "consumer-pipeline", RootRunSlug: run, Parent: &decision}, nil
+						}
+						return &model.PipelineRunCompletion{PipelineSlug: "producer-pipeline", RootRunSlug: run, ArtifactDelivery: receipt, Children: []model.PipelineCompletionDecision{decision}}, nil
+					},
+				},
+			})
+			for _, suffix := range []string{"", "/completion", "/connected"} {
+				req := jsonRequest(t, http.MethodGet, "/organizations/acme/projects/etl/environments/dev/runs/"+tc.selected+suffix, nil)
+				response := authenticatedRequest(t, app, store, "test-user", req)
+				require.Equal(t, http.StatusOK, response.StatusCode)
+				raw, err := io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.NoError(t, response.Body.Close())
+				body := string(raw)
+				if tc.producer || tc.paired {
+					require.Contains(t, body, receipt.ReceiptID.String())
+					require.Contains(t, body, receipt.Basename)
+				} else {
+					require.NotContains(t, body, receipt.ReceiptID.String())
+					require.NotContains(t, body, receipt.Basename)
+					require.NotContains(t, body, "fixture-digest")
+				}
+				if tc.paired {
+					require.Contains(t, body, "private-edge")
+					require.Contains(t, body, "consumer-version")
+					require.Contains(t, body, "consumer-retry")
+				} else {
+					require.NotContains(t, body, "private-edge")
+					require.NotContains(t, body, "consumer-version")
+					require.NotContains(t, body, "consumer-retry")
+				}
+				if tc.producer || (tc.paired && suffix == "/connected") {
+					require.Contains(t, body, "historic-config")
+				} else {
+					require.NotContains(t, body, "historic-config")
+					require.NotContains(t, body, "historical-source")
+				}
+				require.NotContains(t, body, "staging_path")
+				require.NotContains(t, body, "final_path")
+				require.NotContains(t, body, "credential")
+				if tc.selected == "consumer" && suffix == "" && !tc.paired {
+					require.Contains(t, body, "The run could not read its required input.")
+					require.NotContains(t, body, "artifact_changed")
+					require.NotContains(t, body, "retry-specific hint")
+				}
+			}
+		})
 	}
 }

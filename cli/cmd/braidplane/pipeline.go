@@ -1466,6 +1466,29 @@ func (o pipelineRunOutput) WriteCLIText(writer io.Writer) error {
 		lines = append(lines, fire)
 	}
 	lines = append(lines, "Executed authored version: "+run.Metadata.PipelineVersionSpecHash)
+	lines = append(lines, artifactDeliveryText(run.ArtifactDelivery)...)
+	if handoff := run.ArtifactHandoff; handoff != nil {
+		lines = append(lines, "Artifact handoff: "+handoff.State)
+		for _, fact := range []struct {
+			label string
+			value *string
+		}{
+			{"Accepted child", handoff.ChildRunSlug},
+			{"Final child attempt", handoff.ChildFinalAttemptSlug},
+			{"Consumer version", handoff.SelectedVersionHash},
+			{"Consumer resolution", handoff.SelectedResolutionDigest},
+			{"Dispatch reason", handoff.DecisionReason},
+			{"Child artifact failure", handoff.ChildArtifactFailureReason},
+		} {
+			if fact.value != nil {
+				lines = append(lines, fact.label+": "+*fact.value)
+			}
+		}
+		if handoff.SelectedDeploymentRevision != nil {
+			lines = append(lines, fmt.Sprintf("Consumer deployment revision: %d", *handoff.SelectedDeploymentRevision))
+		}
+		lines = append(lines, artifactDeliveryText(handoff.ArtifactDelivery)...)
+	}
 	if run.Composition != nil {
 		composition := run.Composition
 		lines = append(lines, fmt.Sprintf("Current composition admission enabled: %t; historical selection unchanged", composition.AdmissionEnabled))

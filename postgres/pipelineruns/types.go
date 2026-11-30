@@ -10,6 +10,7 @@ import (
 
 // PipelineRun represents a persisted pipeline execution record.
 type PipelineRun struct {
+	HasArtifactEvidence        bool
 	WorkerJobID                *int64
 	DeploymentID               *int64
 	DeploymentRevision         *int64

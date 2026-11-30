@@ -7683,7 +7683,16 @@ SELECT
         WHERE pwd.id = pr.source_webhook_delivery_id
             AND pwd.project_environment_id = pr.project_environment_id
             AND pwd.pipeline_slug = pr.pipeline_slug
-    ) AS source_webhook
+    ) AS source_webhook,
+    (EXISTS (
+        SELECT 1 FROM pipeline_artifact_deliveries d
+        WHERE d.organization_id = o.id AND d.project_environment_id = pe.id AND d.producer_attempt_slug = pr.run_slug
+    ) OR EXISTS (
+        SELECT 1 FROM pipeline_completion_snapshots snapshot
+        WHERE snapshot.organization_id = o.id AND snapshot.project_environment_id = pe.id
+            AND snapshot.child_run_slug = COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)
+            AND snapshot.artifact_delivery_id IS NOT NULL
+    ))::boolean AS has_artifact_evidence
 FROM
     pipeline_runs pr
     JOIN project_environments pe ON pr.project_environment_id = pe.id
@@ -13524,7 +13533,12 @@ SELECT target.root_run_slug, closure.id IS NOT NULL AS closed,
             AND retry.status IN ('queued', 'running')
     ))::boolean AS waiting_for_retry,
     attempt.pipeline_slug, attempt.run_slug, attempt.source_attempt_number, attempt.status,
-    attempt.pipeline_version_spec_hash, attempt.deployment_revision
+    attempt.pipeline_version_spec_hash, attempt.deployment_revision,
+    EXISTS (
+        SELECT 1 FROM pipeline_artifact_deliveries d
+        WHERE d.organization_id = target.organization_id AND d.project_environment_id = target.project_environment_id
+            AND d.producer_attempt_slug = target.root_run_slug
+    ) AS has_artifact_delivery
 FROM target
 JOIN pipeline_runs attempt ON attempt.project_environment_id = target.project_environment_id
     AND COALESCE(NULLIF(attempt.source_root_run_slug, ''), attempt.run_slug) = target.root_run_slug
@@ -13550,7 +13564,16 @@ SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean 
     COALESCE(snapshot.trigger_configuration->'completion_config'->>'condition', '')::text AS condition,
     snapshot.state, snapshot.decision_reason, snapshot.child_run_slug,
     child.status AS child_status, child_closure.status AS child_outcome,
-    snapshot.selected_version_hash, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest
+    snapshot.selected_version_hash, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest,
+    (snapshot.artifact_delivery_id IS NOT NULL
+      OR snapshot.trigger_configuration#>'{completion_config,artifact_handoff,upstream_sink_step_slug}' IS NOT NULL
+      OR COALESCE(starts_with(snapshot.decision_reason, 'artifact_'), false))::boolean AS artifact_bound,
+    snapshot.artifact_delivery_id,
+    COALESCE(target_source.slug, '')::text AS artifact_source_slug,
+    child_closure.final_attempt_run_slug AS child_final_attempt_slug,
+    COALESCE(CASE WHEN child_closure.final_attempt_run_slug IS NULL
+        THEN child.timeline#>>'{failure,reason_code}' ELSE child_final.timeline#>>'{failure,reason_code}'
+    END, '')::text AS child_failure_reason
 FROM target
 JOIN pipeline_completion_snapshots snapshot ON snapshot.organization_id=target.organization_id AND snapshot.project_environment_id = target.project_environment_id
     AND (snapshot.root_run_slug = target.root_run_slug OR snapshot.child_run_slug = target.root_run_slug)
@@ -13560,8 +13583,49 @@ LEFT JOIN pipeline_runs child ON child.project_environment_id = target.project_e
     AND child.run_slug = snapshot.child_run_slug
 LEFT JOIN pipeline_run_logical_closures child_closure ON child_closure.project_environment_id = target.project_environment_id
     AND child_closure.root_run_slug = snapshot.child_run_slug
+LEFT JOIN pipeline_runs child_final ON child_final.project_environment_id = target.project_environment_id
+    AND child_final.run_slug = child_closure.final_attempt_run_slug AND snapshot.artifact_delivery_id IS NOT NULL
+LEFT JOIN pipeline_deployment_resolutions producer_plan ON producer_plan.project_environment_id = target.project_environment_id
+    AND producer_plan.pipeline_slug = upstream.pipeline_slug AND producer_plan.digest = upstream.deployment_resolution_digest
+    AND snapshot.artifact_delivery_id IS NULL
+    AND snapshot.trigger_configuration#>'{completion_config,artifact_handoff,upstream_sink_step_slug}' IS NOT NULL
+LEFT JOIN LATERAL (
+    SELECT producer_target->>'data_source' AS slug
+    FROM jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb->'targets') AS producer_target
+    WHERE producer_target->>'role' = 'sink'
+        AND producer_target->>'step' = snapshot.trigger_configuration#>>'{completion_config,artifact_handoff,upstream_sink_step_slug}'
+    LIMIT 1
+) target_source ON snapshot.artifact_delivery_id IS NULL
 ORDER BY is_parent DESC, snapshot.id
 LIMIT 101;
+
+-- name: InspectPipelineArtifactDelivery :one
+SELECT d.id AS receipt_id, d.producer_attempt_slug, d.sink_step_slug, d.size_bytes, d.sha256, d.confirmed_at,
+    d.source_config_digest, COALESCE(source.slug, '')::text AS source_slug,
+    right(d.final_path, strpos(reverse(d.final_path) || '/', '/') - 1) AS basename,
+    (d.permit_spent_at IS NOT NULL)::boolean AS permit_spent,
+    run.status AS run_status, effect.state AS effect_state, run.pipeline_version_spec_hash, run.deployment_revision,
+    d.deployment_resolution_digest
+FROM pipeline_artifact_deliveries d
+JOIN organizations o ON o.id = d.organization_id
+JOIN projects p ON p.id = d.project_id AND p.organization_id = o.id
+JOIN project_environments pe ON pe.id = d.project_environment_id AND pe.project_id = p.id AND pe.organization_id = o.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN pipeline_runs run ON run.project_environment_id = pe.id AND run.run_slug = d.producer_attempt_slug
+JOIN pipeline_sink_effects effect ON effect.project_environment_id = pe.id AND effect.run_slug = d.producer_attempt_slug
+    AND effect.sink_step_slug = d.sink_step_slug AND effect.idempotency_key = d.effect_key
+LEFT JOIN pipeline_deployment_resolutions plan ON plan.project_environment_id = pe.id
+    AND plan.pipeline_slug = run.pipeline_slug AND plan.digest = d.deployment_resolution_digest
+LEFT JOIN LATERAL (
+    SELECT target->>'data_source' AS slug
+    FROM jsonb_array_elements(convert_from(plan.materialization, 'UTF8')::jsonb->'targets') AS target
+    WHERE target->>'role' = 'sink' AND target->>'step' = d.sink_step_slug
+    LIMIT 1
+) historical ON true
+LEFT JOIN data_sources source ON source.organization_id = o.id AND source.id = d.data_source_id
+    AND source.slug = historical.slug AND source.deleted_at IS NULL
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug') AND d.producer_attempt_slug = sqlc.arg('run_slug');
 
 -- name: FindPreviousSuccessfulPipelineRun :one
 SELECT pr.run_slug, pr.started_at, pr.ended_at

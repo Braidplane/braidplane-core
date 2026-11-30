@@ -2659,6 +2659,30 @@ func (e PermissionAction) Valid() bool {
 	}
 }
 
+// Defines values for PipelineArtifactDeliveryEvidenceStatus.
+const (
+	PipelineArtifactDeliveryEvidenceStatusConfirmed     PipelineArtifactDeliveryEvidenceStatus = "confirmed"
+	PipelineArtifactDeliveryEvidenceStatusInProgress    PipelineArtifactDeliveryEvidenceStatus = "in_progress"
+	PipelineArtifactDeliveryEvidenceStatusNotDispatched PipelineArtifactDeliveryEvidenceStatus = "not_dispatched"
+	PipelineArtifactDeliveryEvidenceStatusUncertain     PipelineArtifactDeliveryEvidenceStatus = "uncertain"
+)
+
+// Valid indicates whether the value is a known member of the PipelineArtifactDeliveryEvidenceStatus enum.
+func (e PipelineArtifactDeliveryEvidenceStatus) Valid() bool {
+	switch e {
+	case PipelineArtifactDeliveryEvidenceStatusConfirmed:
+		return true
+	case PipelineArtifactDeliveryEvidenceStatusInProgress:
+		return true
+	case PipelineArtifactDeliveryEvidenceStatusNotDispatched:
+		return true
+	case PipelineArtifactDeliveryEvidenceStatusUncertain:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PipelineComparisonSeverity.
 const (
 	PipelineComparisonSeverityBreaking PipelineComparisonSeverity = "breaking"
@@ -10432,6 +10456,28 @@ type Pipeline struct {
 	UpdatedAt              Timestamp          `json:"updated_at"`
 }
 
+// PipelineArtifactDeliveryEvidence defines model for PipelineArtifactDeliveryEvidence.
+type PipelineArtifactDeliveryEvidence struct {
+	Basename                   *string                                `json:"basename,omitempty"`
+	ConfirmedAt                *time.Time                             `json:"confirmed_at,omitempty"`
+	ExpiresAt                  *time.Time                             `json:"expires_at,omitempty"`
+	HistoricalSourceSlug       *Slug                                  `json:"historical_source_slug,omitempty"`
+	ProducerAttemptSlug        Slug                                   `json:"producer_attempt_slug"`
+	ProducerDeploymentRevision *int64                                 `json:"producer_deployment_revision,omitempty"`
+	ProducerResolutionDigest   string                                 `json:"producer_resolution_digest"`
+	ProducerVersionHash        string                                 `json:"producer_version_hash"`
+	Reason                     *string                                `json:"reason,omitempty"`
+	ReceiptId                  openapi_types.UUID                     `json:"receipt_id"`
+	Sha256                     *string                                `json:"sha256,omitempty"`
+	SinkStepSlug               Slug                                   `json:"sink_step_slug"`
+	SizeBytes                  *int64                                 `json:"size_bytes,omitempty"`
+	SourceConfigDigest         *string                                `json:"source_config_digest,omitempty"`
+	Status                     PipelineArtifactDeliveryEvidenceStatus `json:"status"`
+}
+
+// PipelineArtifactDeliveryEvidenceStatus defines model for PipelineArtifactDeliveryEvidence.Status.
+type PipelineArtifactDeliveryEvidenceStatus string
+
 // PipelineArtifactHandoff defines model for PipelineArtifactHandoff.
 type PipelineArtifactHandoff struct {
 	DownstreamQueryStepSlug Slug `json:"downstream_query_step_slug"`
@@ -10497,21 +10543,24 @@ type PipelineCompletionCondition string
 
 // PipelineCompletionDecision defines model for PipelineCompletionDecision.
 type PipelineCompletionDecision struct {
-	ChildOutcome               *string                      `json:"child_outcome"`
-	ChildRunSlug               *NullableSlug                `json:"child_run_slug"`
-	ChildStatus                *string                      `json:"child_status"`
-	Condition                  *PipelineCompletionCondition `json:"condition"`
-	DecisionReason             *string                      `json:"decision_reason"`
-	DownstreamPipelineSlug     Slug                         `json:"downstream_pipeline_slug"`
-	FinalAttemptRunSlug        Slug                         `json:"final_attempt_run_slug"`
-	RootRunSlug                Slug                         `json:"root_run_slug"`
-	SelectedDeploymentRevision *int64                       `json:"selected_deployment_revision"`
-	SelectedResolutionDigest   *string                      `json:"selected_resolution_digest"`
-	SelectedVersionHash        *string                      `json:"selected_version_hash"`
-	State                      string                       `json:"state"`
-	TriggerRevision            int64                        `json:"trigger_revision"`
-	TriggerSlug                Slug                         `json:"trigger_slug"`
-	UpstreamPipelineSlug       Slug                         `json:"upstream_pipeline_slug"`
+	ArtifactDelivery           *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
+	ChildArtifactFailureReason *string                           `json:"child_artifact_failure_reason,omitempty"`
+	ChildFinalAttemptSlug      *Slug                             `json:"child_final_attempt_slug,omitempty"`
+	ChildOutcome               *string                           `json:"child_outcome"`
+	ChildRunSlug               *NullableSlug                     `json:"child_run_slug"`
+	ChildStatus                *string                           `json:"child_status"`
+	Condition                  *PipelineCompletionCondition      `json:"condition"`
+	DecisionReason             *string                           `json:"decision_reason"`
+	DownstreamPipelineSlug     Slug                              `json:"downstream_pipeline_slug"`
+	FinalAttemptRunSlug        Slug                              `json:"final_attempt_run_slug"`
+	RootRunSlug                Slug                              `json:"root_run_slug"`
+	SelectedDeploymentRevision *int64                            `json:"selected_deployment_revision"`
+	SelectedResolutionDigest   *string                           `json:"selected_resolution_digest"`
+	SelectedVersionHash        *string                           `json:"selected_version_hash"`
+	State                      string                            `json:"state"`
+	TriggerRevision            int64                             `json:"trigger_revision"`
+	TriggerSlug                Slug                              `json:"trigger_slug"`
+	UpstreamPipelineSlug       Slug                              `json:"upstream_pipeline_slug"`
 }
 
 // PipelineConnectedRun defines model for PipelineConnectedRun.
@@ -11127,18 +11176,19 @@ type PipelineRunCheckpointSummary struct {
 
 // PipelineRunCompletion defines model for PipelineRunCompletion.
 type PipelineRunCompletion struct {
-	Attempts            []PipelineCompletionAttempt  `json:"attempts"`
-	Children            []PipelineCompletionDecision `json:"children"`
-	Closed              bool                         `json:"closed"`
-	ContextUnavailable  *bool                        `json:"context_unavailable,omitempty"`
-	DecisionReason      *string                      `json:"decision_reason"`
-	FinalAttemptRunSlug *NullableSlug                `json:"final_attempt_run_slug"`
-	Outcome             *string                      `json:"outcome"`
-	Parent              *PipelineCompletionDecision  `json:"parent"`
-	PipelineSlug        *Slug                        `json:"pipeline_slug,omitempty"`
-	RootRunSlug         Slug                         `json:"root_run_slug"`
-	Truncated           *bool                        `json:"truncated,omitempty"`
-	WaitingForRetry     bool                         `json:"waiting_for_retry"`
+	ArtifactDelivery    *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
+	Attempts            []PipelineCompletionAttempt       `json:"attempts"`
+	Children            []PipelineCompletionDecision      `json:"children"`
+	Closed              bool                              `json:"closed"`
+	ContextUnavailable  *bool                             `json:"context_unavailable,omitempty"`
+	DecisionReason      *string                           `json:"decision_reason"`
+	FinalAttemptRunSlug *NullableSlug                     `json:"final_attempt_run_slug"`
+	Outcome             *string                           `json:"outcome"`
+	Parent              *PipelineCompletionDecision       `json:"parent"`
+	PipelineSlug        *Slug                             `json:"pipeline_slug,omitempty"`
+	RootRunSlug         Slug                              `json:"root_run_slug"`
+	Truncated           *bool                             `json:"truncated,omitempty"`
+	WaitingForRetry     bool                              `json:"waiting_for_retry"`
 }
 
 // PipelineRunCompletionSourceSummary defines model for PipelineRunCompletionSourceSummary.
@@ -11390,6 +11440,8 @@ type PipelineRunProgressWorkerLiveness string
 
 // PipelineRunRecord defines model for PipelineRunRecord.
 type PipelineRunRecord struct {
+	ArtifactDelivery       *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
+	ArtifactHandoff        *PipelineCompletionDecision       `json:"artifact_handoff,omitempty"`
 	Composition            *PipelineRunCompositionInspection `json:"composition,omitempty"`
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 	Metadata               PipelineRunMetadata               `json:"metadata"`

@@ -796,8 +796,9 @@ persisted atomically; bounded queue) or `poller` (envelopes only; isolated
 #### FTP artifact handoff activation
 
 Artifact handoffs require completion triggers and the database activation
-record. The record is closed on migration. Leave it closed until artifact
-inspection and acceptance are complete and every serving API, completion
+record. The record is closed on migration. Leave it closed until the
+[synthetic artifact walkthrough](docs-public/getting-started/pipeline-specifications.md#ftp-artifact-handoff)
+passes for your compatible release and every serving API, completion
 dispatcher, control worker, and broker executor has been upgraded. Use the
 [self-hosted upgrade maintenance window](scripts/installation/INSTALL.md#compatible-image-set-upgrades-under-qualification)
 to apply migration 18 with completion writers stopped. The migration owner

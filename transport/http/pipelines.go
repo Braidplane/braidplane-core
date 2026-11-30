@@ -1261,7 +1261,37 @@ func (s *server) GetPipelineRun(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPIPipelineRunRecord(run))
+	projection := toAPIPipelineRunRecord(run)
+	if run.HasArtifactEvidence {
+		evidence, err := s.pipelinesService.GetRunCompletion(c.Context(), orgSlug, projectSlug, environmentSlug, runSlug)
+		if err != nil {
+			return mapServiceError(err)
+		}
+		filtered, err := s.authorizedCompletion(c, orgSlug, projectSlug, environmentSlug, evidence)
+		if err != nil {
+			return err
+		}
+		projection.ArtifactDelivery = filtered.ArtifactDelivery
+		if filtered.Parent != nil && filtered.Parent.ArtifactDelivery != nil {
+			projection.ArtifactHandoff = filtered.Parent
+		}
+		for _, child := range filtered.Children {
+			if child.ArtifactDelivery != nil {
+				projection.ArtifactHandoff = &child
+				break
+			}
+		}
+	}
+	if failure := projection.Timeline.Failure; run.Metadata.Source.Type == model.PipelineRunSourceTypeCompletion &&
+		failure != nil && failure.ReasonCode != nil && strings.HasPrefix(string(*failure.ReasonCode), "artifact_") {
+		failure.DataSourceSlug = nil
+		if projection.ArtifactHandoff == nil {
+			failure.Error = "The run could not read its required input."
+			failure.ReasonCode, failure.ActionHint = nil, nil
+			projection.Metadata.ErrorSummary = &failure.Error
+		}
+	}
+	return c.JSON(projection)
 }
 
 // ListPipelineRunTriggerRetryAttempts returns durable trigger retry diagnostics for a run.

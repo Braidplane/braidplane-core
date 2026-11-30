@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	api "github.com/Braidplane/braidplane-core/cli/apiclient"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -51,4 +53,42 @@ func (c *cliAPIClient) getPipelineRunCompletion(ctx context.Context, project, en
 		return nil, xerror.Unexpected().Detail("unexpected API response: missing completion evidence")
 	}
 	return response.JSON200, nil
+}
+
+func artifactDeliveryText(d *api.PipelineArtifactDeliveryEvidence) []string {
+	if d == nil {
+		return nil
+	}
+	lines := []string{
+		fmt.Sprintf("Artifact delivery: %s (%s)", d.ReceiptId, d.Status),
+		fmt.Sprintf("Producer attempt: %s (sink %s, version %s)", d.ProducerAttemptSlug, d.SinkStepSlug, d.ProducerVersionHash),
+		"Producer resolution: " + d.ProducerResolutionDigest,
+	}
+	if d.ProducerDeploymentRevision != nil {
+		lines = append(lines, fmt.Sprintf("Producer deployment revision: %d", *d.ProducerDeploymentRevision))
+	}
+	for _, fact := range []struct {
+		label string
+		value *string
+	}{
+		{"Filename", d.Basename},
+		{"Delivery reason", d.Reason},
+		{"SHA-256", d.Sha256},
+		{"Historical data source", d.HistoricalSourceSlug},
+		{"Source configuration digest", d.SourceConfigDigest},
+	} {
+		if fact.value != nil {
+			lines = append(lines, fact.label+": "+*fact.value)
+		}
+	}
+	if d.SizeBytes != nil {
+		lines = append(lines, fmt.Sprintf("Size: %d bytes", *d.SizeBytes))
+	}
+	if d.ConfirmedAt != nil {
+		lines = append(lines, "Confirmed at: "+d.ConfirmedAt.UTC().Format(time.RFC3339))
+	}
+	if d.ExpiresAt != nil {
+		lines = append(lines, "Expires at: "+d.ExpiresAt.UTC().Format(time.RFC3339))
+	}
+	return lines
 }

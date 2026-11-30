@@ -597,6 +597,7 @@ type PipelineRunMetadata struct {
 
 // PipelineRunDetail includes metadata plus diagnostics payload for a run.
 type PipelineRunDetail struct {
+	HasArtifactEvidence    bool
 	Composition            *RunCompositionInspection
 	Metadata               PipelineRunMetadata
 	Timeline               pipelinerun.RunTimeline
@@ -2835,6 +2836,7 @@ func pipelineRunDetailFromRecord(run *pipelineruns.PipelineRun) (*PipelineRunDet
 		return nil, xerror.Wrapf("decode pipeline run timeline: %w", err)
 	}
 	return &PipelineRunDetail{
+		HasArtifactEvidence:    run.HasArtifactEvidence,
 		Metadata:               *toPipelineRunMetadata(run),
 		Timeline:               timeline,
 		IncrementalDiagnostics: run.IncrementalDiagnostics,

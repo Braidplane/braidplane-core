@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -170,4 +171,35 @@ func TestConnectedRunInspectionCommand(t *testing.T) {
 	require.Contains(t, stdout.String(), `"version_hash": "immutable-v1"`)
 	require.Contains(t, stdout.String(), `"selected_resolution_digest": "sha256:recorded"`)
 	require.Contains(t, stdout.String(), `"truncated": true`)
+}
+
+func TestArtifactTriggerFlagsAndRunOutput(t *testing.T) {
+	flags := completionTriggerFlags()
+	flags.VersionPolicy, flags.PinnedVersionHash = "pinned", "consumer-version"
+	flags.UpstreamSink = "publish"
+	_, err := flags.newPipelineTrigger("after-upstream")
+	require.ErrorContains(t, err, "--upstream-sink and --downstream-query")
+	flags.DownstreamQuery = "verify"
+	create, err := flags.newPipelineTrigger("after-upstream")
+	require.NoError(t, err)
+	update, err := flags.updatePipelineTrigger()
+	require.NoError(t, err)
+	for _, completion := range []*api.PipelineTriggerCompletionConfig{create.Completion, update.Completion} {
+		require.Equal(t, &api.PipelineArtifactHandoff{UpstreamSinkStepSlug: "publish", DownstreamQueryStepSlug: "verify"}, completion.ArtifactHandoff)
+	}
+	flags.CompletionCondition = "final_failure"
+	_, err = flags.newPipelineTrigger("after-upstream")
+	require.ErrorContains(t, err, "require success")
+
+	var run api.PipelineRunRecord
+	require.NoError(t, json.Unmarshal([]byte(`{"artifact_delivery":{"receipt_id":"1dd08a61-5520-4661-b7d0-187c762fb9be","producer_attempt_slug":"producer","sink_step_slug":"publish","producer_version_hash":"pinned","producer_resolution_digest":"resolution","basename":"orders.csv","size_bytes":12,"sha256":"fixture-sha256","status":"confirmed","historical_source_slug":"historical"}}`), &run))
+	var output bytes.Buffer
+	require.NoError(t, writePipelineRunOutput(&output, &run, "text"))
+	for _, field := range []string{"1dd08a61-5520-4661-b7d0-187c762fb9be", "Filename: orders.csv", "Size: 12 bytes", "SHA-256: fixture-sha256", "Historical data source: historical"} {
+		require.Contains(t, output.String(), field)
+	}
+	output.Reset()
+	require.NoError(t, writePipelineRunOutput(&output, &run, "json"))
+	require.Contains(t, output.String(), `"historical_source_slug": "historical"`)
+	require.NotContains(t, output.String(), "staging_path")
 }

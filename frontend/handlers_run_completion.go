@@ -25,7 +25,7 @@ func (r *Router) loadPipelineRunCompletion(ctx context.Context, cookie, org, pro
 			return inspection
 		}
 		for _, trigger := range list.PipelineTriggers {
-			if trigger.Type == api.PipelineTriggerTypeCompletion && trigger.Completion != nil && trigger.Completion.UpstreamPipelineSlug == pipeline {
+			if trigger.Type == api.PipelineTriggerTypeCompletion && trigger.Completion != nil && trigger.Completion.ArtifactHandoff == nil && trigger.Completion.UpstreamPipelineSlug == pipeline {
 				inspection.CurrentSubscriptions = append(inspection.CurrentSubscriptions, trigger)
 			}
 		}

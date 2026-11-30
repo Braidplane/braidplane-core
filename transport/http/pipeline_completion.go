@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"strings"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
@@ -11,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/gofiber/fiber/v3"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 func (s *server) GetPipelineRunCompletion(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, environmentParam api.EnvironmentSlugParam, runParam api.RunSlugParam) error {
@@ -46,13 +48,22 @@ func (s *server) authorizedCompletion(c fiber.Ctx, org, project, environment slu
 	filtered := *evidence
 	filtered.Parent = nil
 	filtered.Children = []model.PipelineCompletionDecision{}
+	if err := s.filterArtifactDelivery(c, org, &filtered); err != nil {
+		return nil, err
+	}
 	if evidence.Parent != nil {
 		readable, err := s.completionDecisionReadable(c, org, project, environment, *evidence.Parent)
 		if err != nil {
 			return nil, err
 		}
 		if !readable {
-			filtered.ContextUnavailable = true
+			if evidence.Parent.ArtifactBound {
+				if filtered.DecisionReason != nil && strings.HasPrefix(*filtered.DecisionReason, "artifact_") {
+					filtered.DecisionReason = nil
+				}
+			} else {
+				filtered.ContextUnavailable = true
+			}
 		}
 		if readable {
 			filtered.Parent = evidence.Parent
@@ -63,7 +74,7 @@ func (s *server) authorizedCompletion(c fiber.Ctx, org, project, environment slu
 		if err != nil {
 			return nil, err
 		}
-		if !readable {
+		if !readable && !decision.ArtifactBound {
 			filtered.ContextUnavailable = true
 		}
 		if readable {
@@ -75,6 +86,7 @@ func (s *server) authorizedCompletion(c fiber.Ctx, org, project, environment slu
 
 func toAPICompletion(evidence *model.PipelineRunCompletion) *api.PipelineRunCompletion {
 	result := api.PipelineRunCompletion{PipelineSlug: new(evidence.PipelineSlug.String()), Truncated: new(evidence.Truncated), ContextUnavailable: new(evidence.ContextUnavailable), RootRunSlug: evidence.RootRunSlug.String(), Closed: evidence.Closed, WaitingForRetry: evidence.WaitingForRetry, Outcome: evidence.Outcome, FinalAttemptRunSlug: nullableSlugValue(evidence.FinalAttemptRunSlug), DecisionReason: evidence.DecisionReason, Attempts: []api.PipelineCompletionAttempt{}, Children: []api.PipelineCompletionDecision{}}
+	result.ArtifactDelivery = toAPIArtifactDelivery(evidence.ArtifactDelivery, true)
 	for _, attempt := range evidence.Attempts {
 		result.Attempts = append(result.Attempts, api.PipelineCompletionAttempt{RunSlug: attempt.RunSlug.String(), AttemptNumber: attempt.AttemptNumber, Status: attempt.Status, VersionHash: attempt.VersionHash, DeploymentRevision: attempt.DeploymentRevision})
 	}
@@ -100,12 +112,24 @@ func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environme
 			return optionalAuthorizationResult(err)
 		}
 	}
-	if decision.ChildRunSlug != nil {
-		if err := s.canTarget(c, org, model.Read, model.ResourcePipelines, model.AuthorizationTarget{Kind: "runs", Slug: *decision.ChildRunSlug, ProjectSlug: project, EnvironmentSlug: environment}); err != nil {
-			return optionalAuthorizationResult(err)
+	if decision.ArtifactBound {
+		if ok, err := s.artifactSourceReadable(c, org, decision.ArtifactSourceSlug); !ok || err != nil {
+			return ok, err
 		}
-		_, err := s.pipelinesService.GetRun(c.Context(), org, project, environment, decision.ChildRunSlug.String())
-		return optionalAuthorizationResult(err)
+	}
+	if decision.ChildRunSlug != nil {
+		for _, run := range []*slug.Slug{decision.ChildRunSlug, decision.ChildFinalAttemptSlug} {
+			if run == nil {
+				continue
+			}
+			if err := s.canTarget(c, org, model.Read, model.ResourcePipelines, model.AuthorizationTarget{Kind: "runs", Slug: *run, ProjectSlug: project, EnvironmentSlug: environment}); err != nil {
+				return optionalAuthorizationResult(err)
+			}
+			if _, err := s.pipelinesService.GetRun(c.Context(), org, project, environment, run.String()); err != nil {
+				return optionalAuthorizationResult(err)
+			}
+		}
+		return true, nil
 	}
 	downstream := model.AuthorizationTarget{Kind: "pipelines", Slug: decision.DownstreamPipelineSlug, ProjectSlug: project}
 	if err := s.authorizeOrgTargetFor(c, org, model.Read, model.ResourcePipelines, downstream, true, "related_pipeline"); err != nil {
@@ -136,7 +160,49 @@ func toAPICompletionDecision(d model.PipelineCompletionDecision) api.PipelineCom
 		value := api.PipelineCompletionCondition(d.Condition.String())
 		condition = &value
 	}
-	return api.PipelineCompletionDecision{TriggerSlug: d.TriggerSlug.String(), TriggerRevision: d.TriggerRevision, UpstreamPipelineSlug: d.UpstreamPipelineSlug.String(), RootRunSlug: d.RootRunSlug.String(), FinalAttemptRunSlug: d.FinalAttemptRunSlug.String(), DownstreamPipelineSlug: d.DownstreamPipelineSlug.String(), Condition: condition, State: d.State, DecisionReason: d.DecisionReason, ChildRunSlug: nullableSlugValue(d.ChildRunSlug), ChildStatus: d.ChildStatus, ChildOutcome: d.ChildOutcome, SelectedVersionHash: d.SelectedVersionHash, SelectedDeploymentRevision: d.SelectedDeploymentRevision, SelectedResolutionDigest: d.SelectedResolutionDigest}
+	result := api.PipelineCompletionDecision{TriggerSlug: d.TriggerSlug.String(), TriggerRevision: d.TriggerRevision, UpstreamPipelineSlug: d.UpstreamPipelineSlug.String(), RootRunSlug: d.RootRunSlug.String(), FinalAttemptRunSlug: d.FinalAttemptRunSlug.String(), DownstreamPipelineSlug: d.DownstreamPipelineSlug.String(), Condition: condition, State: d.State, DecisionReason: d.DecisionReason, ChildRunSlug: nullableSlugValue(d.ChildRunSlug), ChildStatus: d.ChildStatus, ChildOutcome: d.ChildOutcome, SelectedVersionHash: d.SelectedVersionHash, SelectedDeploymentRevision: d.SelectedDeploymentRevision, SelectedResolutionDigest: d.SelectedResolutionDigest}
+	if d.ArtifactBound {
+		result.ArtifactDelivery = toAPIArtifactDelivery(d.ArtifactDelivery, false)
+		result.ChildFinalAttemptSlug = nullableSlugValue(d.ChildFinalAttemptSlug)
+		result.ChildArtifactFailureReason = optionalString(d.ChildArtifactFailureReason)
+	}
+	return result
+}
+
+func (s *server) artifactSourceReadable(c fiber.Ctx, org, source slug.Slug) (bool, error) {
+	if source == "" {
+		return false, nil
+	}
+	return optionalAuthorizationResult(s.canTarget(c, org, model.Read, model.ResourceDataSources,
+		model.AuthorizationTarget{Kind: "datasources", Slug: source}))
+}
+
+func (s *server) filterArtifactDelivery(c fiber.Ctx, org slug.Slug, evidence *model.PipelineRunCompletion) error {
+	if evidence.ArtifactDelivery == nil {
+		return nil
+	}
+	allowed, err := s.artifactSourceReadable(c, org, evidence.ArtifactDelivery.SourceSlug)
+	if !allowed {
+		evidence.ArtifactDelivery = nil
+	}
+	return err
+}
+
+func toAPIArtifactDelivery(delivery *model.PipelineArtifactDeliveryEvidence, producerView bool) *api.PipelineArtifactDeliveryEvidence {
+	if delivery == nil {
+		return nil
+	}
+	result := &api.PipelineArtifactDeliveryEvidence{
+		ReceiptId: openapi_types.UUID(delivery.ReceiptID.UUID), ProducerAttemptSlug: delivery.ProducerAttemptSlug.String(), SinkStepSlug: delivery.SinkStepSlug.String(),
+		ProducerVersionHash: delivery.ProducerVersionHash, ProducerDeploymentRevision: delivery.ProducerDeploymentRevision,
+		ProducerResolutionDigest: delivery.ProducerResolutionDigest, Basename: optionalString(delivery.Basename), Reason: optionalString(delivery.Reason),
+		Status: api.PipelineArtifactDeliveryEvidenceStatus(delivery.Status), SizeBytes: delivery.SizeBytes, Sha256: delivery.SHA256, ConfirmedAt: delivery.ConfirmedAt, ExpiresAt: delivery.ExpiresAt,
+	}
+	if producerView {
+		result.HistoricalSourceSlug = optionalString(delivery.SourceSlug.String())
+		result.SourceConfigDigest = optionalString(delivery.SourceConfigDigest)
+	}
+	return result
 }
 
 func (s *server) GetPipelineRunConnected(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, environmentParam api.EnvironmentSlugParam, runParam api.RunSlugParam) error {
@@ -183,7 +249,11 @@ func (s *server) GetPipelineRunConnected(c fiber.Ctx, orgParam api.SlugParam, pr
 			}
 			return nil, pipelinesvc.ErrPipelineRunNotFound
 		}
-		return evidence, nil
+		filtered := *evidence
+		if err := s.filterArtifactDelivery(c, org, &filtered); err != nil {
+			return nil, err
+		}
+		return &filtered, nil
 	}, func(decision model.PipelineCompletionDecision) (bool, error) {
 		return s.completionDecisionReadable(c, org, project, environment, decision)
 	})

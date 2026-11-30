@@ -219,6 +219,8 @@ type pipelineTriggerPayloadFlags struct {
 	PreflightLeadTime        string   `help:"Time before the scheduled run to refresh schemas and validate, for example 1h or 6h. Schedule triggers only." name:"preflight-lead-time"`
 	WebhookInputMapping      []string `help:"Webhook input mapping as <json-pointer>=<runtime-input-key>. Repeat for multiple mappings. Webhook triggers only." name:"webhook-input-mapping"`
 	UpstreamPipeline         string   `help:"Upstream pipeline slug. Completion triggers only; no payload is transferred." name:"upstream-pipeline"`
+	UpstreamSink             string   `help:"Producer sink step for an FTP artifact handoff." name:"upstream-sink"`
+	DownstreamQuery          string   `help:"Consumer query step for an FTP artifact handoff." name:"downstream-query"`
 	CompletionCondition      string   `help:"Logical-root outcome: success or final_failure. Completion triggers only." name:"completion-condition"`
 	ExecutionGrantEnabled    bool     `help:"Grant revocable completion execution authority." name:"execution-grant-enabled"`
 	ExecutionGrantDisabled   bool     `help:"Revoke completion execution authority." name:"execution-grant-disabled"`
@@ -332,7 +334,7 @@ func (f pipelineTriggerPayloadFlags) apiPayload() (pipelineTriggerAPIPayload, er
 
 func (f pipelineTriggerPayloadFlags) completionConfig(triggerType api.PipelineTriggerType) (*api.PipelineTriggerCompletionConfig, error) {
 	if triggerType != api.PipelineTriggerTypeCompletion {
-		if f.UpstreamPipeline != "" || f.CompletionCondition != "" || f.ExecutionGrantEnabled || f.ExecutionGrantDisabled {
+		if f.UpstreamSink != "" || f.DownstreamQuery != "" || f.UpstreamPipeline != "" || f.CompletionCondition != "" || f.ExecutionGrantEnabled || f.ExecutionGrantDisabled {
 			return nil, xerror.InvalidInput(xerror.PipelineTrigger).Detail("completion flags require --type completion")
 		}
 		return nil, nil //nolint:nilnil // Schedule and webhook payloads must omit completion configuration.
@@ -348,9 +350,21 @@ func (f pipelineTriggerPayloadFlags) completionConfig(triggerType api.PipelineTr
 	if f.ExecutionGrantEnabled == f.ExecutionGrantDisabled {
 		return nil, xerror.InvalidInput(xerror.PipelineTrigger).Detail("set exactly one of --execution-grant-enabled or --execution-grant-disabled")
 	}
-	return &api.PipelineTriggerCompletionConfig{
+	config := &api.PipelineTriggerCompletionConfig{
 		UpstreamPipelineSlug: upstream.String(), Condition: condition, ExecutionGrantEnabled: f.ExecutionGrantEnabled,
-	}, nil
+	}
+	if f.UpstreamSink != "" || f.DownstreamQuery != "" {
+		sink, sinkErr := slug.New(strings.TrimSpace(f.UpstreamSink))
+		query, queryErr := slug.New(strings.TrimSpace(f.DownstreamQuery))
+		if sinkErr != nil || queryErr != nil {
+			return nil, xerror.InvalidInput(xerror.PipelineTrigger).Detail("--upstream-sink and --downstream-query must both be valid step slugs")
+		}
+		if condition != api.PipelineCompletionConditionSuccess || !f.ExecutionGrantEnabled || strings.TrimSpace(f.PinnedVersionHash) == "" {
+			return nil, xerror.InvalidInput(xerror.PipelineTrigger).Detail("artifact handoffs require success, an enabled execution grant, and a pinned version")
+		}
+		config.ArtifactHandoff = &api.PipelineArtifactHandoff{UpstreamSinkStepSlug: sink.String(), DownstreamQueryStepSlug: query.String()}
+	}
+	return config, nil
 }
 
 func pipelineTriggerTypeConfig(

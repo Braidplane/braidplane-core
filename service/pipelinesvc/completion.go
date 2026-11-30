@@ -101,7 +101,26 @@ func (s *service) GetRunCompletion(ctx context.Context, org, project, environmen
 			evidence.Truncated = true
 			decisions = decisions[:100]
 		}
+		if evidence.HasArtifactDelivery {
+			evidence.ArtifactDelivery, err = pipelineruns.InspectArtifactDelivery(ctx, db, org, project, environment, evidence.RootRunSlug)
+			if err != nil {
+				return err
+			}
+		}
 		for _, decision := range decisions {
+			if !decision.ArtifactReceiptID.IsNil() {
+				delivery := evidence.ArtifactDelivery
+				if decision.IsParent {
+					delivery, err = pipelineruns.InspectArtifactDelivery(ctx, db, org, project, environment, decision.FinalAttemptRunSlug)
+					if err != nil {
+						return err
+					}
+				}
+				if delivery != nil && delivery.ReceiptID == decision.ArtifactReceiptID && delivery.Status == "confirmed" {
+					decision.ArtifactDelivery = delivery
+					decision.ArtifactSourceSlug = delivery.SourceSlug
+				}
+			}
 			if decision.IsParent {
 				evidence.Parent = &decision
 			} else {
