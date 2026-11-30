@@ -7,7 +7,7 @@ WITH artifact_snapshots AS (
 ), artifact_attempts AS (
     -- This includes completion retries by their root. Their pipeline run owns
     -- execution state, while the retry ledger preserves the enqueue decision.
-    SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug, r.run_slug, r.status
+    SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug, r.run_slug, r.status, r.worker_job_id
     FROM pipeline_runs r
     JOIN project_environments pe ON pe.id = r.project_environment_id
     JOIN organizations o ON o.id = pe.organization_id
@@ -16,6 +16,13 @@ WITH artifact_snapshots AS (
     LEFT JOIN pipeline_versions v ON v.id = r.pipeline_version_id
     WHERE v.spec_jsonb @> '{"steps":[{"sink":{"artifact_delivery":true}}]}'
         OR v.spec_jsonb @> '{"steps":[{"query":{"artifact_input":true}}]}'
+        -- Schedule and webhook workers can select a pinned or current version
+        -- after intake. If the run lacks a version, account for either choice.
+        OR (r.pipeline_version_id IS NULL AND r.source_type IN ('schedule', 'webhook') AND EXISTS (
+            SELECT 1 FROM pipeline_versions possible
+            WHERE possible.project_id = pe.project_id AND possible.pipeline_slug = r.pipeline_slug
+                AND (possible.spec_jsonb @> '{"steps":[{"sink":{"artifact_delivery":true}}]}'
+                    OR possible.spec_jsonb @> '{"steps":[{"query":{"artifact_input":true}}]}')))
         OR EXISTS (SELECT 1 FROM artifact_snapshots s
             WHERE s.organization_id = pe.organization_id AND s.project_environment_id = pe.id
                 AND s.child_run_slug = COALESCE(NULLIF(r.source_root_run_slug, ''), r.run_slug))
@@ -39,6 +46,7 @@ WITH artifact_snapshots AS (
                         WHERE (a.org_slug, a.project_slug, a.environment_slug, a.run_slug) =
                             (j.args->>'organization_slug', j.args->>'project_slug',
                              j.args->>'environment_slug', j.args->>'run_slug'))))
+                OR EXISTS (SELECT 1 FROM artifact_attempts a WHERE a.worker_job_id = j.id)
                 OR (j.kind = 'execution_request' AND EXISTS (
                     SELECT 1 FROM artifact_requests r WHERE r.id::text = j.args->>'request_id')))) AS runnable_jobs
 )

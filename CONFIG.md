@@ -798,8 +798,10 @@ persisted atomically; bounded queue) or `poller` (envelopes only; isolated
 Artifact handoffs require completion triggers and the database activation
 record. The record is closed on migration. Leave it closed until artifact
 inspection and acceptance are complete and every serving API, completion
-dispatcher, control worker, and broker executor has been upgraded. The
-migration owner controls the record. Run the following commands with the
+dispatcher, control worker, and broker executor has been upgraded. Use the
+[self-hosted upgrade maintenance window](scripts/installation/INSTALL.md#compatible-image-set-upgrades-under-qualification)
+to apply migration 18 with completion writers stopped. The migration owner
+controls the record. Run the following commands with the
 [protected operator identity](doc/INSTANCE_ADMIN.md#deployment-settings).
 Check the current state with `braidplane-admin artifact-handoff status`.
 
@@ -843,8 +845,9 @@ compatible workers.
 Before changing binaries, run [the database drain check](scripts/pipeline-artifact-drain-status.sql)
 as the migration owner. Proceed only when it returns `database_drained = true`
 and your process inventory confirms no old owner can resume. The query counts
-queued and running artifact retries through their execution runs. It also
-blocks on canceled broker requests that started and still have an unresolved
+queued and running artifact retries through their execution runs. For queued
+trigger runs without a selected version, it checks whether any version of that
+pipeline uses artifacts. It also blocks on canceled broker requests that started and still have an unresolved
 processing obligation. Ordinary queued work can remain. Keep activation closed
 throughout mixed operation and retain the schema and historical receipts.
 The runtime migration preflight still requires the binary's expected catalog.

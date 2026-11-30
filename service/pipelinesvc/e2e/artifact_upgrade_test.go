@@ -3,7 +3,6 @@ package e2e
 import (
 	"context"
 	"io/fs"
-	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -40,10 +39,9 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 		_, err := admin.Exec(context.Background(), "DROP DATABASE "+db+" WITH (FORCE)")
 		require.NoError(t, err)
 	})
-	target, err := url.Parse(e2edb.PostgresConfigFromEnv().DatabaseURL)
+	target, err := e2edb.PostgresConfigFromEnv().DatabaseURLFor(name)
 	require.NoError(t, err)
-	target.Path = "/" + name
-	migrationURL, err := postgres.MigrationDatabaseURL(target.String(), "core_schema_migrations")
+	migrationURL, err := postgres.MigrationDatabaseURL(target, "core_schema_migrations")
 	require.NoError(t, err)
 	catalog, err := postgres.EmbeddedMigrationCatalog()
 	require.NoError(t, err)
@@ -61,13 +59,15 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 			legacy[entry.Name()] = upgraded[entry.Name()]
 		}
 	}
+	pool, err := pgxpool.New(ctx, target)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	var selectedDatabase string
+	require.NoError(t, pool.QueryRow(ctx, "SELECT current_database()").Scan(&selectedDatabase))
+	require.Equal(t, name, selectedDatabase)
 	changed, err := postgres.ApplyMigrationCatalog(migrationURL, legacy)
 	require.NoError(t, err)
 	require.True(t, changed)
-
-	pool, err := pgxpool.New(ctx, target.String())
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
 	org, env := slug.Slug("artifact-upgrade"), slug.Slug("test")
 	environment := seedCompletionSource(t, pool, org, defaultProjectSlug, env, "ordinary")
 	var hash string

@@ -174,6 +174,26 @@ func testArtifactDrain(
 	}, 10*time.Second, 30*time.Millisecond)
 	require.NoError(t, ordinaryHost.Stop(ctx))
 
+	// Scheduled intake records a worker job before it selects a run version.
+	_, err = pool.Exec(ctx, `WITH queued AS (
+        INSERT INTO river_job(kind,queue,max_attempts,args) VALUES('pipeline_schedule_fire_execution','artifact-drain',1,'{}')
+        RETURNING id
+    ) INSERT INTO pipeline_runs(project_id,project_environment_id,api_version,pipeline_slug,run_slug,
+        source_environment_slug,status,duration_ms,step_slug,timeline,source_type,worker_job_id)
+    SELECT r.project_id,r.project_environment_id,r.api_version,r.pipeline_slug,'artifact-unversioned',
+        r.source_environment_slug,'queued',0,r.step_slug,'{}','schedule',queued.id
+    FROM pipeline_runs r CROSS JOIN queued WHERE r.project_environment_id=$1 AND r.run_slug='drain-pending'`, envID)
+	require.NoError(t, err)
+	require.Equal(t, artifactDrainStatus{gateClosed: true, attempts: 1, jobs: 1}, status())
+	_, err = pool.Exec(ctx, `UPDATE pipeline_runs SET status='failed',ended_at=clock_timestamp()
+        WHERE project_environment_id=$1 AND run_slug='artifact-unversioned'`, envID)
+	require.NoError(t, err)
+	require.Equal(t, artifactDrainStatus{gateClosed: true, jobs: 1}, status(), "a remaining trigger job still blocks downgrade")
+	_, err = pool.Exec(ctx, `DELETE FROM river_job WHERE id=(
+        SELECT worker_job_id FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug='artifact-unversioned')`, envID)
+	require.NoError(t, err)
+	require.Equal(t, artifactDrainStatus{gateClosed: true, drained: true}, status())
+
 	// A pre-handoff trigger update drops the unknown nested object. Closure
 	// still recognizes the pinned consumer spec and cannot enqueue it.
 	_, err = pool.Exec(ctx, `UPDATE pipeline_triggers SET enabled=true, revision=revision+1,
