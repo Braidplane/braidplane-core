@@ -1,9 +1,16 @@
 package model
 
-import "github.com/Braidplane/braidplane-core/pkg/slug"
+import (
+	"time"
+
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
+)
 
 // PipelineRunCompletion contains safe historical evidence, without execution authority or materialization.
 type PipelineRunCompletion struct {
+	HasArtifactDelivery bool
+	ArtifactDelivery    *PipelineArtifactDeliveryEvidence
 	PipelineSlug        slug.Slug
 	Truncated           bool
 	ContextUnavailable  bool
@@ -27,6 +34,12 @@ type PipelineCompletionAttempt struct {
 }
 
 type PipelineCompletionDecision struct {
+	ChildArtifactFailureReason string
+	ArtifactBound              bool
+	ArtifactReceiptID          uuid.UUID
+	ArtifactSourceSlug         slug.Slug
+	ArtifactDelivery           *PipelineArtifactDeliveryEvidence
+	ChildFinalAttemptSlug      *slug.Slug
 	IsParent                   bool
 	TriggerSlug                slug.Slug
 	TriggerRevision            int64
@@ -43,6 +56,18 @@ type PipelineCompletionDecision struct {
 	SelectedVersionHash        *string
 	SelectedDeploymentRevision *int64
 	SelectedResolutionDigest   *string
+}
+
+// PipelineArtifactDeliveryEvidence contains only fields safe for an authorized projection.
+type PipelineArtifactDeliveryEvidence struct {
+	ReceiptID                                                         uuid.UUID
+	ProducerAttemptSlug, SinkStepSlug, SourceSlug                     slug.Slug
+	ProducerVersionHash, ProducerResolutionDigest, SourceConfigDigest string
+	ProducerDeploymentRevision                                        *int64
+	Basename, Status, Reason                                          string
+	SizeBytes                                                         *int64
+	SHA256                                                            *string
+	ConfirmedAt, ExpiresAt                                            *time.Time
 }
 
 // PipelineRunConnected is a read-only projection, never a second execution status.

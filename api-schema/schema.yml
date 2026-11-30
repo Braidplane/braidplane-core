@@ -21533,11 +21533,56 @@ components:
           $ref: '#/components/schemas/PipelineRunCompletion'
       required: [pipeline_slug, completion]
 
+    PipelineArtifactDeliveryEvidence:
+      type: object
+      additionalProperties: false
+      description: Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
+      properties:
+        receipt_id:
+          type: string
+          format: uuid
+        producer_attempt_slug:
+          $ref: '#/components/schemas/Slug'
+        sink_step_slug:
+          $ref: '#/components/schemas/Slug'
+        producer_version_hash:
+          type: string
+        producer_deployment_revision:
+          type: integer
+          format: int64
+        producer_resolution_digest:
+          type: string
+        basename:
+          type: string
+        status:
+          type: string
+          enum: [not_dispatched, in_progress, uncertain, confirmed]
+        reason:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        confirmed_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        historical_source_slug:
+          $ref: '#/components/schemas/Slug'
+        source_config_digest:
+          type: string
+      required: [receipt_id, producer_attempt_slug, sink_step_slug, producer_version_hash, producer_resolution_digest, status]
+
     PipelineRunCompletion:
       type: object
       additionalProperties: false
       description: Historical evidence for the selected run's logical root. A missing closure is not a failed logical root. Empty decisions never imply a fabricated child run.
       properties:
+        artifact_delivery:
+          $ref: '#/components/schemas/PipelineArtifactDeliveryEvidence'
         pipeline_slug:
           $ref: '#/components/schemas/Slug'
         truncated:
@@ -21600,6 +21645,13 @@ components:
       additionalProperties: false
       description: Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.
       properties:
+        artifact_delivery:
+          $ref: '#/components/schemas/PipelineArtifactDeliveryEvidence'
+        child_final_attempt_slug:
+          $ref: '#/components/schemas/Slug'
+        child_artifact_failure_reason:
+          type: string
+          description: Fixed artifact failure code from the recorded final child attempt, or from the initial attempt while the root remains open.
         trigger_slug:
           $ref: '#/components/schemas/Slug'
         trigger_revision:
@@ -22621,6 +22673,10 @@ components:
       type: object
       description: Full persisted run diagnostics record
       properties:
+        artifact_delivery:
+          $ref: '#/components/schemas/PipelineArtifactDeliveryEvidence'
+        artifact_handoff:
+          $ref: '#/components/schemas/PipelineCompletionDecision'
         composition:
           $ref: '#/components/schemas/PipelineRunCompositionInspection'
         metadata:

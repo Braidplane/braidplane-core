@@ -98,6 +98,7 @@ templ PipelineConnectedRuns(org, project, environment, run string, inspection Ru
 						<p role="status" class="text-sm text-warning">Root attempt evidence is unavailable. Navigation uses retained attempt <code class="break-all">{ target }</code>.</p>
 					}
 					<a class="btn btn-outline btn-sm" href={ templ.URL(runSectionHref(ctx, buildEnvironmentRunDetailHref(org, project, environment, target), "steps")) }>Open single-run steps</a>
+					@PipelineArtifactDeliveryDetails(node.Completion.ArtifactDelivery)
 					<details open>
 						<summary class="cursor-pointer text-sm font-semibold">Recorded attempts ({ fmt.Sprint(len(node.Completion.Attempts)) })</summary>
 						<ul class="mt-2 space-y-2 text-sm">

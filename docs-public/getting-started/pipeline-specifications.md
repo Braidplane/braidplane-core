@@ -131,6 +131,108 @@ transform step. Query-parameter step references must point to an earlier query
 or transform step. Multiple query roots are allowed when they converge
 downstream.
 
+## Artifact handoffs
+
+Use an artifact handoff when a pipeline needs to read the artifact that an
+earlier pipeline published. If two sinks can use the same query or transform
+output, branch within one pipeline.
+
+A completion trigger connects the producer's delivery sink to the consumer's
+query. The producer's receipt identifies the published artifact. The consumer
+checks the artifact against that receipt before using its contents. Each
+pipeline keeps its own run history. A consumer retry reuses the receipt and
+the pinned consumer deployment without repeating the producer's write.
+
+### Inspect a handoff
+
+Open **Completion** or **Connected runs** to compare the attempts and pinned
+versions. For receipt details in the CLI, run
+`pipeline run get <run> --output text` or use `--output json`. For the connected
+JSON view, run `pipeline run completion <run> --connected`.
+
+Once Core confirms the write, the receipt shows the byte length and SHA-256.
+You need read access to both runs and the data source to see the paired
+evidence. With read access to the producer and the data source, you can see
+the producer's receipt even if you cannot read the consumer run.
+
+### Supported connectors and formats
+
+Core currently supports CSV artifacts written to and read from FTP. Support
+for a connector in an ordinary query or sink does not imply support for
+artifact handoffs.
+
+Core disables handoffs by default. Keep them disabled in live environments
+until you can inspect the evidence and have passed the acceptance checks.
+Follow the [operator activation and drain instructions](https://github.com/Braidplane/braidplane-core/blob/main/CONFIG.md#artifact-handoff-activation).
+
+### Walkthrough using CSV over FTP
+
+Use a disposable, unprotected project environment and a dedicated FTP account
+and directory. Qualify the storage and check that every service runs a
+compatible release before enabling handoffs in the fixture.
+
+1. Set up the source query to return two rows with string IDs `101` and `102`.
+   In `export-orders`, pass the query output through `SELECT id FROM fetched`
+   to a terminal FTP sink named `deliver`. Set `artifact_delivery: true` in
+   the sink block and set the literal path `config.path: nested/orders.csv`.
+   Use `orders.csv` in the saved write operation. Core inserts the receipt
+   UUID before `.csv` when it publishes the file.
+2. In the consumer `select-orders`, add `artifact_input: true` to the
+   root query `verify`. Bind it to a distinct saved CSV read operation on
+   the same qualified source. Use a fixed placeholder filename in the saved
+   read operation. Connect `SELECT id FROM fetched WHERE id <> '101'` to a
+   second terminal sink outside the qualified directory. In each transform,
+   bind its query step to the input alias `fetched`.
+3. Commit the definitions in Git and review them there. After merge, import
+   them with `pipeline apply` and deploy both versions to `test`.
+   Create an enabled completion trigger pinned to the consumer version.
+   The grant issuer must be able to read the producer, update the trigger,
+   execute the consumer, and execute its saved read operation.
+
+   ```sh
+   braidplane pipeline trigger create --environment test --slug after-orders \
+     --name "After orders export" --pipeline select-orders --type completion \
+     --upstream-pipeline export-orders --completion-condition success \
+     --version-policy pinned --pinned-version-hash "$CONSUMER_VERSION_HASH" \
+     --execution-grant-enabled --enabled \
+     --upstream-sink deliver --downstream-query verify
+   ```
+
+4. Start the producer manually. Check that the second sink receives only
+   order `102`. Compare the attempts and pinned versions in the run's **Completion** or
+   **Connected runs** view.
+5. Start a fresh producer run in the fixture. After the producer publishes
+   the FTP file, change order `102` to `103` before the consumer reads it.
+   Check that the consumer fails with `artifact_changed` and the second
+   sink receives zero writes.
+
+The repository's PostgreSQL and FTP fixture exercises both outcomes:
+
+```sh
+bash scripts/go-toolchain.sh test -count=1 \
+  -run '^TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle$' \
+  ./service/pipelinesvc/e2e
+```
+
+### Recover a CSV handoff over FTP
+
+If Core reports an uncertain write, pause new producer runs in the
+environment controls and wait for active work to settle. Disable the trigger
+to stop pending handoffs from starting. Use the historical source slug and
+configuration digest on the receipt to find the qualified directory in the
+operator's records. Give the FTP operator the receipt ID and filename so they
+can check the final and staging files. Find out whether other readers received
+the file before you decide what to do. Core holds the original write and
+neither retries it nor deletes the file automatically. A new manual run uses
+a new filename.
+
+Core retries only after a completed read reports a temporary FTP failure and
+the run's recorded retry policy allows it. The receipt expires 24 hours after
+Core confirms the write, though the retry policy may end sooner. If the file
+is missing or changed, the receipt has expired, or access has been revoked,
+Core stops the consumer before its sink. Keep the file until the receipt
+expires and all readers have stopped.
+
 ## Connections and operations
 
 `data_source_ref` is a logical name, not the slug of a saved connection.

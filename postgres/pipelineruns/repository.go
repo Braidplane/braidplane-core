@@ -570,7 +570,9 @@ func (r *repository) FindRunBySlug(
 		return nil, err
 	}
 
-	return toPipelineRun(row.PipelineRun, environmentSlug.String(), row.SourceWebhook), nil
+	run := toPipelineRun(row.PipelineRun, environmentSlug.String(), row.SourceWebhook)
+	run.HasArtifactEvidence = row.HasArtifactEvidence
+	return run, nil
 }
 
 func (r *repository) PreviousSuccess(ctx context.Context, tx postgres.DBTX, org, project, environment, pipeline slug.Slug, version int64, before time.Time) (*pipelineruntime.SuccessfulRun, error) {

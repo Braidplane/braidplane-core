@@ -435,6 +435,22 @@ test("inspects completion roots and follows exact parent and child links", async
         await expect(config).toContainText("Current configuration preview");
         await expect(config).toContainText("Trigger revision 9");
         await captureE2EEvidenceScreenshot(page, testInfo, "completion-configuration-compact.png", { fullPage: true });
+
+        const root = `${fixture.url}/orgs/acme/projects/ops/runs/run-inspection?environment_slug=dev`;
+        expect((await page.request.post(`${fixture.url}/_test/completion/artifact`)).ok()).toBe(true);
+        await page.goto(`${root}&section=completion`);
+        await expect(panel).toContainText("fixture-file-sha256");
+        await expect(panel).toContainText("historical-ftp");
+        await panel.getByRole("link", { name: "completion-child", exact: true }).click();
+        await expect(panel).toContainText("1dd08a61-5520-4661-b7d0-187c762fb9be");
+        await expect(panel).not.toContainText("historical-ftp");
+
+        expect((await page.request.post(`${fixture.url}/_test/completion/artifact_producer_only`)).ok()).toBe(true);
+        await page.goto(`${root}&section=connected`);
+        const connected = page.locator("#connected-runs");
+        await expect(connected).toContainText("sha256:historic-config");
+        await expect(connected).not.toContainText("completion-child");
+        await expect(connected).not.toContainText("immutable-selected-v2");
     });
 });
 

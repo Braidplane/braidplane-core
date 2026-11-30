@@ -55,7 +55,11 @@ func InspectConnectedRuns(ctx context.Context, selected slug.Slug, read func(slu
 			if d.ChildRunSlug != nil {
 				child = d.ChildRunSlug.String()
 			}
-			key := fmt.Sprintf("%s/%s/%d/%s/%s/%s", d.RootRunSlug, d.TriggerSlug, d.TriggerRevision, d.FinalAttemptRunSlug, d.DownstreamPipelineSlug, child)
+			finalChild := ""
+			if d.ChildFinalAttemptSlug != nil {
+				finalChild = d.ChildFinalAttemptSlug.String()
+			}
+			key := fmt.Sprintf("%s/%s/%d/%s/%s/%s/%s/%t/%s", d.RootRunSlug, d.TriggerSlug, d.TriggerRevision, d.FinalAttemptRunSlug, d.DownstreamPipelineSlug, child, finalChild, d.ArtifactBound, d.ArtifactSourceSlug)
 			allowed, known := decisions[key]
 			if !known {
 				if len(decisions) >= 100 {
@@ -71,8 +75,10 @@ func InspectConnectedRuns(ctx context.Context, selected slug.Slug, read func(slu
 				decisions[key] = allowed
 			}
 			if !allowed {
-				evidence.ContextUnavailable = true
-				result.ContextUnavailable = true
+				if !d.ArtifactBound {
+					evidence.ContextUnavailable = true
+					result.ContextUnavailable = true
+				}
 				return false, nil
 			}
 			if !seen[d.RootRunSlug] {

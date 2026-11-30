@@ -82,5 +82,5 @@ Expose setting changes through explicit `braidplane-admin` commands using
 protected operator database credentials. Each command defines its own
 validation and operational requirements.
 
-The first setting is [artifact handoff](../CONFIG.md#ftp-artifact-handoff-activation).
+The first setting is [artifact handoff](../CONFIG.md#artifact-handoff-activation).
 Use `braidplane-admin artifact-handoff --help` for its commands.

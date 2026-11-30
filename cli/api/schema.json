@@ -9257,6 +9257,77 @@
           }
         ]
       },
+      "PipelineArtifactDeliveryEvidence": {
+        "additionalProperties": false,
+        "description": "",
+        "properties": {
+          "basename": {
+            "type": "string"
+          },
+          "confirmed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "historical_source_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "producer_attempt_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "producer_deployment_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "producer_resolution_digest": {
+            "type": "string"
+          },
+          "producer_version_hash": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sink_step_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source_config_digest": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_dispatched",
+              "in_progress",
+              "uncertain",
+              "confirmed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "producer_attempt_slug",
+          "sink_step_slug",
+          "producer_version_hash",
+          "producer_resolution_digest",
+          "status"
+        ],
+        "type": "object"
+      },
       "PipelineArtifactHandoff": {
         "additionalProperties": false,
         "description": "",
@@ -9464,6 +9535,16 @@
         "additionalProperties": false,
         "description": "",
         "properties": {
+          "artifact_delivery": {
+            "$ref": "#/components/schemas/PipelineArtifactDeliveryEvidence"
+          },
+          "child_artifact_failure_reason": {
+            "description": "",
+            "type": "string"
+          },
+          "child_final_attempt_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
           "child_outcome": {
             "description": "",
             "nullable": true,
@@ -11654,6 +11735,9 @@
         "additionalProperties": false,
         "description": "",
         "properties": {
+          "artifact_delivery": {
+            "$ref": "#/components/schemas/PipelineArtifactDeliveryEvidence"
+          },
           "attempts": {
             "items": {
               "$ref": "#/components/schemas/PipelineCompletionAttempt"
@@ -12659,6 +12743,12 @@
       "PipelineRunRecord": {
         "description": "",
         "properties": {
+          "artifact_delivery": {
+            "$ref": "#/components/schemas/PipelineArtifactDeliveryEvidence"
+          },
+          "artifact_handoff": {
+            "$ref": "#/components/schemas/PipelineCompletionDecision"
+          },
           "composition": {
             "$ref": "#/components/schemas/PipelineRunCompositionInspection"
           },

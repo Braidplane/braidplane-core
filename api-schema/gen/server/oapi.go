@@ -2715,6 +2715,30 @@ func (e PermissionAction) Valid() bool {
 	}
 }
 
+// Defines values for PipelineArtifactDeliveryEvidenceStatus.
+const (
+	PipelineArtifactDeliveryEvidenceStatusConfirmed     PipelineArtifactDeliveryEvidenceStatus = "confirmed"
+	PipelineArtifactDeliveryEvidenceStatusInProgress    PipelineArtifactDeliveryEvidenceStatus = "in_progress"
+	PipelineArtifactDeliveryEvidenceStatusNotDispatched PipelineArtifactDeliveryEvidenceStatus = "not_dispatched"
+	PipelineArtifactDeliveryEvidenceStatusUncertain     PipelineArtifactDeliveryEvidenceStatus = "uncertain"
+)
+
+// Valid indicates whether the value is a known member of the PipelineArtifactDeliveryEvidenceStatus enum.
+func (e PipelineArtifactDeliveryEvidenceStatus) Valid() bool {
+	switch e {
+	case PipelineArtifactDeliveryEvidenceStatusConfirmed:
+		return true
+	case PipelineArtifactDeliveryEvidenceStatusInProgress:
+		return true
+	case PipelineArtifactDeliveryEvidenceStatusNotDispatched:
+		return true
+	case PipelineArtifactDeliveryEvidenceStatusUncertain:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PipelineComparisonSeverity.
 const (
 	PipelineComparisonSeverityBreaking PipelineComparisonSeverity = "breaking"
@@ -13395,6 +13419,40 @@ type Pipeline struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
+// PipelineArtifactDeliveryEvidence Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
+type PipelineArtifactDeliveryEvidence struct {
+	Basename    *string    `json:"basename,omitempty"`
+	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+
+	// HistoricalSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	HistoricalSourceSlug *Slug `json:"historical_source_slug,omitempty"`
+
+	// ProducerAttemptSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	ProducerAttemptSlug        Slug               `json:"producer_attempt_slug"`
+	ProducerDeploymentRevision *int64             `json:"producer_deployment_revision,omitempty"`
+	ProducerResolutionDigest   string             `json:"producer_resolution_digest"`
+	ProducerVersionHash        string             `json:"producer_version_hash"`
+	Reason                     *string            `json:"reason,omitempty"`
+	ReceiptId                  openapi_types.UUID `json:"receipt_id"`
+	Sha256                     *string            `json:"sha256,omitempty"`
+
+	// SinkStepSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	SinkStepSlug       Slug                                   `json:"sink_step_slug"`
+	SizeBytes          *int64                                 `json:"size_bytes,omitempty"`
+	SourceConfigDigest *string                                `json:"source_config_digest,omitempty"`
+	Status             PipelineArtifactDeliveryEvidenceStatus `json:"status"`
+}
+
+// PipelineArtifactDeliveryEvidenceStatus defines model for PipelineArtifactDeliveryEvidence.Status.
+type PipelineArtifactDeliveryEvidenceStatus string
+
 // PipelineArtifactHandoff Bind the exact delivered artifact from a producer sink to a pinned consumer query. Requires the success completion condition, a pinned consumer version, and an enabled execution grant.
 type PipelineArtifactHandoff struct {
 	// DownstreamQueryStepSlug URL-friendly identifier
@@ -13478,6 +13536,17 @@ type PipelineCompletionCondition string
 
 // PipelineCompletionDecision Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.
 type PipelineCompletionDecision struct {
+	// ArtifactDelivery Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
+	ArtifactDelivery *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
+
+	// ChildArtifactFailureReason Fixed artifact failure code from the recorded final child attempt, or from the initial attempt while the root remains open.
+	ChildArtifactFailureReason *string `json:"child_artifact_failure_reason,omitempty"`
+
+	// ChildFinalAttemptSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	ChildFinalAttemptSlug *Slug `json:"child_final_attempt_slug,omitempty"`
+
 	// ChildOutcome Authoritative child logical closure outcome, absent until its root closes.
 	ChildOutcome *string       `json:"child_outcome"`
 	ChildRunSlug *NullableSlug `json:"child_run_slug"`
@@ -14757,7 +14826,9 @@ type PipelineRunCheckpointSummary struct {
 
 // PipelineRunCompletion Historical evidence for the selected run's logical root. A missing closure is not a failed logical root. Empty decisions never imply a fabricated child run.
 type PipelineRunCompletion struct {
-	Attempts []PipelineCompletionAttempt `json:"attempts"`
+	// ArtifactDelivery Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
+	ArtifactDelivery *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
+	Attempts         []PipelineCompletionAttempt       `json:"attempts"`
 
 	// Children Independently authorized persisted dispatch decisions, including decisions without child runs. No inaccessible total is exposed.
 	Children []PipelineCompletionDecision `json:"children"`
@@ -15308,6 +15379,12 @@ type PipelineRunProgressWorkerLiveness string
 
 // PipelineRunRecord Full persisted run diagnostics record
 type PipelineRunRecord struct {
+	// ArtifactDelivery Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
+	ArtifactDelivery *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
+
+	// ArtifactHandoff Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.
+	ArtifactHandoff *PipelineCompletionDecision `json:"artifact_handoff,omitempty"`
+
 	// Composition Safe projection of the exact stored deployment selected by this run. Contains no operation bodies, document fields, runtime values or credentials. Historical reads preserve the exact recorded selection.
 	Composition *PipelineRunCompositionInspection `json:"composition,omitempty"`
 

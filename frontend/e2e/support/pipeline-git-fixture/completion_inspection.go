@@ -16,7 +16,7 @@ func registerCompletionInspectionFixture(app *fiber.App) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch c.Params("scenario") {
-		case "retained", "large", "success", "final_failure", "retry_success", "waiting", "changed", "refused", "restricted", "none":
+		case "artifact", "artifact_producer_only", "retained", "large", "success", "final_failure", "retry_success", "waiting", "changed", "refused", "restricted", "none":
 		default:
 			return c.SendStatus(http.StatusBadRequest)
 		}
@@ -134,6 +134,31 @@ func handleCompletionInspectionAPI(w http.ResponseWriter, r *http.Request) bool 
 	if !closed {
 		body["outcome"] = nil
 	}
+	artifact := completionInspectionScenario == "artifact"
+	producerOnly := completionInspectionScenario == "artifact_producer_only"
+	var ownDelivery map[string]any
+	if artifact || producerOnly {
+		delivery := map[string]any{
+			"receipt_id": "1dd08a61-5520-4661-b7d0-187c762fb9be", "producer_attempt_slug": "parent-final",
+			"sink_step_slug": "deliver", "producer_version_hash": "immutable-upstream-v1", "producer_resolution_digest": "sha256:producer",
+			"basename": "orders-1dd08a61-5520-4661-b7d0-187c762fb9be.csv", "status": "confirmed",
+			"size_bytes": 12, "sha256": "fixture-file-sha256", "expires_at": "2026-10-02T10:00:00Z",
+		}
+		decision["artifact_delivery"] = delivery
+		ownDelivery = make(map[string]any, len(delivery)+2)
+		for key, value := range delivery {
+			ownDelivery[key] = value
+		}
+		ownDelivery["historical_source_slug"] = "historical-ftp"
+		ownDelivery["source_config_digest"] = "sha256:historic-config"
+		if !child {
+			body["artifact_delivery"] = ownDelivery
+		}
+		if producerOnly {
+			body["parent"] = nil
+			body["children"] = []any{}
+		}
+	}
 	if strings.HasSuffix(path, "/connected") {
 		decision["child_status"] = "failed"
 		decision["child_outcome"] = "failed"
@@ -147,8 +172,14 @@ func handleCompletionInspectionAPI(w http.ResponseWriter, r *http.Request) bool 
 			parentBody["attempts"] = []any{map[string]any{"run_slug": "run-inspection", "attempt_number": 1, "status": "failed", "version_hash": "immutable-upstream-v1", "deployment_revision": 2}, map[string]any{"run_slug": "parent-final", "attempt_number": 2, "status": "succeeded", "version_hash": "immutable-upstream-v1", "deployment_revision": 2}}
 			parentBody["children"] = []any{decision}
 		}
+		if ownDelivery != nil {
+			parentBody["artifact_delivery"] = ownDelivery
+		}
+		if producerOnly {
+			parentBody["children"] = []any{}
+		}
 		nodes := []any{map[string]any{"pipeline_slug": "daily-sync", "completion": parentBody}}
-		if decision["child_run_slug"] != nil && completionInspectionScenario != "waiting" && completionInspectionScenario != "restricted" && completionInspectionScenario != "none" {
+		if decision["child_run_slug"] != nil && completionInspectionScenario != "waiting" && completionInspectionScenario != "restricted" && completionInspectionScenario != "none" && !producerOnly {
 			nodes = append(nodes, map[string]any{"pipeline_slug": "normalize-orders", "completion": map[string]any{"root_run_slug": "completion-child", "closed": true, "waiting_for_retry": false, "outcome": "failed", "final_attempt_run_slug": "completion-child", "parent": decision, "children": []any{}, "attempts": []any{map[string]any{"run_slug": "completion-child", "attempt_number": 1, "status": "failed", "version_hash": "immutable-selected-v2", "deployment_revision": 4}}}})
 		}
 		if completionInspectionScenario == "retained" {

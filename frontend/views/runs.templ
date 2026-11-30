@@ -377,6 +377,10 @@ templ PipelineRunDetailPageContent(
 			@PipelineRunCompletionPanel(orgSlug, activeProjectSlug, environmentSlug, string(run.Metadata.RunSlug), completion)
 		}
 		if section == "overview" {
+            if run.ArtifactHandoff != nil {
+                @PipelineCompletionDecisionDetails(orgSlug, activeProjectSlug, environmentSlug, *run.ArtifactHandoff)
+            }
+            @PipelineArtifactDeliveryDetails(run.ArtifactDelivery)
 			<section
 				id="run-outcome"
 				class="min-w-0 space-y-3"
