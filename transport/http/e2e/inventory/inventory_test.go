@@ -2,6 +2,7 @@ package inventory_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -25,9 +26,11 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/apikeys"
+	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/instanceadmins"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/postgres/pats"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/postgres/users"
 	"github.com/Braidplane/braidplane-core/service/apikeyssvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -35,6 +38,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/inventorysvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/patssvc"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/userssvc"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
@@ -141,7 +145,12 @@ func newFixture(t *testing.T) fixture {
 	txm := postgres.NewTransactionManager(pool)
 	userService := userssvc.New(txm, nil, users.NewRepository(), nil, nil, "")
 	orgService := orgsvc.New(txm, organizations.NewRepository(), nil, nil, nil, nil, nil)
-	policy, err := authorization.New(userService, nil)
+	projectService := projectssvc.New(txm, projects.NewRepository(), nil, nil, nil, nil, nil, nil, nil)
+	policy, err := authorization.New(userService, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+		return postgres.InRead(postgres.WithoutTransactionChecks(ctx), txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
+			return authstore.Resolve(ctx, db, org, user, key, target)
+		})
+	})
 	require.NoError(t, err)
 	patService := patssvc.New(txm, pats.NewRepository())
 	issuePAT := func(user slug.Slug) string {
@@ -161,7 +170,7 @@ func newFixture(t *testing.T) fixture {
 
 	server := transport.NewServer(
 		userService, nil, nil, nil, policy, orgService,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, keyService, patService, nil, nil, nil, nil, nil, nil,
+		nil, projectService, nil, nil, nil, nil, nil, nil, nil, nil, keyService, patService, nil, nil, nil, nil, nil, nil,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, "", "", false, false, nil,
 	).WithInventoryService(inventorysvc.New(txm))
 	doc, err := openapi3.NewLoader().LoadFromData(schema.Source())

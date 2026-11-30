@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -46,4 +48,31 @@ func TestInventoryCLI(t *testing.T) {
 	t.Setenv("BRAIDPLANE_PAT", "")
 	err = runAdminCLI([]string{"inventory", "organizations"}, &stdout, &stderr)
 	require.ErrorContains(t, err, "BRAIDPLANE_PAT")
+}
+
+func TestInventoryResourceCLIRequiresOrganization(t *testing.T) {
+	t.Setenv("BRAIDPLANE_PAT", "xto_pat_synthetic")
+	t.Setenv("BRAIDPLANE_SERVER_URL", "")
+	resources := []string{"projects", "data-sources", "pipelines", "deployments"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resource, scoped := strings.CutPrefix(r.URL.Path, "/api/admin/inventory/organizations/org-a/")
+		if !scoped || !slices.Contains(resources, resource) || r.Method != http.MethodGet ||
+			r.Header.Get("Authorization") != "Bearer xto_pat_synthetic" || r.URL.Query().Get("limit") != "2" {
+			t.Errorf("unexpected request to %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer server.Close()
+
+	for _, resource := range resources {
+		t.Run(resource, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			prefix := []string{"inventory", resource, "--server-url", server.URL + "/api"}
+			require.ErrorContains(t, runAdminCLI(prefix, &stdout, &stderr), "--organization")
+			require.ErrorContains(t, runAdminCLI(append(slices.Clone(prefix), "--organization", "../org-b"), &stdout, &stderr), "valid slug")
+			require.NoError(t, runAdminCLI(append(slices.Clone(prefix), "--organization", "org-a", "--limit", "2"), &stdout, &stderr))
+			require.JSONEq(t, `{"items":[]}`, stdout.String())
+		})
+	}
 }

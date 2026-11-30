@@ -21043,6 +21043,131 @@ func (q *Queries) ListInterruptedPipelineRunsForSystem(ctx context.Context, cuto
 	return items, nil
 }
 
+const listInventoryDataSources = `-- name: ListInventoryDataSources :many
+SELECT ds.slug, ds.name, ds.type, ds.is_active, ds.schema_import_status
+FROM data_sources ds
+JOIN organizations o ON o.id = ds.organization_id
+WHERE o.slug = $1
+    AND ds.deleted_at IS NULL
+    AND ds.slug > $2::text
+ORDER BY ds.slug
+LIMIT $3::integer
+`
+
+type ListInventoryDataSourcesParams struct {
+	OrgSlug   slug.Slug
+	AfterSlug string
+	PageLimit int32
+}
+
+type ListInventoryDataSourcesRow struct {
+	Slug               slug.Slug
+	Name               string
+	Type               string
+	IsActive           bool
+	SchemaImportStatus string
+}
+
+func (q *Queries) ListInventoryDataSources(ctx context.Context, arg ListInventoryDataSourcesParams) ([]ListInventoryDataSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryDataSources, arg.OrgSlug, arg.AfterSlug, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryDataSourcesRow
+	for rows.Next() {
+		var i ListInventoryDataSourcesRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Name,
+			&i.Type,
+			&i.IsActive,
+			&i.SchemaImportStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryDeployments = `-- name: ListInventoryDeployments :many
+SELECT p.slug AS project_slug, e.slug AS environment_slug, pd.pipeline_slug, pd.revision,
+    pv.spec_hash AS version_spec_hash, COALESCE(pec.paused, false)::boolean AS paused, pd.deployed_at
+FROM pipeline_deployments pd
+JOIN project_environments pe ON pe.id = pd.project_environment_id AND pe.project_id = pd.project_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = pe.organization_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = pd.pipeline_slug
+JOIN pipeline_versions pv ON pv.id = pd.current_version_id
+    AND pv.project_id = p.id AND pv.pipeline_slug = pd.pipeline_slug
+LEFT JOIN pipeline_execution_controls pec ON pec.project_environment_id = pe.id
+    AND pec.project_id = p.id AND pec.pipeline_slug = pd.pipeline_slug
+WHERE o.slug = $1
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND ps.deleted_at IS NULL
+    AND (p.slug, e.slug, pd.pipeline_slug) > (
+        $2::text, $3::text, $4::text
+    )
+ORDER BY p.slug, e.slug, pd.pipeline_slug
+LIMIT $5::integer
+`
+
+type ListInventoryDeploymentsParams struct {
+	OrgSlug          slug.Slug
+	AfterProject     string
+	AfterEnvironment string
+	AfterPipeline    string
+	PageLimit        int32
+}
+
+type ListInventoryDeploymentsRow struct {
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	PipelineSlug    string
+	Revision        int64
+	VersionSpecHash string
+	Paused          bool
+	DeployedAt      pgtype.Timestamptz
+}
+
+func (q *Queries) ListInventoryDeployments(ctx context.Context, arg ListInventoryDeploymentsParams) ([]ListInventoryDeploymentsRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryDeployments,
+		arg.OrgSlug,
+		arg.AfterProject,
+		arg.AfterEnvironment,
+		arg.AfterPipeline,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryDeploymentsRow
+	for rows.Next() {
+		var i ListInventoryDeploymentsRow
+		if err := rows.Scan(
+			&i.ProjectSlug,
+			&i.EnvironmentSlug,
+			&i.PipelineSlug,
+			&i.Revision,
+			&i.VersionSpecHash,
+			&i.Paused,
+			&i.DeployedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInventoryOrganizations = `-- name: ListInventoryOrganizations :many
 SELECT slug, name, created_at
 FROM organizations
@@ -21071,6 +21196,104 @@ func (q *Queries) ListInventoryOrganizations(ctx context.Context, arg ListInvent
 	var items []ListInventoryOrganizationsRow
 	for rows.Next() {
 		var i ListInventoryOrganizationsRow
+		if err := rows.Scan(&i.Slug, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryPipelines = `-- name: ListInventoryPipelines :many
+SELECT p.slug AS project_slug, ps.slug, ps.name, ps.sync_status
+FROM pipeline_specs ps
+JOIN projects p ON p.id = ps.project_id
+JOIN organizations o ON o.id = p.organization_id
+WHERE o.slug = $1
+    AND ps.deleted_at IS NULL
+    AND (p.slug, ps.slug) > ($2::text, $3::text)
+ORDER BY p.slug, ps.slug
+LIMIT $4::integer
+`
+
+type ListInventoryPipelinesParams struct {
+	OrgSlug      slug.Slug
+	AfterProject string
+	AfterSlug    string
+	PageLimit    int32
+}
+
+type ListInventoryPipelinesRow struct {
+	ProjectSlug slug.Slug
+	Slug        slug.Slug
+	Name        string
+	SyncStatus  string
+}
+
+func (q *Queries) ListInventoryPipelines(ctx context.Context, arg ListInventoryPipelinesParams) ([]ListInventoryPipelinesRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryPipelines,
+		arg.OrgSlug,
+		arg.AfterProject,
+		arg.AfterSlug,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryPipelinesRow
+	for rows.Next() {
+		var i ListInventoryPipelinesRow
+		if err := rows.Scan(
+			&i.ProjectSlug,
+			&i.Slug,
+			&i.Name,
+			&i.SyncStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryProjects = `-- name: ListInventoryProjects :many
+SELECT p.slug, p.name, p.created_at
+FROM projects p
+JOIN organizations o ON o.id = p.organization_id
+WHERE o.slug = $1
+    AND p.slug > $2::text
+ORDER BY p.slug
+LIMIT $3::integer
+`
+
+type ListInventoryProjectsParams struct {
+	OrgSlug   slug.Slug
+	AfterSlug string
+	PageLimit int32
+}
+
+type ListInventoryProjectsRow struct {
+	Slug      slug.Slug
+	Name      string
+	CreatedAt pgtype.Timestamp
+}
+
+func (q *Queries) ListInventoryProjects(ctx context.Context, arg ListInventoryProjectsParams) ([]ListInventoryProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryProjects, arg.OrgSlug, arg.AfterSlug, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryProjectsRow
+	for rows.Next() {
+		var i ListInventoryProjectsRow
 		if err := rows.Scan(&i.Slug, &i.Name, &i.CreatedAt); err != nil {
 			return nil, err
 		}

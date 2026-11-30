@@ -64,7 +64,81 @@ paths:
               schema:
                 $ref: '#/components/schemas/InventoryOrganizationPage'
 
+  /admin/inventory/organizations/{organization_slug}/projects:
+    get:
+      summary: List projects in one organization
+      description: Requires a personal access token for a current instance super admin.
+      tags: [instance-inventory]
+      operationId: listInventoryProjects
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/InventoryOrganizationSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/InventoryCursorParam'
+      responses:
+        '200':
+          description: Organization projects page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProjectPage'
 
+  /admin/inventory/organizations/{organization_slug}/data-sources:
+    get:
+      summary: List data sources in one organization
+      description: Requires a personal access token for a current instance super admin.
+      tags: [instance-inventory]
+      operationId: listInventoryDataSources
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/InventoryOrganizationSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/InventoryCursorParam'
+      responses:
+        '200':
+          description: Organization data sources page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryDataSourcePage'
+
+  /admin/inventory/organizations/{organization_slug}/pipelines:
+    get:
+      summary: List pipelines in one organization
+      description: Requires a personal access token for a current instance super admin.
+      tags: [instance-inventory]
+      operationId: listInventoryPipelines
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/InventoryOrganizationSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/InventoryCursorParam'
+      responses:
+        '200':
+          description: Organization pipelines page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryPipelinePage'
+
+  /admin/inventory/organizations/{organization_slug}/deployments:
+    get:
+      summary: List pipeline deployments in one organization
+      description: Requires a personal access token for a current instance super admin.
+      tags: [instance-inventory]
+      operationId: listInventoryDeployments
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/InventoryOrganizationSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/InventoryCursorParam'
+      responses:
+        '200':
+          description: Organization pipeline deployments page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryDeploymentPage'
 
   /users:
     post:
@@ -10132,6 +10206,13 @@ components:
         type: string
         pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
 
+    InventoryOrganizationSlugParam:
+      name: organization_slug
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Slug'
+
     # Reusable pagination parameters
     InventoryCursorParam:
       name: cursor
@@ -10139,6 +10220,7 @@ components:
       description: The next_cursor from the previous page of the same inventory query.
       schema:
         type: string
+        maxLength: 302
 
     LimitParam:
       name: limit
@@ -10760,6 +10842,85 @@ components:
         example: 6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
 
   schemas:
+    InventoryProject:
+      type: object
+      required: [slug, name, created_at]
+      properties:
+        slug: {type: string}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+
+    InventoryDataSource:
+      type: object
+      required: [slug, name, type, active, schema_import_status]
+      properties:
+        slug: {type: string}
+        name: {type: string}
+        type: {type: string}
+        active: {type: boolean}
+        schema_import_status: {type: string}
+
+    InventoryPipeline:
+      type: object
+      required: [project_slug, slug, name, sync_status]
+      properties:
+        project_slug: {type: string}
+        slug: {type: string}
+        name: {type: string}
+        sync_status: {type: string}
+
+    InventoryDeployment:
+      type: object
+      required: [project_slug, environment_slug, pipeline_slug, revision, version_spec_hash, paused, deployed_at]
+      properties:
+        project_slug: {type: string}
+        environment_slug: {type: string}
+        pipeline_slug: {type: string}
+        revision: {type: integer, format: int64}
+        version_spec_hash: {type: string}
+        paused: {type: boolean}
+        deployed_at: {type: string, format: date-time}
+
+    InventoryProjectPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryProject'
+        next_cursor: {type: string}
+
+    InventoryDataSourcePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryDataSource'
+        next_cursor: {type: string}
+
+    InventoryPipelinePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryPipeline'
+        next_cursor: {type: string}
+
+    InventoryDeploymentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryDeployment'
+        next_cursor: {type: string}
+
     InventoryUser:
       type: object
       required: [slug, name, role, verified, created_at]
