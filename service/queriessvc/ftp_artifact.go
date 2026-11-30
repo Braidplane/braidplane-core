@@ -2,6 +2,8 @@ package queriessvc
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
@@ -9,6 +11,9 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 )
 
 // ResolveFTPArtifactWrite loads the same scoped configuration, credentials and
@@ -64,4 +69,49 @@ func (s *service) resolveFTPArtifactOperation(ctx context.Context, org, source s
 		ConcurrencyLimit: s.limits.ConnectorConcurrencyPerDataSource, ConcurrencyQueueLimit: s.limits.ConnectorConcurrencyMaxQueued,
 		ConcurrencyQueueTimeout: s.limits.ConnectorConcurrencyQueueTimeout,
 	}, nil
+}
+
+// DecodeFTPArtifactOperation validates a pinned saved operation for the FTP handoff.
+func DecodeFTPArtifactOperation(pin *contractplan.OperationContent, write bool) (remotefile.Statement, error) {
+	if pin == nil || pin.ResourceScope != nil || len(pin.Parameters) != 0 {
+		return remotefile.Statement{}, deploymentplan.ErrInvalid
+	}
+	raw, err := ExtractQueryStatement(pin.Data)
+	if err != nil {
+		return remotefile.Statement{}, deploymentplan.ErrInvalid.With(err)
+	}
+	stmt, err := remotefile.DecodeStatement(raw)
+	if err != nil || stmt.Format != filedata.QueryFormatCSV || stmt.Overwrite != nil || stmt.ContentSet ||
+		strings.ContainsAny(stmt.Path, "/\\{}") || stmt.Path == ".csv" || !strings.HasSuffix(stmt.Path, ".csv") {
+		return remotefile.Statement{}, deploymentplan.ErrInvalid.With(err)
+	}
+	wanted := remotefile.OperationRead
+	if write {
+		wanted = remotefile.OperationWrite
+	}
+	if remotefile.OperationOrDefault(stmt.Operation) != wanted || (write && stmt.Operation != wanted) {
+		return remotefile.Statement{}, deploymentplan.ErrInvalid
+	}
+	return stmt, nil
+}
+
+// MatchFTPArtifactCSVDialects compares the pinned operations using the same decoder as the executor.
+func MatchFTPArtifactCSVDialects(writerContent, readerContent json.RawMessage) bool {
+	var writePin, readPin contractplan.OperationContent
+	if json.Unmarshal(writerContent, &writePin) != nil || json.Unmarshal(readerContent, &readPin) != nil {
+		return false
+	}
+	writer, writeErr := DecodeFTPArtifactOperation(&writePin, true)
+	reader, readErr := DecodeFTPArtifactOperation(&readPin, false)
+	if writeErr != nil || readErr != nil {
+		return false
+	}
+	return SameFTPArtifactCSVDialect(writer, reader)
+}
+
+// SameFTPArtifactCSVDialect compares the effective delimiter and header of decoded operations.
+func SameFTPArtifactCSVDialect(writer, reader remotefile.Statement) bool {
+	writeDelimiter, writeHeader := ftp.ArtifactCSVDialect(writer.Delimiter, writer.HasHeader)
+	readDelimiter, readHeader := ftp.ArtifactCSVDialect(reader.Delimiter, reader.HasHeader)
+	return writeDelimiter == readDelimiter && writeHeader == readHeader
 }

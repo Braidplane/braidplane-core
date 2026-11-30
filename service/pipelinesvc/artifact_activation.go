@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
 func requireArtifactGate(ctx context.Context, db postgres.DBTX) error {
@@ -89,7 +90,7 @@ func (s *service) validateFTPArtifactTarget(ctx context.Context, plan *deploymen
 	if operation.DataSourceType != model.DataSourceTypeFTP || target.BindingRevision == "" || json.Unmarshal(operation.Content, &pin) != nil {
 		return errArtifactBinding
 	}
-	stmt, err := decodeFTPArtifactOperation(&pin, write)
+	stmt, err := queriessvc.DecodeFTPArtifactOperation(&pin, write)
 	if err != nil {
 		return errArtifactBinding.With(err)
 	}
@@ -137,11 +138,18 @@ func (s *service) admitArtifactProducer(ctx context.Context, org, project, env s
 			if err != nil {
 				return xerror.Unexpected().With(err)
 			}
-			var authority model.CompletionAuthoritySnapshot
-			if err := json.Unmarshal(raw, &authority); err != nil {
+			var endpoints struct {
+				Authority     model.CompletionAuthoritySnapshot `json:"authority"`
+				WriterContent json.RawMessage                   `json:"writer_content"`
+				ReaderContent json.RawMessage                   `json:"reader_content"`
+			}
+			if err := json.Unmarshal(raw, &endpoints); err != nil {
 				return xerror.Unexpected().With(err)
 			}
-			allowed, err := authorization.CanCapturedCompletionAuthority(ctx, authority)
+			if !queriessvc.MatchFTPArtifactCSVDialects(endpoints.WriterContent, endpoints.ReaderContent) {
+				return errArtifactBinding
+			}
+			allowed, err := authorization.CanCapturedCompletionAuthority(ctx, endpoints.Authority)
 			if err != nil {
 				return err
 			}

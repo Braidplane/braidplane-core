@@ -161,11 +161,11 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	credentialReference := "ftp-credential/" + credentialRevision.UTC().Format(time.RFC3339Nano)
 	for query, statement := range map[slug.Slug]string{
 		"source":           `{"operation":"read","format":"csv","path":"orders.csv"}`,
-		"deliver":          `{"operation":"write","format":"csv","path":"orders.csv"}`,
+		"deliver":          `{"operation":"write","format":"CSV","path":"orders.csv","Delimiter":","}`,
 		"verify":           `{"operation":"read","format":"csv","path":"receipt-placeholder.csv"}`,
 		"record":           `{"operation":"write","format":"csv","path":"result.csv"}`,
-		"verify-delimiter": `{"operation":"read","format":"csv","path":"receipt-placeholder.csv","delimiter":";"}`,
-		"verify-header":    `{"operation":"read","format":"csv","path":"receipt-placeholder.csv","has_header":false}`,
+		"verify-delimiter": `{"operation":"read","format":"csv","path":"receipt-placeholder.csv","Delimiter":";"}`,
+		"verify-header":    `{"operation":"read","format":"csv","path":"receipt-placeholder.csv","Has_Header":false}`,
 	} {
 		raw, err := json.Marshal(map[string]any{"statement": statement})
 		require.NoError(t, err)
@@ -273,6 +273,12 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	deploy(t, producerSpec, 0)
 	consumerHash := deploy(t, consumerSpec, 0)
 	deploy(t, ordinarySpec, 0)
+	t.Run("scheduled preflight refuses an artifact pipeline", func(t *testing.T) {
+		target, err := svc.ResolveScheduledPreflight(ctx, org, project, env, "consumer",
+			model.PipelineTriggerVersionPolicy{Mode: model.PipelineTriggerVersionPolicyModeLatestDeployed}, nil, nil)
+		require.ErrorContains(t, err, "artifact pipelines do not support scheduled preflight")
+		require.Nil(t, target.Pipeline)
+	})
 	t.Run("direct refusal leaves no proof-linked run", func(t *testing.T) {
 		deployed, err := svc.GetDeployment(ctx, org, project, env, "consumer")
 		require.NoError(t, err)
@@ -342,6 +348,20 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 			VersionPolicy: trigger.VersionPolicy, RetryPolicy: trigger.RetryPolicy, CompletionConfig: trigger.CompletionConfig,
 		}, actor)
 		require.ErrorContains(t, err, "artifact handoff endpoints or saved read authority do not match")
+	})
+	t.Run("a changed saved read blocks new producer work", func(t *testing.T) {
+		const shiftRead = `UPDATE queries SET updated_at=updated_at+($2::int * INTERVAL '1 second')
+            WHERE data_source_id=$1 AND slug='verify'`
+		exec(t, shiftRead, sourceID, 1)
+		t.Cleanup(func() { exec(t, shiftRead, sourceID, -1) })
+		run := slug.Slug("stale-saved-read")
+		_, err := svc.StartRun(ctx, org, project, env, "producer", &run, nil, actor, pipelinerun.RunSourceSummary{
+			Type: model.PipelineRunSourceTypeAPI, Entrypoint: model.PipelineRunSourceEntrypointAPI,
+			ActorType: actor.Type, ActorSlug: actor.Slug, Summary: "Producer with a stale saved read", EnvironmentSlug: env,
+		}, nil)
+		require.ErrorContains(t, err, "artifact_binding_refused")
+		require.Empty(t, jobs.args)
+		require.Zero(t, broker.prepares)
 	})
 	startRun(t, "producer", "producer-first")
 	startRun(t, "producer", "producer-second")
@@ -421,6 +441,24 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 		require.Equal(t, pipelinerun.FailureReasonCodeArtifactExpired, failed.Timeline.Failure.ReasonCode)
 		require.Equal(t, "Run the producer again to deliver a fresh artifact.", failed.Timeline.Failure.ActionHint)
 		require.Len(t, executor.writes, 2, "expired results must never reach the sink")
+	})
+	t.Run("a changed consumer binding refuses an accepted read", func(t *testing.T) {
+		parent := startRun(t, "producer", "rebound-consumer")
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		child := jobs.args[len(jobs.args)-1]
+		require.NotZero(t, child.CompletionSnapshotID)
+		const shiftBinding = `UPDATE data_source_bindings b SET updated_at=b.updated_at+($2::int * INTERVAL '1 second')
+            FROM pipeline_specs p WHERE b.pipeline_spec_id=p.id AND b.project_environment_id=$1 AND p.slug='consumer'`
+		exec(t, shiftBinding, envID, 1)
+		t.Cleanup(func() { exec(t, shiftBinding, envID, -1) })
+		reads := len(broker.reads)
+		require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, child))
+		require.Len(t, broker.reads, reads)
+		failed, err := svc.GetRun(ctx, org, project, env, child.RunSlug.String())
+		require.NoError(t, err)
+		require.Equal(t, "failed", failed.Metadata.Status)
+		require.Equal(t, pipelinerun.FailureReasonCodeArtifactBindingRefused, failed.Timeline.Failure.ReasonCode)
 	})
 	readsBeforeRefusals := len(broker.reads)
 
@@ -520,7 +558,7 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 	})
 
 	for _, option := range []slug.Slug{"delimiter", "header"} {
-		t.Run("mismatched CSV "+option.String()+" refuses completion before reading", func(t *testing.T) {
+		t.Run("mismatched CSV "+option.String()+" blocks trigger activation and producer intake", func(t *testing.T) {
 			exec(t, `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true`)
 			current, err := svc.GetDeployment(ctx, org, project, env, "consumer")
 			require.NoError(t, err)
@@ -540,18 +578,22 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 				Name: trigger.Name, Type: trigger.Type, Enabled: true, PipelineSlug: trigger.PipelineSlug,
 				VersionPolicy: trigger.VersionPolicy, RetryPolicy: trigger.RetryPolicy, CompletionConfig: trigger.CompletionConfig,
 			}, actor)
-			require.NoError(t, err)
-			parent := startRun(t, "producer", "mismatched-csv-"+option)
-			require.NoError(t, dispatcher.ExecuteQueuedPipelineRun(ctx, parent))
-			queued, reads := len(jobs.args), len(broker.reads)
-			require.NoError(t, dispatcher.Dispatch(ctx))
+			require.ErrorContains(t, err, "same CSV delimiter and header setting")
+
+			// A stale or legacy trigger can bypass activation. Producer intake must still refuse it.
+			exec(t, `UPDATE pipeline_triggers t SET pinned_pipeline_version_id=v.id,revision=t.revision+1,
+                completion_config=t.completion_config || '{"artifact_handoff":{"upstream_sink_step_slug":"write","downstream_query_step_slug":"read"}}'
+                FROM pipeline_versions v WHERE t.project_environment_id=$1 AND t.slug='handoff'
+                    AND v.project_id=t.project_id AND v.pipeline_slug=t.pipeline_slug AND v.spec_hash=$2`, envID, hash)
+			run := "mismatched-csv-" + option
+			queued, prepares := len(jobs.args), broker.prepares
+			_, err = svc.StartRun(ctx, org, project, env, "producer", &run, nil, actor, pipelinerun.RunSourceSummary{
+				Type: model.PipelineRunSourceTypeAPI, Entrypoint: model.PipelineRunSourceEntrypointAPI,
+				ActorType: actor.Type, ActorSlug: actor.Slug, Summary: "Mismatched artifact dialect", EnvironmentSlug: env,
+			}, nil)
+			require.ErrorContains(t, err, "artifact_binding_refused")
 			require.Len(t, jobs.args, queued)
-			require.Len(t, broker.reads, reads)
-			var state, reason string
-			require.NoError(t, pool.QueryRow(ctx, `SELECT state, decision_reason FROM pipeline_completion_snapshots
-            WHERE project_environment_id=$1 AND root_run_slug=$2`, envID, parent.RunSlug).Scan(&state, &reason))
-			require.Equal(t, "refused", state)
-			require.Equal(t, "artifact_binding_refused", reason)
+			require.Equal(t, prepares, broker.prepares)
 		})
 	}
 

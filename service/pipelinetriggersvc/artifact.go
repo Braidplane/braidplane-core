@@ -15,6 +15,7 @@ import (
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
 func validateArtifactCompletionEndpoints(ctx context.Context, db postgres.DBTX, org, project, env, pipeline slug.Slug, config *model.PipelineTriggerCompletionConfig, policy model.PipelineTriggerVersionPolicy, actor model.EventActor) error {
@@ -61,6 +62,9 @@ func validateArtifactCompletionEndpoints(ctx context.Context, db postgres.DBTX, 
 	// Saved query slugs are unique within the shared data source.
 	if producerOperation.Slug == consumerOperation.Slug {
 		return ErrInvalidPipelineTriggerInput.Detail("artifact delivery and input require distinct saved operations")
+	}
+	if !queriessvc.MatchFTPArtifactCSVDialects(producerOperation.Content, consumerOperation.Content) {
+		return ErrInvalidPipelineTriggerInput.Detail("artifact operations must use the same CSV delimiter and header setting")
 	}
 	if err := validateFTPArtifactStoragePair(ctx, db, org, project, env, config.UpstreamPipelineSlug, pipeline, producerTarget, consumerTarget, refused); err != nil {
 		return err

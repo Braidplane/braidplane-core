@@ -14349,7 +14349,7 @@ FROM public.qualified_ftp_artifact_storage(
 
 -- name: ArtifactProducerCompletionAuthority :one
 SELECT COALESCE((
-    SELECT authority.facts
+    SELECT jsonb_build_object('authority', authority.facts, 'writer_content', writer->'content', 'reader_content', reader->'content')
     FROM pipeline_triggers t
     JOIN project_environments pe ON pe.id = t.project_environment_id AND pe.project_id = t.project_id AND pe.deleted_at IS NULL
     JOIN organizations o ON o.id = pe.organization_id AND o.slug = sqlc.arg('org_slug')
@@ -14378,6 +14378,17 @@ SELECT COALESCE((
         AND consumer_target->>'step' = t.completion_config#>>'{artifact_handoff,downstream_query_step_slug}'
         AND consumer_target->>'data_source' = producer_target->>'data_source'
         AND consumer_target->>'config_digest' = producer_target->>'config_digest'
+    JOIN LATERAL jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb#>'{compiled_plan,operations}') AS writer
+        ON writer->>'role' = 'sink' AND writer->>'step' = producer_target->>'step'
+    JOIN LATERAL jsonb_array_elements(convert_from(consumer_plan.materialization, 'UTF8')::jsonb#>'{compiled_plan,operations}') AS reader
+        ON reader->>'role' = 'query' AND reader->>'step' = consumer_target->>'step'
+    JOIN data_sources artifact_source ON artifact_source.organization_id = o.id AND artifact_source.slug = producer_target->>'data_source'
+    JOIN queries write_query ON write_query.data_source_id = artifact_source.id AND write_query.slug = writer->>'slug'
+        AND write_query.deleted_at IS NULL AND write_query.updated_at = (writer->>'revision')::timestamptz
+        AND write_query.data = writer#>'{content,data}'
+    JOIN queries read_query ON read_query.data_source_id = artifact_source.id AND read_query.slug = reader->>'slug'
+        AND read_query.deleted_at IS NULL AND read_query.id <> write_query.id AND read_query.updated_at = (reader->>'revision')::timestamptz
+        AND read_query.data = reader#>'{content,data}'
     JOIN LATERAL public.qualified_ftp_artifact_storage(o.slug, p.slug, e.slug,
         producer_target->>'data_source', producer_target->>'binding_revision') AS producer_storage
         ON producer_storage.config_digest = producer_target->>'config_digest'

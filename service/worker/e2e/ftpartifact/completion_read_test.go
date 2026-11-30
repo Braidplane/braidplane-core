@@ -41,6 +41,20 @@ func testCompletionReadFence(
         VALUES($1,'consumer','fixture','consumer-version',1,'fixture')`, project)
 	exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
         VALUES($1,$2,'consumer','fixture','receipt-consumer-plan','fixture')`, project, environment)
+	exec(`WITH refs AS (
+        INSERT INTO data_source_refs(pipeline_spec_id,slug,name,data_source_type,required_capabilities)
+        SELECT id,'files','Files','ftp','{}' FROM pipeline_specs WHERE project_id=$1 AND slug IN ('orders','consumer')
+        RETURNING id,pipeline_spec_id
+    ) INSERT INTO data_source_bindings (organization_id,project_id,project_environment_id,pipeline_spec_id,data_source_ref_id,data_source_id)
+    SELECT pe.organization_id,pe.project_id,pe.id,refs.pipeline_spec_id,refs.id,q.data_source_id
+    FROM refs CROSS JOIN project_environments pe CROSS JOIN queries q WHERE pe.id=$2 AND q.id=$3`, project, environment, req.ReadQueryID)
+	exec(`INSERT INTO pipeline_compiled_plans(project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
+        VALUES($1,'orders','fixture','synthetic-version',1,'fixture')`, project)
+	exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
+        SELECT $1,$2,'orders','fixture','resolution',convert_to(jsonb_build_object('targets',jsonb_build_array(jsonb_build_object(
+            'role','sink','step','sink','data_source',src.slug,'reference','files','binding_revision',b.updated_at)))::text,'UTF8')
+        FROM data_source_bindings b JOIN pipeline_specs ps ON ps.id=b.pipeline_spec_id AND ps.slug='orders'
+        JOIN data_sources src ON src.id=b.data_source_id WHERE b.project_environment_id=$2`, project, environment)
 	var version, deployment int64
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO pipeline_versions(project_id,pipeline_slug,spec_hash)
         VALUES($1,'consumer','consumer-version') RETURNING id`, project).Scan(&version))
@@ -61,13 +75,15 @@ func testCompletionReadFence(
             $2,'consumer-version',d.revision,d.current_resolution_digest,
             convert_to(jsonb_build_object('compiled_plan', jsonb_build_object('operations', jsonb_build_array(jsonb_build_object(
                 'role','query','step','verify-file','slug',q.slug,'revision',q.updated_at,'content',jsonb_build_object('data',q.data)))),
-                'targets',jsonb_build_array(jsonb_build_object('role','query','step','verify-file','data_source',src.slug)))::text,'UTF8'),
+                'targets',jsonb_build_array(jsonb_build_object('role','query','step','verify-file','data_source',src.slug,
+                    'reference','files','binding_revision',b.updated_at)))::text,'UTF8'),
             to_jsonb(t), pipeline_completion_scoped_authority(c.organization_id,c.project_environment_id,to_jsonb(t),false),
             1,'accepted','fixture-consumer',d.id,ARRAY['orders'],$5
         FROM pipeline_run_logical_closures c
         JOIN pipeline_triggers t ON t.project_environment_id=c.project_environment_id AND t.slug='handoff'
         JOIN pipeline_deployments d ON d.id=$3
         JOIN queries q ON q.id=$4 JOIN data_sources src ON src.id=q.data_source_id
+        JOIN data_source_bindings b ON b.project_environment_id=c.project_environment_id AND b.pipeline_spec_id=t.pipeline_id
         WHERE c.project_environment_id=$1 AND c.final_attempt_run_slug='produce' RETURNING id`,
 		environment, version, deployment, req.ReadQueryID, req.DeliveryID,
 	).Scan(&req.CompletionSnapshotID))
@@ -116,6 +132,18 @@ func testCompletionReadFence(
 	rows, err := api.ReadFTPArtifact(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, []map[string]any{{"id": "102"}}, rows.Rows)
+
+	for _, pipeline := range []string{"consumer", "orders"} {
+		t.Run(pipeline+" binding revision changed before reading", func(t *testing.T) {
+			const shiftBinding = `UPDATE data_source_bindings b SET updated_at=b.updated_at+($3::int * INTERVAL '1 second')
+                FROM pipeline_specs ps WHERE b.pipeline_spec_id=ps.id AND b.project_environment_id=$1 AND ps.slug=$2`
+			exec(shiftBinding, environment, pipeline, 1)
+			t.Cleanup(func() { exec(shiftBinding, environment, pipeline, -1) })
+			_, err := api.ReadFTPArtifact(ctx, req)
+			require.ErrorContains(t, err, "artifact_binding_refused")
+			require.Equal(t, before+2, calls.Load())
+		})
+	}
 
 	t.Run("a valid bound read refuses when activation closes", func(t *testing.T) {
 		_, err := pool.Exec(ctx, `UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = false`)

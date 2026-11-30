@@ -52,6 +52,9 @@ func (s *service) ResolveScheduledPreflight(
 	if err != nil {
 		return target, err
 	}
+	if pipeline.UsesArtifactHandoff() {
+		return target, xerror.InvalidInput(xerror.PipelineTrigger).Detail("artifact pipelines do not support scheduled preflight")
+	}
 	if resolutionDigest == nil {
 		pipeline, err = s.resolveExecutionDataSources(ctx, org, project, environment, pipeline)
 		if err != nil {

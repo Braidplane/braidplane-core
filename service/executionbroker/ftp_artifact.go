@@ -43,6 +43,9 @@ const (
 // ErrFTPArtifactSubmissionUnknown means the submission transaction may have committed.
 var ErrFTPArtifactSubmissionUnknown = xerror.New(xerror.KindInternal, "FTP_ARTIFACT_SUBMISSION_UNKNOWN", "FTP artifact submission outcome is unknown")
 
+// ErrFTPArtifactBindingRefused means current authority does not allow the pinned read.
+const ErrFTPArtifactBindingRefused = FTPArtifactError(artifactBindingRefused)
+
 // ErrFTPArtifactExpired means the verified read reached the receipt deadline.
 const ErrFTPArtifactExpired = FTPArtifactError("artifact_expired")
 

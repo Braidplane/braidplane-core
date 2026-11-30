@@ -2627,6 +2627,9 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 					return err
 				}
 				refusal = err
+				if snapshot.ArtifactHandoff != nil && snapshot.DecisionReason == errArtifactBinding.Message() {
+					refusal = errArtifactBinding
+				}
 			}
 			artifact = snapshot.ArtifactHandoff != nil
 			if artifact {
@@ -3277,6 +3280,9 @@ func (s *service) completeQueuedRunFailure(
 		}()
 		failure := prevalidation.Failure
 		timeline.Failure = &failure
+	}
+	if xerror.Is(runErr, errArtifactBinding) {
+		timeline.Failure.ReasonCode = pipelinerun.FailureReasonCodeArtifactBindingRefused
 	}
 	if xerror.Is(runErr, errWorkerOwnershipLost) {
 		timeline.Failure.ReasonCode = pipelinerun.FailureReasonCodeWorkerOwnershipLost

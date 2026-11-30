@@ -116,11 +116,14 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 		if receipt.StorageKind != model.DataSourceTypeFTP.String() {
 			return artifactReadBinding{}, errArtifactBinding
 		}
-		stmt, err := decodeFTPArtifactOperation(&binding.pin, false)
+		stmt, err := queriessvc.DecodeFTPArtifactOperation(&binding.pin, false)
 		if err != nil || receipt.ArtifactFormat != stmt.Format.String() {
 			return artifactReadBinding{}, errArtifactBinding.With(err)
 		}
-		if err := s.checkArtifactCSVDialect(ctx, db, snapshot, plan, receipt, stmt); err != nil {
+		if err := requireCurrentArtifactBinding(ctx, db, plan, binding.target, receipt); err != nil {
+			return artifactReadBinding{}, err
+		}
+		if err := s.checkArtifactProducer(ctx, db, snapshot, plan, receipt, stmt); err != nil {
 			return artifactReadBinding{}, err
 		}
 		query, err := pipelinesinkeffects.FindArtifactQuery(ctx, db, org, binding.target.DataSource, op.Slug)
@@ -168,7 +171,25 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 	})
 }
 
-func (s *service) checkArtifactCSVDialect(ctx context.Context, db postgres.DBTX, snapshot *model.PipelineCompletionSnapshot, plan *deploymentplan.Plan, receipt dbgen.PipelineArtifactDelivery, reader remotefile.Statement) error {
+func requireCurrentArtifactBinding(ctx context.Context, db postgres.DBTX, plan *deploymentplan.Plan, target deploymentplan.Target, receipt dbgen.PipelineArtifactDelivery) error {
+	binding, err := dbgen.New(db).LockFTPArtifactQualificationBinding(ctx, dbgen.LockFTPArtifactQualificationBindingParams{
+		OrgSlug: plan.Organization, ProjectSlug: plan.Project, EnvironmentSlug: plan.Environment,
+		PipelineSlug: plan.Pipeline.Metadata.Slug, DataSourceRefSlug: target.Reference,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return errArtifactBinding
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if int64(binding.EnvironmentID) != receipt.ProjectEnvironmentID || int64(binding.SourceID) != receipt.DataSourceID ||
+		binding.SourceSlug != target.DataSource || binding.BindingUpdatedAt.Time.UTC().Format(time.RFC3339Nano) != target.BindingRevision {
+		return errArtifactBinding
+	}
+	return nil
+}
+
+func (s *service) checkArtifactProducer(ctx context.Context, db postgres.DBTX, snapshot *model.PipelineCompletionSnapshot, plan *deploymentplan.Plan, receipt dbgen.PipelineArtifactDelivery, reader remotefile.Statement) error {
 	if len(snapshot.AncestorPipelines) == 0 {
 		return errArtifactBinding
 	}
@@ -185,6 +206,19 @@ func (s *service) checkArtifactCSVDialect(ctx context.Context, db postgres.DBTX,
 	if err != nil || !producerPlan.Matches(plan.Organization, plan.Project, plan.Environment, producer) {
 		return errArtifactBinding.With(err)
 	}
+	var producerTarget deploymentplan.Target
+	for _, target := range producerPlan.Targets {
+		if target.Role == "sink" && target.Step.String() == receipt.SinkStepSlug {
+			producerTarget = target
+			break
+		}
+	}
+	if producerTarget.ConfigDigest != receipt.SourceConfigDigest {
+		return errArtifactBinding
+	}
+	if err := requireCurrentArtifactBinding(ctx, db, producerPlan, producerTarget, receipt); err != nil {
+		return err
+	}
 	compiled, err := contractplan.Read(producerPlan.CompiledPlan, producerPlan.CompiledDigest)
 	if err != nil {
 		return errArtifactBinding.With(err)
@@ -197,13 +231,11 @@ func (s *service) checkArtifactCSVDialect(ctx context.Context, db postgres.DBTX,
 		if err := json.Unmarshal(operation.Content, &pin); err != nil {
 			return errArtifactBinding.With(err)
 		}
-		writer, err := decodeFTPArtifactOperation(&pin, true)
+		writer, err := queriessvc.DecodeFTPArtifactOperation(&pin, true)
 		if err != nil {
 			return errArtifactBinding.With(err)
 		}
-		writeDelimiter, writeHeader := ftp.ArtifactCSVDialect(writer.Delimiter, writer.HasHeader)
-		readDelimiter, readHeader := ftp.ArtifactCSVDialect(reader.Delimiter, reader.HasHeader)
-		if writeDelimiter == readDelimiter && writeHeader == readHeader {
+		if queriessvc.SameFTPArtifactCSVDialect(writer, reader) {
 			return nil
 		}
 		break
@@ -215,13 +247,19 @@ func (s *service) artifactReader(execution artifactCompletionExecution, org, pro
 	return func(ctx context.Context, operation contractplan.Operation) (*result.ExecutionResult, error) {
 		snapshot, err := execution.checker.CheckCompletionSnapshot(ctx, org, project, env, execution.snapshot.ID)
 		if err != nil {
+			if snapshot != nil && snapshot.DecisionReason == errArtifactBinding.Message() {
+				return nil, executionbroker.ErrFTPArtifactBindingRefused
+			}
 			return nil, err
 		}
 		if snapshot.State != "accepted" || snapshot.ArtifactHandoff == nil || operation.Step != snapshot.ArtifactHandoff.DownstreamQueryStepSlug ||
 			snapshot.ArtifactDeliveryID != execution.snapshot.ArtifactDeliveryID || snapshot.ResolutionDigest != execution.snapshot.ResolutionDigest {
-			return nil, errArtifactBinding
+			return nil, executionbroker.ErrFTPArtifactBindingRefused
 		}
 		binding, err := s.resolveArtifactRead(ctx, org, snapshot, plan)
+		if xerror.Is(err, errArtifactBinding) {
+			return nil, executionbroker.ErrFTPArtifactBindingRefused
+		}
 		if err != nil {
 			return nil, err
 		}

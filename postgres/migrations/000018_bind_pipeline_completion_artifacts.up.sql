@@ -379,6 +379,25 @@ $$;
 
 -- The executor can evaluate current authority for its claimed read only. The
 -- encrypted request's IDs alone cannot select a different receipt or query.
+CREATE FUNCTION public.artifact_endpoint_binding_current(environment_id bigint, pipeline text, target jsonb, source_id bigint)
+RETURNS boolean
+    LANGUAGE sql VOLATILE
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.project_environments pe
+        JOIN public.pipeline_specs ps ON ps.project_id = pe.project_id AND ps.slug = pipeline AND ps.deleted_at IS NULL
+        JOIN public.data_source_refs ref ON ref.pipeline_spec_id = ps.id AND ref.slug = target->>'reference'
+        JOIN public.data_source_bindings b ON b.pipeline_spec_id = ps.id AND b.data_source_ref_id = ref.id
+            AND b.project_environment_id = pe.id AND b.organization_id = pe.organization_id AND b.project_id = pe.project_id
+        WHERE pe.id = environment_id AND pe.deleted_at IS NULL AND b.data_source_id = source_id
+          AND b.updated_at = NULLIF(target->>'binding_revision', '')::timestamptz
+        FOR SHARE OF b
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.artifact_endpoint_binding_current(bigint, text, jsonb, bigint) FROM PUBLIC;
+
 CREATE FUNCTION public.ftp_artifact_completion_authority(
     request_id uuid, claim uuid, snapshot_id bigint, attempt_slug text, receipt_id uuid, query_id bigint
 ) RETURNS jsonb
@@ -405,6 +424,14 @@ CREATE FUNCTION public.ftp_artifact_completion_authority(
         AND run.deployment_id = s.selected_deployment_id AND run.deployment_revision = s.selected_deployment_revision
         AND run.deployment_resolution_digest = s.selected_resolution_digest AND run.source_root_run_slug = s.child_run_slug
         AND run.status = 'running' AND run.source_type = 'completion'
+    JOIN public.pipeline_artifact_deliveries receipt ON receipt.id = s.artifact_delivery_id
+        AND receipt.organization_id = s.organization_id AND receipt.project_environment_id = s.project_environment_id
+        AND receipt.data_source_id = r.data_source_id
+    JOIN public.pipeline_runs producer ON producer.project_environment_id = s.project_environment_id
+        AND producer.run_slug = receipt.producer_attempt_slug AND producer.deployment_resolution_digest = receipt.deployment_resolution_digest
+    JOIN public.pipeline_deployment_resolutions producer_plan ON producer_plan.project_environment_id = producer.project_environment_id
+        AND producer_plan.project_id = producer.project_id AND producer_plan.pipeline_slug = producer.pipeline_slug
+        AND producer_plan.digest = receipt.deployment_resolution_digest
     JOIN public.data_sources ds ON ds.id = r.data_source_id AND ds.organization_id = r.organization_id
     JOIN public.queries q ON q.id = ftp_artifact_completion_authority.query_id AND q.data_source_id = ds.id AND q.deleted_at IS NULL
     CROSS JOIN LATERAL (SELECT convert_from(s.selected_materialization, 'UTF8')::jsonb AS materialization) AS pinned
@@ -419,6 +446,13 @@ CREATE FUNCTION public.ftp_artifact_completion_authority(
             WHERE op->>'role' = 'query' AND op->>'step' = t.completion_config#>>'{artifact_handoff,downstream_query_step_slug}'
               AND op->>'slug' = q.slug AND (op->>'revision')::timestamptz = q.updated_at
               AND op#>'{content,data}' = q.data AND target->>'data_source' = ds.slug
+              AND public.artifact_endpoint_binding_current(s.project_environment_id, s.downstream_pipeline_slug, target, ds.id)
+        )
+        AND EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb->'targets') AS target
+            WHERE target->>'role' = 'sink' AND target->>'step' = receipt.sink_step_slug AND target->>'data_source' = ds.slug
+              AND public.artifact_endpoint_binding_current(s.project_environment_id, producer.pipeline_slug, target, ds.id)
         );
 $$;
 

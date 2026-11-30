@@ -18,9 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -63,7 +61,7 @@ func NewFTPArtifactProducer(
 			return deploymentplan.ErrInvalid
 		}
 		target, _ := input.SinkConfig["path"].(string)
-		stmt, err := decodeFTPArtifactOperation(pin, true)
+		stmt, err := queriessvc.DecodeFTPArtifactOperation(pin, true)
 		if err != nil || stmt.Path != path.Base(target) {
 			return deploymentplan.ErrInvalid.With(err)
 		}
@@ -112,29 +110,6 @@ func NewFTPArtifactProducer(
 		input.DeliveryOutcome = "confirmed"
 		return nil
 	}
-}
-
-func decodeFTPArtifactOperation(pin *contractplan.OperationContent, write bool) (remotefile.Statement, error) {
-	if pin == nil || pin.ResourceScope != nil || len(pin.Parameters) != 0 {
-		return remotefile.Statement{}, deploymentplan.ErrInvalid
-	}
-	raw, err := queriessvc.ExtractQueryStatement(pin.Data)
-	if err != nil {
-		return remotefile.Statement{}, deploymentplan.ErrInvalid.With(err)
-	}
-	stmt, err := remotefile.DecodeStatement(raw)
-	if err != nil || stmt.Format != filedata.QueryFormatCSV || stmt.Overwrite != nil || stmt.ContentSet ||
-		strings.ContainsAny(stmt.Path, "/\\{}") || stmt.Path == ".csv" || !strings.HasSuffix(stmt.Path, ".csv") {
-		return remotefile.Statement{}, deploymentplan.ErrInvalid.With(err)
-	}
-	wanted := remotefile.OperationRead
-	if write {
-		wanted = remotefile.OperationWrite
-	}
-	if remotefile.OperationOrDefault(stmt.Operation) != wanted || (write && stmt.Operation != wanted) {
-		return remotefile.Statement{}, deploymentplan.ErrInvalid
-	}
-	return stmt, nil
 }
 
 func (s sinkEffectLedgerService) beginFTPArtifact(ctx context.Context, input *pipelineruntime.SinkRuntimeInput, attempt pipelinerun.SinkEffectAttempt, req executionbroker.FTPArtifactRequest) error {
