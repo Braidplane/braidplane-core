@@ -219,8 +219,8 @@ type pipelineTriggerPayloadFlags struct {
 	PreflightLeadTime        string   `help:"Time before the scheduled run to refresh schemas and validate, for example 1h or 6h. Schedule triggers only." name:"preflight-lead-time"`
 	WebhookInputMapping      []string `help:"Webhook input mapping as <json-pointer>=<runtime-input-key>. Repeat for multiple mappings. Webhook triggers only." name:"webhook-input-mapping"`
 	UpstreamPipeline         string   `help:"Upstream pipeline slug. Completion triggers only; no payload is transferred." name:"upstream-pipeline"`
-	UpstreamSink             string   `help:"Producer sink step for an FTP artifact handoff." name:"upstream-sink"`
-	DownstreamQuery          string   `help:"Consumer query step for an FTP artifact handoff." name:"downstream-query"`
+	UpstreamSink             string   `help:"Producer sink step for an artifact handoff." name:"upstream-sink"`
+	DownstreamQuery          string   `help:"Consumer query step for an artifact handoff." name:"downstream-query"`
 	CompletionCondition      string   `help:"Logical-root outcome: success or final_failure. Completion triggers only." name:"completion-condition"`
 	ExecutionGrantEnabled    bool     `help:"Grant revocable completion execution authority." name:"execution-grant-enabled"`
 	ExecutionGrantDisabled   bool     `help:"Revoke completion execution authority." name:"execution-grant-disabled"`

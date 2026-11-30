@@ -21536,7 +21536,7 @@ components:
     PipelineArtifactDeliveryEvidence:
       type: object
       additionalProperties: false
-      description: Authorized historical FTP delivery evidence. Provider paths, credentials and unconfirmed byte evidence are omitted.
+      description: Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
       properties:
         receipt_id:
           type: string

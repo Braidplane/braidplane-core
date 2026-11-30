@@ -13420,7 +13420,7 @@ type Pipeline struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
-// PipelineArtifactDeliveryEvidence Authorized historical FTP delivery evidence. Provider paths, credentials and unconfirmed byte evidence are omitted.
+// PipelineArtifactDeliveryEvidence Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
 type PipelineArtifactDeliveryEvidence struct {
 	Basename    *string    `json:"basename,omitempty"`
 	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
@@ -13537,7 +13537,7 @@ type PipelineCompletionCondition string
 
 // PipelineCompletionDecision Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.
 type PipelineCompletionDecision struct {
-	// ArtifactDelivery Authorized historical FTP delivery evidence. Provider paths, credentials and unconfirmed byte evidence are omitted.
+	// ArtifactDelivery Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
 	ArtifactDelivery *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
 
 	// ChildArtifactFailureReason Fixed artifact failure code from the recorded final child attempt, or from the initial attempt while the root remains open.
@@ -14827,7 +14827,7 @@ type PipelineRunCheckpointSummary struct {
 
 // PipelineRunCompletion Historical evidence for the selected run's logical root. A missing closure is not a failed logical root. Empty decisions never imply a fabricated child run.
 type PipelineRunCompletion struct {
-	// ArtifactDelivery Authorized historical FTP delivery evidence. Provider paths, credentials and unconfirmed byte evidence are omitted.
+	// ArtifactDelivery Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
 	ArtifactDelivery *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
 	Attempts         []PipelineCompletionAttempt       `json:"attempts"`
 
@@ -15380,7 +15380,7 @@ type PipelineRunProgressWorkerLiveness string
 
 // PipelineRunRecord Full persisted run diagnostics record
 type PipelineRunRecord struct {
-	// ArtifactDelivery Authorized historical FTP delivery evidence. Provider paths, credentials and unconfirmed byte evidence are omitted.
+	// ArtifactDelivery Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.
 	ArtifactDelivery *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
 
 	// ArtifactHandoff Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.
