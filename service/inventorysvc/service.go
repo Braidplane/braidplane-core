@@ -55,7 +55,11 @@ func readPage[T any](ctx context.Context, s *Service, limit int32, read func(con
 		return read(ctx, dbgen.New(db), limit+1)
 	})
 	if err != nil {
-		return Page[T]{}, xerror.Unexpected().With(err)
+		var typed *xerror.Error
+		if !xerror.As(err, &typed) {
+			return Page[T]{}, xerror.Unexpected().With(err)
+		}
+		return Page[T]{}, xerror.Wrapf("read inventory page: %w", err)
 	}
 	page := Page[T]{Items: items}
 	if len(items) > int(limit) {
