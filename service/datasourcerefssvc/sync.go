@@ -325,20 +325,12 @@ func (s *service) syncExistingPipelineDataSourceRef(
 	group pipelineDataSourceRefRequirementGroup,
 	actor model.EventActor,
 ) (PipelineDataSourceRefSyncItem, error) {
-	if err := s.validateExistingRefRequirements(existing, group.requirements); err != nil {
+	nextCapabilities, err := s.planExistingRefCapabilities(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing, group)
+	if err != nil {
 		return PipelineDataSourceRefSyncItem{}, err
 	}
-
-	nextCapabilities := mergeDataSourceRefCapabilities(
-		existing.RequiredCapabilities,
-		group.requiredCapabilities,
-	)
-	if sameDataSourceRefCapabilities(existing.RequiredCapabilities, nextCapabilities) {
+	if nextCapabilities == nil {
 		return pipelineDataSourceRefSyncItem(existing, PipelineDataSourceRefSyncStatusUnchanged), nil
-	}
-	diagnosticReq := firstNewCapabilityRequirement(existing.RequiredCapabilities, group.requirements)
-	if err := s.validateSafeCapabilityExpansion(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing, nextCapabilities, diagnosticReq); err != nil {
-		return PipelineDataSourceRefSyncItem{}, err
 	}
 
 	repoRef, err := s.repo.UpdateDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing.Slug, datasourcerefs.UpdateDataSourceRefParams{
@@ -354,6 +346,55 @@ func (s *service) syncExistingPipelineDataSourceRef(
 		return PipelineDataSourceRefSyncItem{}, err
 	}
 	return pipelineDataSourceRefSyncItem(updated, PipelineDataSourceRefSyncStatusUpdated), nil
+}
+
+func (s *service) planExistingRefCapabilities(ctx context.Context, tx postgres.DBTX, org, project, pipeline slug.Slug, existing *model.DataSourceRef, group pipelineDataSourceRefRequirementGroup) ([]model.DataSourceRefCapability, error) {
+	if err := s.validateExistingRefRequirements(existing, group.requirements); err != nil {
+		return nil, err
+	}
+	next := mergeDataSourceRefCapabilities(existing.RequiredCapabilities, group.requiredCapabilities)
+	if sameDataSourceRefCapabilities(existing.RequiredCapabilities, next) {
+		return nil, nil
+	}
+	requirement := firstNewCapabilityRequirement(existing.RequiredCapabilities, group.requirements)
+	if err := s.validateSafeCapabilityExpansion(ctx, tx, org, project, pipeline, existing, next, requirement); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
+func (s *service) planPipelineRefCapabilities(ctx context.Context, tx postgres.DBTX, org, project slug.Slug, pipeline *pipelinespec.Pipeline) (map[slug.Slug][]model.DataSourceRefCapability, error) {
+	name, err := pipelineSlugFromSpec(pipeline)
+	if err != nil {
+		return nil, err
+	}
+	requirements, err := s.pipelineDataSourceRefRequirements(pipeline)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := groupPipelineDataSourceRefRequirements(requirements)
+	if err != nil {
+		return nil, err
+	}
+	capabilities := make(map[slug.Slug][]model.DataSourceRefCapability)
+	for _, group := range groups {
+		ref, err := s.repo.FindDataSourceRefBySlug(ctx, tx, org, project, name, group.refSlug)
+		if xerror.Is(err, ErrDataSourceRefNotFound) {
+			// Creating the ref cannot supply its missing binding. Let resolution report the missing ref.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		next, err := s.planExistingRefCapabilities(ctx, tx, org, project, name, toModelRef(ref), group)
+		if err != nil {
+			return nil, err
+		}
+		if next != nil {
+			capabilities[group.refSlug] = next
+		}
+	}
+	return capabilities, nil
 }
 
 // deleteStalePipelineDataSourceRefs removes pipeline-owned refs no longer declared by the spec.
@@ -462,7 +503,7 @@ func (s *service) validateSafeCapabilityExpansion(
 		return err
 	}
 	if len(protections) > 0 {
-		return stepDataSourceRefSyncError(
+		failure := stepDataSourceRefSyncError(
 			ErrDataSourceRefIncompatible,
 			diagnosticReq,
 			fmt.Sprintf(
@@ -471,6 +512,8 @@ func (s *service) validateSafeCapabilityExpansion(
 				protections[0].EnvironmentSlug,
 			),
 		)
+		failure.diagnostic.RefExpansionRequiresConfirmation = true
+		return failure
 	}
 
 	bindings, err := s.repo.ListEnvironmentBindingsForDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing.Slug)
@@ -655,7 +698,7 @@ func stepDataSourceRefSyncError(
 	err error,
 	req pipelineDataSourceRefRequirement,
 	message string,
-) error {
+) *resolutionError {
 	return &resolutionError{
 		err:     err,
 		message: fmt.Sprintf(`validate steps: step[%d] "%s": %s`, req.stepIndex, req.stepSlug, message),

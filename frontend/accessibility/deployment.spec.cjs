@@ -364,7 +364,9 @@ test("deployment binding review stays keyboard accessible when permissions chang
         };
         const bindings = page.getByRole("link", { name: "Resolve selected version bindings", exact: true });
         await activate(bindings);
-        await expect(page.getByText(/Updating bindings requires data-source update permission/)).toBeVisible();
+        await expect(
+            page.getByText("Updating this binding requires data-source update permission.", { exact: true }),
+        ).toBeVisible();
         await expect(page.getByText("Selected immutable version:", { exact: false })).toContainText(version);
         await expect(page.getByRole("combobox", { name: "Data source for source in dev" })).toBeDisabled();
         await expect(page.getByRole("button", { name: "Bind", exact: true })).toBeDisabled();

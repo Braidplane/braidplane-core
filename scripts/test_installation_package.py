@@ -28,6 +28,21 @@ class InstallationPackageTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "archive metadata"):
                 check_archive_manifest(first, manifest(), metadata)
 
+    def test_archive_binds_postgres_predecessor_and_installer_recipe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            release = root / "release.json"
+            release.write_text(json.dumps(manifest()))
+            archive = root / "release.tar.gz"
+            predecessor = "docker.io/library/postgres@sha256:" + "d" * 64
+            package(release, archive, postgres_predecessors=[predecessor])
+            with tarfile.open(archive) as bundle:
+                prefix = f"{manifest()['version']}-linux-amd64"
+                self.assertEqual(bundle.extractfile(f"braidplane-{prefix}/postgres-previous-images").read(),
+                                 (predecessor + "\n").encode())
+                self.assertEqual(bundle.extractfile(f"braidplane-{prefix}/installer-images.Dockerfile").read(),
+                                 (Path(__file__).resolve().parents[1] / "docker/installer-images.Dockerfile").read_bytes())
+
     def test_archive_uses_installation_files_from_candidate_checkout(self):
         with tempfile.TemporaryDirectory() as directory:
             candidate = Path(directory)

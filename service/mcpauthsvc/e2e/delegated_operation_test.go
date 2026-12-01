@@ -17,6 +17,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/pkg/odcs"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
@@ -98,6 +100,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		first       = "/organizations/first"
 		second      = "/organizations/second"
 		projectPath = "/projects/visible"
+		nativeKey   = "synthetic-native-api-key"
 	)
 	txm := postgres.NewTransactionManager(db)
 	deployment, err := mcpauthsvc.New(issuer, resource, []mcpauthsvc.Client{{ID: clientID, Name: "Console", RedirectURIs: []string{redirect}}})
@@ -115,6 +118,14 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		if org == "" {
 			require.Empty(t, prompt.ReadOperations)
 			require.Empty(t, prompt.ChangeOperations)
+		} else {
+			require.Subset(t, prompt.ReadOperations, []string{
+				"List data contracts in a project",
+				"View a data contract",
+				"List revisions of a data contract",
+				"View a data contract revision and its document",
+				"Inspect a data contract revision and its declaration coverage",
+			})
 		}
 		callback, err := tokens.CompleteUserConsent(t.Context(), prompt.ID, browser, decision)
 		require.NoError(t, err)
@@ -154,7 +165,13 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
 	api.RegisterHandlersWithOptions(app, server, api.FiberServerOptions{
-		HandlerMiddlewares: []api.HandlerMiddlewareFunc{transport.RequireMappedOperation, authenticate},
+		HandlerMiddlewares: []api.HandlerMiddlewareFunc{transport.RequireMappedOperation, func(c fiber.Ctx, next fiber.Handler) error {
+			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeKey {
+				reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "worker", OrgSlug: "first"})
+				return next(c)
+			}
+			return authenticate(c, next)
+		}},
 	})
 	request := func(t *testing.T, method, path, token, body string, wantStatus int) string {
 		t.Helper()
@@ -254,6 +271,113 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.NotContains(t, list, "legacy-fixture-")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 		}
+	})
+	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {
+		const (
+			visible  = first + projectPath + "/contracts"
+			hidden   = first + "/projects/hidden/contracts"
+			foreign  = second + projectPath + "/contracts"
+			document = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"read-orders","version":"1","schema":[{"name":"Orders","id":"order","properties":[{"name":"amount","logicalType":"integer"}]}]}`
+		)
+		for _, fixture := range []struct{ org, project, contract slug.Slug }{
+			{"first", "visible", "read-orders"},
+			{"first", "visible", "read-sibling"},
+			{"first", "hidden", "read-orders"},
+			{"first", "hidden", "read-sibling"},
+			{"second", "visible", "read-orders"},
+		} {
+			identity := fixture.contract.String()
+			_, err := contracts.CreateContract(t.Context(), fixture.org, fixture.project, model.NewODCSContract{Slug: fixture.contract, Name: identity, ODCSID: identity})
+			require.NoError(t, err)
+			_, err = contracts.CreateRevision(t.Context(), fixture.org, fixture.project, fixture.contract, "v1", []byte(strings.Replace(document, "read-orders", identity, 1)))
+			require.NoError(t, err)
+		}
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		reads := []struct{ suffix, field string }{
+			{"/read-orders", `"odcs_id":"read-orders"`},
+			{"/read-orders/revisions", `"revisions"`},
+			{"/read-orders/revisions/v1", `"document"`},
+			{"/read-orders/revisions/v1/inspection?schema_object_id=order", `"document_valid":true`},
+		}
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			list := request(t, http.MethodGet, visible, token, "", http.StatusOK)
+			require.Contains(t, list, "read-orders")
+			require.Contains(t, list, "read-sibling")
+			request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (1965,10,'ODCS reader','odcs-reader');
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 1965,id FROM permissions WHERE (resource,action)=('projects','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,1965,'project','projects',11),(10,NULL,15,1965,'project','projects',11);
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, subject.member_id, subject.api_key_id, 1965, 'resource', 'contracts', c.id
+FROM odcs_contracts c CROSS JOIN (VALUES (19,NULL::integer),(NULL::integer,15)) subject(member_id,api_key_id)
+WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='read-orders';
+`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=1965`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			for _, read := range reads {
+				require.Contains(t, request(t, http.MethodGet, visible+read.suffix, token, "", http.StatusOK), read.field)
+				require.Contains(t, request(t, http.MethodGet, hidden+read.suffix, token, "", http.StatusOK), read.field)
+			}
+			request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
+		}
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodGet, foreign, token, "", http.StatusUnauthorized)
+			for _, read := range reads {
+				request(t, http.MethodGet, foreign+read.suffix, token, "", http.StatusUnauthorized)
+				request(t, http.MethodGet, hidden+strings.Replace(read.suffix, "read-orders", "read-sibling", 1), token, "", http.StatusForbidden)
+			}
+			request(t, http.MethodGet, visible+"/read-orders/revisions/v1/artifact?source_repo=example&commit=abc&path=contracts/a.yaml", token, "", http.StatusForbidden)
+			request(t, http.MethodPost, visible+"/read-orders/impact", token, `{}`, http.StatusForbidden)
+		}
+		older := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE '%ODCS%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(older.AccessToken))
+		refreshed, err := tokens.RotateUserRefreshToken(t.Context(), older.RefreshToken, clientID, resource)
+		require.NoError(t, err)
+		request(t, http.MethodGet, visible, refreshed.AccessToken, "", http.StatusForbidden)
+		for _, read := range reads {
+			request(t, http.MethodGet, visible+read.suffix, refreshed.AccessToken, "", http.StatusForbidden)
+		}
+
+		// Insert synthetic corruption without disabling the revision immutability trigger.
+		original, err := odcs.Record([]byte(strings.Replace(document, `"version":"1"`, `"version":"2"`, 1)), "read-orders")
+		require.NoError(t, err)
+		exec(`INSERT INTO odcs_contract_revisions
+(organization_id,project_id,contract_id,slug,digest,odcs_version,document_version,declared_status,document,schema_objects)
+SELECT 10,11,c.id,fixture.slug,fixture.digest,'v3.2.0','2','',fixture.document,'[]'
+FROM odcs_contracts c CROSS JOIN (VALUES
+    ('damaged',$1::text,$2::bytea),
+    ('inadmissible','sha256:invalid-fixture',convert_to('{}','UTF8'))
+) fixture(slug,digest,document)
+WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
+			original.Digest, []byte(strings.Replace(document, `"version":"1"`, `"version":"3"`, 1)))
+		damaged := visible + "/read-orders/revisions/damaged"
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			for _, path := range []string{damaged, damaged + "/inspection?schema_object_id=order", visible + "/read-orders/revisions/inadmissible"} {
+				body := request(t, http.MethodGet, path, token, "", http.StatusInternalServerError)
+				require.NotContains(t, body, `"document"`)
+				require.NotContains(t, body, `"amount"`)
+			}
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=1965`)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodGet, hidden+reads[0].suffix, token, "", http.StatusForbidden)
+		}
+		require.NoError(t, tokens.RevokeUserToken(t.Context(), readOnly.AccessToken, clientID, resource))
+		request(t, http.MethodGet, visible, readOnly.AccessToken, "", http.StatusUnauthorized)
 	})
 	t.Run("delegated ODCS writes preserve catalog scope and immutability", func(t *testing.T) {
 		const (

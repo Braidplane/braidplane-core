@@ -75,7 +75,7 @@ func resolutionAPI(svc pipelinesvc.Service, compiler *contractplansvc.Service, e
 	return app
 }
 
-func resolutionPost(t *testing.T, app *fiber.App, path string, body any, status int, target any) {
+func resolutionPost(t *testing.T, app *fiber.App, path string, body any, status int, target any) []byte {
 	t.Helper()
 	raw, err := json.Marshal(body)
 	require.NoError(t, err)
@@ -90,6 +90,7 @@ func resolutionPost(t *testing.T, app *fiber.App, path string, body any, status 
 	if target != nil {
 		require.NoError(t, json.Unmarshal(raw, target))
 	}
+	return raw
 }
 
 func resolutionProjectionRequest(selection *odcs.ProjectionRequest) map[string]any {

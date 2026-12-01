@@ -44,6 +44,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources",
+		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
@@ -74,6 +75,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename projects"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "listODCSContracts":
+			operation = "List data contracts in a project"
+		case "getODCSContract":
+			operation = "View a data contract"
+		case "listODCSRevisions":
+			operation = "List revisions of a data contract"
+		case "getODCSRevision":
+			operation = "View a data contract revision and its document"
+		case "inspectODCSRevision":
+			operation = "Inspect a data contract revision and its declaration coverage"
 		case "createODCSContract":
 			operation = "Create a data contract"
 		case "updateODCSContract":

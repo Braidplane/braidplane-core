@@ -708,10 +708,27 @@ func (c *applyPipelineCommand) applyRequest() api.PipelineReconcileRequest {
 	return req
 }
 
-type deployPipelineCommand struct {
-	ExpectedRevision   *int64  `help:"Expected deployment revision; use zero for the first deployment." name:"expected-revision"`
+type deploymentSelectionFlags struct {
 	CompiledPlanDigest *string `help:"Exact retained compiled plan digest." name:"compiled-plan-digest"`
 	ResolutionDigest   *string `help:"Exact retained resolution digest for rollback." name:"resolution-digest"`
+	ResolutionInputs   string  `help:"Non-secret resolution inputs as a JSON object." name:"resolution-inputs"`
+}
+
+func (flags deploymentSelectionFlags) resolutionInputs() (*map[string]api.DeploymentResolutionInput, error) {
+	if flags.ResolutionInputs == "" {
+		return nil, nil //nolint:nilnil // Omit resolution_inputs when the option is absent.
+	}
+	var inputs map[string]api.DeploymentResolutionInput
+	if err := json.Unmarshal([]byte(flags.ResolutionInputs), &inputs); err != nil || inputs == nil {
+		return nil, xerror.InvalidInput(xerror.PipelineDeployment).Detail("resolution inputs must be a JSON object")
+	}
+	return &inputs, nil
+}
+
+type deployPipelineCommand struct {
+	deploymentSelectionFlags
+	PreviewDigest    *string `help:"Preview digest from pipeline deployment preview. Requires --expected-revision." name:"preview-digest"`
+	ExpectedRevision *int64  `help:"Expected deployment revision; use zero for the first deployment." name:"expected-revision"`
 	apiPipelineFlags
 
 	PipelineSlug            string  `arg:"" name:"pipeline-slug" help:"Pipeline slug." required:""`
@@ -724,6 +741,9 @@ type deployPipelineCommand struct {
 }
 
 func (c *deployPipelineCommand) Run(output *cliOutput, runtime *cliRuntime) error {
+	if c.PreviewDigest != nil && c.ExpectedRevision == nil {
+		return xerror.InvalidInput(xerror.PipelineDeployment).Detail("--preview-digest requires --expected-revision")
+	}
 	client, projectSlug, err := newPipelineAPIClient(c.apiPipelineFlags, runtime)
 	if err != nil {
 		return err
@@ -733,7 +753,13 @@ func (c *deployPipelineCommand) Run(output *cliOutput, runtime *cliRuntime) erro
 		return err
 	}
 
+	inputs, err := c.resolutionInputs()
+	if err != nil {
+		return err
+	}
 	body := api.PipelineDeploymentRequest{
+		PreviewDigest:                    c.PreviewDigest,
+		ResolutionInputs:                 inputs,
 		ExpectedRevision:                 c.ExpectedRevision,
 		CompiledPlanDigest:               c.CompiledPlanDigest,
 		ResolutionDigest:                 c.ResolutionDigest,

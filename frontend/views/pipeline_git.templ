@@ -1,7 +1,9 @@
 package views
 
+import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 import (
 	"fmt"
+	"reflect"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 )
 
@@ -150,6 +152,9 @@ templ pipelineDeployContent(data PipelineDeployView) {
 		if data.ReviewDeployment && data.Current != nil && data.TargetEnabled {
 			<a class="btn btn-outline btn-sm" href={ templ.URL(pipelineDeploySelectionHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Current.CurrentVersionSpecHash, "", "")) }>Review current deployment</a>
 		}
+		if data.ReviewDeployment && data.Version != nil && data.TargetEnabled && data.ResolutionDigest == "" {
+			<a class="btn btn-outline btn-sm" href={ templ.URL(pipelineDeploySelectionHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash, data.CompiledDigest, data.ResolutionDigest)) }>Review resolved target again</a>
+		}
 		if data.ReviewDeployment && data.Version != nil && data.ResolutionDigest != "" && data.TargetEnabled {
 			<a class="btn btn-outline btn-sm" href={ templ.URL(pipelineDeploySelectionHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash, data.CompiledDigest, data.ResolutionDigest)) }>Review rollback selection</a>
 		}
@@ -199,13 +204,13 @@ templ pipelineDeployContent(data PipelineDeployView) {
 					}
 					if data.CurrentDeploymentError != "" {
 						<p class="text-sm" role="status">{ data.CurrentDeploymentError }</p>
-					} else if data.Current != nil {
-						<p class="break-all text-sm">Currently deployed: <span class="font-mono">{ data.Current.CurrentVersionSpecHash }</span></p>
-						if ptr.Value(data.Current.PreviousVersionSpecHash) != "" && ptr.Value(data.Current.PreviousResolutionDigest) != "" && data.ResolutionDigest != ptr.Value(data.Current.PreviousResolutionDigest) {
-							<a class="btn btn-outline btn-sm" href={ templ.URL(pipelineDeploySelectionHref(data.Org, data.Project, data.Environment, data.Pipeline, ptr.Value(data.Current.PreviousVersionSpecHash), "", ptr.Value(data.Current.PreviousResolutionDigest))) }>Review previous resolution for rollback</a>
-						}
-					} else if data.CanDeploy {
+					} else if hash := data.CurrentSpecHash(); hash != "" {
+						<p class="break-all text-sm">Currently deployed: <span class="font-mono">{ hash }</span></p>
+					} else if data.Preview != nil || data.CanDeploy {
 						<p class="text-sm">No version deployed in this environment.</p>
+					}
+					if data.Current != nil && ptr.Value(data.Current.PreviousVersionSpecHash) != "" && ptr.Value(data.Current.PreviousResolutionDigest) != "" && data.ResolutionDigest != ptr.Value(data.Current.PreviousResolutionDigest) {
+						<a class="btn btn-outline btn-sm" href={ templ.URL(pipelineDeploySelectionHref(data.Org, data.Project, data.Environment, data.Pipeline, ptr.Value(data.Current.PreviousVersionSpecHash), "", ptr.Value(data.Current.PreviousResolutionDigest))) }>Review previous resolution for rollback</a>
 					}
 				}
 				if data.TargetEnabled && data.ResolutionDigest != "" && data.CompiledDigest == "" {
@@ -309,37 +314,157 @@ templ pipelineDeployContent(data PipelineDeployView) {
 						}
 					}
 				</section>
-				if data.CanDeploy {
-					<form method="post" action={ templ.URL(PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash)) } hx-post={ PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash) } hx-target="#pipeline-git-workflow" hx-select="#pipeline-git-workflow" hx-swap="outerHTML" hx-disabled-elt="find button" class="space-y-3">
-						<input type="hidden" name="spec_hash" value={ data.Version.SpecHash }/>
-						<input type="hidden" name="environment_slug" value={ data.Environment }/>
-						<input type="hidden" name="expected_revision" value={ fmt.Sprint(data.ExpectedRevision) }/>
-						<input type="hidden" name="compiled_plan_digest" value={ data.CompiledDigest }/>
-						<input type="hidden" name="resolution_digest" value={ data.ResolutionDigest }/>
-						<p class="text-sm">Expected deployment revision: <span class="font-mono">{ fmt.Sprint(data.ExpectedRevision) }</span></p>
-						if data.Current != nil {
-							<input type="hidden" name="expected_current_spec_hash" value={ data.Current.CurrentVersionSpecHash }/>
+				if data.Preview != nil {
+					<div id="deployment-review" class="overflow-hidden rounded-xl border border-base-300 bg-base-100">
+						@deploymentTargetPreview(data.Preview)
+						if data.CanDeploy {
+							<form method="post" action={ templ.URL(PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash)) } hx-post={ PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash) } hx-target="#pipeline-git-workflow" hx-select="#pipeline-git-workflow" hx-swap="outerHTML" hx-disabled-elt="find button" class="space-y-3 border-t border-base-300 bg-base-200/50 px-4 py-4 sm:px-5">
+								<input type="hidden" name="spec_hash" value={ data.Version.SpecHash }/>
+								<input type="hidden" name="environment_slug" value={ data.Environment }/>
+								<input type="hidden" name="expected_revision" value={ fmt.Sprint(data.ExpectedRevision) }/>
+								<input type="hidden" name="preview_digest" value={ data.Preview.PreviewDigest }/>
+								<input type="hidden" name="compiled_plan_digest" value={ data.CompiledDigest }/>
+								<input type="hidden" name="resolution_digest" value={ data.ResolutionDigest }/>
+								<p class="text-sm text-base-content/75">Expected deployment revision: <span class="font-mono font-medium text-base-content">{ fmt.Sprint(data.ExpectedRevision) }</span></p>
+								if current := data.Preview.CurrentSpecHash; current != nil {
+									<input type="hidden" name="expected_current_spec_hash" value={ *current }/>
+								}
+								if data.Protected {
+									<label class="form-control max-w-sm">
+										<span class="label-text mb-1">Confirm protected environment</span>
+										<input class="input input-bordered input-sm" name="protected_environment_confirmation" placeholder={ data.Environment } required autocomplete="off"/>
+										<span class="label-text-alt mt-1">Type { data.Environment } to confirm deployment.</span>
+									</label>
+								}
+								<div class="flex flex-wrap items-center gap-3">
+									<button type="submit" class="btn btn-primary btn-sm">
+										if data.ResolutionDigest != "" {
+											Roll back in { data.Environment }
+										} else {
+											Deploy to { data.Environment }
+										}
+									</button>
+									<span class="htmx-indicator text-sm" role="status">Deploying…</span>
+								</div>
+								<p data-request-error role="alert" hidden></p>
+							</form>
 						}
-						if data.Protected {
-							<label class="form-control max-w-sm">
-								<span class="label-text mb-1">Confirm protected environment</span>
-								<input class="input input-bordered input-sm" name="protected_environment_confirmation" placeholder={ data.Environment } required autocomplete="off"/>
-								<span class="label-text-alt mt-1">Type { data.Environment } to confirm deployment.</span>
-							</label>
-						}
-						<button type="submit" class="btn btn-primary btn-sm">
-							if data.ResolutionDigest != "" {
-								Roll back in { data.Environment }
-							} else {
-								Deploy to { data.Environment }
-							}
-						</button>
-						<span class="htmx-indicator ml-2 text-sm" role="status">Deploying…</span>
-						<p data-request-error role="alert" hidden></p>
-					</form>
+					</div>
+				} else if data.PreviewError != "" {
+					<p class="text-sm" role="status">{ data.PreviewError }</p>
 				}
-				<p class="text-sm text-base-content/70">Resolve bindings for this selected version, then return here and review the target again.</p>
 			}
 		}
 	</section>
+}
+
+
+templ deploymentTargetPreview(preview *api.PipelineDeploymentPreview) {
+	<section class="space-y-5 p-4 sm:p-5" aria-labelledby="deployment-target-preview">
+		<div class="space-y-3">
+			<h3 id="deployment-target-preview" class="text-lg font-semibold">Resolved targets</h3>
+			if len(preview.CandidateTargets) == 0 {
+				<p class="text-sm text-base-content/75">This version has no external read or write targets.</p>
+			} else {
+				<ul class="divide-y divide-base-300 rounded-lg border border-base-300">
+					for _, target := range preview.CandidateTargets {
+						<li class="p-3 sm:px-4">@deploymentPreviewTarget(target)</li>
+					}
+				</ul>
+			}
+		</div>
+		<div class="space-y-2">
+			if len(preview.TargetChanges) > 0 {
+				<h4 class="text-base font-semibold">Target changes</h4>
+			}
+			switch string(preview.CurrentTargetsStatus) {
+				case "unavailable":
+					<p class="text-sm text-base-content/75">Current deployment targets are unavailable for comparison.</p>
+				case "live":
+					<p class="text-sm text-base-content/75">The comparison uses the current bindings of the deployed version.</p>
+			}
+			if len(preview.TargetChanges) > 0 {
+				<ul class="space-y-3">
+					for _, change := range preview.TargetChanges {
+						<li class="space-y-3 rounded-lg border border-base-300 p-3 sm:p-4">
+							{{
+								target := change.After
+								if target == nil {
+									target = change.Before
+								}
+							}}
+							if target != nil {
+								<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+									<code class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{ target.StepSlug }</code>
+									<span class="text-sm text-base-content/75"><span class="capitalize">{ string(target.Role) }</span> step · { string(change.Kind) }</span>
+								</div>
+							}
+							<div class={ "grid gap-3", templ.KV("sm:grid-cols-2", change.Before != nil && change.After != nil) }>
+								if change.Before != nil {
+									@deploymentPreviewChangeTarget("Before", *change.Before)
+								}
+								if change.After != nil {
+									@deploymentPreviewChangeTarget("After", *change.After)
+								}
+							</div>
+							if change.Before != nil && change.After != nil && reflect.DeepEqual(*change.Before, *change.After) {
+								<p class="text-sm text-base-content/75">Details hidden from the preview changed.</p>
+							}
+						</li>
+					}
+				</ul>
+			} else if string(preview.CurrentTargetsStatus) != "unavailable" && preview.CurrentSpecHash != nil {
+				<p class="text-sm text-base-content/75">No target changes detected.</p>
+			}
+		</div>
+	</section>
+}
+
+templ deploymentPreviewTarget(target api.PipelineDeploymentTarget) {
+	<dl class="grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1fr)]">
+		<div class="min-w-0">
+			<dt class="text-sm font-medium text-base-content/75"><span class="capitalize">{ string(target.Role) }</span> step</dt>
+			<dd class="mt-1 font-mono text-sm [overflow-wrap:anywhere]">{ target.StepSlug }</dd>
+		</div>
+		<div class="min-w-0">
+			<dt class="text-sm font-medium text-base-content/75">Data source</dt>
+			<dd class="mt-1">@deploymentPreviewSource(target)</dd>
+		</div>
+		<div class="min-w-0">
+			<dt class="text-sm font-medium text-base-content/75">Operation</dt>
+			<dd class="mt-1">@deploymentPreviewOperation(target)</dd>
+		</div>
+	</dl>
+}
+
+templ deploymentPreviewChangeTarget(label string, target api.PipelineDeploymentTarget) {
+	<div class="min-w-0 space-y-3 rounded-lg bg-base-200/60 p-3">
+		<p class="text-sm font-semibold">{ label }</p>
+		<div>@deploymentPreviewSource(target)</div>
+		<div>@deploymentPreviewOperation(target)</div>
+	</div>
+}
+
+templ deploymentPreviewSource(target api.PipelineDeploymentTarget) {
+	<code class="block text-sm font-medium [overflow-wrap:anywhere]">{ target.DataSourceSlug }</code>
+	<p class="mt-1 text-sm text-base-content/75 [overflow-wrap:anywhere]">
+		{ target.DataSourceType }
+		if target.LogicalRef != nil {
+			<span> · via <code>{ *target.LogicalRef }</code></span>
+		}
+	</p>
+}
+
+templ deploymentPreviewOperation(target api.PipelineDeploymentTarget) {
+	if target.OperationSlug != nil {
+		<code class="block text-sm font-medium [overflow-wrap:anywhere]">{ *target.OperationSlug }</code>
+	} else {
+		<p class="text-sm font-medium">Inline operation</p>
+	}
+	<p class="mt-1 text-sm text-base-content/75 [overflow-wrap:anywhere]">
+		{ target.OperationType }
+		if target.OperationRevision != nil {
+			<span> · Revision <code>{ *target.OperationRevision }</code></span>
+		}
+	</p>
 }

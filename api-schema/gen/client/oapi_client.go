@@ -2908,6 +2908,69 @@ func (e PipelineDataSourceRefSyncStatus) Valid() bool {
 	}
 }
 
+// Defines values for PipelineDeploymentPreviewCurrentTargetsStatus.
+const (
+	PipelineDeploymentPreviewCurrentTargetsStatusLive         PipelineDeploymentPreviewCurrentTargetsStatus = "live"
+	PipelineDeploymentPreviewCurrentTargetsStatusNoDeployment PipelineDeploymentPreviewCurrentTargetsStatus = "no_deployment"
+	PipelineDeploymentPreviewCurrentTargetsStatusPinned       PipelineDeploymentPreviewCurrentTargetsStatus = "pinned"
+	PipelineDeploymentPreviewCurrentTargetsStatusUnavailable  PipelineDeploymentPreviewCurrentTargetsStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the PipelineDeploymentPreviewCurrentTargetsStatus enum.
+func (e PipelineDeploymentPreviewCurrentTargetsStatus) Valid() bool {
+	switch e {
+	case PipelineDeploymentPreviewCurrentTargetsStatusLive:
+		return true
+	case PipelineDeploymentPreviewCurrentTargetsStatusNoDeployment:
+		return true
+	case PipelineDeploymentPreviewCurrentTargetsStatusPinned:
+		return true
+	case PipelineDeploymentPreviewCurrentTargetsStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineDeploymentTargetRole.
+const (
+	PipelineDeploymentTargetRoleRead  PipelineDeploymentTargetRole = "read"
+	PipelineDeploymentTargetRoleWrite PipelineDeploymentTargetRole = "write"
+)
+
+// Valid indicates whether the value is a known member of the PipelineDeploymentTargetRole enum.
+func (e PipelineDeploymentTargetRole) Valid() bool {
+	switch e {
+	case PipelineDeploymentTargetRoleRead:
+		return true
+	case PipelineDeploymentTargetRoleWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineDeploymentTargetChangeKind.
+const (
+	PipelineDeploymentTargetChangeKindAdded   PipelineDeploymentTargetChangeKind = "added"
+	PipelineDeploymentTargetChangeKindChanged PipelineDeploymentTargetChangeKind = "changed"
+	PipelineDeploymentTargetChangeKindRemoved PipelineDeploymentTargetChangeKind = "removed"
+)
+
+// Valid indicates whether the value is a known member of the PipelineDeploymentTargetChangeKind enum.
+func (e PipelineDeploymentTargetChangeKind) Valid() bool {
+	switch e {
+	case PipelineDeploymentTargetChangeKindAdded:
+		return true
+	case PipelineDeploymentTargetChangeKindChanged:
+		return true
+	case PipelineDeploymentTargetChangeKindRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PipelineDraftDraftState.
 const (
 	Abandoned      PipelineDraftDraftState = "abandoned"
@@ -14041,6 +14104,28 @@ type PipelineDeploymentListResponse struct {
 	Deployments []PipelineDeployment `json:"deployments"`
 }
 
+// PipelineDeploymentPreview defines model for PipelineDeploymentPreview.
+type PipelineDeploymentPreview struct {
+	CandidateSpecHash    string                                        `json:"candidate_spec_hash"`
+	CandidateTargets     []PipelineDeploymentTarget                    `json:"candidate_targets"`
+	CurrentSpecHash      *string                                       `json:"current_spec_hash,omitempty"`
+	CurrentTargetsStatus PipelineDeploymentPreviewCurrentTargetsStatus `json:"current_targets_status"`
+	DeploymentRevision   int64                                         `json:"deployment_revision"`
+	PreviewDigest        string                                        `json:"preview_digest"`
+	TargetChanges        []PipelineDeploymentTargetChange              `json:"target_changes"`
+}
+
+// PipelineDeploymentPreviewCurrentTargetsStatus defines model for PipelineDeploymentPreview.CurrentTargetsStatus.
+type PipelineDeploymentPreviewCurrentTargetsStatus string
+
+// PipelineDeploymentPreviewRequest defines model for PipelineDeploymentPreviewRequest.
+type PipelineDeploymentPreviewRequest struct {
+	CompiledPlanDigest *string                               `json:"compiled_plan_digest,omitempty"`
+	ResolutionDigest   *string                               `json:"resolution_digest,omitempty"`
+	ResolutionInputs   *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	SpecHash           string                                `json:"spec_hash"`
+}
+
 // PipelineDeploymentRequest Request to deploy an existing immutable pipeline version to one environment.
 type PipelineDeploymentRequest struct {
 	// CompiledPlanDigest Exact stored portable compiled plan selected for a new resolution. Requires contract composition to be enabled.
@@ -14054,7 +14139,10 @@ type PipelineDeploymentRequest struct {
 	ExpectedCurrentSpecHash *string `json:"expected_current_spec_hash,omitempty"`
 
 	// ExpectedRevision Compare-and-swap guard independent of spec hash. Zero requires no existing deployment; a positive revision must match the current deployment, including same-spec updates.
-	ExpectedRevision                 *int64        `json:"expected_revision,omitempty"`
+	ExpectedRevision *int64 `json:"expected_revision,omitempty"`
+
+	// PreviewDigest Optional target guard from deployment preview. Requires the revision returned by preview.
+	PreviewDigest                    *string       `json:"preview_digest,omitempty"`
 	ProofReceiptSlug                 *NullableSlug `json:"proof_receipt_slug,omitempty"`
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
 
@@ -14072,6 +14160,48 @@ type PipelineDeploymentRequest struct {
 	// Example: 6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
 	SpecHash string `json:"spec_hash"`
 }
+
+// PipelineDeploymentTarget defines model for PipelineDeploymentTarget.
+type PipelineDeploymentTarget struct {
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug Slug   `json:"data_source_slug"`
+	DataSourceType string `json:"data_source_type"`
+
+	// LogicalRef URL-friendly identifier
+	//
+	// Example: acme-corp
+	LogicalRef *Slug `json:"logical_ref,omitempty"`
+
+	// OperationRevision Revision of the saved operation, if applicable. An absent operation slug denotes an inline operation.
+	OperationRevision *string `json:"operation_revision,omitempty"`
+
+	// OperationSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	OperationSlug *Slug                        `json:"operation_slug,omitempty"`
+	OperationType string                       `json:"operation_type"`
+	Role          PipelineDeploymentTargetRole `json:"role"`
+
+	// StepSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	StepSlug Slug `json:"step_slug"`
+}
+
+// PipelineDeploymentTargetRole defines model for PipelineDeploymentTarget.Role.
+type PipelineDeploymentTargetRole string
+
+// PipelineDeploymentTargetChange defines model for PipelineDeploymentTargetChange.
+type PipelineDeploymentTargetChange struct {
+	After  *PipelineDeploymentTarget          `json:"after,omitempty"`
+	Before *PipelineDeploymentTarget          `json:"before,omitempty"`
+	Kind   PipelineDeploymentTargetChangeKind `json:"kind"`
+}
+
+// PipelineDeploymentTargetChangeKind defines model for PipelineDeploymentTargetChange.Kind.
+type PipelineDeploymentTargetChangeKind string
 
 // PipelineDraft Member-scoped Git proposal working state. It is never a deployable runtime definition.
 type PipelineDraft struct {
@@ -21750,6 +21880,9 @@ type ValidatePipelineJSONRequestBody = PipelineValidationRequest
 
 // ComparePipelineDeploymentJSONRequestBody defines body for ComparePipelineDeployment for application/json ContentType.
 type ComparePipelineDeploymentJSONRequestBody = PipelineSpec
+
+// PreviewPipelineDeploymentJSONRequestBody defines body for PreviewPipelineDeployment for application/json ContentType.
+type PreviewPipelineDeploymentJSONRequestBody = PipelineDeploymentPreviewRequest
 
 // SetPipelineExecutionControlJSONRequestBody defines body for SetPipelineExecutionControl for application/json ContentType.
 type SetPipelineExecutionControlJSONRequestBody = PipelineExecutionControlUpdate
@@ -31782,6 +31915,24 @@ type ClientInterface interface {
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:compare (the `ComparePipelineDeployment` operationId).
 	ComparePipelineDeployment(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body ComparePipelineDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
+	//
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+	PreviewPipelineDeploymentWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewPipelineDeployment Preview resolved pipeline deployment targets
+	//
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+	PreviewPipelineDeployment(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body PreviewPipelineDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetPipelineExecutionControl Inspect pipeline pause and drain
 	//
 	// Returns exact attempt counts and up to 50 attempts per phase for this pipeline and environment.
@@ -36742,6 +36893,44 @@ func (c *Client) ComparePipelineDeploymentWithBody(ctx context.Context, slug Slu
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:compare (the `ComparePipelineDeployment` operationId).
 func (c *Client) ComparePipelineDeployment(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body ComparePipelineDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewComparePipelineDeploymentRequest(c.Server, slug, projectSlug, environmentSlug, pipelineSlug, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
+//
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+func (c *Client) PreviewPipelineDeploymentWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewPipelineDeploymentRequestWithBody(c.Server, slug, projectSlug, environmentSlug, pipelineSlug, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewPipelineDeployment Preview resolved pipeline deployment targets
+//
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+func (c *Client) PreviewPipelineDeployment(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body PreviewPipelineDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewPipelineDeploymentRequest(c.Server, slug, projectSlug, environmentSlug, pipelineSlug, body)
 	if err != nil {
 		return nil, err
 	}
@@ -49504,6 +49693,74 @@ func NewComparePipelineDeploymentRequestWithBody(server string, slug SlugParam, 
 	return req, nil
 }
 
+// NewPreviewPipelineDeploymentRequest calls the generic PreviewPipelineDeployment builder with application/json body
+func NewPreviewPipelineDeploymentRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body PreviewPipelineDeploymentJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewPipelineDeploymentRequestWithBody(server, slug, projectSlug, environmentSlug, pipelineSlug, "application/json", bodyReader)
+}
+
+// NewPreviewPipelineDeploymentRequestWithBody constructs an http.Request for the PreviewPipelineDeployment method, with any body, and a specified content type
+func NewPreviewPipelineDeploymentRequestWithBody(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "environment_slug", environmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "pipeline_slug", pipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/environments/%s/pipelines/%s/deployment:preview", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetPipelineExecutionControlRequest constructs an http.Request for the GetPipelineExecutionControl method
 func NewGetPipelineExecutionControlRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) (*http.Request, error) {
 	var err error
@@ -56965,6 +57222,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:compare (the `ComparePipelineDeployment` operationId).
 	ComparePipelineDeploymentWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body ComparePipelineDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*ComparePipelineDeploymentResponse, error)
+
+	// PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
+	//
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+	PreviewPipelineDeploymentWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewPipelineDeploymentResponse, error)
+
+	// PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
+	//
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+	PreviewPipelineDeploymentWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body PreviewPipelineDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewPipelineDeploymentResponse, error)
 
 	// GetPipelineExecutionControlWithResponse Inspect pipeline pause and drain
 	//
@@ -67579,6 +67854,68 @@ func (r ComparePipelineDeploymentResponse) ContentType() string {
 	return ""
 }
 
+type PreviewPipelineDeploymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PipelineDeploymentPreview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewPipelineDeploymentResponse) GetJSON200() *PipelineDeploymentPreview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PreviewPipelineDeploymentResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PreviewPipelineDeploymentResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PreviewPipelineDeploymentResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewPipelineDeploymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewPipelineDeploymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewPipelineDeploymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewPipelineDeploymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetPipelineExecutionControlResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -76239,6 +76576,36 @@ func (c *ClientWithResponses) ComparePipelineDeploymentWithResponse(ctx context.
 		return nil, err
 	}
 	return ParseComparePipelineDeploymentResponse(rsp)
+}
+
+// PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
+//
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+func (c *ClientWithResponses) PreviewPipelineDeploymentWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewPipelineDeploymentResponse, error) {
+	rsp, err := c.PreviewPipelineDeploymentWithBody(ctx, slug, projectSlug, environmentSlug, pipelineSlug, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewPipelineDeploymentResponse(rsp)
+}
+
+// PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
+//
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview (the `PreviewPipelineDeployment` operationId).
+func (c *ClientWithResponses) PreviewPipelineDeploymentWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, body PreviewPipelineDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewPipelineDeploymentResponse, error) {
+	rsp, err := c.PreviewPipelineDeployment(ctx, slug, projectSlug, environmentSlug, pipelineSlug, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewPipelineDeploymentResponse(rsp)
 }
 
 // GetPipelineExecutionControlWithResponse Inspect pipeline pause and drain
@@ -85171,6 +85538,53 @@ func ParseComparePipelineDeploymentResponse(rsp *http.Response) (*ComparePipelin
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreviewPipelineDeploymentResponse parses an HTTP response from a PreviewPipelineDeploymentWithResponse call
+func ParsePreviewPipelineDeploymentResponse(rsp *http.Response) (*PreviewPipelineDeploymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewPipelineDeploymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PipelineDeploymentPreview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

@@ -31,8 +31,13 @@ def upgrade(directory, current, values, release, backup_directory, compose, comm
         "runtime-grants.sql": (BUNDLE / "scripts/self-hosted-runtime-grants.sql").read_text(),
         "execution-grants.sql": (BUNDLE / "scripts/installation/execution-grants.sql").read_text(),
     }
-    if candidate["platform"] != current["platform"] or candidate["images"]["postgres"] != current["images"]["postgres"]:
-        raise ValueError("upgrade cannot change platform or PostgreSQL image; use the separate database upgrade procedure")
+    previous_image = current["images"]["postgres"]
+    replace_database = candidate["images"]["postgres"] != previous_image
+    predecessor = BUNDLE / "postgres-previous-images"
+    if candidate["platform"] != current["platform"] or (
+            replace_database and (not predecessor.is_file() or predecessor.is_symlink() or
+                                  previous_image not in predecessor.read_text().splitlines())):
+        raise ValueError("upgrade cannot change platform or an unqualified PostgreSQL image; use the separate database upgrade procedure")
     if version_order(candidate["version"]) <= version_order(current["version"]):
         raise ValueError("upgrade requires a newer release version; downgrades need separate recovery qualification")
     files, apps, backup = prepare_backup(directory, backup_directory)
@@ -53,6 +58,9 @@ def upgrade(directory, current, values, release, backup_directory, compose, comm
         compose("stop", "--timeout", "45", *apps)
         stopped_at = datetime.now(timezone.utc).isoformat()
         write_backup(directory, current, files, backup, stopped_at, command, environment)
+        if replace_database:
+            compose("stop", "--timeout", "45", "database")
+            compose("up", "--detach", "--no-deps", "--wait", "--wait-timeout", "90", "database", release_env=next_env)
         compose("run", "--rm", "--no-deps", "-T", "migrate", release_env=next_env)
         for name, content in grants.items():
             staged = directory / (name + ".next")

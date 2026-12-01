@@ -2907,6 +2907,69 @@ func (e PipelineDataSourceRefSyncStatus) Valid() bool {
 	}
 }
 
+// Defines values for PipelineDeploymentPreviewCurrentTargetsStatus.
+const (
+	PipelineDeploymentPreviewCurrentTargetsStatusLive         PipelineDeploymentPreviewCurrentTargetsStatus = "live"
+	PipelineDeploymentPreviewCurrentTargetsStatusNoDeployment PipelineDeploymentPreviewCurrentTargetsStatus = "no_deployment"
+	PipelineDeploymentPreviewCurrentTargetsStatusPinned       PipelineDeploymentPreviewCurrentTargetsStatus = "pinned"
+	PipelineDeploymentPreviewCurrentTargetsStatusUnavailable  PipelineDeploymentPreviewCurrentTargetsStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the PipelineDeploymentPreviewCurrentTargetsStatus enum.
+func (e PipelineDeploymentPreviewCurrentTargetsStatus) Valid() bool {
+	switch e {
+	case PipelineDeploymentPreviewCurrentTargetsStatusLive:
+		return true
+	case PipelineDeploymentPreviewCurrentTargetsStatusNoDeployment:
+		return true
+	case PipelineDeploymentPreviewCurrentTargetsStatusPinned:
+		return true
+	case PipelineDeploymentPreviewCurrentTargetsStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineDeploymentTargetRole.
+const (
+	PipelineDeploymentTargetRoleRead  PipelineDeploymentTargetRole = "read"
+	PipelineDeploymentTargetRoleWrite PipelineDeploymentTargetRole = "write"
+)
+
+// Valid indicates whether the value is a known member of the PipelineDeploymentTargetRole enum.
+func (e PipelineDeploymentTargetRole) Valid() bool {
+	switch e {
+	case PipelineDeploymentTargetRoleRead:
+		return true
+	case PipelineDeploymentTargetRoleWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineDeploymentTargetChangeKind.
+const (
+	PipelineDeploymentTargetChangeKindAdded   PipelineDeploymentTargetChangeKind = "added"
+	PipelineDeploymentTargetChangeKindChanged PipelineDeploymentTargetChangeKind = "changed"
+	PipelineDeploymentTargetChangeKindRemoved PipelineDeploymentTargetChangeKind = "removed"
+)
+
+// Valid indicates whether the value is a known member of the PipelineDeploymentTargetChangeKind enum.
+func (e PipelineDeploymentTargetChangeKind) Valid() bool {
+	switch e {
+	case PipelineDeploymentTargetChangeKindAdded:
+		return true
+	case PipelineDeploymentTargetChangeKindChanged:
+		return true
+	case PipelineDeploymentTargetChangeKindRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PipelineDraftDraftState.
 const (
 	Abandoned      PipelineDraftDraftState = "abandoned"
@@ -14040,6 +14103,28 @@ type PipelineDeploymentListResponse struct {
 	Deployments []PipelineDeployment `json:"deployments"`
 }
 
+// PipelineDeploymentPreview defines model for PipelineDeploymentPreview.
+type PipelineDeploymentPreview struct {
+	CandidateSpecHash    string                                        `json:"candidate_spec_hash"`
+	CandidateTargets     []PipelineDeploymentTarget                    `json:"candidate_targets"`
+	CurrentSpecHash      *string                                       `json:"current_spec_hash,omitempty"`
+	CurrentTargetsStatus PipelineDeploymentPreviewCurrentTargetsStatus `json:"current_targets_status"`
+	DeploymentRevision   int64                                         `json:"deployment_revision"`
+	PreviewDigest        string                                        `json:"preview_digest"`
+	TargetChanges        []PipelineDeploymentTargetChange              `json:"target_changes"`
+}
+
+// PipelineDeploymentPreviewCurrentTargetsStatus defines model for PipelineDeploymentPreview.CurrentTargetsStatus.
+type PipelineDeploymentPreviewCurrentTargetsStatus string
+
+// PipelineDeploymentPreviewRequest defines model for PipelineDeploymentPreviewRequest.
+type PipelineDeploymentPreviewRequest struct {
+	CompiledPlanDigest *string                               `json:"compiled_plan_digest,omitempty"`
+	ResolutionDigest   *string                               `json:"resolution_digest,omitempty"`
+	ResolutionInputs   *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	SpecHash           string                                `json:"spec_hash"`
+}
+
 // PipelineDeploymentRequest Request to deploy an existing immutable pipeline version to one environment.
 type PipelineDeploymentRequest struct {
 	// CompiledPlanDigest Exact stored portable compiled plan selected for a new resolution. Requires contract composition to be enabled.
@@ -14053,7 +14138,10 @@ type PipelineDeploymentRequest struct {
 	ExpectedCurrentSpecHash *string `json:"expected_current_spec_hash,omitempty"`
 
 	// ExpectedRevision Compare-and-swap guard independent of spec hash. Zero requires no existing deployment; a positive revision must match the current deployment, including same-spec updates.
-	ExpectedRevision                 *int64        `json:"expected_revision,omitempty"`
+	ExpectedRevision *int64 `json:"expected_revision,omitempty"`
+
+	// PreviewDigest Optional target guard from deployment preview. Requires the revision returned by preview.
+	PreviewDigest                    *string       `json:"preview_digest,omitempty"`
 	ProofReceiptSlug                 *NullableSlug `json:"proof_receipt_slug,omitempty"`
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
 
@@ -14071,6 +14159,48 @@ type PipelineDeploymentRequest struct {
 	// Example: 6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
 	SpecHash string `json:"spec_hash"`
 }
+
+// PipelineDeploymentTarget defines model for PipelineDeploymentTarget.
+type PipelineDeploymentTarget struct {
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug Slug   `json:"data_source_slug"`
+	DataSourceType string `json:"data_source_type"`
+
+	// LogicalRef URL-friendly identifier
+	//
+	// Example: acme-corp
+	LogicalRef *Slug `json:"logical_ref,omitempty"`
+
+	// OperationRevision Revision of the saved operation, if applicable. An absent operation slug denotes an inline operation.
+	OperationRevision *string `json:"operation_revision,omitempty"`
+
+	// OperationSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	OperationSlug *Slug                        `json:"operation_slug,omitempty"`
+	OperationType string                       `json:"operation_type"`
+	Role          PipelineDeploymentTargetRole `json:"role"`
+
+	// StepSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	StepSlug Slug `json:"step_slug"`
+}
+
+// PipelineDeploymentTargetRole defines model for PipelineDeploymentTarget.Role.
+type PipelineDeploymentTargetRole string
+
+// PipelineDeploymentTargetChange defines model for PipelineDeploymentTargetChange.
+type PipelineDeploymentTargetChange struct {
+	After  *PipelineDeploymentTarget          `json:"after,omitempty"`
+	Before *PipelineDeploymentTarget          `json:"before,omitempty"`
+	Kind   PipelineDeploymentTargetChangeKind `json:"kind"`
+}
+
+// PipelineDeploymentTargetChangeKind defines model for PipelineDeploymentTargetChange.Kind.
+type PipelineDeploymentTargetChangeKind string
 
 // PipelineDraft Member-scoped Git proposal working state. It is never a deployable runtime definition.
 type PipelineDraft struct {
@@ -21749,6 +21879,9 @@ type ValidatePipelineJSONRequestBody = PipelineValidationRequest
 
 // ComparePipelineDeploymentJSONRequestBody defines body for ComparePipelineDeployment for application/json ContentType.
 type ComparePipelineDeploymentJSONRequestBody = PipelineSpec
+
+// PreviewPipelineDeploymentJSONRequestBody defines body for PreviewPipelineDeployment for application/json ContentType.
+type PreviewPipelineDeploymentJSONRequestBody = PipelineDeploymentPreviewRequest
 
 // SetPipelineExecutionControlJSONRequestBody defines body for SetPipelineExecutionControl for application/json ContentType.
 type SetPipelineExecutionControlJSONRequestBody = PipelineExecutionControlUpdate
@@ -30497,6 +30630,9 @@ type ServerInterface interface {
 	// ComparePipelineDeployment Compare a candidate against the deployed pipeline version
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:compare)
 	ComparePipelineDeployment(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error
+	// PreviewPipelineDeployment Preview resolved pipeline deployment targets
+	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview)
+	PreviewPipelineDeployment(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error
 	// GetPipelineExecutionControl Inspect pipeline pause and drain
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/execution-control)
 	GetPipelineExecutionControl(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error
@@ -38619,6 +38755,59 @@ func (siw *ServerInterfaceWrapper) ComparePipelineDeployment(c fiber.Ctx) error 
 	return handler(c)
 }
 
+// PreviewPipelineDeployment operation middleware
+func (siw *ServerInterfaceWrapper) PreviewPipelineDeployment(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "environment_slug" -------------
+	var environmentSlug EnvironmentSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment_slug", c.Params("environment_slug"), &environmentSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "pipeline_slug" -------------
+	var pipelineSlug PipelineSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pipeline_slug", c.Params("pipeline_slug"), &pipelineSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PreviewPipelineDeployment(c, slug, projectSlug, environmentSlug, pipelineSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetPipelineExecutionControl operation middleware
 func (siw *ServerInterfaceWrapper) GetPipelineExecutionControl(c fiber.Ctx) error {
 
@@ -43248,6 +43437,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment", wrapper.GetPipelineDeployment)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment\\:compare", wrapper.ComparePipelineDeployment)
+
+	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment\\:preview", wrapper.PreviewPipelineDeployment)
 
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/execution-control", wrapper.GetPipelineExecutionControl)
 
@@ -50266,6 +50457,54 @@ func (response ComparePipelineDeployment404JSONResponse) VisitComparePipelineDep
 	return ctx.JSON(&response)
 }
 
+type PreviewPipelineDeploymentRequestObject struct {
+	Slug            SlugParam            `json:"slug"`
+	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
+	EnvironmentSlug EnvironmentSlugParam `json:"environment_slug"`
+	PipelineSlug    PipelineSlugParam    `json:"pipeline_slug"`
+	Body            *PreviewPipelineDeploymentJSONRequestBody
+}
+
+type PreviewPipelineDeploymentResponseObject interface {
+	VisitPreviewPipelineDeploymentResponse(ctx fiber.Ctx) error
+}
+
+type PreviewPipelineDeployment200JSONResponse PipelineDeploymentPreview
+
+func (response PreviewPipelineDeployment200JSONResponse) VisitPreviewPipelineDeploymentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PreviewPipelineDeployment400JSONResponse ErrorResponse
+
+func (response PreviewPipelineDeployment400JSONResponse) VisitPreviewPipelineDeploymentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PreviewPipelineDeployment403JSONResponse ErrorResponse
+
+func (response PreviewPipelineDeployment403JSONResponse) VisitPreviewPipelineDeploymentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PreviewPipelineDeployment404JSONResponse ErrorResponse
+
+func (response PreviewPipelineDeployment404JSONResponse) VisitPreviewPipelineDeploymentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
 type GetPipelineExecutionControlRequestObject struct {
 	Slug            SlugParam            `json:"slug"`
 	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
@@ -54900,6 +55139,9 @@ type StrictServerInterface interface {
 	// ComparePipelineDeployment Compare a candidate against the deployed pipeline version
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:compare)
 	ComparePipelineDeployment(ctx context.Context, request ComparePipelineDeploymentRequestObject) (ComparePipelineDeploymentResponseObject, error)
+	// PreviewPipelineDeployment Preview resolved pipeline deployment targets
+	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview)
+	PreviewPipelineDeployment(ctx context.Context, request PreviewPipelineDeploymentRequestObject) (PreviewPipelineDeploymentResponseObject, error)
 	// GetPipelineExecutionControl Inspect pipeline pause and drain
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/execution-control)
 	GetPipelineExecutionControl(ctx context.Context, request GetPipelineExecutionControlRequestObject) (GetPipelineExecutionControlResponseObject, error)
@@ -60634,6 +60876,50 @@ func (sh *strictHandler) ComparePipelineDeployment(ctx fiber.Ctx, slug SlugParam
 		return err
 	} else if validResponse, ok := response.(ComparePipelineDeploymentResponseObject); ok {
 		if err := validResponse.VisitComparePipelineDeploymentResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PreviewPipelineDeployment operation middleware
+func (sh *strictHandler) PreviewPipelineDeployment(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam) error {
+	var request PreviewPipelineDeploymentRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.EnvironmentSlug = environmentSlug
+	request.PipelineSlug = pipelineSlug
+
+	var body PreviewPipelineDeploymentJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewPipelineDeployment(ctx.Context(), request.(PreviewPipelineDeploymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewPipelineDeployment")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PreviewPipelineDeploymentResponseObject); ok {
+		if err := validResponse.VisitPreviewPipelineDeploymentResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

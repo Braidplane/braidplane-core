@@ -16,7 +16,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
-	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	pipelinedrift "github.com/Braidplane/braidplane-core/pkg/pipeline/drift"
 	pipelineformat "github.com/Braidplane/braidplane-core/pkg/pipeline/format"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -1115,11 +1114,11 @@ func (s *server) DeployPipeline(
 		return mapServiceError(err)
 	}
 
-	inputs := map[string]odcs.ResolutionValue{}
-	if req.ResolutionInputs != nil {
-		for key, value := range *req.ResolutionInputs {
-			inputs[key] = odcs.ResolutionValue{Value: value.Value, Revision: value.Revision}
-		}
+	// The additional target checks apply to reviewed deployments. Existing
+	// clients can continue using the established deployment permission.
+	var previewAccess pipelinesvc.DeploymentPreviewAccess
+	if req.PreviewDigest != nil {
+		previewAccess = s.deploymentPreviewAccess(c, orgSlug)
 	}
 
 	deployment, err := s.pipelinesService.Deploy(
@@ -1130,7 +1129,9 @@ func (s *server) DeployPipeline(
 		pipelineSlug,
 		s.eventActor(c),
 		pipelinesvc.DeployPipelineRequest{
-			ResolutionInputs:                 inputs,
+			ResolutionInputs:                 deploymentResolutionInputs(req.ResolutionInputs),
+			PreviewDigest:                    req.PreviewDigest,
+			PreviewAccess:                    previewAccess,
 			SpecHash:                         req.SpecHash,
 			ExpectedCurrentSpecHash:          req.ExpectedCurrentSpecHash,
 			ExpectedRevision:                 req.ExpectedRevision,

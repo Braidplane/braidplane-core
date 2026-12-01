@@ -1613,6 +1613,10 @@ func (noopScheduleE2EPipelineRuntimeResolver) ResolvePipelineDataSourceRefs(
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
 }
 
+func (noopScheduleE2EPipelineRuntimeResolver) PreviewPipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, _, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
+}
+
 func (noopScheduleE2EPipelineRuntimeResolver) SyncPipelineDataSourceRefs(
 	context.Context,
 	slug.Slug,

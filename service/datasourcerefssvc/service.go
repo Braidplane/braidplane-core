@@ -71,6 +71,7 @@ type Service interface {
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 		pipeline *pipelinespec.Pipeline,
 	) (*ResolvedPipeline, error)
+	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline) (*ResolvedPipeline, error)
 	SyncPipelineDataSourceRefs(
 		ctx context.Context,
 		orgSlug, projectSlug slug.Slug,
@@ -91,9 +92,10 @@ type Service interface {
 }
 
 type ResolvedPipeline struct {
-	Inputs      []deploymentplan.Input
-	Pipeline    *pipelinespec.Pipeline
-	Resolutions []model.ResolvedPipelineDataSourceRef
+	Inputs          []deploymentplan.Input
+	Pipeline        *pipelinespec.Pipeline
+	Resolutions     []model.ResolvedPipelineDataSourceRef
+	RefSyncRequired bool
 }
 
 // PipelineDataSourceRefSyncStatus describes the idempotent ref sync action.

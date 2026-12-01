@@ -11,7 +11,8 @@ from pathlib import Path
 from scripts.admit_core_ci import admit
 from scripts.core_release_provenance import predicate
 from scripts.core_release_sbom import generate, require_image_manifest
-from scripts.qualify_core_images import BINARIES, qualify
+from scripts.installation.release import IMAGES
+from scripts.qualify_core_images import qualify
 from scripts.validate_core_candidate import validate_candidate
 
 
@@ -55,7 +56,7 @@ def publish(directory, approved_digest, checkout, output, ci_run_id, ci_attempt,
         subprocess.run(["docker", "login", "ghcr.io", "--username", env["GITHUB_ACTOR"], "--password-stdin"],
                        input=env["GITHUB_TOKEN"].encode(), env=docker_env, check=True)
         with (output / "publication.jsonl").open("x") as journal:
-            for name in BINARIES:
+            for name in IMAGES:
                 image = record["release"]["images"][name]
                 destination, digest = image.split("@")
                 journal.write(json.dumps({"component": name, "image": image, "status": "attempted"}) + "\n")
@@ -72,6 +73,14 @@ def publish(directory, approved_digest, checkout, output, ci_run_id, ci_attempt,
                 journal.write(json.dumps({"component": name, "image": image, "status": "verified"}) + "\n")
                 journal.flush()
                 os.fsync(journal.fileno())
+        # First-time GHCR packages may still be private after the push.
+        with tempfile.TemporaryDirectory(prefix="core-release-public-") as public_config:
+            for name in ("edge", "postgres"):
+                image = record["release"]["images"][name]
+                try:
+                    require_image_manifest(image, Path(public_config), record["release"]["platform"])
+                except subprocess.CalledProcessError as error:
+                    raise ValueError(f"{name} image could not be pulled anonymously; check GHCR package visibility") from error
         old_config = os.environ.get("DOCKER_CONFIG")
         os.environ["DOCKER_CONFIG"] = docker_dir
         try:

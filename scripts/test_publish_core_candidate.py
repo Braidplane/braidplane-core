@@ -45,8 +45,11 @@ class PublishCoreCandidateTest(ValidateCoreCandidateTest):
             publish(self.root, file_hash(approval_path), self.checkout, self.output, "123", "1", env, self.event)
         self.assertEqual((self.output / "ci-admission.json").read_bytes(), data)
         copies = [call for call in calls if ORAS_IMAGE in call[0]]
-        self.assertEqual(len(copies), 4)
-        self.assertEqual(inspect.call_count, 4)
+        self.assertEqual(len(copies), 6)
+        self.assertEqual(inspect.call_count, 8)
+        for call, component in zip(inspect.call_args_list[-2:], ("edge", "postgres")):
+            self.assertEqual(call.args[0], self.release["images"][component])
+            self.assertNotEqual(call.args[1], Path(calls[0][1]["env"]["DOCKER_CONFIG"]))
         for command, _ in copies:
             self.assertIn("--from-oci-layout", command)
             self.assertTrue(command[-2].startswith("/candidate/oci/"))
@@ -54,11 +57,23 @@ class PublishCoreCandidateTest(ValidateCoreCandidateTest):
             self.assertNotIn("@", command[-1])
             self.assertNotIn(":", command[-1])
         entries = [json.loads(line) for line in (self.output / "publication.jsonl").read_text().splitlines()]
-        self.assertEqual([entry["status"] for entry in entries], ["attempted", "verified"] * 4)
+        self.assertEqual([entry["status"] for entry in entries], ["attempted", "verified"] * 6)
         definition = json.loads((self.output / "provenance.json").read_text())["buildDefinition"]
         self.assertEqual(definition["resolvedDependencies"][0]["digest"]["gitCommit"], "b" * 40)
         self.assertEqual(definition["internalParameters"]["release"]["source_sha"], "a" * 40)
         self.assertFalse(Path(calls[0][1]["env"]["DOCKER_CONFIG"]).exists())
+
+    def test_private_installer_image_stops_before_qualification(self):
+        git = ["a" * 40 + "\n", b"", b"1 " + b"d" * 64 + b"\n"]
+        private = subprocess.CalledProcessError(1, ["docker", "buildx"])
+        with patch("scripts.publish_core_candidate.subprocess.check_output", side_effect=git), \
+             patch("scripts.publish_core_candidate.admit", return_value={}), \
+             patch("scripts.publish_core_candidate.subprocess.run"), \
+             patch("scripts.publish_core_candidate.require_image_manifest", side_effect=[None] * 6 + [private]), \
+             patch("scripts.publish_core_candidate.qualify") as qualify:
+            with self.assertRaisesRegex(ValueError, "edge image could not be pulled anonymously"):
+                publish(self.root, self.approved, self.checkout, self.output, "123", "1", self.env, self.event)
+        qualify.assert_not_called()
 
     def test_publication_rejects_a_different_ci_receipt_before_registry_writes(self):
         receipt = Path(self.publication_tmp.name) / "core-release-ci-admission.json"

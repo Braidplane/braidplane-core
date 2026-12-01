@@ -110,6 +110,19 @@ The legacy standalone CLI archive script remains a separate packaging path;
 its dependency collector is reused here. Its historical export manifest is not
 the current core release manifest or evidence of a qualified standalone release.
 
+## Installer images
+
+The installation bundle retains the exact installer image Dockerfile and
+qualified predecessor PostgreSQL image digests. The Caddy image includes the build's Go
+module inventory under `/usr/share/licenses/braidplane/caddy.buildinfo`.
+Keep the upstream image notices and corresponding source alongside any
+redistribution. The Caddy tag and dependency versions in the recipe resolve
+through the public Go module proxy. The Alpine package versions resolve
+through the [Alpine package index](https://pkgs.alpinelinux.org/packages)
+and [aports source](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.24-stable).
+Record the actual source and notice material for both built digests during
+release rights review, including the inherited Alpine packages.
+
 ## Remaining exact-candidate review
 
 This inventory and delivery change does not complete release clearance. The

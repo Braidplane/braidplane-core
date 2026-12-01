@@ -4,9 +4,9 @@ import json
 import re
 from pathlib import Path
 
-from scripts.installation.release import validate
+from scripts.installation.release import IMAGES, validate
 from scripts.core_release_version import validate_plan
-from scripts.qualify_core_images import BINARIES, hashes
+from scripts.qualify_core_images import hashes
 from scripts.verify_core_oci import verify_archive
 from scripts.verify_core_release import check_archive_manifest, read_json
 
@@ -68,9 +68,9 @@ def validate_candidate(directory, approved_sha256, repository, source_sha):
         raise ValueError("candidate release inputs differ from the approved source")
     check_archive_manifest(archive, release, {name: (directory / name).read_bytes() for name in metadata_hashes})
     images = approval["images"]
-    if not isinstance(images, dict) or set(images) != set(BINARIES):
+    if not isinstance(images, dict) or set(images) != set(IMAGES):
         raise ValueError("candidate image set is incomplete")
-    for name in BINARIES:
+    for name in IMAGES:
         image = images[name]
         if not isinstance(image, dict) or set(image) != {"manifest_digest", "oci_archive_sha256"}:
             raise ValueError(f"invalid {name} candidate identity")

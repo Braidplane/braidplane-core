@@ -2066,6 +2066,7 @@ func TestServer_PipelineDeployments(t *testing.T) {
 					require.Equal(t, model.EventActorTypeUser, actor.Type)
 					require.NotNil(t, actor.Slug)
 					require.Equal(t, slug.Slug("test-user"), *actor.Slug)
+					require.Nil(t, req.PreviewAccess)
 					require.Equal(t, specHash, req.SpecHash)
 					require.NotNil(t, req.ExpectedRevision)
 					require.EqualValues(t, 7, *req.ExpectedRevision)

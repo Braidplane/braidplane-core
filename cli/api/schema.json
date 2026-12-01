@@ -10262,6 +10262,100 @@
         ],
         "type": "object"
       },
+      "PipelineDeploymentPreview": {
+        "properties": {
+          "candidate_spec_hash": {
+            "type": "string"
+          },
+          "candidate_targets": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineDeploymentTarget"
+            },
+            "type": "array"
+          },
+          "current_spec_hash": {
+            "type": "string"
+          },
+          "current_targets_status": {
+            "enum": [
+              "no_deployment",
+              "pinned",
+              "live",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "deployment_revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "preview_digest": {
+            "type": "string"
+          },
+          "target_changes": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineDeploymentTargetChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "candidate_spec_hash",
+          "deployment_revision",
+          "preview_digest",
+          "candidate_targets",
+          "current_targets_status",
+          "target_changes"
+        ],
+        "type": "object"
+      },
+      "PipelineDeploymentPreviewRequest": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "resolution_digest",
+                "resolution_inputs"
+              ]
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "resolution_digest",
+                "compiled_plan_digest"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "compiled_plan_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "resolution_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "resolution_inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DeploymentResolutionInput"
+            },
+            "maxProperties": 128,
+            "type": "object"
+          },
+          "spec_hash": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec_hash"
+        ],
+        "type": "object"
+      },
       "PipelineDeploymentRequest": {
         "additionalProperties": false,
         "allOf": [
@@ -10278,6 +10372,24 @@
               "required": [
                 "resolution_digest",
                 "compiled_plan_digest"
+              ]
+            }
+          },
+          {
+            "not": {
+              "allOf": [
+                {
+                  "required": [
+                    "preview_digest"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "expected_revision"
+                    ]
+                  }
+                }
               ]
             }
           }
@@ -10299,6 +10411,11 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "preview_digest": {
+            "description": "",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
           },
           "proof_receipt_slug": {
             "$ref": "#/components/schemas/NullableSlug"
@@ -10330,6 +10447,69 @@
         },
         "required": [
           "spec_hash"
+        ],
+        "type": "object"
+      },
+      "PipelineDeploymentTarget": {
+        "properties": {
+          "data_source_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "data_source_type": {
+            "type": "string"
+          },
+          "logical_ref": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "operation_revision": {
+            "description": "",
+            "type": "string"
+          },
+          "operation_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "operation_type": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "step_slug": {
+            "$ref": "#/components/schemas/Slug"
+          }
+        },
+        "required": [
+          "step_slug",
+          "role",
+          "data_source_slug",
+          "data_source_type",
+          "operation_type"
+        ],
+        "type": "object"
+      },
+      "PipelineDeploymentTargetChange": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/PipelineDeploymentTarget"
+          },
+          "before": {
+            "$ref": "#/components/schemas/PipelineDeploymentTarget"
+          },
+          "kind": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -28690,6 +28870,78 @@
             "description": ""
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview": {
+      "post": {
+        "description": "",
+        "operationId": "previewPipelineDeployment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SlugParam"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectSlugParam"
+          },
+          {
+            "$ref": "#/components/parameters/EnvironmentSlugParam"
+          },
+          {
+            "$ref": "#/components/parameters/PipelineSlugParam"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineDeploymentPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineDeploymentPreview"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
             "content": {
               "application/json": {
                 "schema": {

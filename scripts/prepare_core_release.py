@@ -7,9 +7,9 @@ import subprocess
 from pathlib import Path
 
 from scripts.admit_core_ci import admit, require_main
-from scripts.core_release_candidate import candidate
+from scripts.core_release_candidate import candidate, release_config
 from scripts.core_release_identity import api
-from scripts.qualify_core_images import BINARIES
+from scripts.installation.release import IMAGES
 from scripts.core_release_version import select, with_notes
 from scripts.verify_core_release import read_json
 
@@ -175,12 +175,9 @@ def prepare(checkout, env, event):
     def read_source(name):
         return subprocess.check_output(["git", "-C", str(checkout), "show", f"{source}:{name}"]).decode()
 
-    config = json.loads(read_source("ci/core-release.json"))
-    if (set(config) != {"platform", "platforms", "edge", "postgres"} or
-            config["platforms"] != ["linux/amd64", "linux/arm64"] or config["platform"] not in config["platforms"]):
-        raise ValueError("invalid reviewed release configuration")
-    placeholders = {name: {"containerimage.digest": "sha256:" + "0" * 64} for name in BINARIES}
-    candidate(repository.lower(), source, "v0.0.1", config["platform"], config["edge"], config["postgres"], placeholders)
+    config = release_config(json.loads(read_source("ci/core-release.json")))
+    placeholders = {name: {"containerimage.digest": "sha256:" + "0" * 64} for name in IMAGES}
+    candidate(repository.lower(), source, "v0.0.1", config["platform"], placeholders)
     metadata = {platform: release_metadata(checkout, repository, source, platform, read_source=read_source) for platform in config["platforms"]}
     if all(value is None for value in metadata.values()):
         print("No release: no eligible merged changes.")

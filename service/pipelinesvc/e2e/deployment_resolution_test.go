@@ -323,8 +323,17 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 	_, err = pool.Exec(ctx, `UPDATE pipeline_compiled_plans SET format_version=$2 WHERE digest=$1`, compiled, contractplan.FormatVersion)
 	require.NoError(t, err)
 
+	previewPath := projectPath + "/environments/dev/pipelines/sync/deployment:preview"
+	var preview api.PipelineDeploymentPreview
+	resolutionPost(t, app, previewPath, api.PipelineDeploymentPreviewRequest{SpecHash: version.SpecHash, CompiledPlanDigest: &compiled}, 200, &preview)
+	require.Equal(t, zero, preview.DeploymentRevision)
+	require.Equal(t, "physical", preview.CandidateTargets[0].DataSourceSlug)
+	require.Equal(t, "list-users", *preview.CandidateTargets[0].OperationSlug)
 	var deployedAPI api.PipelineDeployment
-	resolutionPost(t, app, deploymentPath, map[string]any{"spec_hash": version.SpecHash, "compiled_plan_digest": compiled, "expected_revision": zero}, 200, &deployedAPI)
+	resolutionPost(t, app, deploymentPath, api.PipelineDeploymentRequest{
+		SpecHash: version.SpecHash, CompiledPlanDigest: &compiled, ExpectedRevision: &preview.DeploymentRevision,
+		PreviewDigest: &preview.PreviewDigest,
+	}, 200, &deployedAPI)
 	deployed, err := svc.GetDeployment(ctx, org, project, "dev", "sync")
 	require.NoError(t, err)
 	require.Equal(t, deployed.CurrentResolutionDigest, deployedAPI.CurrentResolutionDigest)
@@ -436,10 +445,38 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 	require.ErrorIs(t, err, deploymentplan.ErrInvalid, "rollback cannot substitute the replacement binding")
 	_, err = refs.UpsertEnvironmentBinding(ctx, org, project, "sync", "dev", "acme-postgres", model.UpsertDataSourceBinding{DataSourceSlug: "physical"}, actor)
 	require.NoError(t, err)
-	restored, err := svc.Deploy(ctx, org, project, "dev", "sync", actor, pipelinesvc.DeployPipelineRequest{SpecHash: version.SpecHash, ResolutionDigest: &original, ExpectedRevision: &deployed.Revision})
-	require.NoError(t, err)
+	checkRollbackRefExpansion := !scoped && !rich && !requiresInput
+	if checkRollbackRefExpansion {
+		// A later ref contract can retain the same binding with only write capability.
+		_, err = refs.UpdateDataSourceRef(ctx, org, project, "sync", "acme-postgres", model.UpdateDataSourceRef{
+			Name: "Orders", DataSourceType: model.DataSourceTypePostgres,
+			RequiredCapabilities: []model.DataSourceRefCapability{model.DataSourceRefCapabilityPipelineSink},
+		}, actor)
+		require.NoError(t, err)
+	}
+	var rollbackPreview api.PipelineDeploymentPreview
+	resolutionPost(t, app, previewPath, api.PipelineDeploymentPreviewRequest{SpecHash: version.SpecHash, ResolutionDigest: &original}, 200, &rollbackPreview)
+	require.Equal(t, deployed.Revision, rollbackPreview.DeploymentRevision)
+	require.Equal(t, api.PipelineDeploymentPreviewCurrentTargetsStatus("pinned"), rollbackPreview.CurrentTargetsStatus)
+	if checkRollbackRefExpansion {
+		ref, err := refs.GetDataSourceRef(ctx, org, project, "sync", "acme-postgres")
+		require.NoError(t, err)
+		require.Equal(t, []model.DataSourceRefCapability{model.DataSourceRefCapabilityPipelineSink}, ref.RequiredCapabilities)
+	}
+	var restored api.PipelineDeployment
+	resolutionPost(t, app, deploymentPath, api.PipelineDeploymentRequest{
+		SpecHash: version.SpecHash, ResolutionDigest: &original, ExpectedRevision: &rollbackPreview.DeploymentRevision,
+		PreviewDigest: &rollbackPreview.PreviewDigest,
+	}, 200, &restored)
 	require.EqualValues(t, 2, restored.Revision)
 	require.NotEqual(t, original, *restored.CurrentResolutionDigest)
+	if checkRollbackRefExpansion {
+		ref, err := refs.GetDataSourceRef(ctx, org, project, "sync", "acme-postgres")
+		require.NoError(t, err)
+		require.ElementsMatch(t, []model.DataSourceRefCapability{
+			model.DataSourceRefCapabilityPipelineSource, model.DataSourceRefCapabilityPipelineSink,
+		}, ref.RequiredCapabilities)
+	}
 	exact, err := deploymentresolutions.NewRepository().Find(ctx, pool, org, project, "dev", "sync", *restored.CurrentResolutionDigest)
 	require.NoError(t, err)
 	resolution, err := deploymentplan.Read(exact, *restored.CurrentResolutionDigest)
