@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -47,12 +48,19 @@ VALUES (10,11,$1,$2,$3,$4,$5,'proposal_open',$6)
 	}
 	first := request(t, http.MethodGet, path+"?limit=1", user, "", http.StatusOK)
 	require.Contains(t, first, `"next_cursor":"b-own-proposal"`)
-	require.Contains(t, first, `"slug":"unpublished-first"`)
+	var firstPage api.PipelineCreationProposalListResponse
+	require.NoError(t, json.Unmarshal([]byte(first), &firstPage))
+	require.Len(t, firstPage.PipelineCreations, 1)
+	require.Equal(t, "b-own-proposal", firstPage.PipelineCreations[0].Slug)
+	require.Equal(t, "unpublished-first", firstPage.PipelineCreations[0].Spec.Metadata.Slug)
 	require.NotContains(t, first, "a-other-proposal")
 	require.NotContains(t, first, "private-review")
 	require.NotContains(t, first, "private-branch")
 	second := request(t, http.MethodGet, path+"?limit=1&cursor=b-own-proposal", user, "", http.StatusOK)
-	require.Contains(t, second, `"slug":"c-own-proposal"`)
+	var secondPage api.PipelineCreationProposalListResponse
+	require.NoError(t, json.Unmarshal([]byte(second), &secondPage))
+	require.Len(t, secondPage.PipelineCreations, 1)
+	require.Equal(t, "c-own-proposal", secondPage.PipelineCreations[0].Slug)
 	require.Contains(t, second, `"has_more":false`)
 	require.Contains(t, request(t, http.MethodGet, path+"/b-own-proposal", user, "", http.StatusOK), "unpublished-first")
 	request(t, http.MethodGet, path+"/a-other-proposal", user, "", http.StatusNotFound)

@@ -113,8 +113,18 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,192,'resource','datasources',191),(10,NULL,15,192,'resource','datasources',191),
        (10,19,NULL,191,'resource','project_environments',71),(10,NULL,15,191,'resource','project_environments',71);
 `)
-	for _, token := range []string{user, machine} {
+	for _, subject := range []struct{ token, actorType, actorSlug string }{
+		{user, "user", "member"}, {machine, "api_key", "worker"},
+	} {
+		token := subject.token
 		result := request(t, http.MethodGet, receiptPath, token, "", http.StatusOK)
+		var audited int
+		require.NoError(t, db.QueryRow(t.Context(), `
+SELECT count(*) FROM events
+WHERE organization_id=10 AND event_class='security_audit' AND action='read'
+AND metadata->>'accepted'='true' AND metadata->>'proof_receipt_slug'='delegated-proof'
+AND actor_type=$1 AND actor_slug=$2`, subject.actorType, subject.actorSlug).Scan(&audited))
+		require.Equal(t, 1, audited)
 		require.Contains(t, result, `"aggregate_verdict":"unverified"`)
 		require.Contains(t, result, `"provider_connection_slug":"proof-repository"`)
 		require.Contains(t, result, "/steps/read/source")
@@ -154,11 +164,4 @@ VALUES (193,10,193,'proof-repository','Replacement source','github','{"repositor
 	nativeResult := request(t, http.MethodGet, receiptPath, native, "", http.StatusOK)
 	require.Contains(t, nativeResult, "fixture-private-diagnostic")
 	require.Contains(t, nativeResult, "fixture-private-contract")
-	var audited int
-	require.NoError(t, db.QueryRow(t.Context(), `
-SELECT count(DISTINCT actor_type) FROM events
-WHERE organization_id=10 AND event_class='security_audit' AND action='read'
-AND metadata->>'accepted'='true' AND metadata->>'proof_receipt_slug'='delegated-proof'
-`).Scan(&audited))
-	require.Equal(t, 2, audited)
 }

@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -217,7 +219,6 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 	if !t.Run("execution control permits pause without permitting delegated resume", func(t *testing.T) {
 		const path = deploymentTarget + "/execution-control"
 		const pause = `{"paused":true,"expected_revision":0}`
-		const resume = `{"paused":false,"expected_revision":1}`
 		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=72`)
 		for _, token := range []string{writer, machine} {
 			request(t, http.MethodPut, path, token, pause, http.StatusForbidden)
@@ -227,16 +228,23 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
 `)
 		request(t, http.MethodPut, path, user, pause, http.StatusForbidden)
-		for _, token := range []string{writer, machine} {
+		for i, token := range []string{writer, machine} {
 			request(t, http.MethodPut, strings.Replace(path, "/first/", "/second/", 1), token, pause, http.StatusUnauthorized)
 			request(t, http.MethodPut, strings.Replace(path, "catalog-qa", "catalog-staging", 1), token, pause, http.StatusForbidden)
-			state := request(t, http.MethodPut, path, token, pause, http.StatusOK)
-			require.Contains(t, state, `"paused":true`)
-			require.Contains(t, state, `"revision":1`)
+			revision := i * 2
+			requestBody := fmt.Sprintf(`{"paused":true,"expected_revision":%d}`, revision)
+			for range 2 {
+				raw := request(t, http.MethodPut, path, token, requestBody, http.StatusOK)
+				var state api.PipelineExecutionControl
+				require.NoError(t, json.Unmarshal([]byte(raw), &state))
+				require.True(t, state.Paused)
+				require.EqualValues(t, revision+1, state.Revision)
+			}
+			resume := fmt.Sprintf(`{"paused":false,"expected_revision":%d}`, revision+1)
 			require.Contains(t, request(t, http.MethodPut, path, token, resume, http.StatusForbidden), "PIPELINE_EXECUTION_RESUME_FORBIDDEN")
+			require.Contains(t, request(t, http.MethodGet, path, user, "", http.StatusOK), `"paused":true`)
+			require.Contains(t, request(t, http.MethodPut, path, native, resume, http.StatusOK), `"paused":false`)
 		}
-		require.Contains(t, request(t, http.MethodGet, path, user, "", http.StatusOK), `"paused":true`)
-		require.Contains(t, request(t, http.MethodPut, path, native, resume, http.StatusOK), `"paused":false`)
 		exec(t, `
 DELETE FROM authorization_scoped_grants WHERE role_id=72;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)

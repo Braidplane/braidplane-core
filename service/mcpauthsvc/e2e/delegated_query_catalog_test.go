@@ -95,6 +95,7 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		require.Contains(t, executions, "synthetic-authorized-row")
 		require.Contains(t, executions, "synthetic-authorized-http")
 		require.Contains(t, executions, "local-error")
+		require.Contains(t, executions, "local-http-rejected")
 		require.NotContains(t, executions, "foreign-success")
 		require.NotContains(t, executions, "sibling-error")
 		if token == native {

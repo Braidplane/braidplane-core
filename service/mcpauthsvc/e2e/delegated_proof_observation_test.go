@@ -120,11 +120,23 @@ FROM proof_observation_jobs j CROSS JOIN (VALUES (19,NULL::bigint),(NULL::intege
 WHERE j.organization_id=10 AND j.slug='synthetic-observation';
 `)
 	require.NoError(t, err)
+	expectAcceptedReads := func(want int) {
+		t.Helper()
+		var auditCount int
+		require.NoError(t, db.QueryRow(t.Context(), `
+SELECT count(*) FROM events WHERE organization_id=10 AND entity_slug='catalog-qa'
+AND action='read' AND actor_type='user' AND actor_slug='member'
+AND event_class='security_audit' AND metadata->>'accepted'='true' AND slug LIKE 'evt-proof-observation-%'`).Scan(&auditCount))
+		require.Equal(t, want, auditCount)
+	}
+	expectAcceptedReads(0)
 	require.Contains(t, request(t, http.MethodGet, policyPath, user, "", http.StatusOK), policy.Version)
+	expectAcceptedReads(1)
 	job := request(t, http.MethodGet, jobPath, user, "", http.StatusOK)
 	require.Contains(t, job, `"state":"pending"`)
 	require.Contains(t, job, strings.Repeat("a", 64))
 	require.NotContains(t, job, "synthetic-private")
+	expectAcceptedReads(2)
 	request(t, http.MethodGet, environment+"/proof-observations/sibling-observation", user, "", http.StatusForbidden)
 	for _, path := range []string{policyPath, jobPath} {
 		request(t, http.MethodGet, strings.Replace(path, "/first/", "/second/", 1), user, "", http.StatusUnauthorized)
@@ -132,12 +144,7 @@ WHERE j.organization_id=10 AND j.slug='synthetic-observation';
 		request(t, http.MethodGet, path, machine, "", http.StatusForbidden)
 		request(t, http.MethodGet, path, native, "", http.StatusForbidden)
 	}
-	var auditCount int
-	require.NoError(t, db.QueryRow(t.Context(), `
-SELECT count(*) FROM events WHERE organization_id=10 AND entity_slug='catalog-qa'
-AND action='read' AND actor_type='user' AND actor_slug='member'
-AND event_class='security_audit' AND metadata->>'accepted'='true' AND slug LIKE 'evt-proof-observation-%'`).Scan(&auditCount))
-	require.Equal(t, 2, auditCount)
+	expectAcceptedReads(2)
 	audit.unavailable = true
 	defer func() { audit.unavailable = false }()
 	for _, path := range []string{policyPath, jobPath} {

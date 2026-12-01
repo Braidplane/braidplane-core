@@ -809,8 +809,12 @@ VALUES (10,19,NULL,81,'project','projects',11),(10,NULL,15,81,'project','project
 			require.NotContains(t, preview, "private-draft-input")
 			require.NotContains(t, preview, "foreign-input")
 			request(t, http.MethodPost, second+impactPath, token, requestBody, http.StatusUnauthorized)
-			missingPlanTarget := fmt.Sprintf(`{"from_revision_slug":"v1","to_revision_slug":"v2",
-"from_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"},"to_plan":{"pipeline_slug":"missing","digest":"sha256:%[1]s"}}`, strings.Repeat("a", 64))
+			// With both pipeline targets authorized, the request reaches retained plan lookup.
+			missingPlan := fmt.Sprintf(`{"from_revision_slug":"v1","to_revision_slug":"v2",
+"from_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"},"to_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"}}`, strings.Repeat("a", 64))
+			result := request(t, http.MethodPost, first+impactPath, token, missingPlan, http.StatusBadRequest)
+			require.Contains(t, result, "ODCS_IMPACT_SELECTION_UNAVAILABLE")
+			missingPlanTarget := strings.Replace(missingPlan, `"to_plan":{"pipeline_slug":"impact-candidate"`, `"to_plan":{"pipeline_slug":"missing"`, 1)
 			request(t, http.MethodPost, first+impactPath, token, missingPlanTarget, http.StatusForbidden)
 		}
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=81 OR (role_id=14 AND target_kind='contracts')`)
