@@ -136,6 +136,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create environments"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
+		case "enableProjectEnvironment":
+			operation = "Enable a project's environment or change its default assignment"
+		case "disableProjectEnvironment":
+			operation = "Disable a project's environment"
 		case "listEnvironmentRuntimeVariables":
 			operation = "List runtime variables and their values in an environment"
 		case "getEnvironmentRuntimeVariable":

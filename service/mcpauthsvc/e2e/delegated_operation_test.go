@@ -950,6 +950,36 @@ VALUES (10,19,NULL,94,'organization','organizations',10),(10,NULL,15,94,'organiz
 		require.Contains(t, request(t, http.MethodPut, first+definition, machineToken, defaultValue, http.StatusOK), "default-region")
 		request(t, http.MethodDelete, first+definition+"?protected_environment_confirmations=config-qa", writeUser, "", http.StatusNoContent)
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=94`)
+
+		t.Run("project environment changes use the project and association separately", func(t *testing.T) {
+			const catalog = projectPath + "/environments"
+			const association = catalog + "/config-qa"
+			const confirmation = "?protected_environment_confirmation=config-qa"
+			const enable = `{"is_default":true,"protected_environment_confirmation":"config-qa"}`
+			exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'environment','environments',94),(10,NULL,15,94,'environment','environments',94);
+`)
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, first+association, token, enable, http.StatusForbidden)
+			}
+			exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','projects',11);
+`)
+			request(t, http.MethodPut, first+association, readUser, enable, http.StatusForbidden)
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, second+association, token, enable, http.StatusUnauthorized)
+				request(t, http.MethodPut, first+"/projects/hidden/environments/config-qa", token, enable, http.StatusForbidden)
+				request(t, http.MethodPut, first+association, token, `{}`, http.StatusBadRequest)
+				body := request(t, http.MethodPut, first+association, token, enable, http.StatusOK)
+				require.Contains(t, body, `"is_default":true`)
+				request(t, http.MethodDelete, first+association, token, "", http.StatusBadRequest)
+				request(t, http.MethodDelete, first+association+confirmation, token, "", http.StatusNoContent)
+				require.NotContains(t, request(t, http.MethodGet, first+catalog, readUser, "", http.StatusOK), "Config QA")
+			}
+			exec(`DELETE FROM authorization_scoped_grants WHERE role_id=94`)
+		})
 	})
 
 	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {

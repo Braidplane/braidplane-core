@@ -53,6 +53,12 @@ catalog requires organization-wide `environments:read`. The three operations
 are included in new read-only user approvals and machine client registrations.
 Existing grants retain their approved operations when refreshed.
 
+Enabling an environment or changing its default assignment requires
+`environments:update` on the project. Disabling an environment requires
+`environments:delete` on the project environment association. User grants need
+change consent. Protected environments require the same confirmation as native
+requests.
+
 Listing runtime variables or secret metadata requires `environments:read`
 on the selected environment. Detail requests use the persisted variable or
 secret. Comparing runtime variable values requires the permission at
