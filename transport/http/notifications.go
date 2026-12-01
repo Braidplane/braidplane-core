@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
@@ -116,7 +117,7 @@ func (s *server) ListNotificationDeliveryAttempts(
 
 	attempts := make([]api.AlertDeliveryAttempt, 0, len(response.Items))
 	for _, attempt := range response.Items {
-		attempts = append(attempts, toAPIAlertDeliveryAttempt(attempt))
+		attempts = append(attempts, alertDeliveryStatus(c, attempt))
 	}
 
 	return c.JSON(api.AlertDeliveryAttemptListResponse{
@@ -230,7 +231,7 @@ func (s *server) ListAlertDeliveryAttempts(
 
 	apiAttempts := make([]api.AlertDeliveryAttempt, 0, len(attempts))
 	for _, attempt := range attempts {
-		apiAttempts = append(apiAttempts, toAPIAlertDeliveryAttempt(attempt))
+		apiAttempts = append(apiAttempts, alertDeliveryStatus(c, attempt))
 	}
 
 	return c.JSON(api.AlertDeliveryAttemptListResponse{
@@ -1299,6 +1300,16 @@ func toAPIAlertDeliveryAttempt(attempt *model.AlertDeliveryAttempt) api.AlertDel
 		CreatedAt:                attempt.CreatedAt,
 		UpdatedAt:                attempt.UpdatedAt,
 	}
+}
+
+func alertDeliveryStatus(c fiber.Ctx, attempt *model.AlertDeliveryAttempt) api.AlertDeliveryAttempt {
+	status := toAPIAlertDeliveryAttempt(attempt)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.AlertPolicySlug, status.DestinationSlug, status.DestinationName = nil, nil, nil
+		status.ErrorCategory, status.ErrorMessage = nil, nil
+		status.ProviderResponseMetadata = map[string]any{}
+	}
+	return status
 }
 
 // toAPITimestampPtr maps optional service timestamps to nullable API timestamps.

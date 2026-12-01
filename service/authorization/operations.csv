@@ -24,7 +24,7 @@ createOrganization,POST,/organizations,pre-tenant,"session, PAT",organizations:c
 deleteOrganization,DELETE,/organizations/:slug,tenant,"session, PAT, API key",organizations:delete,,organizations:delete=organization
 getOrganization,GET,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
 updateOrganization,PUT,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:update,,organizations:update=organization
-listAlertDeliveryAttempts,GET,/organizations/:slug/alert-delivery-attempts,tenant,"session, PAT, API key",notifications:read,,notifications:read=organization
+listAlertDeliveryAttempts,GET,/organizations/:slug/alert-delivery-attempts,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:read,,notifications:read=organization
 listAlertDestinations,GET,/organizations/:slug/alert-destinations,tenant,"session, PAT, API key",alert_destinations:read,,alert_destinations:read=organization
 createAlertDestination,POST,/organizations/:slug/alert-destinations,tenant,"session, PAT, API key",alert_destinations:create,,alert_destinations:create=organization
 deleteAlertDestination,DELETE,/organizations/:slug/alert-destinations/:alert_destination_slug,tenant,"session, PAT, API key",alert_destinations:delete,,alert_destinations:delete=alert_destinations
@@ -120,7 +120,7 @@ disconnectNotificationConnection,POST,/organizations/:slug/notification-connecti
 listNotifications,GET,/organizations/:slug/notifications,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:read,,notifications:read=organization
 getNotification,GET,/organizations/:slug/notifications/:notification_slug,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:read,,notifications:read=notifications
 acknowledgeNotification,POST,/organizations/:slug/notifications/:notification_slug/acknowledge,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:update,,notifications:update=notifications
-listNotificationDeliveryAttempts,GET,/organizations/:slug/notifications/:notification_slug/delivery-attempts,tenant,"session, PAT, API key",notifications:read,,notifications:read=notifications
+listNotificationDeliveryAttempts,GET,/organizations/:slug/notifications/:notification_slug/delivery-attempts,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:read,,notifications:read=notifications
 resolveNotification,POST,/organizations/:slug/notifications/:notification_slug/resolve,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:update,,notifications:update=notifications
 getPipelineOperationalCapabilities,GET,/organizations/:slug/pipeline-operational-capabilities,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=organization
 formatPipelineSpec,POST,/organizations/:slug/pipeline-spec\:format,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=organization

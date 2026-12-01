@@ -147,8 +147,10 @@ and removal rules as native requests.
 
 Notifications and alert policies use their respective `notifications:read`
 and `alert_policies:read` permissions. A list requires organization-wide
-authority. A detail request uses the selected notification or policy. Provider
-delivery attempts and destination configuration have separate scopes.
+authority. A detail request uses the selected notification or policy.
+Reading delivery status uses `notifications:read` on the selected notification,
+or organization-wide for batch requests. Delegated delivery responses omit
+provider diagnostics and the routing policy and destination identities.
 Acknowledging or resolving a notification requires `notifications:update` on
 that notification. Delegated users also need change consent.
 

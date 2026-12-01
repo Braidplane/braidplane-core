@@ -33,6 +33,8 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, user, writer, mach
 	const org, foreign = "/organizations/first", "/organizations/second"
 	const notifications, policies = "/notifications", "/alert-policies"
 	const record, policy = notifications + "/synthetic", policies + "/synthetic"
+	const deliveries = record + "/delivery-attempts"
+	const batch = "/alert-delivery-attempts?notification_slugs=synthetic"
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -45,6 +47,11 @@ INSERT INTO notification_records (id,organization_id,slug,notification_type,seve
     (113,20,'synthetic','pipeline.run_succeeded','info','open','dedupe-foreign','pipeline_run','execute','{"summary":"Foreign notification"}');
 INSERT INTO alert_policies (id,organization_id,slug,name,scope) VALUES
     (111,10,'synthetic','Local policy','organization'),(112,10,'other','Other local policy','organization'),(113,20,'synthetic','Foreign policy','organization');
+INSERT INTO alert_delivery_attempts (id,organization_id,slug,notification_record_id,alert_policy_id,destination_type,status,
+    job_kind,job_queue,job_state,queued_at,provider_response_metadata,error_message) VALUES
+    (111,10,'local-attempt',111,111,'email','failed','synthetic','synthetic','discarded',now(),'{"detail":"synthetic-provider-metadata"}','synthetic-provider-error'),
+    (112,10,'other-attempt',112,112,'email','sent','synthetic','synthetic','completed',now(),'{}',NULL),
+    (113,20,'foreign-attempt',113,113,'email','sent','synthetic','synthetic','completed',now(),'{}',NULL);
 INSERT INTO roles (id,organization_id,name,slug) VALUES (111,10,'Notification reader','notification-reader');
 INSERT INTO permissions (resource,action) VALUES ('notifications','read'),('alert_policies','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 111,id FROM permissions WHERE (resource,action) IN (('notifications','read'),('alert_policies','read'));
@@ -58,6 +65,17 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		for _, path := range []string{notifications, policies, notifications + "/other", policies + "/other"} {
 			request(t, http.MethodGet, org+path, token, "", http.StatusForbidden)
 		}
+		attempts := request(t, http.MethodGet, org+deliveries, token, "", http.StatusOK)
+		require.Contains(t, attempts, "local-attempt")
+		require.NotContains(t, attempts, "other-attempt")
+		if token == native {
+			require.Contains(t, attempts, "synthetic-provider-error")
+		} else {
+			require.NotContains(t, attempts, "synthetic-provider-")
+			require.Contains(t, attempts, `"alert_policy_slug":null`)
+		}
+		request(t, http.MethodGet, org+notifications+"/other/delivery-attempts", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, org+batch, token, "", http.StatusForbidden)
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -70,12 +88,20 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		listed = request(t, http.MethodGet, org+policies, token, "", http.StatusOK)
 		require.Contains(t, listed, "Other local policy")
 		require.NotContains(t, listed, "Foreign policy")
+		attempts := request(t, http.MethodGet, org+batch, token, "", http.StatusOK)
+		require.Contains(t, attempts, "local-attempt")
+		require.NotContains(t, attempts, "other-attempt")
+		require.NotContains(t, attempts, "foreign-attempt")
+		if token != native {
+			require.NotContains(t, attempts, "synthetic-provider-")
+		}
 	}
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+record, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+policy, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPost, org+record+"/acknowledge", token, `{}`, http.StatusForbidden)
-		request(t, http.MethodGet, org+record+"/delivery-attempts", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, foreign+deliveries, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, foreign+batch, token, "", http.StatusUnauthorized)
 	}
 	exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (118,10,'Notification updater','notification-updater');

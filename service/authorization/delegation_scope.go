@@ -64,6 +64,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listPipelineRuns", "getPipelineRunProgress",
 		"listQueries", "getQuery",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
+		"listAlertDeliveryAttempts", "listNotificationDeliveryAttempts",
 		"listDataSourceRefs", "getDataSourceRef", "listDataSourceBindings", "getDataSourceBinding",
 		"listPipelineTriggers", "getPipelineTrigger", "listPipelineWebhookDeliveries", "getPipelineWebhookDelivery", "listPipelineScheduleFires",
 	} {
@@ -226,6 +227,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization notifications"
 		case "getNotification":
 			operation = "View one notification and its display metadata"
+		case "listAlertDeliveryAttempts":
+			operation = "List delivery status for notifications across the organization"
+		case "listNotificationDeliveryAttempts":
+			operation = "List delivery status for one notification"
 		case "acknowledgeNotification":
 			operation = "Acknowledge a notification"
 		case "resolveNotification":
