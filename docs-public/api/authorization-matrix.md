@@ -125,6 +125,9 @@ authority on their upstream and downstream pipelines. A grant inherited
 through the current pipeline covers deliveries from the current revision.
 Reading older deliveries requires authority on the trigger or a containing
 scope. Webhook delivery responses contain status metadata and digests.
+Schedule history requires permission on the trigger or a containing scope
+for delegated callers. It includes occurrence and preflight status. Stored
+diagnostic messages and source event identifiers are omitted.
 
 ## Delegated data source references and bindings
 

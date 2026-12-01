@@ -65,7 +65,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listQueries", "getQuery",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
 		"listDataSourceRefs", "getDataSourceRef", "listDataSourceBindings", "getDataSourceBinding",
-		"listPipelineTriggers", "getPipelineTrigger", "listPipelineWebhookDeliveries", "getPipelineWebhookDelivery",
+		"listPipelineTriggers", "getPipelineTrigger", "listPipelineWebhookDeliveries", "getPipelineWebhookDelivery", "listPipelineScheduleFires",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
@@ -206,6 +206,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List repository Proof settings across the organization"
 		case "listPipelineRuns":
 			operation = "List run status in a project environment"
+		case "listPipelineScheduleFires":
+			operation = "View past and upcoming schedule status for a trigger"
 		case "getPipelineRunProgress":
 			operation = "View progress and step status for one retained run"
 		case "listQueries":

@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 // CreatePipelineTrigger creates an environment-scoped pipeline trigger.
@@ -165,7 +166,13 @@ func (s *server) ListPipelineScheduleFires(
 	if err != nil {
 		return err
 	}
-	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelineTriggers); err != nil {
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	purpose := ""
+	if delegated {
+		purpose = "schedule_history"
+	}
+	target := routeAuthorizationTarget(c, model.ResourcePipelineTriggers)
+	if err := s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelineTriggers, target, false, purpose); err != nil {
 		return err
 	}
 	response, err := s.pipelineTriggersService.ListPipelineScheduleFires(
@@ -182,12 +189,21 @@ func (s *server) ListPipelineScheduleFires(
 	items := make([]api.PipelineScheduleFire, len(response.Items))
 	for i := range response.Items {
 		items[i] = pipelineScheduleFireToAPI(&response.Items[i])
+		if delegated {
+			items[i].ErrorSummary, items[i].SourceEventSlug = nil, nil
+			if items[i].Preflight != nil {
+				items[i].Preflight.Diagnostics = []api.PipelineSchedulePreflightDiagnostic{}
+			}
+		}
 	}
 	var preflights *[]api.PipelineSchedulePreflight
 	if len(response.UpcomingPreflights) > 0 {
 		upcoming := make([]api.PipelineSchedulePreflight, len(response.UpcomingPreflights))
 		for i, preflight := range response.UpcomingPreflights {
 			upcoming[i] = *pipelineSchedulePreflightToAPI(preflight)
+			if delegated {
+				upcoming[i].Diagnostics = []api.PipelineSchedulePreflightDiagnostic{}
+			}
 		}
 		preflights = &upcoming
 	}
