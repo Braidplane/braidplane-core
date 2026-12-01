@@ -18,6 +18,7 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
@@ -189,7 +190,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	notificationService := newNotificationCatalog(txm)
-	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, audit)
+	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
@@ -255,7 +256,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request)
+		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
 	})
 	t.Run("environment catalog reads use the selected scope", func(t *testing.T) {
 		const catalog = "/environments"

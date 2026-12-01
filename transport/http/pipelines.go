@@ -106,6 +106,10 @@ func (s *server) GetPipeline(
 		slog.Error("failed to map pipeline", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		apiPipeline.HasPendingSpec = new(apiPipeline.Draft != nil)
+		redactPipelineDraftDiagnostics(apiPipeline.Draft)
+	}
 
 	return c.JSON(apiPipeline)
 }
@@ -672,6 +676,9 @@ func (s *server) GetPipelineDraft(
 		slog.Error("failed to map pipeline draft", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		redactPipelineDraftDiagnostics(&apiDraft)
+	}
 
 	return c.JSON(api.PipelineDraftResponse{Draft: apiDraft})
 }
@@ -728,6 +735,9 @@ func (s *server) SavePipelineDraft(
 	if err != nil {
 		slog.Error("failed to map saved pipeline draft", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		redactPipelineDraftDiagnostics(&apiDraft)
 	}
 
 	return c.JSON(api.PipelineDraftResponse{Draft: apiDraft})
@@ -2861,6 +2871,14 @@ func toAPIPipelineDraft(item *pipelinesvc.PipelineDraftDetail) (api.PipelineDraf
 		CreatedAt:             item.CreatedAt,
 		UpdatedAt:             item.UpdatedAt,
 	}, nil
+}
+
+func redactPipelineDraftDiagnostics(draft *api.PipelineDraft) {
+	if draft == nil {
+		return
+	}
+	draft.FailureMessage = nil
+	draft.ProposalUrl = optionalString(dataSourceDisplayURL(ptr.Value(draft.ProposalUrl)))
 }
 
 func publicationModeToAPI(value *string) *api.PipelineDraftPublicationMode {

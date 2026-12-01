@@ -58,7 +58,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listEnvironmentSecrets", "getEnvironmentSecret",
 		"listMembers", "getOrganizationRetentionPolicy", "listOrganizationRetentionRuns",
 		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
-		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "listPipelineVersions", "getPipelineVersion",
+		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "getPipeline", "getPipelineDraft", "listPipelineVersions", "getPipelineVersion",
 		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 		"listQueries", "getQuery",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
@@ -172,6 +172,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Format a submitted pipeline specification"
 		case "listPipelines":
 			operation = "List pipelines in a project"
+		case "getPipeline":
+			operation = "View an authored pipeline and your own draft status"
+		case "getPipelineDraft":
+			operation = "Read your own pipeline draft"
+		case "savePipelineDraft":
+			operation = "Save changes to your own pipeline draft"
+		case "deletePipelineDraft":
+			operation = "Discard your own pipeline draft"
 		case "listPipelineVersions":
 			operation = "List retained versions of a pipeline"
 		case "getPipelineVersion":

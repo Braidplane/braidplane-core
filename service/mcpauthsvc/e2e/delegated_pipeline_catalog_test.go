@@ -59,7 +59,7 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 	return service
 }
 
-func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
 	t.Helper()
 	const (
 		org              = "/organizations/first"
@@ -67,6 +67,7 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native 
 		visible          = org + "/projects/visible/pipelines"
 		hidden           = org + "/projects/hidden/pipelines"
 		pipeline         = "/catalog"
+		draft            = visible + pipeline + "/draft"
 		versions         = pipeline + "/versions"
 		capabilities     = org + "/pipeline-operational-capabilities"
 		format           = org + "/pipeline-spec:format"
@@ -91,6 +92,10 @@ INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
     (71,11,'catalog',$1,repeat('a',64)),(72,12,'catalog',$1,repeat('a',64)),(73,21,'catalog',$1,repeat('a',64));`, spec)
 	exec(`
 UPDATE pipeline_specs SET current_version_id=id WHERE id IN (71,72,73);
+INSERT INTO pipeline_references (id,project_id,slug,name,current_version_id) VALUES
+    (71,11,'catalog','Visible local pipeline',71),(72,12,'catalog','Hidden local pipeline',72),(73,21,'catalog','Foreign pipeline',73);
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (90,'catalog-other','catalog-other@example.test','user',now());
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (90,10,90,13);
 INSERT INTO environments (id,organization_id,slug,name) VALUES
     (71,10,'catalog-qa','Catalog QA'),(72,10,'catalog-staging','Catalog Staging'),(73,20,'catalog-qa','Foreign QA');
 INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES
@@ -98,11 +103,13 @@ INSERT INTO project_environments (id,organization_id,project_id,environment_id) 
 INSERT INTO pipeline_deployments (id,project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,deployed_by_actor_slug,revision) VALUES
     (71,11,71,'catalog',71,'user','member',2),(73,21,73,'catalog',73,'user','member',5);
 INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
-INSERT INTO permissions (resource,action) VALUES ('pipelines','read') ON CONFLICT DO NOTHING;
-INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions WHERE (resource,action)=('pipelines','read');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipelines','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions WHERE resource='pipelines' AND action IN ('read','update');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
 `)
+	exec(`INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (90,10,11,'catalog',90,$1)`,
+		strings.Replace(spec, "Synthetic catalog spec", "Other member draft", 1))
 	t.Cleanup(func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=72`)
 		require.NoError(t, err)
@@ -123,6 +130,36 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
 		request(t, http.MethodPost, format, token, string(formatRequest), http.StatusForbidden)
 	}
+	for _, token := range []string{user, machine} {
+		pipelineDetail := request(t, http.MethodGet, visible+pipeline, token, "", http.StatusOK)
+		require.Contains(t, pipelineDetail, `"has_pending_spec":false`)
+		require.NotContains(t, pipelineDetail, "Other member draft")
+	}
+	require.Contains(t, request(t, http.MethodGet, visible+pipeline, native, "", http.StatusOK), `"has_pending_spec":true`)
+	request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
+	request(t, http.MethodGet, draft, machine, "", http.StatusForbidden)
+	draftSpec := strings.Replace(spec, "Synthetic catalog spec", "Delegated member draft", 1)
+	draftBody := `{"spec":` + strings.Replace(draftSpec, `"slug":"catalog",`, "", 1) + `}`
+	request(t, http.MethodPut, draft, user, draftBody, http.StatusForbidden)
+	request(t, http.MethodPut, draft, machine, draftBody, http.StatusForbidden)
+	request(t, http.MethodPut, hidden+pipeline+"/draft", writer, draftBody, http.StatusForbidden)
+	require.Contains(t, request(t, http.MethodPut, draft, writer, draftBody, http.StatusOK), "Delegated member draft")
+	exec(`UPDATE pipeline_drafts SET failure_message='synthetic-provider-diagnostic', proposal_url='https://git.example.test/pull/42?token=synthetic-secret'
+    WHERE organization_id=10 AND project_id=11 AND pipeline_slug='catalog' AND member_id=19`)
+	for _, path := range []string{draft, visible + pipeline} {
+		detail := request(t, http.MethodGet, path, user, "", http.StatusOK)
+		require.Contains(t, detail, "Delegated member draft")
+		require.Contains(t, detail, "https://git.example.test/pull/42")
+		require.NotContains(t, detail, "synthetic-provider-diagnostic")
+		require.NotContains(t, detail, "synthetic-secret")
+	}
+	request(t, http.MethodDelete, draft, machine, "", http.StatusForbidden)
+	request(t, http.MethodDelete, draft, user, "", http.StatusForbidden)
+	request(t, http.MethodDelete, draft, writer, "", http.StatusNoContent)
+	request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
+	var otherDrafts int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_drafts WHERE member_id=90 AND pipeline_slug='catalog'`).Scan(&otherDrafts))
+	require.Equal(t, 1, otherDrafts)
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','projects',11);

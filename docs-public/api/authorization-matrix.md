@@ -91,6 +91,12 @@ versions and reading a retained version's authored specification require
 formatting a submitted specification use organization-wide `pipelines:read`.
 Formatting operates on the submitted text and does not save it.
 
+Reading the authored pipeline uses `pipelines:read` on that pipeline. A delegated
+user can read their own draft with the same permission. Saving or discarding
+that draft requires `pipelines:update` and change consent. Core omits stored
+provider failure messages and strips credentials and query strings from proposal
+links in delegated draft responses. Publication has separate authority.
+
 Listing deployments uses `pipelines:read` on the selected project environment.
 Deployment detail and execution control use the pipeline in that environment.
 Successful run recency requires a current deployment there.

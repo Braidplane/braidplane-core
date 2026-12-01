@@ -31469,21 +31469,21 @@ type ClientInterface interface {
 
 	// DeletePipelineDraft Discard pipeline draft
 	//
-	// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 	DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPipelineDraft Get pipeline draft
 	//
-	// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 	GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SavePipelineDraftWithBody Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31492,7 +31492,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraft Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -36952,7 +36952,7 @@ func (c *Client) UpdateDataSourceRef(ctx context.Context, slug SlugParam, projec
 
 // DeletePipelineDraft Discard pipeline draft
 //
-// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36969,7 +36969,7 @@ func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projec
 
 // GetPipelineDraft Get pipeline draft
 //
-// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36986,7 +36986,7 @@ func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSl
 
 // SavePipelineDraftWithBody Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37005,7 +37005,7 @@ func (c *Client) SavePipelineDraftWithBody(ctx context.Context, slug SlugParam, 
 
 // SavePipelineDraft Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56635,7 +56635,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineDraftWithResponse Discard pipeline draft
 	//
-	// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56644,7 +56644,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPipelineDraftWithResponse Get pipeline draft
 	//
-	// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56653,7 +56653,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithBodyWithResponse Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56662,7 +56662,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithResponse Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -76161,7 +76161,7 @@ func (c *ClientWithResponses) UpdateDataSourceRefWithResponse(ctx context.Contex
 
 // DeletePipelineDraftWithResponse Discard pipeline draft
 //
-// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76176,7 +76176,7 @@ func (c *ClientWithResponses) DeletePipelineDraftWithResponse(ctx context.Contex
 
 // GetPipelineDraftWithResponse Get pipeline draft
 //
-// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76191,7 +76191,7 @@ func (c *ClientWithResponses) GetPipelineDraftWithResponse(ctx context.Context, 
 
 // SavePipelineDraftWithBodyWithResponse Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76206,7 +76206,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithBodyWithResponse(ctx context.
 
 // SavePipelineDraftWithResponse Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

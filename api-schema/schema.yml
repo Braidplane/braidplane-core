@@ -6837,7 +6837,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:
     get:
       summary: Get pipeline draft
-      description: Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: getPipelineDraft
@@ -6873,7 +6873,7 @@ paths:
 
     put:
       summary: Save pipeline draft
-      description: Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: savePipelineDraft
@@ -6923,7 +6923,7 @@ paths:
 
     delete:
       summary: Discard pipeline draft
-      description: Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: deletePipelineDraft
