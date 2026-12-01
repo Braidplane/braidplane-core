@@ -95,6 +95,13 @@ Listing deployments uses `pipelines:read` on the selected project environment.
 Deployment detail and execution control use the pipeline in that environment.
 Successful run recency requires a current deployment there.
 
+## Delegated notification and alert policy reads
+
+Notifications and alert policies use their respective `notifications:read`
+and `alert_policies:read` permissions. A list requires organization-wide
+authority. A detail request uses the selected notification or policy. Provider
+delivery attempts and destination configuration have separate scopes.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.

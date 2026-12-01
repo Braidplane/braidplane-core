@@ -61,6 +61,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "listPipelineVersions", "getPipelineVersion",
 		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 		"listQueries", "getQuery",
+		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
@@ -191,6 +192,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create saved query definitions"
 		case "updateQuery":
 			operation = "Change saved query definitions"
+		case "listNotifications":
+			operation = "List organization notifications"
+		case "getNotification":
+			operation = "View one notification and its display metadata"
+		case "listAlertPolicies":
+			operation = "List organization alert policies"
+		case "getAlertPolicy":
+			operation = "View one alert policy and its routing rules"
 		}
 		descriptions = append(descriptions, operation)
 	}

@@ -188,11 +188,12 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
 	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
+	notificationService := newNotificationCatalog(txm)
 	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, audit)
-	runRecencyService := runrecencysvc.New(txm, runrecency.New(), unavailablePipelineExecution{})
+	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
-		nil, queryService, nil, nil, nil, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
+		nil, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -248,6 +249,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkNotificationCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request)
+	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkPipelineCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request)

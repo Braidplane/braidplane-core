@@ -29,7 +29,6 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
-	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
 
@@ -41,7 +40,6 @@ type unavailablePipelineExecution struct {
 	datasourcerefssvc.Service
 	pipelineruntime.EnvironmentSecretResolver
 	pipelinerun.SinkEffectLedger
-	runrecencysvc.Notifications
 }
 
 type unavailableQueries struct{ queriessvc.Service }
