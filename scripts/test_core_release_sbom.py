@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.core_release_sbom import BINARIES, SYFT, generate, require_image_manifest, require_platform_image, validate_sbom
+from scripts.core_release_sbom import IMAGES, SYFT, generate, require_image_manifest, require_platform_image, validate_sbom
 from scripts.test_installation_release import manifest
 
 
@@ -80,14 +80,14 @@ class CoreReleaseSBOMTest(unittest.TestCase):
                 name = args[-1].split("/out/")[1]
                 (output / name).write_text(json.dumps(spdx()))
 
-            outputs = [item for _ in BINARIES for item in (image_manifest(), b'{"os":"linux","architecture":"amd64"}')]
+            outputs = [item for _ in IMAGES for item in (image_manifest(), b'{"os":"linux","architecture":"amd64"}')]
             with patch("scripts.core_release_sbom.subprocess.run", side_effect=scan), \
                  patch("scripts.core_release_sbom.subprocess.check_output", side_effect=outputs) as inspect:
                 generate(release, output, config)
-                self.assertEqual(len(commands), len(BINARIES))
-                self.assertEqual(inspect.call_count, 2 * len(BINARIES))
+                self.assertEqual(len(commands), len(IMAGES))
+                self.assertEqual(inspect.call_count, 2 * len(IMAGES))
                 self.assertEqual(inspect.call_args.kwargs["env"]["DOCKER_CONFIG"], str(config.resolve()))
-                for command, component in zip(commands, BINARIES):
+                for command, component in zip(commands, IMAGES):
                     self.assertIn(SYFT, command)
                     self.assertIn("registry:" + release["images"][component], command)
                     self.assertEqual(command[command.index("--platform") + 1], "linux/amd64")

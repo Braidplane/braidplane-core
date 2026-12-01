@@ -9,7 +9,7 @@ from pathlib import Path
 
 from scripts.core_release_version import notes
 from scripts.prepare_core_release import release_plan
-from scripts.qualify_core_images import BINARIES
+from scripts.installation.release import IMAGES
 from scripts.qualify_core_images import hashes
 from scripts.test_installation_release import manifest
 from scripts.test_verify_core_oci import fixture
@@ -27,7 +27,7 @@ class ValidateCoreCandidateTest(unittest.TestCase):
         self.release = manifest()
         self.release["version"] = "v0.1.0-rc.1"
         images = {}
-        for name in BINARIES:
+        for name in IMAGES:
             path = self.root / "oci" / f"{name}.tar"
             digest = fixture(path)
             self.release["images"][name] = f"ghcr.io/example/core-{name}@{digest}"
@@ -65,7 +65,7 @@ class ValidateCoreCandidateTest(unittest.TestCase):
         self.assertEqual(self.verify()["release"], self.release)
 
     def test_rejects_any_changed_candidate_bytes(self):
-        for name in ("record.json", "release.json", "installation.tar.gz", "oci/backend.tar", "build/baseline", "release-plan.json", "release-inputs.json", "CHANGELOG.md"):
+        for name in ("record.json", "release.json", "installation.tar.gz", "oci/backend.tar", "oci/edge.tar", "oci/postgres.tar", "build/baseline", "release-plan.json", "release-inputs.json", "CHANGELOG.md"):
             path = self.root / name
             original = path.read_bytes()
             path.write_bytes(original + b"tampered")

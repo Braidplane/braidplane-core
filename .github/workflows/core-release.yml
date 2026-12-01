@@ -18,11 +18,11 @@ on:
         type: choice
         options: [linux/amd64, linux/arm64]
       edge:
-        description: Approved edge image digest reference
+        description: Approved upstream edge base image digest reference
         required: true
         type: string
       postgres:
-        description: Approved PostgreSQL image digest reference
+        description: Approved upstream PostgreSQL base image digest reference
         required: true
         type: string
       ci_run_id:
@@ -189,7 +189,7 @@ jobs:
           with open(os.path.join(os.environ['CANDIDATE_DIR'], 'release.json')) as source:
               images = json.load(source)['images']
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              for component in ('backend', 'frontend', 'migrate', 'cli'):
+              for component in ('backend', 'frontend', 'migrate', 'cli', 'edge', 'postgres'):
                   name, digest = images[component].split('@')
                   print(f'{component}_name={name}', file=output)
                   print(f'{component}_digest={digest}', file=output)
@@ -262,6 +262,40 @@ jobs:
           subject-digest: ${{ steps.images.outputs.cli_digest }}
           sbom-path: ${{ runner.temp }}/core-release-output/sboms/cli.spdx.json
           push-to-registry: true
+      - name: Sign edge provenance
+        id: edge_provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.edge_name }}
+          subject-digest: ${{ steps.images.outputs.edge_digest }}
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/core-release-output/provenance.json
+          push-to-registry: true
+      - name: Sign edge SBOM
+        id: edge_sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.edge_name }}
+          subject-digest: ${{ steps.images.outputs.edge_digest }}
+          sbom-path: ${{ runner.temp }}/core-release-output/sboms/edge.spdx.json
+          push-to-registry: true
+      - name: Sign postgres provenance
+        id: postgres_provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.postgres_name }}
+          subject-digest: ${{ steps.images.outputs.postgres_digest }}
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/core-release-output/provenance.json
+          push-to-registry: true
+      - name: Sign postgres SBOM
+        id: postgres_sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.postgres_name }}
+          subject-digest: ${{ steps.images.outputs.postgres_digest }}
+          sbom-path: ${{ runner.temp }}/core-release-output/sboms/postgres.spdx.json
+          push-to-registry: true
       - name: Sign record provenance
         id: record_provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -298,11 +332,15 @@ jobs:
           MIGRATE_SBOM: ${{ steps.migrate_sbom.outputs.bundle-path }}
           CLI_PROVENANCE: ${{ steps.cli_provenance.outputs.bundle-path }}
           CLI_SBOM: ${{ steps.cli_sbom.outputs.bundle-path }}
+          EDGE_PROVENANCE: ${{ steps.edge_provenance.outputs.bundle-path }}
+          EDGE_SBOM: ${{ steps.edge_sbom.outputs.bundle-path }}
+          POSTGRES_PROVENANCE: ${{ steps.postgres_provenance.outputs.bundle-path }}
+          POSTGRES_SBOM: ${{ steps.postgres_sbom.outputs.bundle-path }}
           RECORD_PROVENANCE: ${{ steps.record_provenance.outputs.bundle-path }}
           ARCHIVE_PROVENANCE: ${{ steps.archive_provenance.outputs.bundle-path }}
         run: |
           mkdir "$RELEASE_OUTPUT/signatures"
-          for variable in BACKEND_PROVENANCE BACKEND_SBOM FRONTEND_PROVENANCE FRONTEND_SBOM MIGRATE_PROVENANCE MIGRATE_SBOM CLI_PROVENANCE CLI_SBOM RECORD_PROVENANCE ARCHIVE_PROVENANCE; do
+          for variable in BACKEND_PROVENANCE BACKEND_SBOM FRONTEND_PROVENANCE FRONTEND_SBOM MIGRATE_PROVENANCE MIGRATE_SBOM CLI_PROVENANCE CLI_SBOM EDGE_PROVENANCE EDGE_SBOM POSTGRES_PROVENANCE POSTGRES_SBOM RECORD_PROVENANCE ARCHIVE_PROVENANCE; do
             if [[ -z "${!variable}" || ! -f "${!variable}" ]]; then
               if [[ "$ALL_SIGNED" == true ]]; then exit 1; fi
               continue

@@ -9,11 +9,12 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from scripts.core_release_candidate import candidate
+from scripts.core_release_candidate import candidate, release_config
 from scripts.core_release_record import record
 from scripts.prepare_core_release import release_metadata
 from scripts.installation.package import package
-from scripts.qualify_core_images import BINARIES, hashes
+from scripts.installation.release import IMAGES
+from scripts.qualify_core_images import hashes
 from scripts.verify_core_oci import verify_archive
 from scripts.core_release_sbom import require_platform_image
 
@@ -23,8 +24,8 @@ BUILDKIT_IMAGE = "docker.io/moby/buildkit@sha256:93da6a53287490dd3b35952f73a1096
 def build(args, env, event):
     repository = env["GITHUB_REPOSITORY"]
     revision = env.get("RELEASE_SOURCE", env["GITHUB_SHA"])
-    placeholders = {name: {"containerimage.digest": "sha256:" + "0" * 64} for name in BINARIES}
-    candidate(repository.lower(), revision, args.version or "v0.0.1", args.platform, args.edge, args.postgres, placeholders)
+    placeholders = {name: {"containerimage.digest": "sha256:" + "0" * 64} for name in IMAGES}
+    candidate(repository.lower(), revision, args.version or "v0.0.1", args.platform, placeholders)
     if (env["GITHUB_REF"] != "refs/heads/main" or env["GITHUB_EVENT_NAME"] != "workflow_dispatch" or
             env["GITHUB_WORKFLOW_SHA"] != env["GITHUB_SHA"] or event["repository"]["full_name"] != repository):
         raise ValueError("candidate requires the reviewed main workflow and source revision")
@@ -43,7 +44,7 @@ def build(args, env, event):
     version = json.loads(release_files["release-plan.json"])["version"]
     if args.version and version != args.version:
         raise ValueError("candidate version differs from eligible merged changes")
-    config = json.loads((checkout / "ci/core-release.json").read_text())
+    config = release_config(json.loads((checkout / "ci/core-release.json").read_text()))
     if (args.platform not in config["platforms"] or
             args.edge != config["edge"] or args.postgres != config["postgres"]):
         raise ValueError("candidate configuration differs from reviewed source")
@@ -67,24 +68,32 @@ def build(args, env, event):
             base = ["docker", "buildx", "build", "--builder", builder, "--no-cache", "--platform", args.platform]
             subprocess.run([*base, "--target", "release-evidence", "--output", f"type=local,dest={output / 'build'}", str(checkout)],
                            env=docker_env, check=True)
-            for name in BINARIES:
-                subprocess.run([*base, "--target", name, "--provenance=false", "--sbom=false",
+            installer_args = ["--file", str(checkout / "docker/installer-images.Dockerfile"),
+                              "--build-arg", f"EDGE_BASE={args.edge}", "--build-arg", f"POSTGRES_BASE={args.postgres}",
+                              "--build-arg", "SOURCE_DATE_EPOCH=0"]
+            for name in IMAGES:
+                options = installer_args if name in ("edge", "postgres") else []
+                destination = f"type=oci,dest={images_dir / (name + '.tar')}"
+                if options:
+                    destination += ",rewrite-timestamp=true"
+                subprocess.run([*base, *options, "--target", name, "--provenance=false", "--sbom=false",
                                 "--label", f"org.opencontainers.image.source=https://github.com/{repository}",
                                 "--metadata-file", str(metadata_dir / f"{name}.json"), "--output",
-                                f"type=oci,dest={images_dir / (name + '.tar')}", str(checkout)],
+                                destination, str(checkout)],
                                env=docker_env, check=True)
-            metadata = {name: json.loads((metadata_dir / f"{name}.json").read_text()) for name in BINARIES}
-            release = candidate(repository.lower(), revision, version, args.platform, args.edge, args.postgres, metadata)
-            for name in BINARIES:
+            metadata = {name: json.loads((metadata_dir / f"{name}.json").read_text()) for name in IMAGES}
+            release = candidate(repository.lower(), revision, version, args.platform, metadata)
+            for name in IMAGES:
                 verify_archive(images_dir / f"{name}.tar", metadata[name]["containerimage.digest"], args.platform)
             manifest = output / "release.json"
             manifest.write_text(json.dumps(release, indent=2, sort_keys=True) + "\n")
             archive = output / "installation.tar.gz"
-            package(manifest, archive, {name: (output / name).read_bytes() for name in release_files}, checkout=checkout)
+            package(manifest, archive, {name: (output / name).read_bytes() for name in release_files},
+                    checkout=checkout, postgres_predecessors=config["postgres_predecessors"][args.platform])
             record_path = output / "record.json"
             record_path.write_text(json.dumps(record(release, archive, checkout), indent=2, sort_keys=True) + "\n")
             images = {}
-            for name in BINARIES:
+            for name in IMAGES:
                 with (images_dir / f"{name}.tar").open("rb") as image:
                     images[name] = {"manifest_digest": metadata[name]["containerimage.digest"],
                                     "oci_archive_sha256": hashlib.file_digest(image, "sha256").hexdigest()}

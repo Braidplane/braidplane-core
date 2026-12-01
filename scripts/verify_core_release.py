@@ -9,7 +9,7 @@ import tarfile
 from pathlib import Path
 
 from scripts.core_release_sbom import require_image_manifest
-from scripts.installation.release import validate
+from scripts.installation.release import IMAGES, validate
 from scripts.qualify_core_images import BINARIES
 from scripts.verify_core_attestation import PROVENANCE, SPDX, verify
 
@@ -76,7 +76,12 @@ def verify_release(record_path, archive, expected, output, docker_config):
     check("record", str(record_path), expected["record_sha256"], PROVENANCE)
     check("archive", str(archive), record["archive_sha256"], PROVENANCE)
     check_archive_manifest(archive, release)
-    for component in BINARIES:
+    # Historical records used Docker Hub installer dependencies. New candidates
+    # publish both installer components through the same trusted run as Core.
+    images = release["images"]
+    historical = (images["edge"].startswith("docker.io/library/caddy@") and
+                  images["postgres"].startswith("docker.io/library/postgres@"))
+    for component in (BINARIES if historical else IMAGES):
         image = release["images"][component]
         require_image_manifest(image, docker_config.resolve(strict=True), release["platform"])
         digest = image.rsplit("@sha256:", 1)[1]

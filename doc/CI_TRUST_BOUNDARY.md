@@ -89,7 +89,7 @@ archives by digest. Only the protected main publication job has signing/package
 authority; contribution jobs cannot acquire it.
 
 Stable publication requires an explicit main-branch promotion dispatch. It verifies
-the original run and all ten signed subjects again, and reuses candidate bytes.
+the original run and the complete attestation set again, and reuses candidate bytes.
 RC publication and promotion share a concurrency group.
 
 Each run publishes its own candidate. A preparation-only completed run cannot be

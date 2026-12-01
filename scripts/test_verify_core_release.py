@@ -42,11 +42,23 @@ class VerifyCoreReleaseTest(unittest.TestCase):
         with patch("scripts.verify_core_release.verify", return_value=b"verified") as check, \
              patch("scripts.verify_core_release.require_image_manifest"):
             verify_release(self.record_path, self.archive, self.expected, self.output, self.root)
-        self.assertEqual(check.call_count, 10)
+        self.assertEqual(check.call_count, 14)
         self.assertTrue(all(call.args[7] == "1" for call in check.call_args_list))
         receipt = json.loads((self.output / "verification.json").read_text())
-        self.assertEqual(len(receipt["verified"]), 10)
+        self.assertEqual(len(receipt["verified"]), 14)
         self.assertEqual(receipt["migration"], self.record["migration"])
+
+    def test_historical_official_images_keep_their_original_attestation_set(self):
+        for component, name in (("edge", "caddy"), ("postgres", "postgres")):
+            self.release["images"][component] = f"docker.io/library/{name}@sha256:" + "b" * 64
+        self.write_archive(self.release)
+        self.record["archive_sha256"] = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        self.record_path.write_text(json.dumps(self.record))
+        self.expected["record_sha256"] = hashlib.sha256(self.record_path.read_bytes()).hexdigest()
+        with patch("scripts.verify_core_release.verify", return_value=b"verified") as check, \
+             patch("scripts.verify_core_release.require_image_manifest"):
+            verify_release(self.record_path, self.archive, self.expected, self.output, self.root)
+        self.assertEqual(check.call_count, 10)
 
     def test_record_is_derived_from_the_clean_candidate(self):
         outputs = ["a" * 40 + "\n", b"", b"1 " + b"d" * 64 + b"\n"]

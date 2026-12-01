@@ -25,6 +25,7 @@ class BuildCoreCandidateTest(unittest.TestCase):
                               output=Path(self.tmp.name) / "candidate")
         config = json.loads((self.args.checkout / "ci/core-release.json").read_text())
         self.args.edge, self.args.postgres = config["edge"], config["postgres"]
+        self.postgres_predecessors = config["postgres_predecessors"][self.platform]
         self.args.version = "v0.1.0"
         plan = release_plan("v0.0.0", [dict(number=1, title="Synthetic feature", labels=[dict(name="release:minor")])])
         metadata = {"release-plan.json": json.dumps(plan), "release-inputs.json": json.dumps(dict(through_sha="a" * 40)), "CHANGELOG.md": notes(plan)}
@@ -110,7 +111,7 @@ class BuildCoreCandidateTest(unittest.TestCase):
             if "--metadata-file" in command:
                 Path(command[command.index("--metadata-file") + 1]).write_text(
                     json.dumps({"containerimage.digest": "sha256:" + "c" * 64}))
-                Path(command[command.index("--output") + 1].removeprefix("type=oci,dest=")).write_bytes(b"synthetic OCI")
+                Path(command[command.index("--output") + 1].removeprefix("type=oci,dest=").split(",", 1)[0]).write_bytes(b"synthetic OCI")
 
         with patch("scripts.build_core_candidate.subprocess.check_output", side_effect=["a" * 40 + "\n", b""]), \
              patch("scripts.build_core_candidate.subprocess.run", side_effect=run), \
@@ -118,9 +119,14 @@ class BuildCoreCandidateTest(unittest.TestCase):
              patch("scripts.build_core_candidate.package") as package, patch("scripts.build_core_candidate.record", return_value={}):
             build(self.args, self.env, self.event)
         images = [cmd for cmd in calls if "--metadata-file" in cmd]
-        self.assertEqual(len(images), 4)
-        self.assertEqual(verify.call_count, 4)
+        self.assertEqual(len(images), 6)
+        self.assertEqual(verify.call_count, 6)
         self.assertEqual(package.call_args.kwargs["checkout"], self.args.checkout)
+        self.assertEqual(package.call_args.kwargs["postgres_predecessors"], self.postgres_predecessors)
+        for cmd in images[-2:]:
+            self.assertIn(str(self.args.checkout / "docker/installer-images.Dockerfile"), cmd)
+            self.assertIn(f"EDGE_BASE={self.args.edge}", cmd)
+            self.assertIn(f"POSTGRES_BASE={self.args.postgres}", cmd)
         for cmd in images:
             self.assertIn("--no-cache", cmd)
             self.assertEqual(cmd[cmd.index("--label") + 1],
@@ -134,7 +140,7 @@ class BuildCoreCandidateTest(unittest.TestCase):
         self.assertEqual(approval["core_revision"], "a" * 40)
         self.assertEqual(approval["ci_admission_sha256"], hashlib.sha256(receipt.read_bytes()).hexdigest())
         self.assertEqual(json.loads((self.args.output / "release.json").read_text())["core_revision"], "a" * 40)
-        self.assertEqual(set(approval["images"]), {"backend", "frontend", "migrate", "cli"})
+        self.assertEqual(set(approval["images"]), {"backend", "frontend", "migrate", "cli", "edge", "postgres"})
         self.assertEqual(approval["images"]["backend"]["manifest_digest"], "sha256:" + "c" * 64)
 
 

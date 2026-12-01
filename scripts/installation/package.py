@@ -9,13 +9,13 @@ import tarfile
 import tempfile
 
 from cli.scripts.release import add_tar_file
-from .release import read_manifest
+from .release import IMAGE, read_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ("release.py", "prepare.py", "preflight.py", "lifecycle.py", "upgrade.py", "backup.py", "restore_probe.py", "restore.py", "compose.json", "Caddyfile", "execution-grants.sql")
 
 
-def package(manifest_path, output, release_metadata=None, *, checkout=ROOT):
+def package(manifest_path, output, release_metadata=None, *, checkout=ROOT, postgres_predecessors=None):
     source = checkout / "scripts/installation"
     manifest = read_manifest(manifest_path)
     prefix = f"braidplane-{manifest['version']}-{manifest['platform'].replace('/', '-')}"
@@ -28,6 +28,11 @@ def package(manifest_path, output, release_metadata=None, *, checkout=ROOT):
         "RECOVERY.md": (source / "RECOVERY.md").read_bytes(),
         "LICENSE": (checkout / "LICENSE").read_bytes(), "NOTICE": (checkout / "NOTICE").read_bytes(),
     })
+    if postgres_predecessors is not None:
+        if any(not isinstance(image, str) or not IMAGE.fullmatch(image) for image in postgres_predecessors):
+            raise ValueError("invalid PostgreSQL security update predecessor")
+        files["postgres-previous-images"] = "".join(image + "\n" for image in postgres_predecessors).encode()
+        files["installer-images.Dockerfile"] = (checkout / "docker/installer-images.Dockerfile").read_bytes()
     if release_metadata is not None:
         if set(release_metadata) != {"release-plan.json", "release-inputs.json", "CHANGELOG.md"}:
             raise ValueError("incomplete candidate release metadata")

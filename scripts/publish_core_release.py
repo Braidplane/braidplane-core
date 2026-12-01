@@ -59,7 +59,7 @@ def publish_candidate(directory, identity_dir, env):
     if (not re.fullmatch(r"v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*", version) or
             value["source"] != env.get("RELEASE_SOURCE", env["GITHUB_SHA"]) or value["repository"] != env["GITHUB_REPOSITORY"]):
         raise ValueError("prerelease requires this run's verified v0 RC")
-    # The completion tag exists only after all ten subjects passed verification.
+    # The completion tag exists only after all release subjects passed verification.
     ref = f"core-published/{version}/{release['platform'].replace('/', '-')}"
     tag_ref = api(f"repos/{value['repository']}/git/ref/tags/{ref}")
     tag = api(f"repos/{value['repository']}/git/tags/{tag_ref['object']['sha']}")
