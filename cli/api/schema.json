@@ -16765,11 +16765,11 @@
             "$ref": "#/components/schemas/ProofCandidateIdentity"
           },
           "claims": {
+            "description": "",
             "items": {
               "$ref": "#/components/schemas/ProofClaim"
             },
             "maxItems": 1000,
-            "minItems": 1,
             "type": "array"
           },
           "created_at": {

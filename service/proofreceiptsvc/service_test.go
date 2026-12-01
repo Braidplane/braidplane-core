@@ -300,7 +300,7 @@ type fakeReceiptRepository struct {
 	linksErr  error
 }
 
-func (r *fakeReceiptRepository) List(_ context.Context, _ postgres.DBTX, _, _, _ slug.Slug, req model.ListRequest) ([]*proofreceipts.Receipt, error) {
+func (r *fakeReceiptRepository) List(_ context.Context, _ postgres.DBTX, _, _, _ slug.Slug, req model.ListRequest, _ bool) ([]*proofreceipts.Receipt, error) {
 	r.listReq = req
 	if r.listFn != nil {
 		return r.listFn(req), nil

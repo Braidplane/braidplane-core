@@ -11152,7 +11152,7 @@ WHERE existing.receipt_key = sqlc.arg('receipt_key')
 LIMIT 1;
 
 -- name: FindProofReceiptBySlug :one
-SELECT r.*, (EXISTS (
+SELECT r.*, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -11171,6 +11171,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -11185,7 +11191,7 @@ WHERE LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_tim
     AND r.slug = sqlc.arg('receipt_slug');
 
 -- name: ListProofReceipts :many
-SELECT r.*, (EXISTS (
+SELECT r.*, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -11204,6 +11210,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -11215,6 +11227,10 @@ WHERE LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_tim
     AND o.slug = sqlc.arg('org_slug')
     AND p.slug = sqlc.arg('project_slug')
     AND e.slug = sqlc.arg('environment_slug')
+    AND (
+        NOT sqlc.arg('active_repository_only')::boolean
+        OR ds.id IS NOT NULL
+    )
     AND (
         sqlc.narg('cursor_slug')::text IS NULL
         OR (

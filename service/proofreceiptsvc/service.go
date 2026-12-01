@@ -25,6 +25,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )
@@ -73,6 +74,8 @@ type ReceiptDetail struct {
 	OperationalCurrentVerdict   model.ProofVerdict
 	Receipt                     model.ProofReceipt
 	LifecycleLinks              []LifecycleLink
+	SourceID                    int64
+	SourceSlug                  slug.Slug
 }
 
 type LifecycleLink struct {
@@ -380,6 +383,9 @@ func (s *Compiler) Get(ctx context.Context, orgSlug, projectSlug, environmentSlu
 	if err != nil {
 		return nil, err
 	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return detail, nil
+	}
 	markLiveClaimsStale(detail, model.ProofDiagnostic{Code: "proof.live_observation_unavailable", Summary: "live evidence cannot be revalidated while live observations are disabled", Remediation: "enable the authorized live observation path and refresh evidence", Retryable: true})
 	return detail, nil
 }
@@ -388,6 +394,9 @@ func (s *Compiler) List(ctx context.Context, orgSlug, projectSlug, environmentSl
 	response, err := s.listReceipts(ctx, orgSlug, projectSlug, environmentSlug, req)
 	if err != nil {
 		return model.ListResponse[*ReceiptDetail]{}, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return response, nil
 	}
 	for _, detail := range response.Items {
 		markLiveClaimsStale(detail, model.ProofDiagnostic{Code: "proof.live_observation_unavailable", Summary: "live evidence cannot be revalidated while live observations are disabled", Remediation: "enable the authorized live observation path and refresh evidence", Retryable: true})
@@ -398,7 +407,7 @@ func (s *Compiler) List(ctx context.Context, orgSlug, projectSlug, environmentSl
 func (s *Compiler) listReceipts(ctx context.Context, orgSlug, projectSlug, environmentSlug slug.Slug, req model.ListRequest) (model.ListResponse[*ReceiptDetail], error) {
 	normalized, queryReq := model.PrepareListQuery(req, model.ListSortCreatedAt)
 	details, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) ([]*ReceiptDetail, error) {
-		stored, err := s.repo.List(ctx, db, orgSlug, projectSlug, environmentSlug, queryReq)
+		stored, err := s.repo.List(ctx, db, orgSlug, projectSlug, environmentSlug, queryReq, authorization.DelegatedSource(ctx) != "")
 		if err != nil {
 			return nil, err
 		}
@@ -447,6 +456,13 @@ func (s *Compiler) readReceipt(ctx context.Context, orgSlug, projectSlug, enviro
 }
 
 func (s *Compiler) projectReceipt(ctx context.Context, db postgres.DBTX, orgSlug, projectSlug, environmentSlug slug.Slug, stored *proofreceipts.Receipt) (*ReceiptDetail, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		candidate := stored.Value.Candidate
+		if candidate.OrganizationSlug != orgSlug || candidate.ProjectSlug != projectSlug || candidate.EnvironmentSlug != environmentSlug {
+			return nil, xerror.Unexpected().Detail("stored Proof receipt scope does not match its catalog entry")
+		}
+		return &ReceiptDetail{Receipt: delegatedReceipt(stored), SourceID: stored.SourceID, SourceSlug: stored.SourceSlug}, nil
+	}
 	receiptSlug := stored.Value.ID
 	links, err := s.repo.ListLifecycleLinksByReceipt(ctx, db, orgSlug, projectSlug, environmentSlug, receiptSlug)
 	if err != nil {
@@ -493,6 +509,35 @@ func (s *Compiler) projectReceipt(ctx context.Context, db postgres.DBTX, orgSlug
 		})
 	}
 	return &ReceiptDetail{Receipt: receipt, LifecycleLinks: projectedLinks}, nil
+}
+
+func delegatedReceipt(stored *proofreceipts.Receipt) model.ProofReceipt {
+	receipt := stored.Value
+	receipt.DeployedCompatibility, receipt.Operational, receipt.SupersedesReceiptID = nil, nil, nil
+	if stored.Superseded {
+		receipt.AggregateVerdict = model.ProofVerdictSuperseded
+	}
+	receipt.Claims = []model.ProofClaim{}
+	for _, claim := range stored.Value.Claims {
+		if claim.ActualEvidenceLevel != nil && *claim.ActualEvidenceLevel != model.ProofEvidenceLevelStatic {
+			continue
+		}
+		path, ok := strings.CutPrefix(claim.Identity.SemanticPath, "/steps/")
+		step, suffix, nested := strings.Cut(path, "/")
+		if _, err := slug.New(step); !ok || !nested || err != nil {
+			continue
+		}
+		switch suffix {
+		case "source", "source/capability", "query/incremental", "destination", "destination/capability", "sink/idempotency", "sink/replay":
+			claim.Description = "Retained candidate check"
+			claim.Diagnostics = nil
+			claim.Evidence = slices.DeleteFunc(slices.Clone(claim.Evidence), func(ref model.ProofEvidenceReference) bool {
+				return ref.Kind != model.ProofEvidenceReferenceKindValidation
+			})
+			receipt.Claims = append(receipt.Claims, claim)
+		}
+	}
+	return receipt
 }
 
 type schemaObservation struct {

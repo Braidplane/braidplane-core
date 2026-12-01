@@ -65,6 +65,8 @@ type Receipt struct {
 	Superseded bool
 	Key        string
 	EvidenceID int64
+	SourceID   int64
+	SourceSlug slug.Slug
 }
 
 type LifecycleLink struct {

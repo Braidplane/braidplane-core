@@ -15471,7 +15471,7 @@ func (q *Queries) FindProofOperationalRun(ctx context.Context, arg FindProofOper
 }
 
 const findProofReceiptBySlug = `-- name: FindProofReceiptBySlug :one
-SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, (EXISTS (
+SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -15490,6 +15490,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -15531,6 +15537,8 @@ type FindProofReceiptBySlugRow struct {
 	SupersedesReceiptID   pgtype.Int8
 	CreatedAt             pgtype.Timestamptz
 	RetainUntil           pgtype.Timestamptz
+	DataSourceID          int64
+	SourceSlug            pgtype.Text
 	Superseded            pgtype.Bool
 }
 
@@ -15562,6 +15570,8 @@ func (q *Queries) FindProofReceiptBySlug(ctx context.Context, arg FindProofRecei
 		&i.SupersedesReceiptID,
 		&i.CreatedAt,
 		&i.RetainUntil,
+		&i.DataSourceID,
+		&i.SourceSlug,
 		&i.Superseded,
 	)
 	return i, err
@@ -24844,7 +24854,7 @@ func (q *Queries) ListProofReceiptMaintenanceOrganizations(ctx context.Context, 
 }
 
 const listProofReceipts = `-- name: ListProofReceipts :many
-SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, (EXISTS (
+SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -24863,6 +24873,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -24875,32 +24891,37 @@ WHERE LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_tim
     AND p.slug = $2
     AND e.slug = $3
     AND (
-        $4::text IS NULL
+        NOT $4::boolean
+        OR ds.id IS NOT NULL
+    )
+    AND (
+        $5::text IS NULL
         OR (
-            $5 = 'asc'
-            AND (r.created_at, r.slug) > ($6::timestamptz, $4::text)
+            $6 = 'asc'
+            AND (r.created_at, r.slug) > ($7::timestamptz, $5::text)
         )
         OR (
-            $5 = 'desc'
-            AND (r.created_at, r.slug) < ($6::timestamptz, $4::text)
+            $6 = 'desc'
+            AND (r.created_at, r.slug) < ($7::timestamptz, $5::text)
         )
     )
 ORDER BY
-    CASE WHEN $5 = 'asc' THEN r.created_at END ASC,
-    CASE WHEN $5 = 'desc' THEN r.created_at END DESC,
-    CASE WHEN $5 = 'asc' THEN r.slug END ASC,
-    CASE WHEN $5 = 'desc' THEN r.slug END DESC
-LIMIT $7
+    CASE WHEN $6 = 'asc' THEN r.created_at END ASC,
+    CASE WHEN $6 = 'desc' THEN r.created_at END DESC,
+    CASE WHEN $6 = 'asc' THEN r.slug END ASC,
+    CASE WHEN $6 = 'desc' THEN r.slug END DESC
+LIMIT $8
 `
 
 type ListProofReceiptsParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	CursorSlug      pgtype.Text
-	OrderDir        pgtype.Text
-	CursorTimestamp pgtype.Timestamptz
-	LimitCount      int64
+	OrgSlug              slug.Slug
+	ProjectSlug          slug.Slug
+	EnvironmentSlug      slug.Slug
+	ActiveRepositoryOnly bool
+	CursorSlug           pgtype.Text
+	OrderDir             pgtype.Text
+	CursorTimestamp      pgtype.Timestamptz
+	LimitCount           int64
 }
 
 type ListProofReceiptsRow struct {
@@ -24923,6 +24944,8 @@ type ListProofReceiptsRow struct {
 	SupersedesReceiptID   pgtype.Int8
 	CreatedAt             pgtype.Timestamptz
 	RetainUntil           pgtype.Timestamptz
+	DataSourceID          int64
+	SourceSlug            pgtype.Text
 	Superseded            pgtype.Bool
 }
 
@@ -24931,6 +24954,7 @@ func (q *Queries) ListProofReceipts(ctx context.Context, arg ListProofReceiptsPa
 		arg.OrgSlug,
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
+		arg.ActiveRepositoryOnly,
 		arg.CursorSlug,
 		arg.OrderDir,
 		arg.CursorTimestamp,
@@ -24963,6 +24987,8 @@ func (q *Queries) ListProofReceipts(ctx context.Context, arg ListProofReceiptsPa
 			&i.SupersedesReceiptID,
 			&i.CreatedAt,
 			&i.RetainUntil,
+			&i.DataSourceID,
+			&i.SourceSlug,
 			&i.Superseded,
 		); err != nil {
 			return nil, err

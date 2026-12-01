@@ -17750,7 +17750,9 @@ type ProofReceipt struct {
 	AggregateVerdict ProofVerdict `json:"aggregate_verdict"`
 
 	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
-	Candidate             ProofCandidateIdentity      `json:"candidate"`
+	Candidate ProofCandidateIdentity `json:"candidate"`
+
+	// Claims The delegated view includes candidate-scoped claims with no material from linked resources. The receipt verdict covers the retained receipt as a whole.
 	Claims                []ProofClaim                `json:"claims"`
 	CreatedAt             time.Time                   `json:"created_at"`
 	DeployedCompatibility *ProofDeployedCompatibility `json:"deployed_compatibility,omitempty"`
@@ -31240,7 +31242,7 @@ type ClientInterface interface {
 
 	// ListProofReceipts List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 	ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31265,7 +31267,7 @@ type ClientInterface interface {
 
 	// GetProofReceipt Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 	GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36435,7 +36437,7 @@ func (c *Client) CompileOperationalProofReceipt(ctx context.Context, slug SlugPa
 
 // ListProofReceipts List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 func (c *Client) ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36490,7 +36492,7 @@ func (c *Client) CompileObservedProofReceipt(ctx context.Context, slug SlugParam
 
 // GetProofReceipt Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 func (c *Client) GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56380,7 +56382,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListProofReceiptsWithResponse List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56407,7 +56409,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetProofReceiptWithResponse Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75734,7 +75736,7 @@ func (c *ClientWithResponses) CompileOperationalProofReceiptWithResponse(ctx con
 
 // ListProofReceiptsWithResponse List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75779,7 +75781,7 @@ func (c *ClientWithResponses) CompileObservedProofReceiptWithResponse(ctx contex
 
 // GetProofReceiptWithResponse Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 //
 // Returns a wrapper object for the known response body format(s).
 //

@@ -25,7 +25,7 @@ type Repository interface {
 	FindLatest(context.Context, postgres.DBTX, *CandidateTarget, string) (*LatestReceipt, error)
 	Create(context.Context, postgres.DBTX, *CandidateTarget, CreateReceiptParams) (*Receipt, error)
 	FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*Receipt, error)
-	List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) ([]*Receipt, error)
+	List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, model.ListRequest, bool) ([]*Receipt, error)
 	ListLifecycleLinksByReceipt(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) ([]LifecycleLink, error)
 }
 
@@ -217,10 +217,10 @@ func (*repository) FindBySlug(ctx context.Context, db postgres.DBTX, orgSlug, pr
 		}
 		return nil, xerror.Unexpected().With(err)
 	}
-	return decodeReceipt(row.Receipt, row.Superseded.Bool)
+	return decodeScopedReceipt(row.Receipt, row.Superseded.Bool, row.Slug, row.DataSourceID, row.SourceSlug)
 }
 
-func (*repository) List(ctx context.Context, db postgres.DBTX, orgSlug, projectSlug, environmentSlug slug.Slug, req model.ListRequest) ([]*Receipt, error) {
+func (*repository) List(ctx context.Context, db postgres.DBTX, orgSlug, projectSlug, environmentSlug slug.Slug, req model.ListRequest, activeRepositoryOnly bool) ([]*Receipt, error) {
 	cursorSlug, cursorTimestamp, _, err := postgres.BuildCursorValues(req.Cursor, model.ListSortCreatedAt)
 	if err != nil {
 		return nil, err
@@ -229,19 +229,32 @@ func (*repository) List(ctx context.Context, db postgres.DBTX, orgSlug, projectS
 		OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
 		CursorSlug: cursorSlug, CursorTimestamp: cursorTimestamp,
 		OrderDir: pgtype.Text{String: req.Order, Valid: true}, LimitCount: int64(req.Limit),
+		ActiveRepositoryOnly: activeRepositoryOnly,
 	})
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}
 	receipts := make([]*Receipt, 0, len(rows))
 	for _, row := range rows {
-		receipt, err := decodeReceipt(row.Receipt, row.Superseded.Bool)
+		receipt, err := decodeScopedReceipt(row.Receipt, row.Superseded.Bool, row.Slug, row.DataSourceID, row.SourceSlug)
 		if err != nil {
 			return nil, err
 		}
 		receipts = append(receipts, receipt)
 	}
 	return receipts, nil
+}
+
+func decodeScopedReceipt(raw []byte, superseded bool, receiptSlug slug.Slug, sourceID int64, sourceSlug pgtype.Text) (*Receipt, error) {
+	receipt, err := decodeReceipt(raw, superseded)
+	if err != nil {
+		return nil, err
+	}
+	if receipt.Value.ID != receiptSlug {
+		return nil, xerror.Unexpected().Detail("stored Proof receipt identity does not match its catalog entry")
+	}
+	receipt.SourceID, receipt.SourceSlug = sourceID, slug.Slug(sourceSlug.String)
+	return receipt, nil
 }
 
 func (*repository) LinkDeployment(ctx context.Context, db postgres.DBTX, orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug, params LinkDeploymentParams) (*LifecycleLink, error) {

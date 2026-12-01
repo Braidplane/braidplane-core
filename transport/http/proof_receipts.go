@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
@@ -25,6 +26,12 @@ func (s *server) ListProofReceipts(c fiber.Ctx, slugParam api.SlugParam, project
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelines); err != nil {
 		s.recordObservationAccessRejection(c, proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}, model.Read, model.ResourcePipelines)
 		return err
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if err := s.authorizeOrgTarget(c, orgSlug, model.Read, model.ResourceDataSources, model.AuthorizationTarget{}, false); err != nil {
+			s.recordObservationAccessRejection(c, proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}, model.Read, model.ResourceDataSources)
+			return err
+		}
 	}
 	response, err := s.proofReceiptService.List(c.Context(), orgSlug, projectSlug, environmentSlug, model.ListRequest{
 		Limit: int(ptr.Value(params.Limit)), Cursor: ptr.Value(params.Cursor), Direction: string(ptr.Value(params.Direction)),
@@ -63,6 +70,18 @@ func (s *server) GetProofReceipt(c fiber.Ctx, slugParam api.SlugParam, projectSl
 	receipt, err := s.proofReceiptService.Get(c.Context(), orgSlug, projectSlug, environmentSlug, receiptSlug)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		scope := proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}
+		source := model.AuthorizationTarget{Kind: "datasources", Slug: receipt.SourceSlug}
+		if source.Slug == "" || source.Slug != receipt.Receipt.Candidate.ProviderConnectionSlug {
+			s.recordObservationAccessRejection(c, scope, model.Read, model.ResourceDataSources)
+			return apierror.Forbidden(model.ResourceDataSources.String(), model.Read.String())
+		}
+		if err := s.authorizeRetainedTarget(c, orgSlug, model.ResourceDataSources, source, "", receipt.SourceID); err != nil {
+			s.recordObservationAccessRejection(c, scope, model.Read, model.ResourceDataSources)
+			return err
+		}
 	}
 	if err := proofreceiptsvc.AuditReceiptRead(c.Context(), s.eventsService, proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}, s.eventActor(c), receiptSlug); err != nil {
 		return mapProofObservationError(err)

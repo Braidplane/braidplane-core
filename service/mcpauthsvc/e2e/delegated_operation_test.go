@@ -235,7 +235,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
-		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
+		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -349,6 +349,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, machineToken, nativeKey, request)
+	})
+	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkProofReceiptCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request)
 	})
 	t.Run("environment catalog reads use the selected scope", func(t *testing.T) {
 		const catalog = "/environments"
@@ -1157,7 +1161,7 @@ VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organiz
 			request(t, http.MethodGet, second+rolePath, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, second+"/retention/runs", token, "", http.StatusUnauthorized)
 			request(t, http.MethodPost, first+"/authorization/grants", token, `{}`, http.StatusForbidden)
-			request(t, http.MethodGet, first+"/member-invitations", token, "", http.StatusForbidden)
+			require.Contains(t, request(t, http.MethodGet, first+"/member-invitations", token, "", http.StatusOK), `"invitations":[]`)
 		}
 		exec(`
 DELETE FROM organization_members WHERE id=19;

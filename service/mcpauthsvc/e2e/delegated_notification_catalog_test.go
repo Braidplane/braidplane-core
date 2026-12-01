@@ -170,7 +170,9 @@ VALUES (10,19,NULL,130,'organization','organizations',10),(10,NULL,15,130,'organ
 		refs := request(t, http.MethodGet, org+sourceReferences, token, "", http.StatusOK)
 		require.Contains(t, refs, "local-event-project")
 		require.NotContains(t, refs, "foreign-event-project")
-		request(t, http.MethodGet, org+"/events", token, "", http.StatusForbidden)
+		activity := request(t, http.MethodGet, org+"/events", token, "", http.StatusOK)
+		require.Contains(t, activity, "local-event-project")
+		require.NotContains(t, activity, "foreign-event-project")
 	}
 	exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (118,10,'Notification updater','notification-updater');
