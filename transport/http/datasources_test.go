@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
@@ -861,6 +862,22 @@ func TestTestExistingDataSourceConnection(t *testing.T) {
 				"DATA_SOURCE_CONNECTION_FAILED",
 				"data source connection failed",
 			),
+		},
+		{
+			name: "ReturnsReconnectInstructionWhenProviderGrantIsRevoked",
+			testFn: func(_ context.Context, _, _ slug.Slug) error {
+				return credentialssvc.ErrProviderGrantRevoked
+			},
+			wantStatus: http.StatusBadRequest,
+			wantErr:    apierror.New(400, "PROVIDER_GRANT_REVOKED", "Provider grant revoked. Reconnect the provider."),
+		},
+		{
+			name: "ReturnsRetryInstructionWhenProviderRefreshFails",
+			testFn: func(_ context.Context, _, _ slug.Slug) error {
+				return credentialssvc.ErrProviderRefreshUnavailable.With(xerror.Unavailable(xerror.DataSource))
+			},
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErr:    apierror.New(422, "PROVIDER_REFRESH_UNAVAILABLE", "Could not refresh provider authorization. Try again later."),
 		},
 		{
 			name: "Returns403WhenAuthorizationDenied",

@@ -16,6 +16,8 @@ var (
 	ErrOAuthGrantConflict         = repocredentials.ErrOAuthGrantConflict
 	ErrProviderNotConfigured      = xerror.New(xerror.KindInvalidInput, "PROVIDER_NOT_CONFIGURED", "provider not configured")
 	ErrProviderInvalidGrant       = xerror.New(xerror.KindInvalidInput, "PROVIDER_INVALID_GRANT", "provider invalid grant")
-	ErrProviderGrantRevoked       = xerror.New(xerror.KindInvalidInput, "PROVIDER_GRANT_REVOKED", "provider grant revoked")
+	ErrProviderGrantRevoked       = xerror.New(xerror.KindInvalidInput, "PROVIDER_GRANT_REVOKED", "Provider grant revoked. Reconnect the provider.")
+	ErrProviderRefreshUnavailable = xerror.New(xerror.KindUnavailable, "PROVIDER_REFRESH_UNAVAILABLE", "Could not refresh provider authorization. Try again later.")
+	ErrProviderRevokeUnconfirmed  = xerror.New(xerror.KindUnavailable, "PROVIDER_REVOKE_UNCONFIRMED", "Braidplane access is blocked. HubSpot revocation could not be confirmed. Remove the app in HubSpot to revoke provider access.")
 	ErrProviderUnavailable        = xerror.Unavailable(xerror.DataSource)
 )

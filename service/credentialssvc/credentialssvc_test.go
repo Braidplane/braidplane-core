@@ -1047,6 +1047,107 @@ func TestServiceRevokeOAuthGrantDoesNotCallProviderAfterConflict(t *testing.T) {
 	assert.Equal(t, CredentialStatusActive.String(), repo.grant.Status)
 }
 
+func TestServiceRevokesHubSpotLocallyWhenProviderRevokeIsUnconfirmed(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	repo := newCredentialRepo()
+	repo.grant = activeRepoGrant(t, now.Add(time.Hour))
+	repo.grant.Provider = "hubspot"
+	provider := &fakeProviderAdapter{revokeErr: xerror.Unavailable(xerror.DataSource)}
+	svc := newTestServiceAt(t, repo, ProviderRegistry{"hubspot": provider}, now)
+
+	metadata, err := svc.Revoke(t.Context(), RevokeParams{Owner: testOwner()})
+	require.ErrorIs(t, err, ErrProviderRevokeUnconfirmed)
+	require.Equal(t, CredentialStatusRevoked, metadata.Status)
+	require.Equal(t, ErrProviderRevokeUnconfirmed.Code(), repo.grant.FailureCode)
+	_, err = svc.ResolveRuntimeCredential(t.Context(), ResolveRuntimeCredentialParams{Owner: testOwner()})
+	require.ErrorIs(t, err, ErrProviderGrantRevoked)
+
+	_, err = svc.Revoke(t.Context(), RevokeParams{Owner: testOwner()})
+	require.ErrorIs(t, err, ErrProviderRevokeUnconfirmed)
+	require.Equal(t, 1, provider.revokeCalls)
+}
+
+func TestServiceClearsUnconfirmedAfterHubSpotRevocation(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "confirmed"},
+		{name: "already invalid", err: ErrProviderInvalidGrant},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			repo := newCredentialRepo()
+			repo.grant = activeRepoGrant(t, now.Add(time.Hour))
+			repo.grant.Provider = "hubspot"
+			provider := &fakeProviderAdapter{revokeErr: tc.err}
+			svc := newTestServiceAt(t, repo, ProviderRegistry{"hubspot": provider}, now)
+
+			metadata, err := svc.Revoke(t.Context(), RevokeParams{Owner: testOwner()})
+			require.NoError(t, err)
+			require.Equal(t, CredentialStatusRevoked, metadata.Status)
+			require.Equal(t, hubspotRevokeConfirmed, repo.grant.FailureCode)
+			require.Empty(t, metadata.OAuth.FailureCode)
+
+			_, err = svc.Revoke(t.Context(), RevokeParams{Owner: testOwner()})
+			require.NoError(t, err)
+			require.Equal(t, 1, provider.revokeCalls)
+		})
+	}
+}
+
+func TestServiceDoesNotConfirmLegacyHubSpotRevocation(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	repo := newCredentialRepo()
+	repo.grant = activeRepoGrant(t, now.Add(time.Hour))
+	repo.grant.Status = CredentialStatusRevoked.String()
+	repo.grant.Provider = "hubspot"
+	provider := &fakeProviderAdapter{}
+	svc := newTestServiceAt(t, repo, ProviderRegistry{"hubspot": provider}, now)
+
+	metadata, err := svc.Revoke(t.Context(), RevokeParams{Owner: testOwner()})
+	require.ErrorIs(t, err, ErrProviderRevokeUnconfirmed)
+	require.Equal(t, CredentialStatusRevoked, metadata.Status)
+	require.Zero(t, provider.revokeCalls)
+}
+
+func TestServiceSeparatesRefreshOutageFromRevokedGrant(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		providerErr error
+		wantErr     error
+		wantStatus  CredentialStatus
+	}{
+		{name: "outage", providerErr: xerror.Unavailable(xerror.DataSource), wantErr: ErrProviderRefreshUnavailable, wantStatus: CredentialStatusActive},
+		{name: "revoked", providerErr: ErrProviderInvalidGrant, wantErr: ErrProviderGrantRevoked, wantStatus: CredentialStatusRevoked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			repo := newCredentialRepo()
+			repo.grant = activeRepoGrant(t, now.Add(-time.Minute))
+			repo.grant.Provider = "hubspot"
+			provider := &fakeProviderAdapter{refreshErr: tc.providerErr}
+			svc := newTestServiceAt(t, repo, ProviderRegistry{"hubspot": provider}, now)
+
+			_, err := svc.ResolveRuntimeCredential(t.Context(), ResolveRuntimeCredentialParams{Owner: testOwner()})
+			require.ErrorIs(t, err, tc.wantErr)
+			require.Equal(t, tc.wantStatus.String(), repo.grant.Status)
+		})
+	}
+}
+
 func newTestService(t *testing.T, repo repocredentials.Repository, providers ProviderRegistry) FullService {
 	t.Helper()
 	return newTestServiceAt(t, repo, providers, time.Date(2026, 6, 3, 10, 0, 0, 0, time.UTC))
@@ -1425,9 +1526,11 @@ type fakeProviderAdapter struct {
 	exchangeCalls  int
 	exchangeParams ExchangeCodeParams
 	refresh        OAuthTokenSet
+	refreshErr     error
 	refreshCalls   int
 	refreshParams  RefreshParams
 	revokeCalls    int
+	revokeErr      error
 }
 
 type cancelAwareTransactionManager struct{}
@@ -1495,12 +1598,12 @@ func (f *fakeProviderAdapter) ExchangeCode(_ context.Context, params ExchangeCod
 func (f *fakeProviderAdapter) Refresh(_ context.Context, params RefreshParams) (OAuthTokenSet, error) {
 	f.refreshCalls++
 	f.refreshParams = params
-	return f.refresh, nil
+	return f.refresh, f.refreshErr
 }
 
 func (f *fakeProviderAdapter) Revoke(context.Context, RevokeProviderGrantParams) error {
 	f.revokeCalls++
-	return nil
+	return f.revokeErr
 }
 
 type trackingCredentialTransactionManager struct {

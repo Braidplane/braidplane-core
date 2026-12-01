@@ -4289,7 +4289,7 @@ paths:
         '204':
           description: Connection test successful
         '400':
-          description: Invalid input
+          description: Invalid input or PROVIDER_GRANT_REVOKED. Reconnect a revoked provider grant.
           content:
             application/json:
               schema:
@@ -4301,7 +4301,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: Connection test failed
+          description: Connection test failed or PROVIDER_REFRESH_UNAVAILABLE for HubSpot.
           content:
             application/json:
               schema:
@@ -5035,7 +5035,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CredentialMetadata'
         '400':
-          description: Data source does not use an OAuth2 provider grant or refresh failed with a safe validation error
+          description: Invalid OAuth2 grant or PROVIDER_GRANT_REVOKED. Reconnect a revoked provider grant.
           content:
             application/json:
               schema:
@@ -5052,11 +5052,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: PROVIDER_REFRESH_UNAVAILABLE. HubSpot authorization could not be refreshed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke:
     post:
       summary: Revoke data source provider grant
-      description: Revokes an OAuth2 provider grant, clears runtime usability, and returns safe credential metadata only.
+      description: Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
       tags:
         - data-sources
       operationId: revokeDataSourceProviderGrant
@@ -5065,7 +5071,7 @@ paths:
         - $ref: '#/components/parameters/DataSourceSlugParam'
       responses:
         '200':
-          description: Provider grant revoked
+          description: Local access revoked
           content:
             application/json:
               schema:
@@ -5084,6 +5090,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source or credential not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: PROVIDER_REVOKE_UNCONFIRMED. Local access is blocked. Remove the app in HubSpot to revoke provider access.
           content:
             application/json:
               schema:

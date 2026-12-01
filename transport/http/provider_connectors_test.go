@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
@@ -865,6 +866,32 @@ func TestProviderGrantEndpoints_ReturnSafeCredentialMetadata(t *testing.T) {
 		model.EventActionRefresh,
 		model.EventActionRevoke,
 	}, recorded)
+}
+
+func TestRevokeDataSourceProviderGrantReportsUnconfirmedHubSpotRevoke(t *testing.T) {
+	t.Parallel()
+
+	app, store := newTestApp(t, testServerConfig{
+		credentialsService: &fakeCredentialsService{
+			RevokeFn: func(context.Context, credentialssvc.RevokeParams) (credentialssvc.CredentialMetadata, error) {
+				return credentialssvc.CredentialMetadata{Status: credentialssvc.CredentialStatusRevoked},
+					credentialssvc.ErrProviderRevokeUnconfirmed
+			},
+		},
+		datasourcesService: &fakeDataSourcesService{
+			FindBySlugFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
+				return &datasourcessvc.DataSource{Slug: slug.Slug("crm")}, nil
+			},
+		},
+	})
+	resp := authenticatedRequest(t, app, store, slug.Slug("alice"), jsonRequest(
+		t, http.MethodPost, "/organizations/acme/data-sources/crm/provider-grant/revoke", nil,
+	))
+	defer func() { _ = resp.Body.Close() }()
+
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	assertErrorResponse(t, resp, apierror.New(422, "PROVIDER_REVOKE_UNCONFIRMED",
+		"Braidplane access is blocked. HubSpot revocation could not be confirmed. Remove the app in HubSpot to revoke provider access."))
 }
 
 func TestStartBigQueryDataSourceInstallCreatesPendingSourceWithoutCredentials(t *testing.T) {

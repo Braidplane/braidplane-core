@@ -30060,7 +30060,7 @@ type ClientInterface interface {
 
 	// RevokeDataSourceProviderGrant Revoke data source provider grant
 	//
-	// Revokes an OAuth2 provider grant, clears runtime usability, and returns safe credential metadata only.
+	// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
 	RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33743,7 +33743,7 @@ func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugPa
 
 // RevokeDataSourceProviderGrant Revoke data source provider grant
 //
-// Revokes an OAuth2 provider grant, clears runtime usability, and returns safe credential metadata only.
+// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
 func (c *Client) RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -55038,7 +55038,7 @@ type ClientWithResponsesInterface interface {
 
 	// RevokeDataSourceProviderGrantWithResponse Revoke data source provider grant
 	//
-	// Revokes an OAuth2 provider grant, clears runtime usability, and returns safe credential metadata only.
+	// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -60762,6 +60762,8 @@ type RefreshDataSourceProviderGrantResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -60782,6 +60784,11 @@ func (r RefreshDataSourceProviderGrantResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RefreshDataSourceProviderGrantResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RefreshDataSourceProviderGrantResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -60824,6 +60831,8 @@ type RevokeDataSourceProviderGrantResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -60844,6 +60853,11 @@ func (r RevokeDataSourceProviderGrantResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RevokeDataSourceProviderGrantResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RevokeDataSourceProviderGrantResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -73470,7 +73484,7 @@ func (c *ClientWithResponses) RefreshDataSourceProviderGrantWithResponse(ctx con
 
 // RevokeDataSourceProviderGrantWithResponse Revoke data source provider grant
 //
-// Revokes an OAuth2 provider grant, clears runtime usability, and returns safe credential metadata only.
+// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -79805,6 +79819,13 @@ func ParseRefreshDataSourceProviderGrantResponse(rsp *http.Response) (*RefreshDa
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -79851,6 +79872,13 @@ func ParseRevokeDataSourceProviderGrantResponse(rsp *http.Response) (*RevokeData
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
