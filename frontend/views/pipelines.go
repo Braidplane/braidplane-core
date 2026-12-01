@@ -382,6 +382,20 @@ func PipelineDeploymentDetailHrefWithEnvironment(orgSlug, projectSlug, environme
 	return base + "?" + values.Encode()
 }
 
+func pipelineCatalogHref(ctx context.Context, href string) string {
+	if entityPageURL(ctx).Query().Get("catalog") != "full" {
+		return href
+	}
+	target, err := url.Parse(href)
+	if err != nil {
+		return href
+	}
+	query := target.Query()
+	query.Set("catalog", "full")
+	target.RawQuery = query.Encode()
+	return target.String()
+}
+
 func buildProjectPipelinesListHref(orgSlug, projectSlug, cursor, direction string) string {
 	return buildEnvironmentProjectPipelinesListHref(orgSlug, projectSlug, "", cursor, direction)
 }

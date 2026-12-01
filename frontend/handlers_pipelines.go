@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/a-h/templ"
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
@@ -58,12 +59,32 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 			return redirectToLogin(c, c.OriginalURL())
 		}
 		setHTMLResponseStatus(c, status)
-		return renderTempl(c, views.PipelineDetailPanelSlot(orgSlug.String(), activeProjectSlug, shellData.ActiveEnvironmentSlug, selected, views.DefaultOrganizationPermissions()))
+		return renderTempl(c, views.PipelineDetailPanelSlot(orgSlug.String(), activeProjectSlug, shellData.ActiveEnvironmentSlug, selected))
 	}
 
+	fragment := isHTMXRequest(c) && c.Get("HX-History-Restore-Request") != "true" && c.Get("HX-Target") == "pipeline-catalog-results"
+	filters := pipelineCatalogFiltersFromRequest(c)
 	pageError := strings.TrimSpace(c.Query("error"))
 	pageErrorDetails := ""
-	filters := pipelineCatalogFiltersFromRequest(c)
+	shellData := views.AuthenticatedShellData{ActiveOrganizationSlug: orgSlug.String()}
+	var permissions views.OrganizationPermissions
+	if !fragment {
+		shellData = r.buildPipelineShellData(c, orgSlug.String(), activeProjectSlug, "", "")
+		permissions = r.resolvePagePermissions(c, orgSlug.String())
+		if c.Query("catalog") != "full" {
+			shellData.PageError = pageError
+			loadHref, fullHref := pipelineCatalogLoadHrefs(c, shellData.ActiveEnvironmentSlug)
+			results := views.PipelineCatalogLoading(loadHref, fullHref)
+			return renderTempl(c, views.PipelinesPage(shellData, orgSlug.String(), activeProjectSlug, filters, permissions, results))
+		}
+	}
+	renderResults := func(results templ.Component) error {
+		if fragment {
+			return renderTempl(c, results)
+		}
+		return renderTempl(c, views.PipelinesPage(shellData, orgSlug.String(), activeProjectSlug, filters, permissions, results))
+	}
+
 	params := &api.ListPipelinesParams{}
 	limit := api.LimitParam(20)
 	params.Limit = &limit
@@ -107,29 +128,11 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 
 		pageErrorDetails = backendErrorDetails("list pipelines", status, errorResponse, listErr)
 
-		shellData := r.buildPipelineShellData(c, orgSlug.String(), activeProjectSlug, pageError, pageErrorDetails)
-		permissions := r.resolvePagePermissions(c, orgSlug.String())
-		c.Status(status)
-		return renderTempl(
-			c,
-			views.PipelinesPage(
-				shellData,
-				orgSlug.String(),
-				activeProjectSlug,
-				shellData.ActiveEnvironmentSlug,
-				[]api.PipelineRef{},
-				nil,
-				false,
-				map[string]views.PipelineLatestRunSummary{},
-				false,
-				false,
-				"",
-				"",
-				filters,
-				views.PipelineSelectedDetail{},
-				permissions,
-			),
-		)
+		setHTMLResponseStatus(c, status)
+		return renderResults(views.PipelineCatalogResults(
+			orgSlug.String(), activeProjectSlug, shellData.ActiveEnvironmentSlug, nil, nil, false, nil, false,
+			false, "", "", filters, views.PipelineSelectedDetail{}, pageError, pageErrorDetails,
+		))
 	}
 
 	nextCursor := ""
@@ -141,7 +144,9 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 		prevCursor = *list.PrevCursor
 	}
 
-	shellData := r.buildPipelineShellData(c, orgSlug.String(), activeProjectSlug, pageError, pageErrorDetails)
+	if fragment {
+		shellData = r.withEnvironmentShellData(c, shellData, c.Get(fiber.HeaderCookie), activeProjectSlug)
+	}
 	deploymentBadges := map[string][]views.PipelineDeploymentBadge{}
 	deploymentsUnavailable := false
 	deployments, environmentColors, deploymentStatus, deploymentErrorResponse, deploymentErr := r.listProjectPipelineDeploymentsViaAPI(
@@ -161,8 +166,6 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 			}
 			pageError = message
 			pageErrorDetails = backendErrorDetails("list pipeline deployments", deploymentStatus, deploymentErrorResponse, deploymentErr)
-			shellData.PageError = pageError
-			shellData.PageErrorDetails = pageErrorDetails
 		}
 	}
 	latestRuns := map[string]views.PipelineLatestRunSummary{}
@@ -188,12 +191,9 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 				}
 				pageError = message
 				pageErrorDetails = backendErrorDetails("list latest pipeline runs", latestRunStatus, latestRunErrorResponse, latestRunErr)
-				shellData.PageError = pageError
-				shellData.PageErrorDetails = pageErrorDetails
 			}
 		}
 	}
-	permissions := r.resolvePagePermissions(c, orgSlug.String())
 	selectedDetail, selectedStatus, selectedUnauthorized := r.loadSelectedPipelineDetail(
 		c,
 		orgSlug.String(),
@@ -208,33 +208,34 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 	if selectedDetail.ErrorSummary != "" && pageError == "" {
 		pageError = selectedDetail.ErrorSummary
 		pageErrorDetails = mergeErrorDetails(pageErrorDetails, selectedDetail.ErrorDetails)
-		shellData.PageError = pageError
-		shellData.PageErrorDetails = pageErrorDetails
+
 	}
 	if selectedStatus >= http.StatusBadRequest {
 		setHTMLResponseStatus(c, selectedStatus)
 	}
 
-	return renderTempl(
-		c,
-		views.PipelinesPage(
-			shellData,
-			orgSlug.String(),
-			activeProjectSlug,
-			shellData.ActiveEnvironmentSlug,
-			list.Pipelines,
-			deploymentBadges,
-			deploymentsUnavailable,
-			latestRuns,
-			latestRunsUnavailable,
-			list.HasMore,
-			nextCursor,
-			prevCursor,
-			filters,
-			selectedDetail,
-			permissions,
-		),
-	)
+	return renderResults(views.PipelineCatalogResults(
+		orgSlug.String(), activeProjectSlug, shellData.ActiveEnvironmentSlug, list.Pipelines,
+		deploymentBadges, deploymentsUnavailable, latestRuns, latestRunsUnavailable,
+		list.HasMore, nextCursor, prevCursor, filters, selectedDetail, pageError, pageErrorDetails,
+	))
+}
+
+func pipelineCatalogLoadHrefs(c fiber.Ctx, environment string) (string, string) {
+	query := url.Values{}
+	for _, key := range []string{"q", "sync_status", "draft", "deployment", "run_status", "cursor", "direction", "pipeline_slug"} {
+		if value := c.Query(key); value != "" {
+			query.Set(key, value)
+		}
+	}
+	if environment != "" {
+		query.Set("environment_slug", environment)
+	}
+	target := url.URL{Path: c.Path(), RawQuery: query.Encode()}
+	loadHref := target.String()
+	query.Set("catalog", "full")
+	target.RawQuery = query.Encode()
+	return loadHref, target.String()
 }
 
 func (r *Router) buildPipelineShellData(
