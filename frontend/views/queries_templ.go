@@ -968,6 +968,11 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
+				} else if selectedDataSourceType == "registered" {
+					templ_7745c5c3_Err = registeredQueryFields(createFormData).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
 				} else if selectedDataSourceType == "stripe" {
 					templ_7745c5c3_Err = stripeQueryFields(createFormData).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
@@ -996,7 +1001,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var44 string
 					templ_7745c5c3_Var44, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.HubSpotObjectType)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 286, Col: 150}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 288, Col: 150}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var44)
 					if templ_7745c5c3_Err != nil {
@@ -1054,7 +1059,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var45 string
 						templ_7745c5c3_Var45, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.HubSpotIDProperty)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 309, Col: 151}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 311, Col: 151}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var45)
 						if templ_7745c5c3_Err != nil {
@@ -1067,7 +1072,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var46 string
 						templ_7745c5c3_Var46, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.HubSpotRows)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 314, Col: 138}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 316, Col: 138}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var46)
 						if templ_7745c5c3_Err != nil {
@@ -1080,7 +1085,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var47 string
 						templ_7745c5c3_Var47, templ_7745c5c3_Err = templ.JoinStringErrs(createFormData.HubSpotMapping)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 319, Col: 245}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 321, Col: 245}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var47))
 						if templ_7745c5c3_Err != nil {
@@ -1098,7 +1103,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var48 string
 					templ_7745c5c3_Var48, templ_7745c5c3_Err = templ.JoinStringErrs(createFormData.HubSpotProperties)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 325, Col: 212}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 327, Col: 212}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var48))
 					if templ_7745c5c3_Err != nil {
@@ -1111,7 +1116,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var49 string
 					templ_7745c5c3_Var49, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.HubSpotQuery)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 330, Col: 139}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 332, Col: 139}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var49)
 					if templ_7745c5c3_Err != nil {
@@ -1124,7 +1129,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var50 string
 					templ_7745c5c3_Var50, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.HubSpotAfter)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 334, Col: 139}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 336, Col: 139}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var50)
 					if templ_7745c5c3_Err != nil {
@@ -1137,7 +1142,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var51 string
 					templ_7745c5c3_Var51, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.HubSpotSorts)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 339, Col: 138}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 341, Col: 138}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var51)
 					if templ_7745c5c3_Err != nil {
@@ -1150,7 +1155,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var52 string
 					templ_7745c5c3_Var52, templ_7745c5c3_Err = templ.JoinStringErrs(createFormData.HubSpotFilterGroups)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 343, Col: 268}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 345, Col: 268}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var52))
 					if templ_7745c5c3_Err != nil {
@@ -1168,7 +1173,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var53 string
 					templ_7745c5c3_Var53, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.FTPPath)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 348, Col: 128}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 350, Col: 128}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var53)
 					if templ_7745c5c3_Err != nil {
@@ -1221,7 +1226,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var54 string
 					templ_7745c5c3_Var54, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.FTPDelimiter)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 363, Col: 153}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 365, Col: 153}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var54)
 					if templ_7745c5c3_Err != nil {
@@ -1234,7 +1239,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var55 string
 					templ_7745c5c3_Var55, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.FTPSheet)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 367, Col: 131}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 369, Col: 131}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var55)
 					if templ_7745c5c3_Err != nil {
@@ -1247,7 +1252,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var56 string
 					templ_7745c5c3_Var56, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.FTPRange)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 371, Col: 131}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 373, Col: 131}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var56)
 					if templ_7745c5c3_Err != nil {
@@ -1275,7 +1280,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var57 string
 					templ_7745c5c3_Var57, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.S3Key)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 383, Col: 124}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 385, Col: 124}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var57)
 					if templ_7745c5c3_Err != nil {
@@ -1288,7 +1293,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var58 string
 					templ_7745c5c3_Var58, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.S3Bucket)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 389, Col: 131}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 391, Col: 131}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var58)
 					if templ_7745c5c3_Err != nil {
@@ -1351,7 +1356,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var59 string
 					templ_7745c5c3_Var59, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.S3Delimiter)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 403, Col: 151}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 405, Col: 151}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var59)
 					if templ_7745c5c3_Err != nil {
@@ -1364,7 +1369,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var60 string
 					templ_7745c5c3_Var60, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.S3Sheet)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 407, Col: 129}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 409, Col: 129}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var60)
 					if templ_7745c5c3_Err != nil {
@@ -1377,7 +1382,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var61 string
 					templ_7745c5c3_Var61, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.S3Range)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 411, Col: 129}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 413, Col: 129}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var61)
 					if templ_7745c5c3_Err != nil {
@@ -1400,7 +1405,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var62 string
 					templ_7745c5c3_Var62, templ_7745c5c3_Err = templ.JoinStringErrs(createFormData.Statement)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 423, Col: 199}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 425, Col: 199}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var62))
 					if templ_7745c5c3_Err != nil {
@@ -1418,7 +1423,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var63 string
 					templ_7745c5c3_Var63, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.GitPath)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 428, Col: 128}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 430, Col: 128}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var63)
 					if templ_7745c5c3_Err != nil {
@@ -1431,7 +1436,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var64 string
 					templ_7745c5c3_Var64, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.GitBranch)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 434, Col: 133}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 436, Col: 133}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var64)
 					if templ_7745c5c3_Err != nil {
@@ -1494,7 +1499,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var65 string
 					templ_7745c5c3_Var65, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.GitDelimiter)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 448, Col: 153}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 450, Col: 153}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var65)
 					if templ_7745c5c3_Err != nil {
@@ -1507,7 +1512,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var66 string
 					templ_7745c5c3_Var66, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.GitSheet)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 452, Col: 131}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 454, Col: 131}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var66)
 					if templ_7745c5c3_Err != nil {
@@ -1520,7 +1525,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var67 string
 					templ_7745c5c3_Var67, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.GitRange)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 456, Col: 131}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 458, Col: 131}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var67)
 					if templ_7745c5c3_Err != nil {
@@ -1548,7 +1553,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 					var templ_7745c5c3_Var68 string
 					templ_7745c5c3_Var68, templ_7745c5c3_Err = templ.JoinStringErrs(createFormData.Statement)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 468, Col: 163}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 470, Col: 163}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var68))
 					if templ_7745c5c3_Err != nil {
@@ -1592,7 +1597,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 				var templ_7745c5c3_Var69 string
 				templ_7745c5c3_Var69, templ_7745c5c3_Err = templ.ResolveAttributeValue(createFormData.TimeoutSeconds)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 483, Col: 142}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 485, Col: 142}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var69)
 				if templ_7745c5c3_Err != nil {
@@ -1697,7 +1702,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var73 templ.SafeURL
 						templ_7745c5c3_Var73, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entityListHref(ctx, QueriesListHref(orgSlug, selectedDataSource, "", true), "query", string(query.Slug))))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 527, Col: 217}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 529, Col: 217}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var73))
 						if templ_7745c5c3_Err != nil {
@@ -1710,7 +1715,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var74 string
 						templ_7745c5c3_Var74, templ_7745c5c3_Err = templ.ResolveAttributeValue("query-opener-" + string(query.Slug))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 527, Col: 261}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 529, Col: 261}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var74)
 						if templ_7745c5c3_Err != nil {
@@ -1723,7 +1728,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var75 string
 						templ_7745c5c3_Var75, templ_7745c5c3_Err = templ.JoinStringErrs(query.Name)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 527, Col: 276}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 529, Col: 276}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var75))
 						if templ_7745c5c3_Err != nil {
@@ -1736,7 +1741,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var76 string
 						templ_7745c5c3_Var76, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(query.Slug))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 528, Col: 103}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 530, Col: 103}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var76)
 						if templ_7745c5c3_Err != nil {
@@ -1749,7 +1754,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var77 string
 						templ_7745c5c3_Var77, templ_7745c5c3_Err = templ.JoinStringErrs(string(query.Slug))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 528, Col: 126}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 530, Col: 126}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var77))
 						if templ_7745c5c3_Err != nil {
@@ -1762,7 +1767,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var78 string
 						templ_7745c5c3_Var78, templ_7745c5c3_Err = templ.JoinStringErrs(QueryDescriptionLabel(query))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 529, Col: 86}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 531, Col: 86}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var78))
 						if templ_7745c5c3_Err != nil {
@@ -1775,7 +1780,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var79 string
 						templ_7745c5c3_Var79, templ_7745c5c3_Err = templ.JoinStringErrs(QueryStatementKindLabel(query))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 531, Col: 76}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 533, Col: 76}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var79))
 						if templ_7745c5c3_Err != nil {
@@ -1851,7 +1856,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 							var templ_7745c5c3_Var84 templ.SafeURL
 							templ_7745c5c3_Var84, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL("/orgs/" + orgSlug + "/data-sources/" + selectedDataSource + "/queries/" + string(query.Slug) + "/restore"))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 545, Col: 139}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 547, Col: 139}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var84))
 							if templ_7745c5c3_Err != nil {
@@ -1864,7 +1869,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 							var templ_7745c5c3_Var85 string
 							templ_7745c5c3_Var85, templ_7745c5c3_Err = templ.ResolveAttributeValue("/orgs/" + orgSlug + "/data-sources/" + selectedDataSource + "/queries/" + string(query.Slug) + "/restore")
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 546, Col: 129}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 548, Col: 129}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var85)
 							if templ_7745c5c3_Err != nil {
@@ -1883,7 +1888,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 							var templ_7745c5c3_Var86 templ.SafeURL
 							templ_7745c5c3_Var86, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL("/orgs/" + orgSlug + "/data-sources/" + selectedDataSource + "/queries/" + string(query.Slug) + "/purge"))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 558, Col: 137}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 560, Col: 137}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var86))
 							if templ_7745c5c3_Err != nil {
@@ -1896,7 +1901,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 							var templ_7745c5c3_Var87 string
 							templ_7745c5c3_Var87, templ_7745c5c3_Err = templ.ResolveAttributeValue("/orgs/" + orgSlug + "/data-sources/" + selectedDataSource + "/queries/" + string(query.Slug) + "/purge")
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 559, Col: 127}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 561, Col: 127}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var87)
 							if templ_7745c5c3_Err != nil {
@@ -1909,7 +1914,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 							var templ_7745c5c3_Var88 string
 							templ_7745c5c3_Var88, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Purge", "query", DestructiveResourceLabel(query.Name, string(query.Slug)), "This cannot be undone."))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 564, Col: 151}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 566, Col: 151}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var88)
 							if templ_7745c5c3_Err != nil {
@@ -1922,7 +1927,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 							var templ_7745c5c3_Var89 string
 							templ_7745c5c3_Var89, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Purge", "query", DestructiveResourceLabel(query.Name, string(query.Slug)), "This cannot be undone."))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 565, Col: 165}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 567, Col: 165}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var89)
 							if templ_7745c5c3_Err != nil {
@@ -1978,7 +1983,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var92 templ.SafeURL
 						templ_7745c5c3_Var92, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entityDetailHref("/orgs/"+orgSlug+"/data-sources/"+selectedDataSource+"/queries/"+string(query.Slug), entityListHref(ctx, QueriesListHref(orgSlug, selectedDataSource, "", false), "query", string(query.Slug)))))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 584, Col: 333}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 586, Col: 333}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var92))
 						if templ_7745c5c3_Err != nil {
@@ -1991,7 +1996,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var93 string
 						templ_7745c5c3_Var93, templ_7745c5c3_Err = templ.JoinStringErrs(query.Name)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 584, Col: 348}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 586, Col: 348}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var93))
 						if templ_7745c5c3_Err != nil {
@@ -2004,7 +2009,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var94 string
 						templ_7745c5c3_Var94, templ_7745c5c3_Err = templ.ResolveAttributeValue("Preview " + query.Name)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 587, Col: 46}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 589, Col: 46}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var94)
 						if templ_7745c5c3_Err != nil {
@@ -2017,7 +2022,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var95 templ.SafeURL
 						templ_7745c5c3_Var95, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entityListHref(ctx, QueriesListHref(orgSlug, selectedDataSource, "", false), "query", string(query.Slug))))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 588, Col: 133}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 590, Col: 133}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var95))
 						if templ_7745c5c3_Err != nil {
@@ -2030,7 +2035,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var96 string
 						templ_7745c5c3_Var96, templ_7745c5c3_Err = templ.ResolveAttributeValue(entityListHref(ctx, QueriesListHref(orgSlug, selectedDataSource, "", false), "query", string(query.Slug)))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 589, Col: 124}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 591, Col: 124}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var96)
 						if templ_7745c5c3_Err != nil {
@@ -2043,7 +2048,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var97 string
 						templ_7745c5c3_Var97, templ_7745c5c3_Err = templ.ResolveAttributeValue("query-opener-" + string(query.Slug))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 595, Col: 51}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 597, Col: 51}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var97)
 						if templ_7745c5c3_Err != nil {
@@ -2056,7 +2061,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var98 string
 						templ_7745c5c3_Var98, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(query.Slug))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 601, Col: 103}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 603, Col: 103}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var98)
 						if templ_7745c5c3_Err != nil {
@@ -2069,7 +2074,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var99 string
 						templ_7745c5c3_Var99, templ_7745c5c3_Err = templ.JoinStringErrs(string(query.Slug))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 601, Col: 126}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 603, Col: 126}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var99))
 						if templ_7745c5c3_Err != nil {
@@ -2082,7 +2087,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var100 string
 						templ_7745c5c3_Var100, templ_7745c5c3_Err = templ.JoinStringErrs(QueryDescriptionLabel(query))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 602, Col: 86}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 604, Col: 86}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var100))
 						if templ_7745c5c3_Err != nil {
@@ -2095,7 +2100,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 						var templ_7745c5c3_Var101 string
 						templ_7745c5c3_Var101, templ_7745c5c3_Err = templ.JoinStringErrs(QueryStatementKindLabel(query))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 604, Col: 76}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 606, Col: 76}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var101))
 						if templ_7745c5c3_Err != nil {
@@ -2198,7 +2203,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 				var templ_7745c5c3_Var106 templ.SafeURL
 				templ_7745c5c3_Var106, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, prevCursor)))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 623, Col: 132}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 625, Col: 132}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var106))
 				if templ_7745c5c3_Err != nil {
@@ -2211,7 +2216,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 				var templ_7745c5c3_Var107 string
 				templ_7745c5c3_Var107, templ_7745c5c3_Err = templ.ResolveAttributeValue(QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, prevCursor))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 623, Col: 219}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 625, Col: 219}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var107)
 				if templ_7745c5c3_Err != nil {
@@ -2235,7 +2240,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 				var templ_7745c5c3_Var108 templ.SafeURL
 				templ_7745c5c3_Var108, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, nextCursor)))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 628, Col: 132}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 630, Col: 132}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var108))
 				if templ_7745c5c3_Err != nil {
@@ -2248,7 +2253,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 				var templ_7745c5c3_Var109 string
 				templ_7745c5c3_Var109, templ_7745c5c3_Err = templ.ResolveAttributeValue(QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, nextCursor))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 628, Col: 219}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 630, Col: 219}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var109)
 				if templ_7745c5c3_Err != nil {
@@ -2276,7 +2281,7 @@ func QueriesPageContent(dataSources []api.DataSource, selectedDataSource string,
 		var templ_7745c5c3_Var110 string
 		templ_7745c5c3_Var110, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/query_param_editor.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 635, Col: 69}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 637, Col: 69}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var110)
 		if templ_7745c5c3_Err != nil {
@@ -2347,7 +2352,7 @@ func QuerySidePanelSlot(orgSlug string, selectedDataSource string, selectedQuery
 				var templ_7745c5c3_Var114 string
 				templ_7745c5c3_Var114, templ_7745c5c3_Err = templ.JoinStringErrs(feedbackMessage)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 645, Col: 28}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 647, Col: 28}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var114))
 				if templ_7745c5c3_Err != nil {
@@ -2406,7 +2411,7 @@ func QueryCardFacts(query api.Query) templ.Component {
 		var templ_7745c5c3_Var116 string
 		templ_7745c5c3_Var116, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d", len(query.Parameters)))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 663, Col: 88}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 665, Col: 88}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var116))
 		if templ_7745c5c3_Err != nil {
@@ -2419,7 +2424,7 @@ func QueryCardFacts(query api.Query) templ.Component {
 		var templ_7745c5c3_Var117 string
 		templ_7745c5c3_Var117, templ_7745c5c3_Err = templ.JoinStringErrs(QueryRowLimitLabel(query.RowLimit))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 667, Col: 82}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 669, Col: 82}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var117))
 		if templ_7745c5c3_Err != nil {
@@ -2432,7 +2437,7 @@ func QueryCardFacts(query api.Query) templ.Component {
 		var templ_7745c5c3_Var118 string
 		templ_7745c5c3_Var118, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%ds", query.TimeoutSeconds))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 671, Col: 88}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 673, Col: 88}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var118))
 		if templ_7745c5c3_Err != nil {
@@ -2486,7 +2491,7 @@ func QueryQuickLook(orgSlug string, dataSourceSlug string, query api.Query) temp
 			var templ_7745c5c3_Var121 string
 			templ_7745c5c3_Var121, templ_7745c5c3_Err = templ.JoinStringErrs(QueryDescriptionLabel(query))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 679, Col: 84}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 681, Col: 84}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var121))
 			if templ_7745c5c3_Err != nil {
@@ -2527,7 +2532,7 @@ func QueryQuickLook(orgSlug string, dataSourceSlug string, query api.Query) temp
 					var templ_7745c5c3_Var124 string
 					templ_7745c5c3_Var124, templ_7745c5c3_Err = templ.JoinStringErrs(dataSourceSlug)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 682, Col: 44}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 684, Col: 44}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var124))
 					if templ_7745c5c3_Err != nil {
@@ -2562,7 +2567,7 @@ func QueryQuickLook(orgSlug string, dataSourceSlug string, query api.Query) temp
 					var templ_7745c5c3_Var126 string
 					templ_7745c5c3_Var126, templ_7745c5c3_Err = templ.JoinStringErrs(QueryStatementKindLabel(query))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 685, Col: 36}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 687, Col: 36}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var126))
 					if templ_7745c5c3_Err != nil {
@@ -2593,7 +2598,7 @@ func QueryQuickLook(orgSlug string, dataSourceSlug string, query api.Query) temp
 					var templ_7745c5c3_Var128 string
 					templ_7745c5c3_Var128, templ_7745c5c3_Err = templ.JoinStringErrs(QueryOperationBehavior(query))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 688, Col: 35}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 690, Col: 35}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var128))
 					if templ_7745c5c3_Err != nil {
@@ -2624,7 +2629,7 @@ func QueryQuickLook(orgSlug string, dataSourceSlug string, query api.Query) temp
 					var templ_7745c5c3_Var130 string
 					templ_7745c5c3_Var130, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d", len(query.Parameters)))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 691, Col: 46}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 693, Col: 46}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var130))
 					if templ_7745c5c3_Err != nil {
@@ -2655,7 +2660,7 @@ func QueryQuickLook(orgSlug string, dataSourceSlug string, query api.Query) temp
 					var templ_7745c5c3_Var132 string
 					templ_7745c5c3_Var132, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%s · %ds timeout", QueryRowLimitLabel(query.RowLimit), query.TimeoutSeconds))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 694, Col: 96}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 696, Col: 96}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var132))
 					if templ_7745c5c3_Err != nil {
@@ -2691,7 +2696,7 @@ func QueryQuickLook(orgSlug string, dataSourceSlug string, query api.Query) temp
 						return "None"
 					}())
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 697, Col: 100}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 699, Col: 100}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var134))
 					if templ_7745c5c3_Err != nil {
@@ -2757,7 +2762,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var136 string
 		templ_7745c5c3_Var136, templ_7745c5c3_Err = templ.ResolveAttributeValue(param.Name)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 711, Col: 103}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 713, Col: 103}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var136)
 		if templ_7745c5c3_Err != nil {
@@ -2780,7 +2785,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var137 string
 		templ_7745c5c3_Var137, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(api.QueryParameterDataTypeText))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 716, Col: 125}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 718, Col: 125}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var137)
 		if templ_7745c5c3_Err != nil {
@@ -2803,7 +2808,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var138 string
 		templ_7745c5c3_Var138, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(api.QueryParameterDataTypeInteger))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 717, Col: 131}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 719, Col: 131}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var138)
 		if templ_7745c5c3_Err != nil {
@@ -2826,7 +2831,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var139 string
 		templ_7745c5c3_Var139, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(api.QueryParameterDataTypeBoolean))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 718, Col: 131}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 720, Col: 131}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var139)
 		if templ_7745c5c3_Err != nil {
@@ -2849,7 +2854,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var140 string
 		templ_7745c5c3_Var140, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(api.QueryParameterDataTypeDate))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 719, Col: 125}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 721, Col: 125}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var140)
 		if templ_7745c5c3_Err != nil {
@@ -2872,7 +2877,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var141 string
 		templ_7745c5c3_Var141, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(api.QueryParameterDataTypeUuid))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 720, Col: 125}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 722, Col: 125}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var141)
 		if templ_7745c5c3_Err != nil {
@@ -2905,7 +2910,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var142 string
 		templ_7745c5c3_Var142, templ_7745c5c3_Err = templ.ResolveAttributeValue(param.DefaultValue)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 732, Col: 114}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 734, Col: 114}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var142)
 		if templ_7745c5c3_Err != nil {
@@ -2918,7 +2923,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var143 string
 		templ_7745c5c3_Var143, templ_7745c5c3_Err = templ.ResolveAttributeValue(param.Description)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 736, Col: 117}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 738, Col: 117}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var143)
 		if templ_7745c5c3_Err != nil {
@@ -2931,7 +2936,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var144 string
 		templ_7745c5c3_Var144, templ_7745c5c3_Err = templ.ResolveAttributeValue(param.Source)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 738, Col: 63}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 740, Col: 63}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var144)
 		if templ_7745c5c3_Err != nil {
@@ -2944,7 +2949,7 @@ func queryParameterEditorRow(param QueryParameterFormData) templ.Component {
 		var templ_7745c5c3_Var145 string
 		templ_7745c5c3_Var145, templ_7745c5c3_Err = templ.JoinStringErrs(param.Source)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 739, Col: 92}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 741, Col: 92}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var145))
 		if templ_7745c5c3_Err != nil {
@@ -2991,7 +2996,7 @@ func querySubmitError(id string, form QueryEditorFormData) templ.Component {
 			var templ_7745c5c3_Var147 string
 			templ_7745c5c3_Var147, templ_7745c5c3_Err = templ.JoinStringErrs(form.SubmitErrorDetails)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 749, Col: 84}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 751, Col: 84}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var147))
 			if templ_7745c5c3_Err != nil {
@@ -3034,7 +3039,7 @@ func queryRowLimit(id string, value string) templ.Component {
 		var templ_7745c5c3_Var149 string
 		templ_7745c5c3_Var149, templ_7745c5c3_Err = templ.ResolveAttributeValue(id)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 756, Col: 36}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 758, Col: 36}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var149)
 		if templ_7745c5c3_Err != nil {
@@ -3047,7 +3052,7 @@ func queryRowLimit(id string, value string) templ.Component {
 		var templ_7745c5c3_Var150 string
 		templ_7745c5c3_Var150, templ_7745c5c3_Err = templ.ResolveAttributeValue(id)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 757, Col: 61}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 759, Col: 61}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var150)
 		if templ_7745c5c3_Err != nil {
@@ -3060,7 +3065,7 @@ func queryRowLimit(id string, value string) templ.Component {
 		var templ_7745c5c3_Var151 string
 		templ_7745c5c3_Var151, templ_7745c5c3_Err = templ.ResolveAttributeValue(value)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 757, Col: 116}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 759, Col: 116}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var151)
 		if templ_7745c5c3_Err != nil {
@@ -3073,7 +3078,7 @@ func queryRowLimit(id string, value string) templ.Component {
 		var templ_7745c5c3_Var152 string
 		templ_7745c5c3_Var152, templ_7745c5c3_Err = templ.ResolveAttributeValue(id + "-help")
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 757, Col: 150}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 759, Col: 150}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var152)
 		if templ_7745c5c3_Err != nil {
@@ -3086,7 +3091,7 @@ func queryRowLimit(id string, value string) templ.Component {
 		var templ_7745c5c3_Var153 string
 		templ_7745c5c3_Var153, templ_7745c5c3_Err = templ.ResolveAttributeValue(id + "-help")
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 758, Col: 48}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 760, Col: 48}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var153)
 		if templ_7745c5c3_Err != nil {
@@ -3133,7 +3138,7 @@ func stripeQueryFields(form QueryEditorFormData) templ.Component {
 			var templ_7745c5c3_Var155 string
 			templ_7745c5c3_Var155, templ_7745c5c3_Err = templ.ResolveAttributeValue(obj)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 767, Col: 23}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 769, Col: 23}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var155)
 			if templ_7745c5c3_Err != nil {
@@ -3156,7 +3161,7 @@ func stripeQueryFields(form QueryEditorFormData) templ.Component {
 			var templ_7745c5c3_Var156 string
 			templ_7745c5c3_Var156, templ_7745c5c3_Err = templ.JoinStringErrs(obj)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 767, Col: 74}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 769, Col: 74}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var156))
 			if templ_7745c5c3_Err != nil {
@@ -3174,7 +3179,7 @@ func stripeQueryFields(form QueryEditorFormData) templ.Component {
 		var templ_7745c5c3_Var157 string
 		templ_7745c5c3_Var157, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.StripeLimit)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 773, Col: 130}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 775, Col: 130}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var157)
 		if templ_7745c5c3_Err != nil {
@@ -3187,7 +3192,7 @@ func stripeQueryFields(form QueryEditorFormData) templ.Component {
 		var templ_7745c5c3_Var158 string
 		templ_7745c5c3_Var158, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.StripeStartingAfter)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 777, Col: 127}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 779, Col: 127}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var158)
 		if templ_7745c5c3_Err != nil {

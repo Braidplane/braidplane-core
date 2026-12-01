@@ -163,12 +163,20 @@ func queryPipelineSpec(query api.Query, name, rawSlug string, parameters map[str
 	if err != nil {
 		return api.PipelineSpec{}, err
 	}
+	operationType := ""
+	if connector == pipelinespec.OperationTypeRegistered {
+		operationType = pipelinespec.OperationTypeRegistered
+	}
 	for _, capability := range pipelinespec.AllConnectorCapabilities() {
 		if capability.DataSourceType.String() == connector && capability.SupportsPipelineSource {
-			return pipelineToAPIPipelineSpec(&pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: pipelineSlug, Name: name}, Steps: []pipelinespec.Step{
-				{Kind: "query", Slug: "fetch", Query: &pipelinespec.QueryRef{DataSourceSlug: "source", OperationType: capability.QueryOperationType, OperationRef: slug.Slug(query.Slug), Parameters: parameters}},
-			}})
+			operationType = capability.QueryOperationType
+			break
 		}
+	}
+	if operationType != "" {
+		return pipelineToAPIPipelineSpec(&pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: pipelineSlug, Name: name}, Steps: []pipelinespec.Step{
+			{Kind: "query", Slug: "fetch", Query: &pipelinespec.QueryRef{DataSourceSlug: "source", OperationType: operationType, OperationRef: slug.Slug(query.Slug), Parameters: parameters}},
+		}})
 	}
 	return api.PipelineSpec{}, fiber.NewError(http.StatusUnprocessableEntity, "Unsupported pipeline source.")
 }

@@ -24,13 +24,15 @@ func httpDraftFieldAttributes(prefix, field string) templ.Attributes {
 	return templ.Attributes{"id": prefix + "-" + field, "hx-preserve": true}
 }
 
-templ HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) {
+templ HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string, allowAuthorizationCode bool) {
 	<div class="space-y-3" data-http-auth>
 		<label class="form-control w-full">
 			<div class="label py-1"><span class="label-text text-xs">HTTP authentication</span></div>
 			<select class="select select-bordered select-sm w-full" name="http_auth_type" data-http-auth-select>
 				<option value="static" selected?={ f.Mode == "" || f.Mode == "static" }>Secret headers, bearer or basic</option>
-				<option value="authorization_code" selected?={ f.Mode == "authorization_code" }>OAuth · Authorization code + PKCE</option>
+				if allowAuthorizationCode {
+					<option value="authorization_code" selected?={ f.Mode == "authorization_code" }>OAuth · Authorization code + PKCE</option>
+				}
 				<option value="client_credentials" selected?={ f.Mode == "client_credentials" }>OAuth · Client credentials</option>
 			</select>
 		</label>

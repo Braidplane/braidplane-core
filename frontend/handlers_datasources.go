@@ -50,6 +50,7 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 		}
 		formData := r.defaultDataSourceCreateFormData()
 		r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
+		r.loadConnectorChoices(c, orgSlug.String(), &formData)
 		return renderTempl(c, views.DataSourceCreateForm(orgSlug.String(), requestRuntimeEnvironmentSlug(c), formData))
 	}
 
@@ -252,8 +253,12 @@ func (r *Router) dataSourceCreateFormForList(c fiber.Ctx, orgSlug string, permis
 	if dsType, ok := normalizeDataSourceType(c.Query("type")); ok {
 		formData.Type = string(dsType)
 	}
+	if strings.Contains(c.Query("type"), "/") {
+		formData.Type = strings.TrimSpace(c.Query("type"))
+	}
 	if formData.HasInput() && permissions.Can("datasources", "create") {
 		r.loadManagedGitRepositories(c, orgSlug, &formData)
+		r.loadConnectorChoices(c, orgSlug, &formData)
 	}
 	return formData
 }
@@ -387,10 +392,13 @@ func (r *Router) loadSelectedDataSourcePanel(
 
 	schemaRefreshError := strings.TrimSpace(c.Query("schema_error"))
 
+	form := r.dataSourceUpdateFormDataFromDataSource(dataSource)
+	r.loadSourceConnectorContext(c, orgSlug.String(), dataSource, &form)
+
 	return dataSource,
 		dataSourceSchemaPanelData(dataSource, schemaRefreshError),
 		extractConnectionInfo(dataSource),
-		r.dataSourceUpdateFormDataFromDataSource(dataSource),
+		form,
 		http.StatusOK,
 		"",
 		"",
@@ -437,7 +445,7 @@ func (r *Router) handleCreateDataSourceSubmit(c fiber.Ctx) error {
 
 	formData := r.dataSourceCreateFormDataFromRequest(c)
 
-	payload, validationErr := buildCreateDataSourcePayloadWithPrivateHosts(c, r.allowPrivateDataSourceHosts)
+	payload, validationErr := r.createDataSourceFormPayload(c, orgSlug.String(), &formData)
 	if validationErr != "" {
 		formData.TestMessage = validationErr
 		formData.TestSuccess = false
@@ -477,7 +485,7 @@ func (r *Router) handleCreateDataSourceSubmit(c fiber.Ctx) error {
 	}
 
 	selected := ""
-	if created != nil && created.Type == api.DataSourceTypeSnowflake {
+	if created != nil && (created.Type == api.DataSourceTypeSnowflake || created.Type == api.DataSourceTypeRegistered) {
 		selected = created.Slug
 	}
 	if created != nil && views.UsesHTTPOAuth(*created) {
@@ -731,7 +739,7 @@ func (r *Router) handleTestDataSourceConnectionSubmit(c fiber.Ctx) error {
 
 	formData := r.dataSourceCreateFormDataFromRequest(c)
 
-	createPayload, validationErr := buildCreateDataSourcePayloadWithPrivateHosts(c, r.allowPrivateDataSourceHosts)
+	createPayload, validationErr := r.createDataSourceFormPayload(c, orgSlug.String(), &formData)
 	if validationErr != "" {
 		formData.TestMessage = validationErr
 		formData.TestSuccess = false
@@ -969,6 +977,7 @@ func (r *Router) handleDataSourceDetailPage(c fiber.Ctx) error {
 
 	connectionInfo := extractConnectionInfo(dataSource)
 	updateFormData := r.dataSourceUpdateFormDataFromDataSource(dataSource)
+	r.loadSourceConnectorContext(c, orgSlug.String(), dataSource, &updateFormData)
 	permissions := r.resolvePagePermissions(c, orgSlug.String())
 	operationsPanel := views.DataSourceOperationsPanelData{}
 	if c.Query("section") == "operations" && permissions.Can("queries", "read") {
@@ -1130,7 +1139,7 @@ func (r *Router) handleUpdateDataSourceSubmit(c fiber.Ctx) error {
 		}
 		return redirectHTMXOrSeeOther(c, appendDataSourceReturnQuery(returnURL, "error", message))
 	}
-	payload, validationErr := buildUpdateDataSourcePayloadWithPrivateHosts(c, r.allowPrivateDataSourceHosts)
+	payload, validationErr := r.updateDataSourceFormPayload(c, orgSlug.String())
 	if validationErr != "" {
 		return reject(validationErr, http.StatusBadRequest)
 	}
@@ -1225,7 +1234,7 @@ func (r *Router) handleUpdateDataSourceCredentialsSubmit(c fiber.Ctx) error {
 		return reject(message, status)
 	}
 
-	payload, validationErr := buildUpdateDataSourceCredentialsPayloadForDataSource(c, dataSource)
+	payload, validationErr := r.updateDataSourceCredentialFormPayload(c, orgSlug.String(), dataSource)
 	if validationErr != "" {
 		return reject(validationErr, http.StatusBadRequest)
 	}
@@ -2166,6 +2175,10 @@ func toTestDataSourceConnectionPayload(
 	var payload api.TestDataSourceConnectionJSONRequestBody
 
 	switch v := value.(type) {
+	case api.CreateRegisteredDataSourceRequest:
+		err = payload.FromTestRegisteredDataSourceConnectionRequest(api.TestRegisteredDataSourceConnectionRequest{
+			ConnectorId: v.ConnectorId, Config: v.Config, Credentials: v.Credentials,
+		})
 	case api.CreateS3DataSourceRequest:
 		err = payload.FromTestS3DataSourceConnectionRequest(api.TestS3DataSourceConnectionRequest{Config: v.Config, Credentials: v.Credentials})
 	case api.CreatePostgresDataSourceRequest:
@@ -2948,6 +2961,8 @@ func dataSourceUpdateFormDataFromDataSource(ds *api.DataSource) views.DataSource
 	}
 
 	switch ds.Type {
+	case api.DataSourceTypeRegistered:
+		return form
 	case api.DataSourceTypeGoogleWorkspace, api.DataSourceTypeStripe:
 		// These connections only expose the name in the settings form.
 		return form
@@ -3682,6 +3697,7 @@ func (r *Router) renderDataSourcesPageWithError(
 		status = http.StatusOK
 	}
 	r.applyPrivateHostPolicyToCreateForm(&formData)
+	r.loadConnectorChoices(c, orgSlug.String(), &formData)
 	r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
 	formData.WorkspacePrivacyURL = r.workspacePrivacyURL
 	c.Status(status)
@@ -3804,6 +3820,8 @@ func extractConnectionInfo(ds *api.DataSource) *views.ConnectionInfo {
 	}
 
 	switch ds.Type {
+	case api.DataSourceTypeRegistered:
+		return info
 	case api.DataSourceTypeGoogleWorkspace:
 		cfg, err := ds.Config.AsGoogleWorkspaceConfig()
 		if err != nil {

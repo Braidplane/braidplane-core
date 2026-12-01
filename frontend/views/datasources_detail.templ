@@ -124,6 +124,19 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 						}
 					}
 				}
+				if dataSource.Availability != nil && !DataSourceConnectorAvailable(*dataSource) {
+					<p class="alert mt-4 text-sm" role="status">{ ConnectorAvailabilityMessage(*dataSource.Availability) }</p>
+					if len(updateFormData.AffectedPipelines) > 0 {
+						<div class="mt-3 text-sm">
+							<p class="font-medium">Pipelines using this source</p>
+							<ul class="mt-1 list-inside list-disc">
+								for _, pipeline := range updateFormData.AffectedPipelines {
+									<li><a class="link link-primary" href={ templ.URL(pipeline.Href) }>{ pipeline.Name }</a></li>
+								}
+							</ul>
+						</div>
+					}
+				}
 				if section == "settings" {
 					<section class="mt-5 space-y-4" aria-label="Connection management">
 						if dataSource.Type == api.DataSourceTypeGoogleWorkspace && permissions.Can("datasources", "update") {
@@ -146,7 +159,7 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 									<button class="btn btn-primary btn-sm" type="submit">{ DataSourceProviderOAuthActionLabel(*dataSource) }</button>
 								</form>
 							}
-							if permissions.Can("datasources", "update") && !updateFormData.ProviderSelectionPending {
+							if permissions.Can("datasources", "update") && !updateFormData.ProviderSelectionPending && DataSourceConnectorAvailable(*dataSource) {
 								<form
 									method="post"
 									action={ templ.URL(entitySectionHref(ctx, DataSourceTestHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug)), section)) }
@@ -311,7 +324,12 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 								<div class="label py-1"><span class="label-text text-xs">Name</span></div>
 								<input class="input input-bordered input-sm w-full" type="text" name="name" value={ updateFormData.Name } required/>
 							</label>
-							if updateFormData.Type == "google_workspace" {
+							if updateFormData.Type == "registered" {
+								if updateFormData.Registered != nil {
+									<input type="hidden" name="connector_id" value={ updateFormData.Registered.Id }/>
+									@RegisteredConnectorFields("registered_config_", updateFormData.Registered.Config, updateFormData.RegisteredValues, "", false)
+								}
+							} else if updateFormData.Type == "google_workspace" {
 								<p class="text-xs text-base-content/70 xl:col-span-2">Choose files and spreadsheets in queries and pipelines.</p>
 							} else if updateFormData.Type == "stripe" {
 								if cfg, err := dataSource.Config.AsStripeConfig(); err == nil {
@@ -521,7 +539,7 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 							}
 						}
 					</div>
-				} else if updateFormData.Type != "bigquery" && updateFormData.Type != "google_workspace" {
+				} else if updateFormData.Type != "bigquery" && updateFormData.Type != "google_workspace" && DataSourceConnectorAvailable(*dataSource) {
 					<div class="rounded-xl border border-base-300 bg-base-100 p-5">
 						<h3 class="text-base font-semibold text-base-content">Rotate credentials</h3>
 						<p class="mt-1 text-xs text-base-content/70">Credentials are never prefilled. Enter new values explicitly.</p>
@@ -543,8 +561,10 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 							@DataSourceCredentialsFeedback("")
 							<input type="hidden" name="type" value={ updateFormData.Type }/>
 							<input type="hidden" name="environment_slug" value={ activeEnvironmentSlug }/>
-							if updateFormData.Type == "http" {
-								@HTTPAuthenticationFields(HTTPAuthFormData{}, "")
+							if updateFormData.Type == "registered" {
+								@RegisteredConnectorFields("registered_secret_", updateFormData.RegisteredSecrets, nil, "", true)
+							} else if updateFormData.Type == "http" {
+								@HTTPAuthenticationFields(HTTPAuthFormData{}, "", true)
 							} else if updateFormData.Type == "stripe" {
 								<label class="form-control w-full">
 									<span class="label-text text-xs">Restricted API key</span>

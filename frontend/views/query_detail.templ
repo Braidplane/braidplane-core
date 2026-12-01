@@ -198,6 +198,8 @@ templ QueryDetailPageContent(orgSlug string, dataSourceSlug string, query api.Qu
 								<textarea class="textarea textarea-bordered min-h-24 w-full font-mono text-sm" name="mongo_document" placeholder="JSON object document" data-param-source-input>{ editFormData.MongoDocument }</textarea>
 							</label>
 						</div>
+					} else if editFormData.StatementType == "registered" {
+						@registeredQueryFields(editFormData)
 					} else if editFormData.StatementType == "stripe" {
 						@stripeQueryFields(editFormData)
 					} else if editFormData.StatementType == "hubspot" {

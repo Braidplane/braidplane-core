@@ -2,6 +2,31 @@ import { describe, expect, it, vi } from "vitest";
 
 await import("../ui-utils.js");
 
+describe("registered query editor", () => {
+    it("submits fields only for the selected operation after a swap", () => {
+        document.body.innerHTML = `
+            <form data-registered-query-editor>
+                <select name="registered_operation"><option value="list">List</option><option value="find">Find</option></select>
+                <fieldset data-registered-operation="list"><input name="list_limit" value="10"></fieldset>
+                <fieldset data-registered-operation="find" hidden disabled><input name="find_id" value="42"></fieldset>
+            </form>`;
+        const form = document.querySelector("form");
+        form.dispatchEvent(new CustomEvent("htmx:afterSwap", { bubbles: true }));
+        const select = form.querySelector("select");
+        const [list, find] = form.querySelectorAll("fieldset");
+        expect(new FormData(form).has("list_limit")).toBe(true);
+        expect(new FormData(form).has("find_id")).toBe(false);
+
+        select.value = "find";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+
+        expect(list.hidden).toBe(true);
+        expect(find.hidden).toBe(false);
+        expect(new FormData(form).has("list_limit")).toBe(false);
+        expect(new FormData(form).get("find_id")).toBe("42");
+    });
+});
+
 describe("role permission picker", () => {
     const mountPicker = (wildcard = false) => {
         document.body.innerHTML = `

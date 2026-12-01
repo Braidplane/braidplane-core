@@ -1,0 +1,89 @@
+package views
+
+import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+
+templ RegisteredConnectorFields(prefix string, fields *[]api.ConnectorField, values map[string]string, forType string, secret bool) {
+	if fields != nil {
+		for _, field := range *fields {
+			<label class="form-control w-full">
+				<span class="label-text text-xs">{ field.Label }</span>
+				if secret {
+					<input class="input input-bordered input-sm w-full" type="password" name={ prefix + field.Key } required?={ forType == "" && field.Required } data-required-for={ registeredRequiredType(forType, field.Required) } autocomplete="off"/>
+				} else if field.Type == api.ConnectorFieldTypeBoolean {
+					<select class="select select-bordered select-sm w-full" name={ prefix + field.Key } required?={ forType == "" && field.Required } data-required-for={ registeredRequiredType(forType, field.Required) }>
+						<option value="" selected?={ values[field.Key] == "" }>Select</option>
+						<option value="true" selected?={ values[field.Key] == "true" }>Yes</option>
+						<option value="false" selected?={ values[field.Key] == "false" }>No</option>
+					</select>
+				} else {
+					<input class="input input-bordered input-sm w-full" type={ registeredInputType(field.Type) } name={ prefix + field.Key } value={ values[field.Key] } required?={ forType == "" && field.Required } data-required-for={ registeredRequiredType(forType, field.Required) }/>
+				}
+			</label>
+		}
+	}
+}
+
+func registeredRequiredType(id string, required bool) string {
+	if required {
+		return id
+	}
+	return ""
+}
+
+func registeredInputType(kind api.ConnectorFieldType) string {
+	if kind == api.ConnectorFieldTypeInteger {
+		return "number"
+	}
+	return "text"
+}
+
+templ unavailableConnectorChoices(form DataSourceCreateFormData) {
+	if form.HasUnavailableConnectors() {
+		<details class="mt-3 text-sm">
+			<summary class="cursor-pointer">Show unavailable</summary>
+			<ul class="mt-2 space-y-2">
+				for _, descriptor := range form.Connectors {
+					if !ConnectorAvailable(descriptor.Availability) {
+						<li><strong>{ form.ConnectorName(descriptor) }</strong> { ConnectorAvailabilityMessage(descriptor.Availability) }</li>
+					} else if message := form.setupChannelMessage(descriptor.Id); message != "" {
+						<li><strong>{ form.ConnectorName(descriptor) }</strong> { message }</li>
+					}
+					for _, method := range descriptor.Methods {
+						if !ConnectorAvailable(method.Availability) && descriptor.Availability.Code != api.ConnectorAvailabilityCodeOperatorDisabled {
+							<li><strong>{ form.ConnectorName(descriptor) } · { method.Name }</strong> { ConnectorAvailabilityMessage(method.Availability) }</li>
+						}
+					}
+				}
+			</ul>
+		</details>
+	}
+}
+
+templ registeredQueryFields(form QueryEditorFormData) {
+	if len(form.RegisteredOperations) == 0 {
+		<p class="text-sm text-base-content/70" role="status">Read operations are unavailable for this connector.</p>
+	} else {
+		<div class="space-y-3" data-registered-query-editor>
+			<label class="form-control w-full">
+				<span class="label-text text-xs">Read operation</span>
+				<select class="select select-bordered select-sm w-full" name="registered_operation" required>
+					for _, operation := range form.RegisteredOperations {
+						<option value={ operation.Key } selected?={ operation.Key == form.RegisteredOperation }>{ operation.Label }</option>
+					}
+				</select>
+			</label>
+			for _, operation := range form.RegisteredOperations {
+				<fieldset class="grid gap-3 md:grid-cols-2" data-registered-operation={ operation.Key } hidden?={ operation.Key != form.RegisteredOperation } disabled?={ operation.Key != form.RegisteredOperation }>
+					@RegisteredConnectorFields("registered_operation_"+operation.Key+"_", operation.Fields, form.registeredOperationValues(operation.Key), "", false)
+				</fieldset>
+			}
+		</div>
+	}
+}
+
+func (form QueryEditorFormData) registeredOperationValues(key string) map[string]string {
+	if key == form.RegisteredOperation {
+		return form.RegisteredValues
+	}
+	return nil
+}
