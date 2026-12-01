@@ -152,7 +152,7 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (TokenSet, er
 	return c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
 }
 
-// Revoke revokes a refresh token, accepting HubSpot's idempotent not-found response.
+// Revoke revokes a refresh token at HubSpot's OAuth endpoint.
 func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
 	token := strings.TrimSpace(refreshToken)
 	if token == "" {
@@ -174,7 +174,7 @@ func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
 		return xerror.Unavailable(xerror.DataSource).With(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode != http.StatusNotFound {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return providerError(resp.StatusCode, resp.Body)
 	}
 	return nil

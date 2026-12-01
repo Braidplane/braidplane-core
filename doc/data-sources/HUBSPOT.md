@@ -82,6 +82,16 @@ token creation verifies the token before saving. OAuth-first creation saves an
 inactive pending source, then verifies the exchanged token during the callback
 before activating that source.
 
+If a connection test or refresh reports `PROVIDER_GRANT_REVOKED`, reconnect
+HubSpot. For `PROVIDER_REFRESH_UNAVAILABLE`, retry later. Braidplane preserves
+the stored grant when the refresh failure does not establish revocation.
+
+Revoking a HubSpot grant in Braidplane immediately blocks local access. If
+HubSpot revocation cannot be confirmed, the API reports
+`PROVIDER_REVOKE_UNCONFIRMED`. Remove the app in HubSpot to revoke provider
+access. Braidplane continues to report the unconfirmed result on later revoke
+requests for that grant, including older revocations with no provider confirmation.
+
 ## Schema introspection
 
 The connector does not crawl the entire public HubSpot API surface. It exposes

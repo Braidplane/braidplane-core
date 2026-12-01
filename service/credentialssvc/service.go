@@ -775,6 +775,9 @@ func (s *service) findStaticSecret(
 	}
 }
 
+// The stored marker distinguishes confirmed revokes from older local-only revokes.
+const hubspotRevokeConfirmed = "hubspot_revoke_confirmed"
+
 // revokeDataSourceOAuthGrant revokes a data-source OAuth grant locally and at the provider when available.
 func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeParams) (CredentialMetadata, error) {
 	now := s.now()
@@ -799,7 +802,14 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	if grant.Owner.Kind != params.Owner.Kind {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
 	}
+	confirmHubSpotRevoke := grant.Provider == model.DataSourceTypeHubSpot.String()
 	if grant.Status == CredentialStatusRevoked {
+		if confirmHubSpotRevoke && grant.FailureCode != hubspotRevokeConfirmed && grant.FailureCode != "invalid_grant" {
+			metadata := metadataFromGrant(grant)
+			metadata.OAuth.FailureCode = ErrProviderRevokeUnconfirmed.Code()
+			metadata.OAuth.FailureMessage = ErrProviderRevokeUnconfirmed.Message()
+			return metadata, ErrProviderRevokeUnconfirmed
+		}
 		return metadataFromGrant(grant), nil
 	}
 	if grant.Status != CredentialStatusActive {
@@ -812,6 +822,11 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	grant.Status = CredentialStatusRevoked
 	grant.RevokedAt = &now
 	grant.UpdatedAt = now
+	if confirmHubSpotRevoke {
+		// Revocation clears stored tokens. Persist the unconfirmed outcome before calling HubSpot.
+		grant.FailureCode = ErrProviderRevokeUnconfirmed.Code()
+		grant.FailureMessage = ErrProviderRevokeUnconfirmed.Message()
+	}
 	finalizeCtx, cancel := credentialFinalizeContext(ctx)
 	defer cancel()
 	var stored CredentialGrant
@@ -826,13 +841,39 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	if err != nil {
 		return CredentialMetadata{}, err
 	}
-	if provider, providerErr := s.providerForGrant(grant, tokenSet); providerErr == nil {
-		_ = provider.Revoke(postgres.WithoutTransaction(ctx), RevokeProviderGrantParams{
+	metadata := metadataFromGrant(stored)
+	provider, providerErr := s.providerForGrant(grant, tokenSet)
+	if providerErr == nil {
+		if confirmHubSpotRevoke && strings.TrimSpace(tokenSet.RefreshToken) == "" {
+			return metadata, ErrProviderRevokeUnconfirmed
+		}
+		providerErr = provider.Revoke(postgres.WithoutTransaction(ctx), RevokeProviderGrantParams{
 			AccessToken:  tokenSet.AccessToken,
 			RefreshToken: tokenSet.RefreshToken,
 		})
 	}
-	return metadataFromGrant(stored), nil
+	if !confirmHubSpotRevoke {
+		return metadata, nil
+	}
+	if providerErr != nil && !xerror.Is(providerErr, ErrProviderInvalidGrant) {
+		return metadata, ErrProviderRevokeUnconfirmed.With(providerErr)
+	}
+
+	stored.FailureCode = hubspotRevokeConfirmed
+	stored.FailureMessage = ""
+	confirmedCtx, cancelConfirmation := credentialFinalizeContext(ctx)
+	defer cancelConfirmation()
+	confirmed, err := postgres.InTx(confirmedCtx, s.txm, func(ctx context.Context, tx postgres.DBTX) (CredentialGrant, error) {
+		result, err := s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(stored))
+		if err != nil {
+			return CredentialGrant{}, err
+		}
+		return fromRepoCredentialGrant(result), nil
+	})
+	if err != nil {
+		return metadata, ErrProviderRevokeUnconfirmed.With(err)
+	}
+	return metadataFromGrant(confirmed), nil
 }
 
 // revokeStaticEnvironmentSecret tombstones the encrypted payload for an environment-scoped static secret.
@@ -1253,6 +1294,9 @@ func (s *service) refreshGrantUnlocked(
 			}
 			return CredentialGrant{}, ErrProviderGrantRevoked
 		}
+		if grant.Provider == model.DataSourceTypeHubSpot.String() {
+			return CredentialGrant{}, ErrProviderRefreshUnavailable.With(err)
+		}
 		return CredentialGrant{}, ErrProviderUnavailable.With(err)
 	}
 	if stripeOAuthMode(grant.Provider) != "" && (refreshed.Account.ID == "" || refreshed.Account.ID != tokenSet.Account.ID) {
@@ -1430,6 +1474,10 @@ func metadataFromRecord(record CredentialRecord) CredentialMetadata {
 }
 
 func metadataFromGrant(grant CredentialGrant) CredentialMetadata {
+	failureCode := grant.FailureCode
+	if failureCode == hubspotRevokeConfirmed {
+		failureCode = ""
+	}
 	return CredentialMetadata{
 		Slug:      grant.Slug,
 		Kind:      CredentialKindOAuth2Grant,
@@ -1442,7 +1490,7 @@ func metadataFromGrant(grant CredentialGrant) CredentialMetadata {
 			AccessTokenExpiresAt: grant.AccessTokenExpires,
 			LastRefreshedAt:      grant.LastRefreshedAt,
 			RevokedAt:            grant.RevokedAt,
-			FailureCode:          grant.FailureCode,
+			FailureCode:          failureCode,
 			FailureMessage:       grant.FailureMessage,
 		},
 	}

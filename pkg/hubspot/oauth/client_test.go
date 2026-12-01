@@ -67,6 +67,18 @@ func TestClientMapsOAuthErrorsByProviderErrorCode(t *testing.T) {
 			body:   `{"error":"invalid_client"}`,
 			want:   xerror.InvalidCredentials(),
 		},
+		{
+			name:   "RevokeEndpointNotFound",
+			path:   "/oauth/2026-03/token/revoke",
+			status: http.StatusNotFound,
+			want:   xerror.Unavailable(xerror.DataSource),
+		},
+		{
+			name:   "RevokeUnexpectedRedirect",
+			path:   "/oauth/2026-03/token/revoke",
+			status: http.StatusFound,
+			want:   xerror.Unavailable(xerror.DataSource),
+		},
 	}
 
 	for _, tt := range tests {

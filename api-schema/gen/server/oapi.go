@@ -45075,6 +45075,15 @@ func (response RefreshDataSourceProviderGrant404JSONResponse) VisitRefreshDataSo
 	return ctx.JSON(&response)
 }
 
+type RefreshDataSourceProviderGrant422JSONResponse ErrorResponse
+
+func (response RefreshDataSourceProviderGrant422JSONResponse) VisitRefreshDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
 type RevokeDataSourceProviderGrantRequestObject struct {
 	Slug   SlugParam           `json:"slug"`
 	DsSlug DataSourceSlugParam `json:"ds_slug"`
@@ -45116,6 +45125,15 @@ type RevokeDataSourceProviderGrant404JSONResponse ErrorResponse
 func (response RevokeDataSourceProviderGrant404JSONResponse) VisitRevokeDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeDataSourceProviderGrant422JSONResponse ErrorResponse
+
+func (response RevokeDataSourceProviderGrant422JSONResponse) VisitRevokeDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
 
 	return ctx.JSON(&response)
 }

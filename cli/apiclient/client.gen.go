@@ -43038,6 +43038,8 @@ type RefreshDataSourceProviderGrantResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -43058,6 +43060,11 @@ func (r RefreshDataSourceProviderGrantResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RefreshDataSourceProviderGrantResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RefreshDataSourceProviderGrantResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -43100,6 +43107,8 @@ type RevokeDataSourceProviderGrantResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -43120,6 +43129,11 @@ func (r RevokeDataSourceProviderGrantResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RevokeDataSourceProviderGrantResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RevokeDataSourceProviderGrantResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -56959,6 +56973,13 @@ func ParseRefreshDataSourceProviderGrantResponse(rsp *http.Response) (*RefreshDa
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -57005,6 +57026,13 @@ func ParseRevokeDataSourceProviderGrantResponse(rsp *http.Response) (*RevokeData
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
