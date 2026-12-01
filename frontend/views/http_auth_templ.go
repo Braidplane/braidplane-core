@@ -32,7 +32,7 @@ func httpDraftFieldAttributes(prefix, field string) templ.Attributes {
 	return templ.Attributes{"id": prefix + "-" + field, "hx-preserve": true}
 }
 
-func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) templ.Component {
+func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string, allowAuthorizationCode bool) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -63,27 +63,37 @@ func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) templ.Co
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, ">Secret headers, bearer or basic</option> <option value=\"authorization_code\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, ">Secret headers, bearer or basic</option> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if f.Mode == "authorization_code" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, " selected")
+		if allowAuthorizationCode {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<option value=\"authorization_code\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if f.Mode == "authorization_code" {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, " selected")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, ">OAuth · Authorization code + PKCE</option> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, ">OAuth · Authorization code + PKCE</option> <option value=\"client_credentials\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<option value=\"client_credentials\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if f.Mode == "client_credentials" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, " selected")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, " selected")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, ">OAuth · Client credentials</option></select></label><div class=\"grid gap-3 md:grid-cols-2\" data-http-auth-fields=\"static\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, ">OAuth · Client credentials</option></select></label><div class=\"grid gap-3 md:grid-cols-2\" data-http-auth-fields=\"static\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -91,7 +101,7 @@ func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) templ.Co
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<label class=\"form-control w-full md:col-span-2\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Bearer token (optional)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"bearer_token\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<label class=\"form-control w-full md:col-span-2\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Bearer token (optional)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"bearer_token\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -99,7 +109,7 @@ func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) templ.Co
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, " autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Basic username (optional)</span></div><input class=\"input input-bordered input-sm w-full\" name=\"username\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, " autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Basic username (optional)</span></div><input class=\"input input-bordered input-sm w-full\" name=\"username\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -107,7 +117,7 @@ func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) templ.Co
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, " autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Basic password (optional)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"password\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, " autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Basic password (optional)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"password\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -115,59 +125,59 @@ func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) templ.Co
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, " autocomplete=\"off\"></label></div><div class=\"space-y-3\" data-http-auth-fields=\"authorization_code,client_credentials\"><p class=\"text-xs text-base-content/70\">Save the complete app settings, then connect from source settings. Stored settings and secrets are never prefilled. All OAuth endpoints and the API base URL must use HTTPS.</p><label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Issuer URL</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_issuer\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, " autocomplete=\"off\"></label></div><div class=\"space-y-3\" data-http-auth-fields=\"authorization_code,client_credentials\"><p class=\"text-xs text-base-content/70\">Save the complete app settings, then connect from source settings. Stored settings and secrets are never prefilled. All OAuth endpoints and the API base URL must use HTTPS.</p><label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Issuer URL</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_issuer\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.ResolveAttributeValue(f.Issuer)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 48, Col: 222}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 50, Col: 222}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" data-http-required=\"authorization_code,client_credentials\" placeholder=\"https://auth.example.com\"></label><div class=\"space-y-3\" data-http-auth-fields=\"authorization_code\"><p class=\"text-xs text-base-content/70\">Register the callback URL provided by your deployment administrator. The provider must return the issuer in its callback. PKCE S256 is required.</p><label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Authorization endpoint</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_authorization_endpoint\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\" data-http-required=\"authorization_code,client_credentials\" placeholder=\"https://auth.example.com\"></label><div class=\"space-y-3\" data-http-auth-fields=\"authorization_code\"><p class=\"text-xs text-base-content/70\">Register the callback URL provided by your deployment administrator. The provider must return the issuer in its callback. PKCE S256 is required.</p><label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Authorization endpoint</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_authorization_endpoint\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.ResolveAttributeValue(f.AuthorizationEndpoint)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 51, Col: 266}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 53, Col: 266}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "\" data-http-required=\"authorization_code\" placeholder=\"https://auth.example.com/authorize\"></label></div><label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Token endpoint</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_token_endpoint\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "\" data-http-required=\"authorization_code\" placeholder=\"https://auth.example.com/authorize\"></label></div><label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Token endpoint</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_token_endpoint\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.ResolveAttributeValue(f.TokenEndpoint)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 53, Col: 241}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 55, Col: 241}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\" data-http-required=\"authorization_code,client_credentials\" placeholder=\"https://auth.example.com/token\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Client ID</span></div><input class=\"input input-bordered input-sm w-full\" name=\"http_oauth_client_id\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "\" data-http-required=\"authorization_code,client_credentials\" placeholder=\"https://auth.example.com/token\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Client ID</span></div><input class=\"input input-bordered input-sm w-full\" name=\"http_oauth_client_id\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.ResolveAttributeValue(f.ClientID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 54, Col: 215}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 56, Col: 215}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "\" data-http-required=\"authorization_code,client_credentials\" autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Client secret (required for client credentials)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"http_oauth_client_secret\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "\" data-http-required=\"authorization_code,client_credentials\" autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Client secret (required for client credentials)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"http_oauth_client_secret\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -175,46 +185,46 @@ func HTTPAuthenticationFields(f HTTPAuthFormData, draftIDPrefix string) templ.Co
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, " data-http-required=\"client_credentials\" autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Scopes (space separated, optional)</span></div><input class=\"input input-bordered input-sm w-full\" name=\"http_oauth_scopes\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, " data-http-required=\"client_credentials\" autocomplete=\"off\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Scopes (space separated, optional)</span></div><input class=\"input input-bordered input-sm w-full\" name=\"http_oauth_scopes\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var6 string
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.ResolveAttributeValue(f.Scopes)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 56, Col: 235}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 58, Col: 235}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "\" placeholder=\"records.read offline_access\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Audience (optional)</span></div><input class=\"input input-bordered input-sm w-full\" name=\"http_oauth_audience\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "\" placeholder=\"records.read offline_access\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Audience (optional)</span></div><input class=\"input input-bordered input-sm w-full\" name=\"http_oauth_audience\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var7 string
 		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.ResolveAttributeValue(f.Audience)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 57, Col: 224}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 59, Col: 224}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Revocation endpoint (optional)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_revocation_endpoint\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "\"></label> <label class=\"form-control w-full\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Revocation endpoint (optional)</span></div><input class=\"input input-bordered input-sm w-full\" type=\"url\" name=\"http_oauth_revocation_endpoint\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var8 string
 		templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.ResolveAttributeValue(f.RevocationEndpoint)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 58, Col: 267}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 60, Col: 267}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "\" placeholder=\"https://auth.example.com/revoke\"></label><p class=\"text-xs text-base-content/70\">Client-credentials apps can be tested before saving. Authorization-code apps must be saved and connected first. Without a revocation endpoint, revoking only disables the local grant.</p></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "\" placeholder=\"https://auth.example.com/revoke\"></label><p class=\"text-xs text-base-content/70\">Client-credentials apps can be tested before saving. Authorization-code apps must be saved and connected first. Without a revocation endpoint, revoking only disables the local grant.</p></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -247,7 +257,7 @@ func httpSecretHeaderFields(draftIDPrefix string) templ.Component {
 		if draftIDPrefix != "" {
 			suggestionsID = draftIDPrefix + "-header-suggestions"
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<div class=\"md:col-span-2 space-y-2\"><p class=\"text-sm font-medium\">Secret headers (optional)</p><p class=\"text-xs text-base-content/70\">Choose a suggested name or enter a custom header. Use the full value, including Bearer or ApiKey for Authorization. Use headers, Bearer, or Basic as one method.</p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<div class=\"md:col-span-2 space-y-2\"><p class=\"text-sm font-medium\">Secret headers (optional)</p><p class=\"text-xs text-base-content/70\">Choose a suggested name or enter a custom header. Use the full value, including Bearer or ApiKey for Authorization. Use headers, Bearer, or Basic as one method.</p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -259,7 +269,7 @@ func httpSecretHeaderFields(draftIDPrefix string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<details><summary class=\"cursor-pointer text-xs\">More secret headers (up to 8)</summary><div class=\"space-y-2 mt-2\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<details><summary class=\"cursor-pointer text-xs\">More secret headers (up to 8)</summary><div class=\"space-y-2 mt-2\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -269,7 +279,7 @@ func httpSecretHeaderFields(draftIDPrefix string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</div></details><p class=\"text-xs text-base-content/70\">Values are encrypted and never prefilled. When replacing credentials, enter the complete set.</p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</div></details><p class=\"text-xs text-base-content/70\">Values are encrypted and never prefilled. When replacing credentials, enter the complete set.</p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -298,20 +308,20 @@ func httpSecretHeaderRow(i int, suggestionsID, draftIDPrefix string) templ.Compo
 			templ_7745c5c3_Var10 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<div class=\"grid grid-cols-1 sm:grid-cols-2 gap-2\"><label class=\"form-control w-full\"><span class=\"label-text text-xs\">Header name</span> <input class=\"input input-bordered input-sm w-full\" type=\"text\" name=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<div class=\"grid grid-cols-1 sm:grid-cols-2 gap-2\"><label class=\"form-control w-full\"><span class=\"label-text text-xs\">Header name</span> <input class=\"input input-bordered input-sm w-full\" type=\"text\" name=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var11 string
 		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.ResolveAttributeValue(fmt.Sprintf("secret_header_name_%d", i))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 90, Col: 113}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 92, Col: 113}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -319,46 +329,46 @@ func httpSecretHeaderRow(i int, suggestionsID, draftIDPrefix string) templ.Compo
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, " aria-label=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, " aria-label=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var12 string
 		templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.ResolveAttributeValue(fmt.Sprintf("Secret header %d name", i+1))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 90, Col: 258}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 92, Col: 258}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "\" autocomplete=\"off\" list=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "\" autocomplete=\"off\" list=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var13 string
 		templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.ResolveAttributeValue(suggestionsID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 90, Col: 300}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 92, Col: 300}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "\" placeholder=\"X-Api-Key or custom name\"></label> <label class=\"form-control w-full\"><span class=\"label-text text-xs\">Secret value</span> <input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "\" placeholder=\"X-Api-Key or custom name\"></label> <label class=\"form-control w-full\"><span class=\"label-text text-xs\">Secret value</span> <input class=\"input input-bordered input-sm w-full\" type=\"password\" name=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var14 string
 		templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.ResolveAttributeValue(fmt.Sprintf("secret_header_value_%d", i))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 94, Col: 118}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 96, Col: 118}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -366,20 +376,20 @@ func httpSecretHeaderRow(i int, suggestionsID, draftIDPrefix string) templ.Compo
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, " aria-label=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, " aria-label=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.ResolveAttributeValue(fmt.Sprintf("Secret header %d value", i+1))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 94, Col: 265}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 96, Col: 265}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\" autocomplete=\"new-password\" maxlength=\"4096\"></label></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "\" autocomplete=\"new-password\" maxlength=\"4096\"></label></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -410,45 +420,45 @@ func httpHeaderNameSuggestions(id string, secret bool) templ.Component {
 			templ_7745c5c3_Var16 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "<datalist id=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<datalist id=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var17 string
 		templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.ResolveAttributeValue(id)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 102, Col: 18}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 104, Col: 18}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "\"><option value=\"Authorization\"></option> <option value=\"X-Api-Key\"></option> <option value=\"Api-Key\"></option> <option value=\"X-Auth-Token\"></option> <option value=\"X-Api-Token\"></option> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "\"><option value=\"Authorization\"></option> <option value=\"X-Api-Key\"></option> <option value=\"Api-Key\"></option> <option value=\"X-Auth-Token\"></option> <option value=\"X-Api-Token\"></option> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if !secret {
 			for _, name := range []string{"Accept", "Accept-Charset", "Accept-Encoding", "Accept-Language", "Cache-Control", "Content-Disposition", "Content-Encoding", "Content-Language", "Content-Type", "Date", "Forwarded", "From", "If-Match", "If-Modified-Since", "If-None-Match", "If-Range", "If-Unmodified-Since", "Origin", "Prefer", "Range", "Referer", "User-Agent", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Requested-With"} {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<option value=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<option value=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var18 string
 				templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.ResolveAttributeValue(name)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 110, Col: 24}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/http_auth.templ`, Line: 112, Col: 24}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var18)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "\"></option>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "\"></option>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</datalist>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</datalist>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

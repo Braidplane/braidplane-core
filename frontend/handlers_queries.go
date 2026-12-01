@@ -113,7 +113,7 @@ func (r *Router) handleCreateQuerySubmit(c fiber.Ctx) error {
 		return renderFailure(status, pageError, errorPopupDetails(errorResponse, fmt.Sprintf("get data source: %v", getErr)))
 	}
 
-	payload, validationErr := buildCreateQueryPayload(c, dataSource.Type)
+	payload, validationErr := buildCreateQueryPayload(c, dataSource.Type, r.queryConnectorDescriptor(c, orgSlug.String(), dataSource))
 	if validationErr != "" {
 		return renderFailure(http.StatusBadRequest, validationErr, "")
 	}
@@ -189,7 +189,7 @@ func (r *Router) handleUpdateQuerySubmit(c fiber.Ctx) error {
 		return renderFailure(status, message, errorPopupDetails(errorResponse, fmt.Sprintf("get data source: %v", getErr)))
 	}
 
-	payload, validationErr := buildUpdateQueryPayload(c, dataSource.Type)
+	payload, validationErr := buildUpdateQueryPayload(c, dataSource.Type, r.queryConnectorDescriptor(c, orgSlug.String(), dataSource))
 	if validationErr != "" {
 		return renderFailure(http.StatusBadRequest, validationErr, "")
 	}
@@ -622,6 +622,11 @@ func (r *Router) renderQueryDetailPage(
 		editFormData = &data
 	}
 
+	if editFormData.StatementType == "registered" {
+		source, _, _, _ := r.getDataSourceViaAPI(c.Context(), c.Get(fiber.HeaderCookie), orgSlug.String(), dataSourceSlug.String())
+		prepareRegisteredQueryForm(c, editFormData, r.queryConnectorDescriptor(c, orgSlug.String(), source))
+	}
+
 	shellData := r.buildShellDataForOrganizationPage(
 		c,
 		"Query details",
@@ -775,6 +780,10 @@ func (r *Router) renderQueriesPage(
 	if selectedDataSource == "" && len(queryableDataSources) > 0 {
 		selectedDataSource = queryableDataSources[0].Slug
 		selectedDataSourceType = string(queryableDataSources[0].Type)
+	}
+
+	if source, found := findDataSourceBySlug(queryableDataSources, selectedDataSource); found && source.Type == api.DataSourceTypeRegistered {
+		prepareRegisteredQueryForm(c, &createFormData, r.queryConnectorDescriptor(c, orgSlug.String(), &source))
 	}
 
 	if operationID := c.Query("openapi_operation"); operationID != "" && c.Method() == fiber.MethodGet && selectedDataSource == c.Query("ds") && !showDeleted {
@@ -1430,6 +1439,7 @@ func queryEditorFormDataFromRequest(c fiber.Ctx) views.QueryEditorFormData {
 func buildCreateQueryPayload(
 	c fiber.Ctx,
 	dataSourceType api.DataSourceType,
+	descriptors ...*api.ConnectorDescriptor,
 ) (api.CreateQueryJSONRequestBody, string) {
 	payload := api.NewQuery{}
 
@@ -1452,7 +1462,7 @@ func buildCreateQueryPayload(
 		payload.Description = &description
 	}
 
-	statement, statementErr := buildQueryStatementFromRequest(c, dataSourceType)
+	statement, statementErr := buildQueryStatementFromRequest(c, dataSourceType, descriptors...)
 	if statementErr != "" {
 		return payload, statementErr
 	}
@@ -1509,6 +1519,7 @@ func buildCreateQueryPayload(
 func buildUpdateQueryPayload(
 	c fiber.Ctx,
 	dataSourceType api.DataSourceType,
+	descriptors ...*api.ConnectorDescriptor,
 ) (api.UpdateQueryJSONRequestBody, string) {
 	payload := api.UpdateQuery{}
 
@@ -1522,7 +1533,7 @@ func buildUpdateQueryPayload(
 		payload.Description = &description
 	}
 
-	statement, statementErr := buildQueryStatementFromRequest(c, dataSourceType)
+	statement, statementErr := buildQueryStatementFromRequest(c, dataSourceType, descriptors...)
 	if statementErr != "" {
 		return payload, statementErr
 	}
@@ -1577,10 +1588,29 @@ func buildUpdateQueryPayload(
 func buildQueryStatementFromRequest(
 	c fiber.Ctx,
 	dataSourceType api.DataSourceType,
+	descriptors ...*api.ConnectorDescriptor,
 ) (api.QueryStatement, string) {
 	var statement api.QueryStatement
 
 	switch dataSourceType {
+	case api.DataSourceTypeRegistered:
+		if len(descriptors) == 0 || descriptors[0] == nil || descriptors[0].Operations == nil {
+			return statement, "Registered operations are unavailable for this data source."
+		}
+		key := c.FormValue("registered_operation")
+		for _, operation := range *descriptors[0].Operations {
+			if operation.Key == key {
+				fields, fieldErr := registeredFormFields(c, "registered_operation_"+key+"_", operation.Fields)
+				if fieldErr != "" {
+					return statement, fieldErr
+				}
+				if err := statement.FromRegisteredStatement(api.RegisteredStatement{Operation: key, Fields: fields}); err != nil {
+					return statement, "Could not prepare the registered operation."
+				}
+				return statement, ""
+			}
+		}
+		return statement, "Select a supported read operation."
 	case api.DataSourceTypeGoogleWorkspace:
 
 		value := workspace.Statement{Type: "google_workspace", Resource: strings.TrimSpace(c.FormValue("workspace_resource")), Operation: strings.TrimSpace(c.FormValue("workspace_operation"))}

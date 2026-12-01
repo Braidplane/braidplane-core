@@ -4087,6 +4087,35 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/connector-descriptors:
+    get:
+      summary: List connector descriptors
+      description: Lists connection methods and connector operations supported by this installation.
+      tags:
+        - data-sources
+      operationId: listConnectorDescriptors
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+      responses:
+        '200':
+          description: Installation connector descriptors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connectors]
+                properties:
+                  connectors:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConnectorDescriptor'
+        '403':
+          description: Data source read permission is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/data-sources:
     post:
       summary: Create a data source
@@ -4101,7 +4130,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateDataSourceRequest'
+              $ref: '#/components/schemas/CreateDataSourceBody'
             example:
               name: "Production Database"
               slug: "prod-db"
@@ -4225,7 +4254,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TestDataSourceConnectionRequest'
+              $ref: '#/components/schemas/TestDataSourceConnectionBody'
             example:
               type: "postgres"
               config:
@@ -8049,6 +8078,53 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Deployment or immutable version not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview:
+    post:
+      summary: Preview resolved pipeline deployment targets
+      description: >
+        Resolve the selected version in the target environment without executing or
+        deploying it. Send the preview digest and observed revision with deploy
+        to require the same target at confirmation. Flat deployments continue to
+        resolve their bindings when they run.
+      tags: [pipelines]
+      operationId: previewPipelineDeployment
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/PipelineSlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PipelineDeploymentPreviewRequest'
+      responses:
+        '200':
+          description: Redacted target preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineDeploymentPreview'
+        '400':
+          description: Invalid selection or unresolved binding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Pipeline, version, or environment not found
           content:
             application/json:
               schema:
@@ -12808,9 +12884,14 @@ components:
 
     NewDataSourceRef:
       type: object
-      description: Request to create a pipeline-scoped logical data source reference.
+      description: Request to create a pipeline-scoped logical data source reference. Select a bundled connector with data_source_type or a distribution connector with connector_id.
       additionalProperties: false
+      oneOf:
+        - required: [data_source_type]
+        - required: [connector_id]
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         name:
           $ref: '#/components/schemas/Name'
         slug:
@@ -12818,7 +12899,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/Slug'
         data_source_type:
-          $ref: '#/components/schemas/DataSourceType'
+          allOf:
+            - $ref: '#/components/schemas/DataSourceType'
+          not:
+            enum: [registered]
         required_capabilities:
           type: array
           minItems: 1
@@ -12827,18 +12911,25 @@ components:
             $ref: '#/components/schemas/DataSourceRefCapability'
       required:
         - name
-        - data_source_type
         - required_capabilities
 
     UpdateDataSourceRef:
       type: object
-      description: Request to update a pipeline-scoped logical data source reference.
+      description: Request to update a pipeline-scoped logical data source reference. Select a bundled connector with data_source_type or a distribution connector with connector_id.
       additionalProperties: false
+      oneOf:
+        - required: [data_source_type]
+        - required: [connector_id]
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         name:
           $ref: '#/components/schemas/Name'
         data_source_type:
-          $ref: '#/components/schemas/DataSourceType'
+          allOf:
+            - $ref: '#/components/schemas/DataSourceType'
+          not:
+            enum: [registered]
         required_capabilities:
           type: array
           minItems: 1
@@ -12851,13 +12942,14 @@ components:
             - $ref: '#/components/schemas/NullableSlug'
       required:
         - name
-        - data_source_type
         - required_capabilities
 
     DataSourceRef:
       type: object
       description: Pipeline-scoped logical data source reference used by portable pipeline specs.
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         pipeline_slug:
           description: Pipeline that owns this logical ref.
           allOf:
@@ -12926,6 +13018,8 @@ components:
       type: object
       description: Environment-specific binding from a pipeline-scoped logical data source ref to a concrete data source.
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         pipeline_slug:
           description: Pipeline that owns the logical ref.
           allOf:
@@ -13493,8 +13587,171 @@ components:
     DataSourceType:
       type: string
       description: Type of the data source
-      enum: [postgres, mysql, bigquery, google_workspace, snowflake, http, hubspot, mongodb, ftp, git, github, gitlab, s3, stripe]
+      enum: [postgres, mysql, bigquery, google_workspace, snowflake, http, hubspot, mongodb, ftp, git, github, gitlab, s3, stripe, registered]
       example: "postgres"
+
+    RegisteredConnectorID:
+      type: string
+      maxLength: 96
+      pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$'
+      example: example-co/token-feed
+
+    ConnectorAvailability:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum: [available, operator_disabled, missing_operator_setup, unsupported]
+        reason:
+          type: string
+        action:
+          type: string
+
+    ConnectorField:
+      type: object
+      required: [key, label, type, required]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+          enum: [string, integer, boolean]
+        required:
+          type: boolean
+
+    ConnectorReadOperation:
+      type: object
+      required: [key, label]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+
+    ConnectorMethod:
+      type: object
+      required: [id, name, availability]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        availability:
+          $ref: '#/components/schemas/ConnectorAvailability'
+        secrets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+
+    ConnectorDescriptor:
+      type: object
+      required: [id, name, availability, methods, operation_type, schema_family, supports_pipeline_source, supports_pipeline_sink, forced_read_only]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        availability:
+          $ref: '#/components/schemas/ConnectorAvailability'
+        methods:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorMethod'
+        config:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+        operations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorReadOperation'
+        operation_type:
+          type: string
+        schema_family:
+          type: string
+        supports_pipeline_source:
+          type: boolean
+        supports_pipeline_sink:
+          type: boolean
+        forced_read_only:
+          type: boolean
+
+    RegisteredConnectorConfig:
+      type: object
+      required: [registered_fields]
+      additionalProperties: false
+      properties:
+        registered_fields:
+          type: object
+          description: Public setup fields declared by this installation for the connector.
+          additionalProperties: true
+
+    RegisteredConnectorCredentials:
+      type: object
+      required: [registered_secrets]
+      additionalProperties: false
+      properties:
+        registered_secrets:
+          type: object
+          writeOnly: true
+          description: Write-only credential fields declared by this installation.
+          additionalProperties: true
+
+    CreateRegisteredDataSourceRequest:
+      type: object
+      required: [connector_id, name, config, credentials]
+      additionalProperties: false
+      properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
+        name:
+          $ref: '#/components/schemas/Name'
+        slug:
+          $ref: '#/components/schemas/Slug'
+        config:
+          $ref: '#/components/schemas/RegisteredConnectorConfig'
+        credentials:
+          $ref: '#/components/schemas/RegisteredConnectorCredentials'
+
+    TestRegisteredDataSourceConnectionRequest:
+      type: object
+      required: [connector_id, config, credentials]
+      additionalProperties: false
+      properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
+        config:
+          $ref: '#/components/schemas/RegisteredConnectorConfig'
+        credentials:
+          $ref: '#/components/schemas/RegisteredConnectorCredentials'
+
+    RegisteredStatement:
+      type: object
+      required: [type, operation, fields]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [registered]
+        operation:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: '^[a-z][a-z0-9_]*$'
+        fields:
+          type: object
+          additionalProperties: true
 
     # PostgreSQL-specific schemas
     PostgresConfig:
@@ -14528,6 +14785,7 @@ components:
         - $ref: '#/components/schemas/ProviderGitConfig'
         - $ref: '#/components/schemas/S3Config'
         - $ref: '#/components/schemas/StripeConfig'
+        - $ref: '#/components/schemas/RegisteredConnectorConfig'
 
     DataSourceCredentials:
       anyOf:
@@ -14542,6 +14800,7 @@ components:
         - $ref: '#/components/schemas/GitCredentials'
         - $ref: '#/components/schemas/S3Credentials'
         - $ref: '#/components/schemas/StripeCredentials'
+        - $ref: '#/components/schemas/RegisteredConnectorCredentials'
 
     ProviderKey:
       type: string
@@ -14777,6 +15036,10 @@ components:
           $ref: '#/components/schemas/Name'
         type:
           $ref: '#/components/schemas/DataSourceType'
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
+        availability:
+          $ref: '#/components/schemas/ConnectorAvailability'
         config:
           anyOf:
             - $ref: '#/components/schemas/PostgresConfig'
@@ -14793,6 +15056,7 @@ components:
             - $ref: '#/components/schemas/ProviderGitConfig'
             - $ref: '#/components/schemas/S3Config'
             - $ref: '#/components/schemas/StripeConfig'
+            - $ref: '#/components/schemas/RegisteredConnectorConfig'
         is_active:
           type: boolean
           description: Whether the data source is active
@@ -14923,8 +15187,14 @@ components:
         - schema_status
         - enqueued
 
+    CreateDataSourceBody:
+      description: Create a data source using a typed request or a distribution connector identified by connector_id.
+      oneOf:
+        - $ref: '#/components/schemas/CreateDataSourceRequest'
+        - $ref: '#/components/schemas/CreateRegisteredDataSourceRequest'
+
     CreateDataSourceRequest:
-      description: Request to create a new data source
+      description: Typed request to create a new data source.
       oneOf:
         - $ref: '#/components/schemas/CreatePostgresDataSourceRequest'
         - $ref: '#/components/schemas/CreateMySQLDataSourceRequest'
@@ -14956,8 +15226,14 @@ components:
           s3: '#/components/schemas/CreateS3DataSourceRequest'
           stripe: '#/components/schemas/CreateStripeDataSourceRequest'
 
+    TestDataSourceConnectionBody:
+      description: Test a draft connection using a typed request or a distribution connector identified by connector_id.
+      oneOf:
+        - $ref: '#/components/schemas/TestDataSourceConnectionRequest'
+        - $ref: '#/components/schemas/TestRegisteredDataSourceConnectionRequest'
+
     TestDataSourceConnectionRequest:
-      description: Request to test data source connection without creating a data source
+      description: Typed request to test a connection without creating a data source.
       oneOf:
         - $ref: '#/components/schemas/TestPostgresDataSourceConnectionRequest'
         - $ref: '#/components/schemas/TestMySQLDataSourceConnectionRequest'
@@ -16869,9 +17145,11 @@ components:
         - $ref: '#/components/schemas/FTPStatement'
         - $ref: '#/components/schemas/GitStatement'
         - $ref: '#/components/schemas/S3Statement'
+        - $ref: '#/components/schemas/RegisteredStatement'
       discriminator:
         propertyName: type
         mapping:
+          registered: '#/components/schemas/RegisteredStatement'
           postgres: '#/components/schemas/PostgresStatement'
           mysql: '#/components/schemas/MySQLStatement'
           bigquery: '#/components/schemas/BigQueryStatement'
@@ -19387,6 +19665,11 @@ components:
             required: [resolution_digest, resolution_inputs]
         - not:
             required: [resolution_digest, compiled_plan_digest]
+        - not:
+            allOf:
+              - required: [preview_digest]
+              - not:
+                  required: [expected_revision]
       properties:
         spec_hash:
           type: string
@@ -19403,6 +19686,10 @@ components:
           format: int64
           minimum: 0
           description: Compare-and-swap guard independent of spec hash. Zero requires no existing deployment; a positive revision must match the current deployment, including same-spec updates.
+        preview_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Optional target guard from deployment preview. Requires the revision returned by preview.
         resolution_inputs:
           type: object
           description: Values and source revisions for parameter names declared by the selected portable template. Rollback reloads its stored inputs and cannot override them.
@@ -19427,6 +19714,92 @@ components:
           $ref: '#/components/schemas/NullableSlug'
       required:
         - spec_hash
+
+    PipelineDeploymentPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [spec_hash]
+      allOf:
+        - not:
+            required: [resolution_digest, resolution_inputs]
+        - not:
+            required: [resolution_digest, compiled_plan_digest]
+      properties:
+        spec_hash:
+          type: string
+          minLength: 1
+        compiled_plan_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        resolution_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        resolution_inputs:
+          type: object
+          maxProperties: 128
+          additionalProperties:
+            $ref: '#/components/schemas/DeploymentResolutionInput'
+
+    PipelineDeploymentPreview:
+      type: object
+      required: [candidate_spec_hash, deployment_revision, preview_digest, candidate_targets, current_targets_status, target_changes]
+      properties:
+        candidate_spec_hash:
+          type: string
+        current_spec_hash:
+          type: string
+        deployment_revision:
+          type: integer
+          format: int64
+          minimum: 0
+        preview_digest:
+          type: string
+        candidate_targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/PipelineDeploymentTarget'
+        current_targets_status:
+          type: string
+          enum: [no_deployment, pinned, live, unavailable]
+        target_changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PipelineDeploymentTargetChange'
+
+    PipelineDeploymentTarget:
+      type: object
+      required: [step_slug, role, data_source_slug, data_source_type, operation_type]
+      properties:
+        step_slug:
+          $ref: '#/components/schemas/Slug'
+        role:
+          type: string
+          enum: [read, write]
+        logical_ref:
+          $ref: '#/components/schemas/Slug'
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        data_source_type:
+          type: string
+        operation_type:
+          type: string
+        operation_slug:
+          $ref: '#/components/schemas/Slug'
+        operation_revision:
+          type: string
+          description: Revision of the saved operation, if applicable. An absent operation slug denotes an inline operation.
+
+    PipelineDeploymentTargetChange:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [added, removed, changed]
+        before:
+          $ref: '#/components/schemas/PipelineDeploymentTarget'
+        after:
+          $ref: '#/components/schemas/PipelineDeploymentTarget'
 
     PipelineOperationalCapabilities:
       type: object
@@ -21148,7 +21521,7 @@ components:
         operation_type:
           type: string
           description: Operation type identifier. Must match the connector type of the referenced data source.
-          enum: [sql, bigquery, google_workspace, snowflake, http, hubspot, ftp, mongodb, git, s3, stripe]
+          enum: [sql, bigquery, google_workspace, snowflake, http, hubspot, ftp, mongodb, git, s3, stripe, registered]
           example: sql
         operation_ref:
           $ref: '#/components/schemas/Slug'

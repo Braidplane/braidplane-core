@@ -140,6 +140,10 @@ func (b *Broker) submitFTPArtifact(ctx context.Context, kind string, req FTPArti
 		req.ResourceScope != nil || len(req.Parameters) != 0 || req.ReconcileOnly || req.HTTPRecordUpdate != nil {
 		return nil, FTPArtifactError(artifactBindingRefused)
 	}
+	if err := b.registry.Require(req.DataSourceType, ""); err != nil {
+		return nil, err
+	}
+
 	if int64(len(req.Content)) > min(req.Limits.MaxResponseBytes, ftp.MaxArtifactBytes) {
 		return nil, FTPArtifactError(artifactBindingRefused)
 	}
@@ -161,6 +165,10 @@ func (b *Broker) processFTPArtifact(ctx context.Context, request requestrepo.Req
 		req.ReconcileOnly || req.HTTPRecordUpdate != nil || req.Limits.MaxResponseBytes <= 0 || req.Limits.MaxFileBytes <= 0 {
 		return fail(artifactBindingRefused)
 	}
+	if err := b.registry.Require(req.DataSourceType, ""); err != nil {
+		return unavailableConnectorResponse(err), false
+	}
+
 	digest, err := connector.PublicConfigDigest(req.DataSourceType, req.ConfigJSON)
 	if err != nil || digest != req.PinnedConfigDigest {
 		return fail(artifactBindingRefused)

@@ -737,6 +737,29 @@ func TestUntypedSQLBindingOptionsMatchConnectorOperations(t *testing.T) {
 func TestUntypedExistingSQLBindingRejectsIncompatibleConnector(t *testing.T) {
 	t.Parallel()
 	row := DataSourceBindingRow{RefAvailable: true, OperationTypes: []string{"sql"}, RequiredCapabilities: []api.DataSourceRefCapability{api.DataSourceRefCapabilityPipelineSource}}
-	require.Empty(t, dataSourceBindingInvalidReasons(row, api.DataSourceBinding{DataSourceType: api.DataSourceTypePostgres, DataSourceActive: true, DataSourceReadOnly: true}))
-	require.Equal(t, []string{"bound data source does not support the pipeline operations"}, dataSourceBindingInvalidReasons(row, api.DataSourceBinding{DataSourceType: api.DataSourceTypeS3, DataSourceActive: true}))
+	require.Empty(t, dataSourceBindingInvalidReasons(row, api.DataSourceBinding{DataSourceType: api.DataSourceTypePostgres, DataSourceActive: true, DataSourceReadOnly: true}, nil))
+	require.Equal(t, []string{"bound data source does not support the pipeline operations"}, dataSourceBindingInvalidReasons(row, api.DataSourceBinding{DataSourceType: api.DataSourceTypeS3, DataSourceActive: true}, nil))
+}
+
+func TestDisabledRegisteredConnectorInvalidatesStoredBinding(t *testing.T) {
+	t.Parallel()
+
+	id := "test-co/feed"
+	source := api.DataSource{Slug: "feed", Type: api.DataSourceTypeRegistered, ConnectorId: &id, IsActive: true, ReadOnly: true}
+	row := DataSourceBindingRow{
+		RefSlug: "feed-ref", PipelineSlug: "test-pipeline", DataSourceType: id, RefAvailable: true,
+		OperationTypes: []string{"registered"}, RequiredCapabilities: []api.DataSourceRefCapability{api.DataSourceRefCapabilityPipelineSource},
+	}
+	bindings := []api.DataSourceBinding{{
+		PipelineSlug: row.PipelineSlug, DataSourceRefSlug: row.RefSlug, DataSourceSlug: source.Slug, DataSourceType: source.Type,
+		ConnectorId: &id, DataSourceActive: true, DataSourceReadOnly: true,
+	}}
+	cell := dataSourceBindingCell(row, api.ProjectEnvironment{}, bindings, false, []api.DataSource{source})
+	require.Equal(t, bindingCellStateBound, cell.State)
+
+	source.Availability = &api.ConnectorAvailability{Code: api.ConnectorAvailabilityCodeOperatorDisabled}
+	cell = dataSourceBindingCell(row, api.ProjectEnvironment{}, bindings, false, []api.DataSource{source})
+	require.True(t, cell.HasBinding)
+	require.Equal(t, bindingCellStateInvalid, cell.State)
+	require.Equal(t, []string{"bound data source connector is unavailable"}, cell.InvalidReasons)
 }

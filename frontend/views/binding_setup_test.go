@@ -54,7 +54,7 @@ func TestSelectedVersionOperationsOverrideCurrentRefTypeAssumptions(t *testing.T
 	compatible, reason := dataSourceBindingOptionCompatibility(row, source)
 	require.False(t, compatible)
 	require.Equal(t, "operation mismatch", reason)
-	require.Equal(t, []string{"bound data source does not support the pipeline operations"}, dataSourceBindingInvalidReasons(row, api.DataSourceBinding{DataSourceType: api.DataSourceTypeHttp, DataSourceActive: true}))
+	require.Equal(t, []string{"bound data source does not support the pipeline operations"}, dataSourceBindingInvalidReasons(row, api.DataSourceBinding{DataSourceType: api.DataSourceTypeHttp, DataSourceActive: true}, nil))
 }
 
 func TestPipelineBindingAttentionDistinguishesMissingContextFromNoRequirements(t *testing.T) {

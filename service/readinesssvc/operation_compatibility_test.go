@@ -1,17 +1,50 @@
 package readinesssvc
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
+
+func TestRegisteredOperationReadinessRejectsStepParameters(t *testing.T) {
+	t.Parallel()
+
+	id := model.DataSourceType("test-co/feed")
+	registry, err := connector.NewRegistry([]string{id.String()}, nil, connector.Registration{
+		ID: id, Name: "Fixture feed",
+		Token: []connector.Field{{Key: "token", Label: "Token", Type: connector.FieldString}},
+		Operations: []connector.ReadOperation{{
+			Key: "list", Label: "List",
+			Columns: []connector.Field{{Key: "id", Label: "ID", Type: connector.FieldInteger}},
+		}},
+		New: func(context.Context, json.RawMessage, json.RawMessage) (connector.ReadAdapter, error) {
+			return nil, xerror.Unexpected()
+		},
+	})
+	require.NoError(t, err)
+	query := &queriessvc.Query{Data: []byte(`{"statement":"{\"type\":\"registered\",\"operation\":\"list\",\"fields\":{}}"}`)}
+	step := pipelinespec.Step{Slug: "read", Kind: "query", Query: &pipelinespec.QueryRef{OperationType: "registered"}}
+	binding := model.DataSourceBinding{DataSourceType: id, DataSourceReadOnly: true}
+
+	var reasons []string
+	problem := func(code, _ string) { reasons = append(reasons, code) }
+	checkOperation(step, binding, query, operationGraph{}, problem, registry)
+	require.Empty(t, reasons)
+
+	step.Query.Parameters = map[string]any{"unused": "fixture"}
+	checkOperation(step, binding, query, operationGraph{}, problem, registry)
+	require.Equal(t, []string{"missing_operation_capability"}, reasons)
+}
 
 func TestSavedOperationCompatibility(t *testing.T) {
 	rows := &payload.Contract{Representation: model.ContractRepresentationRows}

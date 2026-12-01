@@ -95,7 +95,7 @@ func (s *service) syncPipelineDataSourceRefs(
 	if err != nil {
 		return nil, err
 	}
-	requirements, err := pipelineDataSourceRefRequirements(pipeline)
+	requirements, err := s.pipelineDataSourceRefRequirements(pipeline)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func pipelineSlugFromSpec(pipeline *pipelinespec.Pipeline) (slug.Slug, error) {
 }
 
 // pipelineDataSourceRefRequirements extracts source and sink ref requirements from the spec.
-func pipelineDataSourceRefRequirements(
+func (s *service) pipelineDataSourceRefRequirements(
 	pipeline *pipelinespec.Pipeline,
 ) ([]pipelineDataSourceRefRequirement, error) {
 	if pipeline == nil {
@@ -156,7 +156,7 @@ func pipelineDataSourceRefRequirements(
 	for i := range pipeline.Steps {
 		step := pipeline.Steps[i]
 		if step.Query != nil && step.Query.DataSourceSlug != "" {
-			req := newPipelineDataSourceRefRequirement(
+			req := s.newPipelineDataSourceRefRequirement(
 				step.Query.DataSourceSlug,
 				step.Slug,
 				i,
@@ -178,7 +178,7 @@ func pipelineDataSourceRefRequirements(
 			requirements = append(requirements, req)
 		}
 		if step.Sink != nil && step.Sink.DataSourceSlug != "" {
-			req := newPipelineDataSourceRefRequirement(
+			req := s.newPipelineDataSourceRefRequirement(
 				step.Sink.DataSourceSlug,
 				step.Slug,
 				i,
@@ -204,7 +204,7 @@ func pipelineDataSourceRefRequirements(
 }
 
 // newPipelineDataSourceRefRequirement builds one normalized ref requirement.
-func newPipelineDataSourceRefRequirement(
+func (s *service) newPipelineDataSourceRefRequirement(
 	refSlug slug.Slug,
 	stepSlug slug.Slug,
 	stepIndex int,
@@ -219,7 +219,7 @@ func newPipelineDataSourceRefRequirement(
 		field:              field,
 		operationType:      strings.TrimSpace(operationType),
 		requiredCapability: requiredCapability,
-		candidateTypes:     candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability),
+		candidateTypes:     s.candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability),
 	}
 }
 
@@ -325,20 +325,12 @@ func (s *service) syncExistingPipelineDataSourceRef(
 	group pipelineDataSourceRefRequirementGroup,
 	actor model.EventActor,
 ) (PipelineDataSourceRefSyncItem, error) {
-	if err := validateExistingRefRequirements(existing, group.requirements); err != nil {
+	nextCapabilities, err := s.planExistingRefCapabilities(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing, group)
+	if err != nil {
 		return PipelineDataSourceRefSyncItem{}, err
 	}
-
-	nextCapabilities := mergeDataSourceRefCapabilities(
-		existing.RequiredCapabilities,
-		group.requiredCapabilities,
-	)
-	if sameDataSourceRefCapabilities(existing.RequiredCapabilities, nextCapabilities) {
+	if nextCapabilities == nil {
 		return pipelineDataSourceRefSyncItem(existing, PipelineDataSourceRefSyncStatusUnchanged), nil
-	}
-	diagnosticReq := firstNewCapabilityRequirement(existing.RequiredCapabilities, group.requirements)
-	if err := s.validateSafeCapabilityExpansion(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing, nextCapabilities, diagnosticReq); err != nil {
-		return PipelineDataSourceRefSyncItem{}, err
 	}
 
 	repoRef, err := s.repo.UpdateDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing.Slug, datasourcerefs.UpdateDataSourceRefParams{
@@ -354,6 +346,55 @@ func (s *service) syncExistingPipelineDataSourceRef(
 		return PipelineDataSourceRefSyncItem{}, err
 	}
 	return pipelineDataSourceRefSyncItem(updated, PipelineDataSourceRefSyncStatusUpdated), nil
+}
+
+func (s *service) planExistingRefCapabilities(ctx context.Context, tx postgres.DBTX, org, project, pipeline slug.Slug, existing *model.DataSourceRef, group pipelineDataSourceRefRequirementGroup) ([]model.DataSourceRefCapability, error) {
+	if err := s.validateExistingRefRequirements(existing, group.requirements); err != nil {
+		return nil, err
+	}
+	next := mergeDataSourceRefCapabilities(existing.RequiredCapabilities, group.requiredCapabilities)
+	if sameDataSourceRefCapabilities(existing.RequiredCapabilities, next) {
+		return nil, nil
+	}
+	requirement := firstNewCapabilityRequirement(existing.RequiredCapabilities, group.requirements)
+	if err := s.validateSafeCapabilityExpansion(ctx, tx, org, project, pipeline, existing, next, requirement); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
+func (s *service) planPipelineRefCapabilities(ctx context.Context, tx postgres.DBTX, org, project slug.Slug, pipeline *pipelinespec.Pipeline) (map[slug.Slug][]model.DataSourceRefCapability, error) {
+	name, err := pipelineSlugFromSpec(pipeline)
+	if err != nil {
+		return nil, err
+	}
+	requirements, err := s.pipelineDataSourceRefRequirements(pipeline)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := groupPipelineDataSourceRefRequirements(requirements)
+	if err != nil {
+		return nil, err
+	}
+	capabilities := make(map[slug.Slug][]model.DataSourceRefCapability)
+	for _, group := range groups {
+		ref, err := s.repo.FindDataSourceRefBySlug(ctx, tx, org, project, name, group.refSlug)
+		if xerror.Is(err, ErrDataSourceRefNotFound) {
+			// Creating the ref cannot supply its missing binding. Let resolution report the missing ref.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		next, err := s.planExistingRefCapabilities(ctx, tx, org, project, name, toModelRef(ref), group)
+		if err != nil {
+			return nil, err
+		}
+		if next != nil {
+			capabilities[group.refSlug] = next
+		}
+	}
+	return capabilities, nil
 }
 
 // deleteStalePipelineDataSourceRefs removes pipeline-owned refs no longer declared by the spec.
@@ -395,14 +436,14 @@ func (s *service) deleteStalePipelineDataSourceRefs(
 }
 
 // validateExistingRefRequirements checks that an existing ref matches spec operation types.
-func validateExistingRefRequirements(
+func (s *service) validateExistingRefRequirements(
 	existing *model.DataSourceRef,
 	requirements []pipelineDataSourceRefRequirement,
 ) error {
 	if existing.DataSourceType == model.DataSourceTypeUnknown {
 		return nil
 	}
-	_, ok := catalog.DescriptorFor(existing.DataSourceType)
+	_, ok := s.registry.Capability(existing.DataSourceType)
 	if !ok {
 		return stepDataSourceRefSyncError(
 			ErrDataSourceRefIncompatible,
@@ -425,7 +466,7 @@ func validateExistingRefRequirements(
 				),
 			)
 		}
-		if err := validateRefCapabilities(existing.DataSourceType, []model.DataSourceRefCapability{req.requiredCapability}); err != nil {
+		if err := s.validateRefCapabilities(existing.DataSourceType, []model.DataSourceRefCapability{req.requiredCapability}); err != nil {
 			return stepDataSourceRefSyncError(err, req, err.Error())
 		}
 	}
@@ -462,7 +503,7 @@ func (s *service) validateSafeCapabilityExpansion(
 		return err
 	}
 	if len(protections) > 0 {
-		return stepDataSourceRefSyncError(
+		failure := stepDataSourceRefSyncError(
 			ErrDataSourceRefIncompatible,
 			diagnosticReq,
 			fmt.Sprintf(
@@ -471,6 +512,8 @@ func (s *service) validateSafeCapabilityExpansion(
 				protections[0].EnvironmentSlug,
 			),
 		)
+		failure.diagnostic.RefExpansionRequiresConfirmation = true
+		return failure
 	}
 
 	bindings, err := s.repo.ListEnvironmentBindingsForDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing.Slug)
@@ -492,7 +535,7 @@ func (s *service) validateSafeCapabilityExpansion(
 			IsActive: binding.DataSourceActive,
 			ReadOnly: binding.DataSourceReadOnly,
 		}
-		if err := validateConcreteTarget(nextRef, target); err != nil {
+		if err := s.validateConcreteTarget(nextRef, target); err != nil {
 			return stepDataSourceRefSyncError(err, diagnosticReq, err.Error())
 		}
 	}
@@ -500,11 +543,20 @@ func (s *service) validateSafeCapabilityExpansion(
 }
 
 // candidateDataSourceTypes returns catalog data-source types matching a step requirement.
-func candidateDataSourceTypes(
+func (s *service) candidateDataSourceTypes(
 	operationType string,
 	requiredCapability model.DataSourceRefCapability,
 ) []model.DataSourceType {
 	candidates := make([]model.DataSourceType, 0)
+	if operationType == catalog.OperationTypeRegistered && requiredCapability == model.DataSourceRefCapabilityPipelineSource {
+		for _, descriptor := range s.registry.Descriptors() {
+			if descriptor.ID.IsCustom() && s.registry.Require(descriptor.ID, "") == nil {
+				candidates = append(candidates, descriptor.ID)
+			}
+		}
+		return candidates
+	}
+
 	for _, descriptor := range catalog.AllDescriptors() {
 		if descriptor.QueryOperationType != operationType {
 			continue
@@ -646,7 +698,7 @@ func stepDataSourceRefSyncError(
 	err error,
 	req pipelineDataSourceRefRequirement,
 	message string,
-) error {
+) *resolutionError {
 	return &resolutionError{
 		err:     err,
 		message: fmt.Sprintf(`validate steps: step[%d] "%s": %s`, req.stepIndex, req.stepSlug, message),

@@ -83,6 +83,49 @@ func TestDataSourceResponseConfigAllowsOverlappingConnectorShapes(t *testing.T) 
 	require.Error(t, config.VisitJSON(map[string]any{"unexpected_field": true}))
 }
 
+func TestDataSourceRequestSelectors(t *testing.T) {
+	t.Parallel()
+
+	document, err := openapi3.NewLoader().LoadFromFile("schema.yml")
+	require.NoError(t, err)
+	for _, name := range []string{"CreateDataSourceBody", "TestDataSourceConnectionBody", "NewDataSourceRef", "UpdateDataSourceRef"} {
+		t.Run(name, func(t *testing.T) {
+			typed := map[string]any{
+				"type":        "postgres",
+				"config":      map[string]any{"host": "db.example.test", "port": 5432, "database": "fixture"},
+				"credentials": map[string]any{"username": "fixture", "password": "fixture-only"},
+			}
+			registered := map[string]any{
+				"connector_id": "test-co/feed",
+				"config":       map[string]any{"registered_fields": map[string]any{}},
+				"credentials":  map[string]any{"registered_secrets": map[string]any{"token": "fixture-only"}},
+			}
+			typeKey := "type"
+			switch name {
+			case "CreateDataSourceBody":
+				typed["name"], registered["name"] = "Typed fixture", "Registered fixture"
+			case "NewDataSourceRef", "UpdateDataSourceRef":
+				typeKey = "data_source_type"
+				typed = map[string]any{"name": "Typed ref", typeKey: "postgres", "required_capabilities": []any{"pipeline_source"}}
+				registered = map[string]any{"name": "Registered ref", "connector_id": "test-co/feed", "required_capabilities": []any{"pipeline_source"}}
+			}
+			schema := document.Components.Schemas[name].Value
+			require.NoError(t, schema.VisitJSON(typed))
+			require.NoError(t, schema.VisitJSON(registered))
+			typed["connector_id"] = "test-co/feed"
+			require.Error(t, schema.VisitJSON(typed), "typed requests cannot also send a connector ID")
+			for _, selector := range []string{"postgres", "registered"} {
+				registered[typeKey] = selector
+				require.Error(t, schema.VisitJSON(registered))
+			}
+			delete(registered, "connector_id")
+			require.Error(t, schema.VisitJSON(registered), "the old registered marker alone must be rejected")
+			delete(registered, typeKey)
+			require.Error(t, schema.VisitJSON(registered), "a selector is required")
+		})
+	}
+}
+
 func TestPinnedRevisionSchemasValidateAndRejectLatest(t *testing.T) {
 	t.Parallel()
 	document, err := openapi3.NewLoader().LoadFromFile("schema.yml")

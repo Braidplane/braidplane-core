@@ -3,6 +3,7 @@ abandonProjectRepositorySetup
 acceptMyMemberInvitation
 acknowledgeNotification
 comparePipelineDeployment
+previewPipelineDeployment
 compilePipelineVersion
 completeProjectRepositoryGitHubAuthorization
 createAPIKey
@@ -98,6 +99,7 @@ listAlertDeliveryAttempts
 listAlertDestinations
 listAlertPolicies
 listAlertPolicySourceMetadata
+listConnectorDescriptors
 listDataSourceBindings
 listDataSourceBranches
 listDataSourceRefs

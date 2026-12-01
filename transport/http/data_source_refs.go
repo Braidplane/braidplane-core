@@ -319,7 +319,7 @@ func newDataSourceRefFromAPI(req api.NewDataSourceRef) (model.NewDataSourceRef, 
 		}
 		refSlug = parsed
 	}
-	dsType, err := model.DataSourceTypeString(string(req.DataSourceType))
+	dsType, err := dataSourceRefTypeFromAPI(req.DataSourceType, req.ConnectorId)
 	if err != nil {
 		return model.NewDataSourceRef{}, err
 	}
@@ -336,7 +336,7 @@ func newDataSourceRefFromAPI(req api.NewDataSourceRef) (model.NewDataSourceRef, 
 }
 
 func updateDataSourceRefFromAPI(req api.UpdateDataSourceRef) (model.UpdateDataSourceRef, error) {
-	dsType, err := model.DataSourceTypeString(string(req.DataSourceType))
+	dsType, err := dataSourceRefTypeFromAPI(req.DataSourceType, req.ConnectorId)
 	if err != nil {
 		return model.UpdateDataSourceRef{}, err
 	}
@@ -388,17 +388,45 @@ func dataSourceRefToAPI(ref *model.DataSourceRef) api.DataSourceRef {
 		Slug:                 ref.Slug.String(),
 		Name:                 ref.Name,
 		DataSourceType:       dataSourceTypeToNullableAPI(ref.DataSourceType),
+		ConnectorId:          connectorIDToAPI(ref.DataSourceType),
 		RequiredCapabilities: dataSourceRefCapabilitiesToAPI(ref.RequiredCapabilities),
 		CreatedAt:            ref.CreatedAt,
 		UpdatedAt:            ref.UpdatedAt,
 	}
 }
 
+func dataSourceRefTypeFromAPI(value *api.DataSourceType, id *api.RegisteredConnectorID) (model.DataSourceType, error) {
+	if id != nil {
+		if value != nil {
+			return "", xerror.ValidationFailed().Detail("select a data source with either connector_id or data_source_type")
+		}
+		return decodeRegisteredConnectorID(*id)
+	}
+	if value == nil {
+		return "", xerror.ValidationFailed().Detail("select a data source with connector_id or data_source_type")
+	}
+	return model.DataSourceTypeString(string(*value))
+}
+
+func dataSourceTypeToAPI(dsType model.DataSourceType) api.DataSourceType {
+	if dsType.IsCustom() {
+		return api.DataSourceTypeRegistered
+	}
+	return api.DataSourceType(dsType.String())
+}
+
+func connectorIDToAPI(dsType model.DataSourceType) *api.RegisteredConnectorID {
+	if dsType.IsCustom() {
+		return new(dsType.String())
+	}
+	return nil
+}
+
 func dataSourceTypeToNullableAPI(dsType model.DataSourceType) *api.DataSourceType {
 	if dsType == model.DataSourceTypeUnknown {
 		return nil
 	}
-	value := api.DataSourceType(dsType.String())
+	value := dataSourceTypeToAPI(dsType)
 	return &value
 }
 
@@ -413,7 +441,8 @@ func dataSourceBindingToAPI(binding *model.DataSourceBinding) api.DataSourceBind
 		EnvironmentSlug:    binding.EnvironmentSlug.String(),
 		DataSourceSlug:     binding.DataSourceSlug.String(),
 		DataSourceName:     binding.DataSourceName,
-		DataSourceType:     api.DataSourceType(binding.DataSourceType.String()),
+		DataSourceType:     dataSourceTypeToAPI(binding.DataSourceType),
+		ConnectorId:        connectorIDToAPI(binding.DataSourceType),
 		DataSourceActive:   binding.DataSourceActive,
 		DataSourceReadOnly: binding.DataSourceReadOnly,
 		BoundAt:            binding.BoundAt,

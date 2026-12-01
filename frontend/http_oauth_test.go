@@ -38,7 +38,7 @@ func TestHTTPOAuthFormParsesBothGrantsAndOmitsSecretsFromSSR(t *testing.T) {
 				fields := dataSourceCreateFormDataFromRequest(c)
 				require.Equal(t, "customer-app", fields.HTTPAuth.ClientID)
 				var b bytes.Buffer
-				require.NoError(t, views.HTTPAuthenticationFields(fields.HTTPAuth, "draft-http").Render(c.Context(), &b))
+				require.NoError(t, views.HTTPAuthenticationFields(fields.HTTPAuth, "draft-http", true).Render(c.Context(), &b))
 				require.NotContains(t, b.String(), "secret bytes")
 				require.Contains(t, b.String(), `id="draft-http-http_oauth_client_secret"`)
 				require.Contains(t, b.String(), `id="draft-http-secret_header_value_7"`)

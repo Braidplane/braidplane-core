@@ -357,6 +357,7 @@ func runExecutionOnlyBackend(
 	metricsMeter *metrics.Meter,
 	logger *slog.Logger,
 	distribution Distribution,
+	connectorRegistry *connector.Registry,
 ) error {
 	key, err := hex.DecodeString(cfg.Security.ExecutionRequestKeyHex)
 	if err != nil {
@@ -370,9 +371,10 @@ func runExecutionOnlyBackend(
 		cipher,
 		executionbroker.NewPollerDispatcher(),
 		cfg.Execution.RequestTimeout.TimeDuration(),
-		distribution.ConnectorFactory(),
+		connectorRegistry.Factory(distribution.ConnectorFactory()),
 		logger,
 		distribution,
+		connectorRegistry,
 	)
 	if err != nil {
 		return xerror.Wrapf("initialize execution worker broker: %w", err)
@@ -496,6 +498,11 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		return xerror.Unexpected().Detail("backend distribution is required")
 	}
 
+	connectorRegistry, err := newConnectorRegistry(cfg, distribution)
+	if err != nil {
+		return xerror.Wrapf("initialize connector registration: %w", err)
+	}
+
 	// Refuse to start when the release binary and database schema are out of sync.
 	migrationVersion, err := postgres.LatestEmbeddedMigrationVersion()
 	if err != nil {
@@ -524,6 +531,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 			metricsMeter,
 			backendLogger,
 			distribution,
+			connectorRegistry,
 		)
 	}
 
@@ -600,7 +608,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	}
 	var executionFactory connector.NewConnectorFunc
 	if executionComposition.processesRiverJobs {
-		executionFactory = distribution.ConnectorFactory()
+		executionFactory = connectorRegistry.Factory(distribution.ConnectorFactory())
 	}
 	executionRequestBroker, err := executionbroker.New(txm,
 		executionCipher,
@@ -609,6 +617,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		executionFactory,
 		backendLogger,
 		distribution,
+		connectorRegistry,
 	)
 	if err != nil {
 		return xerror.Wrapf("initialize API execution request broker: %w", err)
@@ -805,6 +814,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		return xerror.Wrapf("failed to initialize GitHub App service: %w", err)
 	}
 	datasourceConfig := datasourcessvc.ServiceConfig{
+		ConnectorRegistry:     connectorRegistry,
 		HTTPOAuthRedirectURI:  cfg.HTTPOAuth.OAuthRedirectURI,
 		GoogleWorkspacePicker: datasourcessvc.WorkspacePickerSettings{ClientID: cfg.GoogleWorkspace.OAuthClientID, DeveloperKey: cfg.GoogleWorkspace.PickerAPIKey, AppID: cfg.GoogleWorkspace.ProjectNumber},
 		SnowflakeWIFIssuer:    cfg.Snowflake.WIFIssuer,
@@ -963,6 +973,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 			HTTPRetryBackoff:                  cfg.ExecutionLimits.HTTPRetryBackoff.TimeDuration(),
 		},
 		eventProducer,
+		connectorRegistry,
 	)
 	if err != nil {
 		return xerror.Wrapf("failed to create queries service: %w", err)
@@ -1014,6 +1025,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		dataSourceRefsRepo,
 		datasourcesService,
 		eventProducer,
+		connectorRegistry,
 	)
 
 	compiledPlansService, err := contractplansvc.New(pipelineReferencesRepo, txm, compiledplans.NewRepository(), queriesRepo, odcscontracts.NewRepository(), pipelineStore, dataSourceRefsService)
@@ -1419,7 +1431,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				cfg.Auth.SelfServiceRegistrationEnabled,
 				accountPolicy.RegistrationEnabled,
 				extension,
-			).WithInventoryService(inventorysvc.New(txm))
+			).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry)
 
 			swagger, err := extension.Document()
 			if err != nil {

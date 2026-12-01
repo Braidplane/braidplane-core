@@ -247,7 +247,7 @@ func TestTextEnumContracts(t *testing.T) {
 			},
 			values:  DataSourceTypeStrings(),
 			valid:   DataSourceTypePostgres.IsADataSourceType,
-			invalid: DataSourceType(99).IsADataSourceType,
+			invalid: DataSourceType("unknown-connector").IsADataSourceType,
 			want:    DataSourceTypePostgres,
 		},
 		{

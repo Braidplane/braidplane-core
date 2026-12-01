@@ -20,6 +20,7 @@ const (
 	OperationTypeStripe          = catalog.OperationTypeStripe
 	OperationTypeHubSpot         = catalog.OperationTypeHubSpot
 	OperationTypeS3              = catalog.OperationTypeS3
+	OperationTypeRegistered      = catalog.OperationTypeRegistered
 )
 
 // ConnectorCapability is the pipeline-facing subset of connector catalog facts.

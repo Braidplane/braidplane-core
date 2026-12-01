@@ -60,6 +60,9 @@ type QueryKeyValueFormData struct {
 
 // QueryEditorFormData stores sticky values for create/edit query forms.
 type QueryEditorFormData struct {
+	RegisteredOperation    string
+	RegisteredOperations   []api.ConnectorReadOperation
+	RegisteredValues       map[string]string
 	SubmitError            string
 	SubmitErrorDetails     string
 	WorkspaceResource      string
@@ -267,7 +270,7 @@ func DataSourceSupportsQueryEditor(dsType api.DataSourceType) bool {
 		api.DataSourceTypeBigquery, api.DataSourceTypeGoogleWorkspace,
 		api.DataSourceTypeSnowflake, api.DataSourceTypeHttp, api.DataSourceTypeMongodb,
 		api.DataSourceTypeStripe, api.DataSourceTypeHubspot, api.DataSourceTypeFtp, api.DataSourceTypeGit,
-		api.DataSourceTypeGithub, api.DataSourceTypeGitlab, api.DataSourceTypeS3:
+		api.DataSourceTypeGithub, api.DataSourceTypeGitlab, api.DataSourceTypeS3, api.DataSourceTypeRegistered:
 		return true
 	default:
 		return false
@@ -423,6 +426,17 @@ func QueryEditorFormDataFromQuery(query api.Query) QueryEditorFormData {
 	if err == nil {
 		result.StatementType = discriminator
 		switch discriminator {
+		case "registered":
+			if raw, err := json.MarshalIndent(query.QueryStatement, "", "  "); err == nil {
+				result.Statement = string(raw)
+			}
+			if statement, err := query.QueryStatement.AsRegisteredStatement(); err == nil {
+				result.RegisteredOperation = statement.Operation
+				result.RegisteredValues = make(map[string]string, len(statement.Fields))
+				for key, value := range statement.Fields {
+					result.RegisteredValues[key] = RegisteredFieldValue(value)
+				}
+			}
 		case "google_workspace":
 			raw, marshalErr := json.Marshal(query.QueryStatement)
 			var stmt workspace.Statement

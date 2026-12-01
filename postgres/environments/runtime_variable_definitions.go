@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -27,6 +29,10 @@ func (r *repository) LockRuntimeVariableOrganization(ctx context.Context, tx pos
 	_, err := dbgen.New(tx).LockRuntimeVariableOrganization(ctx, orgSlug)
 	if xerror.Is(err, sql.ErrNoRows) {
 		return xerror.NotFound(xerror.Organization)
+	}
+	var pgErr *pgconn.PgError
+	if xerror.As(err, &pgErr) && pgErr.Code == "40001" {
+		return xerror.New(xerror.KindAlreadyExists, "RUNTIME_VARIABLE_CONFLICT", "Runtime variables changed concurrently. Retry the request.").With(err)
 	}
 	if err != nil {
 		return xerror.Unexpected().With(err)

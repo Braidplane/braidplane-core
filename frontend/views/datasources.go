@@ -41,6 +41,9 @@ func providerRepositoryWebHref(raw string) string {
 
 // DataSourceCreateFormData stores sticky values for the datasource create form.
 type DataSourceCreateFormData struct {
+	Connectors                  []api.ConnectorDescriptor
+	ConnectorError              string
+	RegisteredValues            map[string]string
 	ShowCreateForm              bool
 	SSLMode                     string
 	HTTPAuth                    HTTPAuthFormData
@@ -479,6 +482,9 @@ func DataSourceHasTestError(ds api.DataSource) bool {
 
 // DataSourceStatusLabel describes the current connection state for operator cards.
 func DataSourceStatusLabel(ds api.DataSource) string {
+	if !DataSourceConnectorAvailable(ds) {
+		return "connector unavailable"
+	}
 	if ds.Credential != nil {
 		switch ds.Credential.Status {
 		case api.CredentialStatusActive:
@@ -892,6 +898,11 @@ type ConnectionInfo struct {
 
 // DataSourceUpdateFormData stores sticky values for data source update forms.
 type DataSourceUpdateFormData struct {
+	AffectedPipelines           []ConnectorAffectedPipeline
+	AffectedPipelinesIncomplete bool
+	Registered                  *api.ConnectorDescriptor
+	RegisteredValues            map[string]string
+	RegisteredSecrets           *[]api.ConnectorField
 	SSLMode                     string
 	WorkspacePrivacyURL         string
 	Name                        string

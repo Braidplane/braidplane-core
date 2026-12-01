@@ -949,7 +949,24 @@ window.braidplaneInitTransientQueryFeedback = (root) => {
     }
 };
 
+const braidplaneInitRegisteredQueries = (root) => {
+    braidplaneSelectWithRoot(root, "[data-registered-query-editor]").forEach((editor) => {
+        if (editor.dataset.registeredQueryBound === "true") return;
+        const select = editor.querySelector('select[name="registered_operation"]');
+        if (!(select instanceof HTMLSelectElement)) return;
+        editor.dataset.registeredQueryBound = "true";
+        select.addEventListener("change", () => {
+            editor.querySelectorAll("fieldset[data-registered-operation]").forEach((fields) => {
+                const active = fields.dataset.registeredOperation === select.value;
+                fields.hidden = !active;
+                fields.disabled = !active;
+            });
+        });
+    });
+};
+
 const braidplaneInitSharedForms = (root) => {
+    braidplaneInitRegisteredQueries(root);
     window.braidplaneDsInitCreateForms(root);
     window.braidplaneDsInitGitAuthForms(root);
     window.braidplaneDsInitProviderAuthForms(root);

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	api "github.com/Braidplane/braidplane-core/cli/apiclient"
@@ -9,8 +10,43 @@ import (
 )
 
 type pipelineDeploymentCommand struct {
-	List listPipelineDeploymentsCommand `cmd:"" help:"List all current pipeline deployments for an environment."`
-	Get  getPipelineDeploymentCommand   `cmd:"" help:"Get the current deployment for one pipeline in an environment."`
+	List    listPipelineDeploymentsCommand   `cmd:"" help:"List all current pipeline deployments for an environment."`
+	Get     getPipelineDeploymentCommand     `cmd:"" help:"Get the current deployment for one pipeline in an environment."`
+	Preview previewPipelineDeploymentCommand `cmd:"" help:"Preview the resolved read and write targets for an immutable version."`
+}
+
+type previewPipelineDeploymentCommand struct {
+	apiPipelineFlags
+	deploymentSelectionFlags
+	Environment  string `help:"Project environment slug." name:"environment" env:"BRAIDPLANE_ENVIRONMENT" required:""`
+	PipelineSlug string `arg:"" name:"pipeline-slug" required:"" help:"Pipeline slug."`
+	SpecHash     string `help:"Immutable pipeline version hash or unique short hash prefix." name:"spec-hash" required:""`
+}
+
+func (c *previewPipelineDeploymentCommand) Run(output *cliOutput, runtime *cliRuntime) error {
+	client, project, environment, err := newPipelineEnvironmentAPIClient(c.apiPipelineFlags, c.Environment, runtime)
+	if err != nil {
+		return err
+	}
+	inputs, err := c.resolutionInputs()
+	if err != nil {
+		return err
+	}
+	body := api.PipelineDeploymentPreviewRequest{
+		SpecHash: c.SpecHash, CompiledPlanDigest: c.CompiledPlanDigest,
+		ResolutionDigest: c.ResolutionDigest, ResolutionInputs: inputs,
+	}
+	resp, err := client.openapi.PreviewPipelineDeploymentWithResponse(context.Background(), client.organization, project, environment, c.PipelineSlug, body)
+	if err != nil {
+		return xerror.Wrapf("preview pipeline deployment: %w", err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return decodeAPIError(resp.StatusCode(), resp.Body)
+	}
+	if resp.JSON200 == nil {
+		return xerror.Unexpected().Detail("unexpected API response: missing deployment preview")
+	}
+	return writeCLIJSON(output.stdout, resp.JSON200)
 }
 
 type listPipelineDeploymentsCommand struct {

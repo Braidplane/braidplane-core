@@ -145,9 +145,7 @@ func validateDataSourceType(fl validator.FieldLevel) bool {
 		return false
 	}
 
-	// Check if the value is a valid DataSourceType
-	// Valid values are: DataSourceTypePostgres (0), DataSourceTypeMySQL (1)
-	return dsType.IsADataSourceType()
+	return dsType.IsADataSourceType() || dsType.IsCustom()
 }
 
 // validateQueryParameterDataType rejects unknown query parameter data types.

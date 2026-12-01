@@ -13995,10 +13995,12 @@ FROM runtime_variable_definitions d
 JOIN organizations o ON o.id = d.organization_id
 WHERE o.slug = sqlc.arg('org_slug') AND d.key = sqlc.arg('variable_key');
 
+-- Advance the organization row version so an older deployment snapshot
+-- detects runtime variable inserts even when it cannot see the new rows.
 -- name: LockRuntimeVariableOrganization :one
-SELECT o.slug FROM organizations o
+UPDATE organizations o SET updated_at = o.updated_at
 WHERE o.slug = sqlc.arg('org_slug')
-FOR NO KEY UPDATE OF o;
+RETURNING o.slug;
 
 -- name: LockRuntimeVariableProtectedEnvironments :many
 SELECT e.slug, e.protected
@@ -14625,3 +14627,31 @@ WHERE o.slug = sqlc.arg('org_slug')
     )
 ORDER BY p.slug, e.slug, pd.pipeline_slug
 LIMIT sqlc.arg('page_limit')::integer;
+
+-- name: LockDeploymentPreviewBinding :one
+SELECT ds.slug
+FROM data_source_bindings b
+JOIN organizations o ON o.id = b.organization_id
+JOIN projects p ON p.id = b.project_id AND p.organization_id = o.id
+JOIN project_environments pe ON pe.id = b.project_environment_id
+    AND pe.project_id = p.id AND pe.organization_id = o.id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
+JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
+JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
+JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.deleted_at IS NULL
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug') AND ps.slug = sqlc.arg('pipeline_slug')
+    AND ref.slug = sqlc.arg('reference_slug')
+FOR SHARE OF b, ds, pe, e, ref;
+
+-- name: LockDeploymentPreviewOperation :one
+SELECT q.updated_at
+FROM queries q
+JOIN data_sources ds ON ds.id = q.data_source_id AND ds.deleted_at IS NULL
+JOIN organizations o ON o.id = ds.organization_id
+WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('data_source_slug')
+    AND q.slug = sqlc.arg('operation_slug') AND q.deleted_at IS NULL
+FOR SHARE OF q;
+
+-- name: LockDeploymentPreviewRuntimeVariables :one
+SELECT o.slug FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR SHARE;

@@ -65,6 +65,23 @@ func TestDataSourceQuickLookRecoveryPreservesCatalogContext(t *testing.T) {
 	require.NotContains(t, html, "<select")
 }
 
+func TestDisabledDataSourceShowsPartialPipelineUsage(t *testing.T) {
+	t.Parallel()
+
+	source := &api.DataSource{
+		Name: "Fixture feed", Slug: "fixture-feed", Type: api.DataSourceTypeRegistered,
+		Availability: &api.ConnectorAvailability{Code: api.ConnectorAvailabilityCodeOperatorDisabled},
+	}
+	form := DataSourceUpdateFormData{
+		AffectedPipelines:           []ConnectorAffectedPipeline{{Name: "Fixture pipeline", Href: "/orgs/acme/projects/ops/pipelines/fixture"}},
+		AffectedPipelinesIncomplete: true,
+	}
+	var out bytes.Buffer
+	require.NoError(t, DataSourceDetailPanelContent("acme", "dev", source, DefaultDataSourceSchemaPanelData(), nil, form, OrganizationPermissions{}, DataSourceOperationsPanelData{}).Render(t.Context(), &out))
+	require.Contains(t, out.String(), "Fixture pipeline")
+	require.Contains(t, out.String(), "Pipeline usage could not be fully checked.")
+}
+
 func TestDataSourceOperationsPreserveProofTargetAndPermissions(t *testing.T) {
 	ds := &api.DataSource{Name: "Reports", Slug: "reports", Type: api.DataSourceTypeGitlab}
 	ctx := WithEntityPageURL(context.Background(), "/orgs/acme/data-sources/reports?section=operations")

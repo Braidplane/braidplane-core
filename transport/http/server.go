@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/session"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
@@ -168,6 +169,7 @@ func NewServer(
 }
 
 type server struct {
+	connectorRegistry              *connector.Registry
 	memberAdmission                memberAdmissionService
 	inventoryService               *inventorysvc.Service
 	runRecencyService              runRecencyService

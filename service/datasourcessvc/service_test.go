@@ -3389,6 +3389,39 @@ func TestIntrospectSchemaReturnsEmptyFileSchemaForColdGitHubCacheWithoutConnecto
 	assert.Empty(t, actual.Payload.Files)
 }
 
+func TestRenameDisabledDataSourceReturnsSavedMetadata(t *testing.T) {
+	t.Parallel()
+
+	const sourceSlug slug.Slug = "fixture-db"
+	source := repods.DataSource{
+		Slug: sourceSlug, Name: "Fixture DB", Type: model.DataSourceTypePostgres, IsActive: true,
+		Config: []byte(`{"host":"db.example.test","port":5432,"database":"fixture"}`),
+	}
+	repo := testutil.NewFakeDataSourceRepo()
+	repo.FindBySlugFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*repods.DataSource, error) {
+		return &source, nil
+	}
+	repo.UpdateFn = func(_ context.Context, _ postgres.DBTX, _, _ slug.Slug, params *repods.UpdateParams) (*repods.DataSource, error) {
+		updated := source
+		updated.Name = params.Name
+		return &updated, nil
+	}
+	service := newTestService(repo, testutil.NewFakeSchemaMetadataRepo(), testutil.NewFakeEncryptor(),
+		func(context.Context, model.DataSourceType, []byte, []byte) (connector.Connector, error) {
+			t.Error("disabled connector reached its factory")
+			return nil, xerror.Unexpected()
+		}).(*service)
+	registry, err := connector.NewRegistry([]string{}, nil)
+	require.NoError(t, err)
+	service.connectorRegistry = registry
+
+	result, err := service.Update(t.Context(), "test-org", sourceSlug, model.UserEventActor("alice"), &UpdateParams{Name: "Renamed fixture DB"})
+	require.NoError(t, err)
+	require.Equal(t, "Renamed fixture DB", result.Name)
+	require.True(t, result.IsActive)
+	require.Nil(t, result.LastTestedAt)
+}
+
 func TestUpdateDataSource(t *testing.T) {
 	t.Parallel()
 

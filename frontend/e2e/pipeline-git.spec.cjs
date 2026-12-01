@@ -603,6 +603,11 @@ test("imports Git definitions, binds a source, and deploys an exact version", as
         await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 768);
         await captureE2EEvidenceScreenshot(page, testInfo, "compiled-plan-compact.png", { fullPage: true });
 
+        const targets = page.getByRole("region", { name: "Resolved targets", exact: true });
+        await expect(targets).toContainText("development-warehouse");
+        await expect(targets).toContainText("orders");
+        await expect(page.locator('input[name="preview_digest"]')).toHaveValue(/^sha256:[a-f0-9]{64}$/);
+
         await page.getByRole("textbox", { name: "Confirm protected environment" }).fill("dev");
         await page.getByRole("button", { name: "Deploy to dev", exact: true }).click();
         await expect(page.getByRole("status").filter({ hasText: `Deployed ${version} to dev` })).toBeVisible();

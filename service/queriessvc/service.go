@@ -179,6 +179,7 @@ type Service interface {
 
 // service provides business logic for managing and executing queries.
 type service struct {
+	connectorRegistry *connector.Registry
 	txm               postgres.TransactionManager
 	repo              repoq.Repository
 	datasourcesSvc    datasourcessvc.Service
@@ -462,6 +463,7 @@ func NewWithExecutionLimits(
 	clock clock.Clock,
 	limits ExecutionLimits,
 	eventProducer workerproducer.EventProducer,
+	registries ...*connector.Registry,
 ) (Service, error) {
 	if credentials == nil {
 		return nil, xerror.Unexpected().Detail("credential service is required")
@@ -488,6 +490,9 @@ func NewWithExecutionLimits(
 		limits:            limits,
 		eventProducer:     eventProducer,
 		connectorExecutor: connectorExecutor,
+	}
+	if len(registries) != 0 {
+		svc.connectorRegistry = registries[0]
 	}
 	return svc, nil
 }
@@ -563,6 +568,10 @@ func (s *service) Create(
 	if err := validateRuntimeQueryData(params.Data); err != nil {
 		return nil, ErrInvalidInput.With(err)
 	}
+	if err := s.validateSavedConnectorStatement(ctx, orgSlug, dsSlug, params.Data, params.Parameters); err != nil {
+		return nil, err
+	}
+
 	if hubSpotQueryDataIsUpsert(params.Data) {
 		ds, err := s.datasourcesSvc.FindBySlug(ctx, orgSlug, dsSlug)
 		if err != nil {
@@ -895,6 +904,9 @@ func (s *service) Update(
 	if err := validateRuntimeQueryData(params.Data); err != nil {
 		return nil, ErrInvalidInput.With(err)
 	}
+	if err := s.validateSavedConnectorStatement(ctx, orgSlug, dsSlug, params.Data, params.Parameters); err != nil {
+		return nil, err
+	}
 
 	repoParams, err := toRepoUpdateParams(params, querySlug)
 	if err != nil {
@@ -1221,6 +1233,24 @@ func (s *service) executePrepared(
 	if ds.Type == model.DataSourceTypeUnknown {
 		return nil, ErrUnsupportedDataSourceType
 	}
+	provider := ""
+	if ds.Credential != nil {
+		provider = ds.Credential.OAuth.Provider
+	}
+	if err := s.connectorRegistry.Require(ds.Type, connector.StoredMethod(ds.Type, provider)); err != nil {
+		return nil, err
+	}
+	if ds.Type.IsCustom() {
+		if sinkbinding.IsSinkExecution(ctx) || len(prepared.queryParams) > 0 || len(paramValues) > 0 {
+			return nil, ErrInvalidInput.Detail("registered connectors require an unparameterized read operation")
+		}
+		if err := s.connectorRegistry.ValidateStatement(ds.Type, prepared.statementJSON); err != nil {
+			return nil, ErrInvalidInput.With(err)
+		}
+	} else if registeredStatementType(prepared.statementJSON) {
+		return nil, ErrInvalidInput.Detail("registered operations require a registered connector")
+	}
+
 	if scope := prepared.resourceScope; scope != nil && (ds.Type != model.DataSourceTypeS3 || scope.ValidateStatement(prepared.statementJSON) != nil || scope.DataSource != dsSlug) {
 		return nil, resourcescope.ErrInvalid
 	}
@@ -1267,7 +1297,9 @@ func (s *service) executePrepared(
 		}
 		return nil, err
 	}
-	if err := enforceReadOnlyDirectExecution(ds, dsSlug, prepared.statementJSON); err != nil {
+	if ds.Type.IsCustom() {
+		typedParams = nil
+	} else if err := enforceReadOnlyDirectExecution(ds, dsSlug, prepared.statementJSON); err != nil {
 		return nil, err
 	}
 

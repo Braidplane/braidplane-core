@@ -269,6 +269,8 @@ templ QueriesPageContent(dataSources []api.DataSource, selectedDataSource string
 									<textarea class="textarea textarea-bordered min-h-24 w-full font-mono text-sm" name="mongo_document" placeholder="JSON object document" data-param-source-input>{ createFormData.MongoDocument }</textarea>
 								</label>
 							</div>
+						} else if selectedDataSourceType == "registered" {
+							@registeredQueryFields(createFormData)
 						} else if selectedDataSourceType == "stripe" {
 							@stripeQueryFields(createFormData)
 						} else if selectedDataSourceType == "hubspot" {

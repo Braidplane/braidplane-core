@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/netip"
+	"strings"
 
 	backendconfig "github.com/Braidplane/braidplane-core/config/backend"
 	"github.com/Braidplane/braidplane-core/connector"
@@ -60,4 +61,53 @@ func NewConnectorFactory(cfg *backendconfig.Config, txm postgres.TransactionMana
 	}
 
 	return base
+}
+
+func newConnectorRegistry(cfg *backendconfig.Config, distribution Distribution) (*connector.Registry, error) {
+	var registrations []connector.Registration
+	if extension, ok := distribution.(ConnectorDistribution); ok {
+		registrations = extension.ConnectorRegistrations()
+	}
+	userCredential := connector.Availability{Code: connector.Available}
+	blockedToken := userCredential
+	if cfg.HubSpot.DisablePrivateAppTokens {
+		blockedToken = connector.Availability{
+			Code: connector.OperatorDisabled, Reason: "The operator disabled HubSpot private app tokens.",
+			Action: "Ask the operator to allow private app tokens or configure OAuth.",
+		}
+	}
+	oauth := func(ready bool) connector.ConnectionMethod {
+		method := connector.ConnectionMethod{ID: connector.MethodOAuth, Name: "Connect with OAuth", Availability: userCredential}
+		if !ready {
+			method.Availability = connector.Availability{
+				Code: connector.MissingSetup, Reason: "The operator has not configured OAuth.",
+				Action: "Ask the operator to configure the provider OAuth app.",
+			}
+		}
+		return method
+	}
+	stripeOAuth := false
+	for _, app := range cfg.Stripe.Apps() {
+		stripeOAuth = stripeOAuth || app.Enabled()
+	}
+	methods := map[model.DataSourceType][]connector.ConnectionMethod{
+		model.DataSourceTypeHubSpot: {
+			{ID: connector.MethodToken, Availability: blockedToken},
+			oauth(strings.TrimSpace(cfg.HubSpot.OAuthClientID) != ""),
+		},
+		model.DataSourceTypeBigQuery: {
+			{ID: connector.MethodCredentials, Name: "Service account", Availability: userCredential},
+			oauth(strings.TrimSpace(cfg.BigQuery.OAuthClientID) != ""),
+		},
+		model.DataSourceTypeGoogleWorkspace: {oauth(strings.TrimSpace(cfg.GoogleWorkspace.OAuthClientID) != "")},
+		model.DataSourceTypeStripe: {
+			{ID: connector.MethodCredentials, Name: "Restricted key", Availability: userCredential},
+			oauth(stripeOAuth),
+		},
+		model.DataSourceTypeHTTP: {
+			{ID: connector.MethodCredentials, Name: "HTTP credentials", Availability: userCredential},
+			oauth(cfg.HTTPOAuth.OAuthRedirectURI != ""),
+		},
+	}
+	return connector.NewRegistry(cfg.Connectors.Enabled, methods, registrations...)
 }

@@ -17,6 +17,20 @@ var ErrUnsafeConfigIdentity = xerror.New(xerror.KindInvalidInput, "DATA_SOURCE_C
 // and late substitutions cannot become provenance, even through a hash.
 func PublicConfigDigest(kind model.DataSourceType, raw []byte) (string, error) {
 	canonical, supported, err := NormalizeCustomerConfig(kind, raw)
+	if kind.IsCustom() {
+		var values map[string]json.RawMessage
+		if len(raw) > maxRegisteredPayloadBytes || json.Unmarshal(raw, &values) != nil || values == nil || len(values) > 32 {
+			return "", ErrUnsafeConfigIdentity
+		}
+		for key, value := range values {
+			if !registeredFieldKey.MatchString(key) || !validRegisteredFieldValue(Field{Type: FieldString}, value) &&
+				!validRegisteredFieldValue(Field{Type: FieldInteger}, value) && !validRegisteredFieldValue(Field{Type: FieldBoolean}, value) {
+				return "", ErrUnsafeConfigIdentity
+			}
+		}
+		canonical, err = json.Marshal(values)
+		supported = true
+	}
 	if err != nil || !supported {
 		return "", ErrUnsafeConfigIdentity
 	}

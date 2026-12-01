@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
@@ -31,7 +30,7 @@ func (s *service) CreateDataSourceRef(
 	if err := validate.Default().Struct(newRef); err != nil {
 		return nil, ErrInvalidDataSourceRefInput.With(err)
 	}
-	if err := validateRefCapabilities(newRef.DataSourceType, newRef.RequiredCapabilities); err != nil {
+	if err := s.validateRefCapabilities(newRef.DataSourceType, newRef.RequiredCapabilities); err != nil {
 		return nil, err
 	}
 
@@ -144,7 +143,7 @@ func (s *service) UpdateDataSourceRef(
 	if err := validate.Default().Struct(update); err != nil {
 		return nil, ErrInvalidDataSourceRefInput.With(err)
 	}
-	if err := validateRefCapabilities(update.DataSourceType, update.RequiredCapabilities); err != nil {
+	if err := s.validateRefCapabilities(update.DataSourceType, update.RequiredCapabilities); err != nil {
 		return nil, err
 	}
 
@@ -184,7 +183,7 @@ func (s *service) UpdateDataSourceRef(
 				IsActive: binding.DataSourceActive,
 				ReadOnly: binding.DataSourceReadOnly,
 			}
-			if err := validateConcreteTarget(nextRef, target); err != nil {
+			if err := s.validateConcreteTarget(nextRef, target); err != nil {
 				return err
 			}
 		}
@@ -268,7 +267,7 @@ func (s *service) UpsertEnvironmentBinding(
 		if err != nil {
 			return err
 		}
-		if err := validateConcreteTarget(toModelRef(ref), target); err != nil {
+		if err := s.validateConcreteTarget(toModelRef(ref), target); err != nil {
 			return err
 		}
 		repoBinding, err := s.repo.UpsertEnvironmentBinding(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, refSlug, datasourcerefs.UpsertEnvironmentBindingParams{
@@ -382,7 +381,7 @@ func (s *service) ResolvePipelineDataSourceRefs(
 	var resolved *ResolvedPipeline
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		var err error
-		resolved, err = s.resolvePipelineDataSourceRefs(ctx, tx, orgSlug, projectSlug, environmentSlug, pipeline)
+		resolved, err = s.resolvePipelineDataSourceRefs(ctx, tx, orgSlug, projectSlug, environmentSlug, pipeline, nil)
 		return err
 	})
 	if err != nil {
@@ -391,12 +390,24 @@ func (s *service) ResolvePipelineDataSourceRefs(
 	return resolved, nil
 }
 
+// PreviewPipelineDataSourceRefs projects safe expansions from the authored spec without persisting them.
+func (s *service) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline) (*ResolvedPipeline, error) {
+	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) (*ResolvedPipeline, error) {
+		capabilities, err := s.planPipelineRefCapabilities(ctx, tx, org, project, authored)
+		if err != nil {
+			return nil, err
+		}
+		return s.resolvePipelineDataSourceRefs(ctx, tx, org, project, environment, executable, capabilities)
+	})
+}
+
 // resolvePipelineDataSourceRefs resolves logical refs using the supplied DB handle.
 func (s *service) resolvePipelineDataSourceRefs(
 	ctx context.Context,
 	tx postgres.DBTX,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
 	pipeline *pipelinespec.Pipeline,
+	capabilities map[slug.Slug][]model.DataSourceRefCapability,
 ) (*ResolvedPipeline, error) {
 	resolved, err := clonePipeline(pipeline)
 	if err != nil {
@@ -470,7 +481,7 @@ func (s *service) resolvePipelineDataSourceRefs(
 	for i := range resolved.Steps {
 		step := &resolved.Steps[i]
 		if step.Query != nil && step.Query.DataSourceSlug != "" {
-			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "query", step.Query.DataSourceSlug, step.Query.OperationType, model.DataSourceRefCapabilityPipelineSource)
+			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "query", step.Query.DataSourceSlug, step.Query.OperationType, model.DataSourceRefCapabilityPipelineSource, capabilities[step.Query.DataSourceSlug])
 			if err != nil {
 				return nil, err
 			}
@@ -478,7 +489,7 @@ func (s *service) resolvePipelineDataSourceRefs(
 			resolutions = append(resolutions, resolution)
 		}
 		if step.Sink != nil && step.Sink.DataSourceSlug != "" {
-			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "sink", step.Sink.DataSourceSlug, step.Sink.OperationType, model.DataSourceRefCapabilityPipelineSink)
+			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "sink", step.Sink.DataSourceSlug, step.Sink.OperationType, model.DataSourceRefCapabilityPipelineSink, capabilities[step.Sink.DataSourceSlug])
 			if err != nil {
 				return nil, err
 			}
@@ -493,7 +504,7 @@ func (s *service) resolvePipelineDataSourceRefs(
 			resolutions = append(resolutions, resolution)
 		}
 	}
-	return &ResolvedPipeline{Pipeline: resolved, Resolutions: resolutions, Inputs: inputs}, nil
+	return &ResolvedPipeline{Pipeline: resolved, Resolutions: resolutions, Inputs: inputs, RefSyncRequired: len(capabilities) > 0}, nil
 }
 
 func (s *service) resolveStepDataSource(
@@ -506,6 +517,7 @@ func (s *service) resolveStepDataSource(
 	refSlug slug.Slug,
 	operationType string,
 	requiredCapability model.DataSourceRefCapability,
+	capabilities []model.DataSourceRefCapability,
 ) (model.ResolvedPipelineDataSourceRef, error) {
 	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
 		Resource: model.ResourceDataSources, ProjectDataSourceBindings: true,
@@ -545,8 +557,11 @@ func (s *service) resolveStepDataSource(
 		return model.ResolvedPipelineDataSourceRef{}, err
 	}
 	modelBinding := toModelBinding(binding)
-	candidateTypes := candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability)
-	if err := validateResolvedBinding(modelBinding, requiredCapability, strings.TrimSpace(operationType), candidateTypes); err != nil {
+	if capabilities != nil {
+		modelBinding.RequiredCapabilities = capabilities
+	}
+	candidateTypes := s.candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability)
+	if err := s.validateResolvedBinding(modelBinding, requiredCapability, strings.TrimSpace(operationType), candidateTypes); err != nil {
 		return model.ResolvedPipelineDataSourceRef{}, stepResolutionErrorForBinding(
 			err,
 			stepIndex,
@@ -581,11 +596,15 @@ func (s *service) requireEnabledProjectEnvironment(
 	return nil
 }
 
-func validateRefCapabilities(dsType model.DataSourceType, required []model.DataSourceRefCapability) error {
+func (s *service) validateRefCapabilities(dsType model.DataSourceType, required []model.DataSourceRefCapability) error {
 	if dsType == model.DataSourceTypeUnknown {
 		return ErrInvalidDataSourceRefInput.Detail("data_source_type is required")
 	}
-	descriptor, ok := catalog.DescriptorFor(dsType)
+	if err := s.registry.Require(dsType, ""); err != nil {
+		return ErrDataSourceRefIncompatible.With(err)
+	}
+
+	descriptor, ok := s.registry.Capability(dsType)
 	if !ok {
 		return ErrDataSourceRefIncompatible.Detailf("unsupported data_source_type %s", dsType)
 	}
@@ -606,7 +625,7 @@ func validateRefCapabilities(dsType model.DataSourceType, required []model.DataS
 	return nil
 }
 
-func validateConcreteTarget(ref *model.DataSourceRef, target *datasourcessvc.DataSource) error {
+func (s *service) validateConcreteTarget(ref *model.DataSourceRef, target *datasourcessvc.DataSource) error {
 	if ref == nil {
 		return ErrDataSourceRefNotFound
 	}
@@ -625,7 +644,7 @@ func validateConcreteTarget(ref *model.DataSourceRef, target *datasourcessvc.Dat
 			ref.DataSourceType,
 		)
 	}
-	if err := validateRefCapabilities(target.Type, ref.RequiredCapabilities); err != nil {
+	if err := s.validateRefCapabilities(target.Type, ref.RequiredCapabilities); err != nil {
 		return err
 	}
 	if target.ReadOnly && hasCapability(ref.RequiredCapabilities, model.DataSourceRefCapabilityPipelineSink) {
@@ -634,7 +653,7 @@ func validateConcreteTarget(ref *model.DataSourceRef, target *datasourcessvc.Dat
 	return nil
 }
 
-func validateResolvedBinding(
+func (s *service) validateResolvedBinding(
 	binding *model.DataSourceBinding,
 	requiredCapability model.DataSourceRefCapability,
 	operationType string,
@@ -672,7 +691,7 @@ func validateResolvedBinding(
 			dataSourceTypeList(candidateTypes),
 		)
 	}
-	return validateRefCapabilities(binding.DataSourceType, []model.DataSourceRefCapability{requiredCapability})
+	return s.validateRefCapabilities(binding.DataSourceType, []model.DataSourceRefCapability{requiredCapability})
 }
 
 func hasCapability(capabilities []model.DataSourceRefCapability, want model.DataSourceRefCapability) bool {

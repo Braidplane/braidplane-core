@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
@@ -35,6 +36,11 @@ func (s *service) httpOAuthApp(typ model.DataSourceType, config json.RawMessage,
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&settings); err != nil {
 		return nil, ErrInvalidInput.Detail("Invalid HTTP OAuth settings")
+	}
+	if settings.GrantType == "authorization_code" {
+		if err := s.connectorRegistry.Require(typ, connector.MethodOAuth); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.validateConfigAndCredentials(typ, config, []byte(`{}`)); err != nil {
 		return nil, ErrInvalidInput.With(err)
@@ -104,11 +110,17 @@ func (s *service) ConnectHTTPOAuth(ctx context.Context, org, source slug.Slug, a
 	if ds.Type != model.DataSourceTypeHTTP || ds.Credential == nil || ds.Credential.Kind != credentialssvc.CredentialKindOAuth2Grant {
 		return nil, ErrInvalidInput.Detail("This source does not use HTTP OAuth")
 	}
+	if err := s.connectorRegistry.Require(ds.Type, ""); err != nil {
+		return nil, err
+	}
 	intent := credentialssvc.OAuthInstallIntentRotate
 	if ds.Credential.Status == credentialssvc.CredentialStatusPending {
 		intent = credentialssvc.OAuthInstallIntentCreate
 	}
-	install, err := s.credentials.ConnectHTTPOAuth(ctx, credentialssvc.StartOAuthInstallParams{Owner: dataSourceCredentialOwner(org, source), Provider: "http", Intent: intent, Actor: actor, MoreTime: moreTime})
+	install, err := s.credentials.ConnectHTTPOAuth(ctx, credentialssvc.StartOAuthInstallParams{
+		Owner: dataSourceCredentialOwner(org, source), Provider: "http", Intent: intent, Actor: actor, MoreTime: moreTime,
+		HTTPAuthorizationCodeError: s.connectorRegistry.Require(ds.Type, connector.MethodOAuth),
+	})
 	if err != nil {
 		return nil, err
 	}

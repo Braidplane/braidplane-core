@@ -2418,6 +2418,65 @@ func TestQueryClassificationSurvivesWorkerBoundary(t *testing.T) {
 	}
 }
 
+func TestDisabledRegisteredConnectorCannotDispatch(t *testing.T) {
+	t.Parallel()
+
+	id := model.DataSourceType("test-co/feed")
+	registry, err := connector.NewRegistry([]string{}, nil, connector.Registration{
+		ID: id, Name: "Fixture feed",
+		Token: []connector.Field{{Key: "token", Label: "Token", Type: connector.FieldString, Required: true}},
+		Operations: []connector.ReadOperation{{
+			Key: "list", Label: "List",
+			Columns: []connector.Field{{Key: "id", Label: "ID", Type: connector.FieldInteger}},
+		}},
+		New: func(context.Context, json.RawMessage, json.RawMessage) (connector.ReadAdapter, error) {
+			t.Fatal("disabled registration reached its constructor")
+			return nil, xerror.Unexpected()
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, connector.OperatorDisabled, registry.Availability(id, connector.MethodToken).Code)
+	cipher, err := crypto.NewAES256(make([]byte, 32))
+	require.NoError(t, err)
+	repo := &fakeRequestRepo{}
+	dispatcher := &recordingDispatcher{}
+	pool, err := connector.NewManager(func(context.Context, model.DataSourceType, []byte, []byte) (connector.Connector, error) {
+		t.Fatal("disabled connector reached its constructor")
+		return nil, xerror.Unexpected()
+	}, connector.RuntimePoolSettings{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+	broker := &Broker{
+		registry: registry, runtimePool: pool, txm: fakeTXM{}, repo: repo, cipher: cipher,
+		admission: testutil.FakeOperationAdmission{}, dispatcher: dispatcher, heartbeatEvery: time.Hour,
+	}
+	configureTestProcessor(t, broker)
+	request := queriessvc.ConnectorExecutionRequest{
+		OrganizationSlug: "tester", DataSourceSlug: "fixture", DataSourceType: id,
+		ConfigVersion: "config-v1", CredentialVersion: "credential-v1", CredentialReference: "secret/2026-10-18T10:00:00Z",
+		StatementJSON: json.RawMessage(`{"type":"registered","operation":"list","fields":{}}`),
+		Limits:        connectortypes.ExecutionLimits{ReadOnly: true, MaxResponseBytes: 1024},
+	}
+	_, err = broker.ExecuteConnector(t.Context(), request)
+	require.ErrorIs(t, err, connector.ErrConnectorUnavailable)
+	require.Zero(t, dispatcher.calls.Load())
+	require.Equal(t, uuid.Nil, repo.created.ID)
+
+	payload, err := marshalRequestPlaintext(kindQuery, request)
+	require.NoError(t, err)
+	require.NoError(t, broker.processClaimed(t.Context(), requestrepo.Request{
+		ID: uuid.New(), OrganizationSlug: "tester", Kind: kindQuery,
+		RequestCiphertext: mustEncrypt(t, cipher, payload), DeadlineAt: time.Now().Add(time.Minute),
+	}))
+	require.Equal(t, requestrepo.StateFailed, repo.request.State)
+	raw, err := cipher.Decrypt(repo.request.ResultCiphertext)
+	require.NoError(t, err)
+	response, err := unmarshalResponsePlaintext(raw, 0)
+	require.NoError(t, err)
+	require.Equal(t, connectorUnavailableCode, response.ErrorCode)
+	require.Nil(t, response.Result)
+}
+
 func TestDestinationConstraintSurvivesWorkerBoundary(t *testing.T) {
 	t.Parallel()
 	original := xerror.DestinationConstraintViolation().Detail("private-row-value").WithPublicDetail("Review destination constraints before retrying.")

@@ -192,6 +192,7 @@ flowchart LR
   transport --> serverapi["api-schema/gen/server"]
   transport --> service
   transport --> shared["shared packages"]
+  transport -->|"metadata and payload validation"| connectors["connector"]
   frontend --> clientapi["api-schema/gen/client"]
   frontend --> shared
   service --> postgres
@@ -200,7 +201,7 @@ flowchart LR
   executionbroker --> proofevidence["service/proofevidencesvc"]
   executionbroker --> executiondelivery["executiondelivery"]
   worker --> executiondelivery
-  service --> connectors["connector"]
+  service --> connectors
   service --> gitprovider["gitprovider"]
   service --> oauthflow["oauthflow"]
   service --> shared
@@ -218,7 +219,7 @@ Allowed direction:
 | `backend` | Reusable core backend composition | Backend configuration, services, persistence and shared packages; no frontend code |
 | `cmd/frontend` | Standalone SSR frontend process wiring | Frontend config, `frontend`, generated API client types, and process-shared packages needed for logging, metrics, tracing, request context, sessions, and proxy behavior |
 | Other `cmd/*`, `pkg/fake` | CLI entrypoints and fake data setup | Any application layer needed to compose the specific tool |
-| `transport/http` | Backend HTTP request parsing, response mapping, auth/session adapter behavior, and permission checks before protected service calls | `service/*`, shared packages, generated API server types |
+| `transport/http` | Backend HTTP request parsing, response mapping, auth/session adapter behavior, and permission checks before protected service calls | `service/*`, shared packages, generated API server types, and connector packages for registry metadata, availability and payload validation. Services and executors construct connectors and call providers. |
 | `frontend` | SSR frontend server, Templ rendering, HTMX flows, backend API client calls | `api-schema/gen/client`, `frontend/views`, shared runtime-neutral packages. The runtime-variable comparison uses `pkg/pipeline/runtime` to extract keys from the selected pipeline spec |
 | `service` | Business logic, validation, orchestration, and the shared authorization engine package consumed by HTTP handlers | `postgres/*`, connector packages, shared packages |
 | `service/pipelinetriggersvc` | Completion resource validation and immutable closure snapshot admission; re-evaluates captured and current permission facts through the shared authorization policy, with persistence locks fencing revocation. The trigger, upstream read and downstream execution each resolve their own target. HTTP continues to use `authorization.Service.Can`. | `postgres/*`, `service/authorization`, shared packages; no provider or queue dispatch |

@@ -961,6 +961,35 @@ func (_d ServiceWithLogging) ListVersions(ctx context.Context, orgSlug slug.Slug
 	return
 }
 
+// PreviewDeployment implements Service.
+func (_d ServiceWithLogging) PreviewDeployment(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug, pipelineSlug slug.Slug, req DeployPipelineRequest) (pp1 *PipelineDeploymentPreview, err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "service",
+		Package:   "service/pipelinesvc",
+		Interface: "Service",
+		Method:    "PreviewDeployment",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "service",
+			Package:     "service/pipelinesvc",
+			Interface:   "Service",
+			Method:      "PreviewDeployment",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	pp1, err = _d._base.PreviewDeployment(_ctx, orgSlug, projectSlug, environmentSlug, pipelineSlug, req)
+	return
+}
+
 // PublishDraft implements Service.
 func (_d ServiceWithLogging) PublishDraft(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug, memberSlug slug.Slug, actor model.EventActor, expectedSpecHash *string, force bool) (pp1 *PipelineDetail, err error) {
 	_startedAt := time.Now()

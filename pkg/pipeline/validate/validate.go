@@ -357,6 +357,25 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		)
 	}
 
+	if query.OperationType == pipelinespec.OperationTypeRegistered {
+		if query.Incremental != nil || len(query.Parameters) > 0 {
+			return xerror.InvalidInput(xerror.Pipeline).Detail("registered queries support full reads with fields in the operation")
+		}
+		if hasInline {
+			fields, fieldsOK := query.OperationInline["fields"].(map[string]any)
+			key, keyOK := query.OperationInline["operation"].(string)
+			marker := query.OperationInline["type"]
+			if !fieldsOK || fields == nil || !keyOK || key == "" || marker != pipelinespec.OperationTypeRegistered || len(query.OperationInline) > 3 {
+				return xerror.InvalidInput(xerror.Pipeline).Detail("registered query requires an operation key and a fields object")
+			}
+			for name := range query.OperationInline {
+				if name != "fields" && name != "operation" && name != "type" {
+					return xerror.InvalidInput(xerror.Pipeline).Detail("registered query contains an unknown operation field")
+				}
+			}
+		}
+	}
+
 	if query.OperationType == pipelinespec.OperationTypeGoogleWorkspace && hasInline {
 		raw, err := json.Marshal(query.OperationInline)
 		if err != nil {
@@ -1654,7 +1673,7 @@ func queryOutputFacets(
 			return model.ContractRepresentationFile, model.ContractRootShapeUnknown
 		}
 		return model.ContractRepresentationRows, model.ContractRootShapeUnknown
-	case "", "hubspot", "stripe":
+	case "", "hubspot", "stripe", pipelinespec.OperationTypeRegistered:
 		return model.ContractRepresentationRows, model.ContractRootShapeUnknown
 	case "google_workspace":
 		if query.OperationRef != "" {

@@ -10,6 +10,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [Core release versioning and recovery](CORE_RELEASE_AUTOMATION.md)
 - [OWASP ASVS verification matrix](OWASP_ASVS.md)
 - [Connector package inventory](CONNECTOR_PACKAGE_INVENTORY.md)
+- [Connector registration](CONNECTOR_REGISTRATION.md)
 - [ADR: Keep connector adapters in Core](ADR_CONNECTORS_IN_CORE.md)
 - [Connector support evidence](CONNECTOR_SUPPORT_EVIDENCE.md)
 - [Data sources](DATA_SOURCES.md)
