@@ -7805,7 +7805,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Pause or explicitly resume pipeline execution
-      description: Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+      description: Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
       tags: [pipelines]
       operationId: setPipelineExecutionControl
       parameters:

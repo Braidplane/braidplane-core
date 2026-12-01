@@ -241,6 +241,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Compare a submitted specification with a deployed pipeline version"
 		case "getPipelineExecutionControl":
 			operation = "View pipeline pause and execution attempt status"
+		case "setPipelineExecutionControl":
+			operation = "Pause new execution attempts for a deployed pipeline"
 		case "getSuccessfulRunRecency":
 			operation = "View successful run recency for a deployed pipeline"
 		case "getDataSourceProofConfiguration":

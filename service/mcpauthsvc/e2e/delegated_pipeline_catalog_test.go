@@ -213,6 +213,35 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
 		request(t, http.MethodPost, format, token, string(formatRequest), http.StatusForbidden)
 	}
+	t.Run("execution control permits pause without permitting delegated resume", func(t *testing.T) {
+		const path = deploymentTarget + "/execution-control"
+		const pause = `{"paused":true,"expected_revision":0}`
+		const resume = `{"paused":false,"expected_revision":1}`
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=72`)
+		for _, token := range []string{writer, machine} {
+			request(t, http.MethodPut, path, token, pause, http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
+`)
+		request(t, http.MethodPut, path, user, pause, http.StatusForbidden)
+		for _, token := range []string{writer, machine} {
+			request(t, http.MethodPut, strings.Replace(path, "/first/", "/second/", 1), token, pause, http.StatusUnauthorized)
+			request(t, http.MethodPut, strings.Replace(path, "catalog-qa", "catalog-staging", 1), token, pause, http.StatusForbidden)
+			state := request(t, http.MethodPut, path, token, pause, http.StatusOK)
+			require.Contains(t, state, `"paused":true`)
+			require.Contains(t, state, `"revision":1`)
+			require.Contains(t, request(t, http.MethodPut, path, token, resume, http.StatusForbidden), "PIPELINE_EXECUTION_RESUME_FORBIDDEN")
+		}
+		require.Contains(t, request(t, http.MethodGet, path, user, "", http.StatusOK), `"paused":true`)
+		require.Contains(t, request(t, http.MethodPut, path, native, resume, http.StatusOK), `"paused":false`)
+		exec(`
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	})
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
@@ -340,7 +369,6 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "/first/", "/second/", 1)+"/deployment", token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run/progress", token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run", token, "", http.StatusUnauthorized)
-		request(t, http.MethodPut, deploymentTarget+"/execution-control", token, `{"paused":true,"expected_revision":0}`, http.StatusForbidden)
 		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
 	}
 	t.Run("project bindings retain independent shared-source authority", func(t *testing.T) {

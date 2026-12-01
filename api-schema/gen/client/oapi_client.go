@@ -31045,7 +31045,7 @@ type ClientInterface interface {
 
 	// SetPipelineExecutionControlWithBody Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31054,7 +31054,7 @@ type ClientInterface interface {
 
 	// SetPipelineExecutionControl Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -36010,7 +36010,7 @@ func (c *Client) GetPipelineExecutionControl(ctx context.Context, slug SlugParam
 
 // SetPipelineExecutionControlWithBody Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36029,7 +36029,7 @@ func (c *Client) SetPipelineExecutionControlWithBody(ctx context.Context, slug S
 
 // SetPipelineExecutionControl Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56175,7 +56175,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetPipelineExecutionControlWithBodyWithResponse Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56184,7 +56184,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetPipelineExecutionControlWithResponse Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -75398,7 +75398,7 @@ func (c *ClientWithResponses) GetPipelineExecutionControlWithResponse(ctx contex
 
 // SetPipelineExecutionControlWithBodyWithResponse Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75413,7 +75413,7 @@ func (c *ClientWithResponses) SetPipelineExecutionControlWithBodyWithResponse(ct
 
 // SetPipelineExecutionControlWithResponse Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
