@@ -68,6 +68,7 @@ CASES = [
     ("transport/http/probe_test.go", [PRIVATE + "postgres/fixture"], set()),
     ("transport/http/nested/probe_test.go", [PRIVATE + "postgres/fixture"], set()),
     ("transport/http/allowed.go", [PRIVATE + "service/authorization"], set()),
+    ("transport/http/connector_registration.go", [PRIVATE + "connector"], set()),
     ("transport/http/scopes.go", [PRIVATE + "postgres/authorization"], {"transport_http_boundary"}),
     ("frontend/authorization.go", [PRIVATE + "service/authorization"], {"frontend_boundary"}),
     ("pkg/clock/probe.go", [PRIVATE + "service/fixture"], {"neutral_internal_lower_layers"}),

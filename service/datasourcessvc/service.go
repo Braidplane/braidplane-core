@@ -1256,8 +1256,12 @@ func (s *service) Update(
 	if repoDS.Type == model.DataSourceTypeSnowflake && params.IsActive != nil && !*params.IsActive {
 		return toDataSourceFromRepo(repoDS)
 	}
-	repoDS, err = s.testAfterSave(ctx, orgSlug, repoDS, credentialsJSON)
+	tested, err := s.testAfterSave(ctx, orgSlug, repoDS, credentialsJSON)
 	if err != nil {
+		if xerror.Is(err, connector.ErrConnectorUnavailable) && len(params.ConfigJSON) == 0 && params.IsActive == nil && !params.ReadOnlySet {
+			// A saved name change does not require an available connection.
+			return toDataSourceFromRepo(repoDS)
+		}
 		if xerror.Is(err, ErrConnectionTestConflict) {
 			return nil, err
 		}
@@ -1266,7 +1270,7 @@ func (s *service) Update(
 			err,
 		)
 	}
-	ret, err := toDataSourceFromRepo(repoDS)
+	ret, err := toDataSourceFromRepo(tested)
 	if err != nil {
 		return nil, xerror.Wrapf("convert updated data source: %w", err)
 	}
