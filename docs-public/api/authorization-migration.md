@@ -65,6 +65,13 @@ The resolver uses database foreign keys to find each owner. A grant on a stored 
 
 Pipeline references and their environment-specific bindings can inherit from the pipeline that defines them. A binding can also inherit from its data source reference. The shared data source selected by the binding keeps its own independent authority. Stored contract revisions, compiled plans and pipeline versions use their logical resource as the target.
 
+Listing a project's data contracts requires `projects:read` on the project.
+Reading a contract, listing its revisions, or reading or inspecting a revision
+requires `projects:read` on the selected contract. Delegated users can approve
+these operations with read-only consent. Delegated machines receive the scopes
+at client registration. Older grants keep their original scopes. Delegated
+document reads verify the stored digest and apply current ODCS admission.
+
 Creating a data contract requires `projects:create` on its project. Updating or
 archiving an existing contract requires `projects:update` on the contract.
 Adding an immutable revision requires `projects:create` on that contract and an

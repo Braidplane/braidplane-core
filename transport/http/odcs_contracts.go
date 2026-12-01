@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/gofiber/fiber/v3"
 )
@@ -182,7 +183,11 @@ func (s *server) GetODCSRevision(c fiber.Ctx, orgParam api.SlugParam, projectPar
 	if err != nil {
 		return apierror.ValidationFailed("Invalid revision slug")
 	}
-	item, err := s.odcsContractsService.GetRevision(c.Context(), org, project, identity, revisionSlug)
+	getRevision := s.odcsContractsService.GetRevision
+	if authorization.DelegatedSource(c.Context()) != "" {
+		getRevision = s.odcsContractsService.GetAdmittedRevision
+	}
+	item, err := getRevision(c.Context(), org, project, identity, revisionSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}

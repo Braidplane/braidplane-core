@@ -28,6 +28,7 @@ type Service interface {
 	ListContracts(context.Context, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.ODCSContract], error)
 	CreateRevision(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, json.RawMessage) (*model.ODCSRevision, error)
 	GetRevision(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.ODCSRevision, error)
+	GetAdmittedRevision(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.ODCSRevision, error)
 	ValidateRevision(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string) (*odcs.ConversionResult, error)
 	ListRevisions(context.Context, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.ODCSRevision], error)
 }
@@ -163,6 +164,33 @@ func (s *service) GetRevision(ctx context.Context, org, project, identity, revis
 		return err
 	})
 	return result, err
+}
+
+// GetAdmittedRevision verifies a stored document against current catalog admission.
+func (s *service) GetAdmittedRevision(ctx context.Context, org, project, identity, revisionSlug slug.Slug) (*model.ODCSRevision, error) {
+	var stored *model.ODCSRevision
+	err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
+		contract, err := s.repo.GetContract(ctx, db, org, project, identity)
+		if err != nil {
+			return err
+		}
+		stored, err = s.repo.GetRevision(ctx, db, org, project, identity, revisionSlug)
+		if err != nil {
+			return err
+		}
+		admitted, err := odcs.Record(stored.Document, contract.ODCSID)
+		if err != nil {
+			return err
+		}
+		if admitted.Digest != stored.Digest || admitted.ODCSVersion != stored.ODCSVersion {
+			return xerror.Unexpected().Detail("ODCS revision digest or version does not match its immutable document")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return stored, nil
 }
 
 func (s *service) ValidateRevision(ctx context.Context, org, project, identity, revisionSlug slug.Slug, objectID string) (*odcs.ConversionResult, error) {
