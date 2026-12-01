@@ -23,44 +23,75 @@ import (
 // resolveDeployment never chooses a compiled plan by authored hash. Rollback
 // reloads the old bytes and revalidates them without changing any run state.
 func (s *service) resolveDeployment(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, revalidateOnly bool) (string, error) {
-	if req.CompiledPlanDigest == nil && req.ResolutionDigest == nil {
-		if len(req.ResolutionInputs) > 0 {
-			return "", deploymentplan.ErrInvalid
+	plan, err := s.prepareDeploymentResolution(ctx, db, org, project, environment, version, req, revalidateOnly)
+	if err != nil || plan == nil {
+		return "", err
+	}
+	return s.storeDeploymentResolution(ctx, db, org, project, environment, version.PipelineSlug, plan, req, revalidateOnly)
+}
+
+func (s *service) storeDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, plan *deploymentplan.Plan, req DeployPipelineRequest, revalidateOnly bool) (string, error) {
+	materialization, id, err := deploymentplan.Encode(*plan)
+	if err != nil {
+		return "", err
+	}
+	if req.ResolutionDigest != nil && revalidateOnly && id != *req.ResolutionDigest {
+		return "", deploymentplan.ErrInvalid
+	}
+	if !revalidateOnly {
+		stored, err := s.resolutions.Create(ctx, db, org, project, environment, pipeline, plan.TemplateDigest, id, materialization)
+		if xerror.Is(err, deploymentresolutions.ErrNotFound) {
+			stored, err = s.resolutions.Find(ctx, db, org, project, environment, pipeline, id)
 		}
-		pipeline, err := pipelineFromVersion(version)
 		if err != nil {
 			return "", err
 		}
-		if pipeline.UsesArtifactHandoff() {
-			return "", errArtifactHandoffDisabled
-		}
-		if pipeline.UsesContractComposition() {
+		if !bytes.Equal(stored, materialization) {
 			return "", deploymentplan.ErrInvalid
 		}
-		return "", nil
+	}
+	return id, nil
+}
+
+func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, revalidateOnly bool) (*deploymentplan.Plan, error) {
+	if req.CompiledPlanDigest == nil && req.ResolutionDigest == nil {
+		if len(req.ResolutionInputs) > 0 {
+			return nil, deploymentplan.ErrInvalid
+		}
+		pipeline, err := pipelineFromVersion(version)
+		if err != nil {
+			return nil, err
+		}
+		if pipeline.UsesArtifactHandoff() {
+			return nil, errArtifactHandoffDisabled
+		}
+		if pipeline.UsesContractComposition() {
+			return nil, deploymentplan.ErrInvalid
+		}
+		return nil, nil //nolint:nilnil // A flat deployment has no compiled plan.
 	}
 	if req.ResolutionDigest != nil && len(req.ResolutionInputs) > 0 {
-		return "", deploymentplan.ErrInvalid
+		return nil, deploymentplan.ErrInvalid
 	}
 	if req.ExpectedRevision == nil || req.CompiledPlanDigest != nil && req.ResolutionDigest != nil {
-		return "", deploymentplan.ErrInvalid
+		return nil, deploymentplan.ErrInvalid
 	}
 	var old *deploymentplan.Plan
 	compiledID := req.CompiledPlanDigest
 	if req.ResolutionDigest != nil {
 		raw, err := s.resolutions.Find(ctx, db, org, project, environment, version.PipelineSlug, *req.ResolutionDigest)
 		if err != nil {
-			return "", deploymentplan.ErrInvalid.With(err)
+			return nil, deploymentplan.ErrInvalid.With(err)
 		}
 		old, err = deploymentplan.Read(raw, *req.ResolutionDigest)
 		if err != nil || !old.Matches(org, project, environment, version.PipelineSlug) {
-			return "", deploymentplan.ErrInvalid.With(err)
+			return nil, deploymentplan.ErrInvalid.With(err)
 		}
 		compiledID = &old.TemplateDigest
 	}
 	raw, err := s.reloadCompiledPlan(ctx, db, org, project, version, *compiledID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var executableID string
 	inputs := req.ResolutionInputs
@@ -69,32 +100,35 @@ func (s *service) resolveDeployment(ctx context.Context, db postgres.DBTX, org, 
 	} else {
 		raw, executableID, err = contractplan.Specialize(raw, *compiledID, inputs)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	compiled, err := contractplan.Read(raw, executableID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	portable, err := compiled.RuntimePipeline()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if portable.UsesArtifactHandoff() {
 		if err := requireArtifactGate(ctx, db); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if err := pipelinevalidate.Validate(portable); err != nil {
-		return "", err
+		return nil, err
+	}
+	if err := lockDeploymentPreviewVariables(ctx, db, org, portable, req); err != nil {
+		return nil, err
 	}
 	resolved, err := s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(ctx, org, project, environment, portable)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if resolved == nil || resolved.Pipeline == nil {
-		return "", deploymentplan.ErrInvalid
+		return nil, deploymentplan.ErrInvalid
 	}
 	plan := deploymentplan.Plan{TemplateDigest: *compiledID, ResolutionInputs: inputs, Inputs: resolved.Inputs, Organization: org, Project: project, Environment: environment, CompiledDigest: executableID, CompiledPlan: raw, Pipeline: resolved.Pipeline}
 	for i, step := range resolved.Pipeline.Steps {
@@ -115,25 +149,30 @@ func (s *service) resolveDeployment(ctx context.Context, db postgres.DBTX, org, 
 					target.BindingRevision = binding.BindingRevision
 				}
 			}
+			if req.PreviewAccess != nil {
+				if err := req.PreviewAccess(ctx, target.DataSource, "", false); err != nil {
+					return nil, err
+				}
+			}
 			ds, err := s.dataSourceService.FindBySlug(ctx, org, target.DataSource)
 			if err != nil || ds == nil || !ds.IsActive || role == "sink" && ds.ReadOnly || (ds.Credential == nil || ds.Credential.Status != credentialssvc.CredentialStatusActive) {
-				return "", deploymentplan.ErrInvalid.With(err)
+				return nil, deploymentplan.ErrInvalid.With(err)
 			}
 			for _, operation := range compiled.Operations {
 				if operation.Step == step.Slug && operation.Role == role && operation.DataSourceType != model.DataSourceTypeUnknown && operation.DataSourceType != ds.Type {
-					return "", deploymentplan.ErrInvalid
+					return nil, deploymentplan.ErrInvalid
 				}
 			}
 			target.ConfigDigest, err = connector.PublicConfigDigest(ds.Type, ds.Config)
 			if err != nil {
-				return "", deploymentplan.ErrInvalid.With(err)
+				return nil, deploymentplan.ErrInvalid.With(err)
 			}
 			plan.Targets = append(plan.Targets, target)
 		}
 	}
 	if portable.UsesArtifactHandoff() {
 		if err := s.validateArtifactTargets(ctx, &plan, compiled); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if old != nil {
@@ -141,31 +180,12 @@ func (s *service) resolveDeployment(ctx context.Context, db postgres.DBTX, org, 
 			plan.RevalidatedFrom = old.RevalidatedFrom
 		} else {
 			if !sameExecutableResolution(old, &plan) {
-				return "", deploymentplan.ErrInvalid
+				return nil, deploymentplan.ErrInvalid
 			}
 			plan.RevalidatedFrom = *req.ResolutionDigest
 		}
 	}
-	materialization, id, err := deploymentplan.Encode(plan)
-	if err != nil {
-		return "", err
-	}
-	if old != nil && revalidateOnly && id != *req.ResolutionDigest {
-		return "", deploymentplan.ErrInvalid
-	}
-	if old == nil || !revalidateOnly {
-		stored, err := s.resolutions.Create(ctx, db, org, project, environment, version.PipelineSlug, *compiledID, id, materialization)
-		if xerror.Is(err, deploymentresolutions.ErrNotFound) {
-			stored, err = s.resolutions.Find(ctx, db, org, project, environment, version.PipelineSlug, id)
-		}
-		if err != nil {
-			return "", err
-		}
-		if !bytes.Equal(stored, materialization) {
-			return "", deploymentplan.ErrInvalid
-		}
-	}
-	return id, nil
+	return &plan, nil
 }
 
 func (s *service) reloadCompiledPlan(ctx context.Context, db postgres.DBTX, org, project slug.Slug, version *pipelinesrepo.PipelineVersion, digest string) ([]byte, error) {

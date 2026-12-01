@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/frontend/views"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/gofiber/fiber/v3"
 )
@@ -311,8 +312,11 @@ func (r *Router) handlePipelineDeploy(c fiber.Ctx) error {
 	if data.Error != "" {
 		data.CanDeploy = false
 	}
-	if c.Method() == http.MethodPost && c.FormValue("action") != "compile" && data.CanDeploy {
+	confirmDeployment := c.Method() == http.MethodPost && c.FormValue("action") != "compile"
+	retryReview := ""
+	if confirmDeployment && data.CanDeploy {
 		req := api.PipelineDeploymentRequest{
+			PreviewDigest:                    optionalStringPointer(c.FormValue("preview_digest")),
 			SpecHash:                         data.Version.SpecHash,
 			CompiledPlanDigest:               optionalStringPointer(data.CompiledDigest),
 			ResolutionDigest:                 optionalStringPointer(data.ResolutionDigest),
@@ -320,9 +324,10 @@ func (r *Router) handlePipelineDeploy(c fiber.Ctx) error {
 			ProtectedEnvironmentConfirmation: optionalStringPointer(c.FormValue("protected_environment_confirmation")),
 		}
 		revision, revisionErr := strconv.ParseInt(c.FormValue("expected_revision"), 10, 64)
-		if revisionErr != nil || revision < 0 {
-			data.Error = "Review the deployment revision before deploying."
+		if revisionErr != nil || revision < 0 || req.PreviewDigest == nil {
+			data.Error = "Review the resolved target before deploying."
 			data.CanDeploy = false
+			data.ReviewDeployment = true
 		} else {
 			req.ExpectedRevision = &revision
 		}
@@ -347,15 +352,49 @@ func (r *Router) handlePipelineDeploy(c fiber.Ctx) error {
 			case resp.StatusCode() == http.StatusOK && resp.JSON200 != nil:
 				data.Deployed = resp.JSON200
 			case resp.StatusCode() == http.StatusConflict:
-				data.Error = "Deployment changed. Refresh deployment state before retrying."
+				data.Error = "Deployment changed. Review the resolved target before retrying."
 				data.CanDeploy = false
 				data.ReviewDeployment = true
 			default:
 				apiErr := parseAPIErrorResponse(resp.Body)
-				backendDenied = pipelineGitAuthorizationRefused(resp.StatusCode(), apiErr)
-				data.Error = pipelineActionError(apiErr, "Deployment failed. Check environment bindings and retry the selected version.")
+				backendDenied = resp.StatusCode() == http.StatusForbidden
+				data.Error = pipelineActionError(apiErr, "Deployment failed. Check environment bindings and review the selected version.")
+				if resp.StatusCode() == http.StatusBadRequest {
+					retryReview = *req.PreviewDigest
+				}
+				data.ReviewDeployment = true
 			}
 		}
+	}
+	if (!confirmDeployment && data.TargetEnabled && data.Error == "") || retryReview != "" {
+		req := api.PipelineDeploymentPreviewRequest{
+			SpecHash: data.Version.SpecHash, CompiledPlanDigest: optionalStringPointer(data.CompiledDigest),
+			ResolutionDigest: optionalStringPointer(data.ResolutionDigest),
+		}
+		resp, callErr := r.apiClient.PreviewPipelineDeploymentWithResponse(ctx, data.Org, data.Project, data.Environment, data.Pipeline, req, frontendRequestEditor(ctx, cookie))
+		switch {
+		case callErr != nil:
+			data.PreviewError = "Deployment target preview is unavailable."
+		case resp.StatusCode() == http.StatusUnauthorized:
+			return redirectToLogin(c, c.OriginalURL())
+		case resp.StatusCode() == http.StatusOK && resp.JSON200 != nil && resp.JSON200.PreviewDigest != "":
+			if retryReview == "" || retryReview == resp.JSON200.PreviewDigest {
+				if current := data.Current; current != nil &&
+					(current.Revision != resp.JSON200.DeploymentRevision || current.CurrentVersionSpecHash != ptr.Value(resp.JSON200.CurrentSpecHash)) {
+					data.Current = nil
+				}
+				data.Preview = resp.JSON200
+				data.ExpectedRevision = data.Preview.DeploymentRevision
+				data.ReviewDeployment = false
+			}
+		default:
+			apiErr := parseAPIErrorResponse(resp.Body)
+			data.PreviewError = pipelineActionError(apiErr, "Deployment target preview is unavailable.")
+			if apiErr != nil && ptr.Value(apiErr.Error.DetailedError) != "" {
+				data.PreviewError = *apiErr.Error.DetailedError
+			}
+		}
+		data.CanDeploy = data.CanDeploy && data.Preview != nil
 	}
 	if updateDenied {
 		data.Error = strings.TrimSpace(updateRequired + " " + data.Error)

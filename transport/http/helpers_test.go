@@ -2358,6 +2358,7 @@ type fakePipelinesService struct {
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 	) ([]*pipelinesvc.PipelineDeploymentDetail, error)
 	CompareDeploymentFn func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, json.RawMessage) (*pipelinesvc.PipelineDeploymentComparison, error)
+	PreviewDeploymentFn func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinesvc.DeployPipelineRequest) (*pipelinesvc.PipelineDeploymentPreview, error)
 	GetDeploymentFn     func(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug,
@@ -2622,6 +2623,10 @@ func (f *fakePipelinesService) CompareDeployment(
 	body json.RawMessage,
 ) (*pipelinesvc.PipelineDeploymentComparison, error) {
 	return f.CompareDeploymentFn(ctx, org, project, environment, pipeline, body)
+}
+
+func (f *fakePipelinesService) PreviewDeployment(ctx context.Context, org, project, env, pipeline slug.Slug, req pipelinesvc.DeployPipelineRequest) (*pipelinesvc.PipelineDeploymentPreview, error) {
+	return f.PreviewDeploymentFn(ctx, org, project, env, pipeline, req)
 }
 
 func (f *fakePipelinesService) GetDeployment(

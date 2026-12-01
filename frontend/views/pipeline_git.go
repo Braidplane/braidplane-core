@@ -4,6 +4,7 @@ import (
 	"net/url"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 )
 
 type PipelineSyncView struct {
@@ -58,6 +59,8 @@ func pipelineSyncFailureGuidance(stage api.PipelineReconcileFailureStage) string
 }
 
 type PipelineDeployView struct {
+	Preview                             *api.PipelineDeploymentPreview
+	PreviewError                        string
 	Compiled                            *api.PipelineCompiledPlan
 	CompiledDigest, ResolutionDigest    string
 	ProjectionJSON                      string
@@ -78,4 +81,14 @@ type PipelineDeployView struct {
 	ReviewDeployment                    bool
 	ReviewTarget                        bool
 	RollbackSelectionCleared            bool
+}
+
+func (data PipelineDeployView) CurrentSpecHash() string {
+	if data.Preview != nil {
+		return ptr.Value(data.Preview.CurrentSpecHash)
+	}
+	if data.Current != nil {
+		return data.Current.CurrentVersionSpecHash
+	}
+	return ""
 }

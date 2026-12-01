@@ -204,6 +204,11 @@ type Service interface {
 		orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug,
 		candidateJSON json.RawMessage,
 	) (*PipelineDeploymentComparison, error)
+	PreviewDeployment(
+		ctx context.Context,
+		orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug,
+		req DeployPipelineRequest,
+	) (*PipelineDeploymentPreview, error)
 	GetDeployment(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug,
@@ -522,6 +527,8 @@ type PipelineVersionDetail struct {
 
 // DeployPipelineRequest points an environment at an existing immutable version.
 type DeployPipelineRequest struct {
+	PreviewDigest                    *string
+	PreviewAccess                    DeploymentPreviewAccess
 	ResolutionInputs                 map[string]odcs.ResolutionValue
 	ExpectedRevision                 *int64
 	CompiledPlanDigest               *string
@@ -2111,6 +2118,12 @@ func (s *service) Deploy(
 	if req.ExpectedRevision != nil && *req.ExpectedRevision < 0 {
 		return nil, xerror.InvalidInput(xerror.PipelineDeployment).Detail("deployment revision must be nonnegative")
 	}
+	if req.PreviewDigest != nil && req.ExpectedRevision == nil {
+		return nil, xerror.InvalidInput(xerror.PipelineDeployment).Detail("reviewed deployment requires a revision")
+	}
+	if req.PreviewDigest != nil && req.PreviewAccess == nil {
+		return nil, ErrDeploymentPreviewDenied
+	}
 	specHash := strings.TrimSpace(req.SpecHash)
 	if specHash == "" {
 		return nil, xerror.InvalidRequired(xerror.PipelineVersion)
@@ -2126,29 +2139,19 @@ func (s *service) Deploy(
 		return nil, err
 	}
 
-	version, err := s.pipelineStore.FindVersionBySpecHash(ctx, orgSlug, projectSlug, pipelineSlug, specHash)
-	if err != nil {
-		if xerror.Is(err, pipelinesrepo.ErrPipelineVersionNotFound) {
-			version, err = s.findVersionByShortSpecHash(ctx, orgSlug, projectSlug, pipelineSlug, specHash)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			return nil, err
-		}
-	}
-
-	var versionPipeline *pipelinespec.Pipeline
-	if req.CompiledPlanDigest != nil || req.ResolutionDigest != nil {
-		versionPipeline, err = pipelineFromJSON(version.SpecJSONB)
-	} else {
-		versionPipeline, err = pipelineFromVersion(version)
-	}
+	version, err := s.deploymentVersion(ctx, orgSlug, projectSlug, pipelineSlug, specHash)
 	if err != nil {
 		return nil, err
 	}
-	if err := pipelinevalidate.Validate(versionPipeline); err != nil {
-		return nil, xerror.Wrapf("invalid deployment pipeline: %w", err)
+	var versionPipeline *pipelinespec.Pipeline
+	if req.PreviewDigest == nil {
+		versionPipeline, err = deploymentVersionPipeline(version, req)
+		if err != nil {
+			return nil, err
+		}
+		if err := pipelinevalidate.Validate(versionPipeline); err != nil {
+			return nil, xerror.Wrapf("invalid deployment pipeline: %w", err)
+		}
 	}
 
 	var expectedCurrentSpecHash *string
@@ -2167,7 +2170,7 @@ func (s *service) Deploy(
 
 	var dataSourceRefSync *datasourcerefssvc.PipelineDataSourceRefSyncResult
 	var deploymentSpec *pipelinesrepo.PipelineSpec
-	if s.dataSourceRefResolver != nil {
+	if s.dataSourceRefResolver != nil && req.PreviewDigest == nil {
 		dataSourceRefSync, err = s.dataSourceRefResolver.SyncPipelineDataSourceRefs(
 			ctx,
 			orgSlug,
@@ -2192,9 +2195,36 @@ func (s *service) Deploy(
 		if err := s.admission.CheckPipelineDeploymentAdmission(ctx, orgSlug, projectSlug, pipelineSlug); err != nil {
 			return err
 		}
-		resolutionID, err := s.resolveDeployment(ctx, tx, orgSlug, projectSlug, environmentSlug, version, req, false)
-		if err != nil {
-			return err
+		var resolutionID string
+		var resolved *datasourcerefssvc.ResolvedPipeline
+		if req.PreviewDigest == nil {
+			resolutionID, err = s.resolveDeployment(ctx, tx, orgSlug, projectSlug, environmentSlug, version, req, false)
+			if err != nil {
+				return err
+			}
+			resolved, err = s.resolveFlatDeployment(ctx, orgSlug, projectSlug, environmentSlug, versionPipeline)
+			if err != nil {
+				return err
+			}
+		} else {
+			candidate, reviewErr := s.deploymentPreviewCandidate(ctx, tx, orgSlug, projectSlug, environmentSlug, version, req)
+			if reviewErr != nil {
+				return deploymentPreviewConfirmationError(reviewErr)
+			}
+			digest, digestErr := candidate.digest(orgSlug, projectSlug, environmentSlug, version, req)
+			if digestErr != nil {
+				return digestErr
+			}
+			if digest != *req.PreviewDigest {
+				return ErrDeploymentPreviewStale
+			}
+			resolved = candidate.resolved
+			if candidate.plan != nil {
+				resolutionID, err = s.storeDeploymentResolution(ctx, tx, orgSlug, projectSlug, environmentSlug, pipelineSlug, candidate.plan, req, false)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		var resolutionDigest *string
 		if resolutionID != "" {
@@ -2202,19 +2232,6 @@ func (s *service) Deploy(
 		}
 		if resolutionDigest != nil && req.ProofReceiptSlug != nil {
 			return ErrProofReceiptLinkMismatch
-		}
-		var resolved *datasourcerefssvc.ResolvedPipeline
-		if s.dataSourceRefResolver != nil {
-			resolved, err = s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(
-				ctx,
-				orgSlug,
-				projectSlug,
-				environmentSlug,
-				versionPipeline,
-			)
-			if err != nil {
-				return err
-			}
 		}
 		var receipt *proofreceipts.Receipt
 		if req.ProofReceiptSlug != nil {
@@ -2290,6 +2307,9 @@ func (s *service) Deploy(
 		)
 	})
 	if err != nil {
+		if req.PreviewDigest != nil {
+			err = reviewedDeploymentError(err)
+		}
 		return nil, err
 	}
 

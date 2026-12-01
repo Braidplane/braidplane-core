@@ -8041,6 +8041,53 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview:
+    post:
+      summary: Preview resolved pipeline deployment targets
+      description: >
+        Resolve the selected version in the target environment without executing or
+        deploying it. Send the preview digest and observed revision with deploy
+        to require the same target at confirmation. Flat deployments continue to
+        resolve their bindings when they run.
+      tags: [pipelines]
+      operationId: previewPipelineDeployment
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/PipelineSlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PipelineDeploymentPreviewRequest'
+      responses:
+        '200':
+          description: Redacted target preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineDeploymentPreview'
+        '400':
+          description: Invalid selection or unresolved binding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Pipeline, version, or environment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy:
     post:
       summary: Deploy pipeline version
@@ -19374,6 +19421,11 @@ components:
             required: [resolution_digest, resolution_inputs]
         - not:
             required: [resolution_digest, compiled_plan_digest]
+        - not:
+            allOf:
+              - required: [preview_digest]
+              - not:
+                  required: [expected_revision]
       properties:
         spec_hash:
           type: string
@@ -19390,6 +19442,10 @@ components:
           format: int64
           minimum: 0
           description: Compare-and-swap guard independent of spec hash. Zero requires no existing deployment; a positive revision must match the current deployment, including same-spec updates.
+        preview_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Optional target guard from deployment preview. Requires the revision returned by preview.
         resolution_inputs:
           type: object
           description: Values and source revisions for parameter names declared by the selected portable template. Rollback reloads its stored inputs and cannot override them.
@@ -19414,6 +19470,92 @@ components:
           $ref: '#/components/schemas/NullableSlug'
       required:
         - spec_hash
+
+    PipelineDeploymentPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [spec_hash]
+      allOf:
+        - not:
+            required: [resolution_digest, resolution_inputs]
+        - not:
+            required: [resolution_digest, compiled_plan_digest]
+      properties:
+        spec_hash:
+          type: string
+          minLength: 1
+        compiled_plan_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        resolution_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        resolution_inputs:
+          type: object
+          maxProperties: 128
+          additionalProperties:
+            $ref: '#/components/schemas/DeploymentResolutionInput'
+
+    PipelineDeploymentPreview:
+      type: object
+      required: [candidate_spec_hash, deployment_revision, preview_digest, candidate_targets, current_targets_status, target_changes]
+      properties:
+        candidate_spec_hash:
+          type: string
+        current_spec_hash:
+          type: string
+        deployment_revision:
+          type: integer
+          format: int64
+          minimum: 0
+        preview_digest:
+          type: string
+        candidate_targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/PipelineDeploymentTarget'
+        current_targets_status:
+          type: string
+          enum: [no_deployment, pinned, live, unavailable]
+        target_changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PipelineDeploymentTargetChange'
+
+    PipelineDeploymentTarget:
+      type: object
+      required: [step_slug, role, data_source_slug, data_source_type, operation_type]
+      properties:
+        step_slug:
+          $ref: '#/components/schemas/Slug'
+        role:
+          type: string
+          enum: [read, write]
+        logical_ref:
+          $ref: '#/components/schemas/Slug'
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        data_source_type:
+          type: string
+        operation_type:
+          type: string
+        operation_slug:
+          $ref: '#/components/schemas/Slug'
+        operation_revision:
+          type: string
+          description: Revision of the saved operation, if applicable. An absent operation slug denotes an inline operation.
+
+    PipelineDeploymentTargetChange:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [added, removed, changed]
+        before:
+          $ref: '#/components/schemas/PipelineDeploymentTarget'
+        after:
+          $ref: '#/components/schemas/PipelineDeploymentTarget'
 
     PipelineOperationalCapabilities:
       type: object

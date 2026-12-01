@@ -3,6 +3,7 @@ abandonProjectRepositorySetup
 acceptMyMemberInvitation
 acknowledgeNotification
 comparePipelineDeployment
+previewPipelineDeployment
 compilePipelineVersion
 completeProjectRepositoryGitHubAuthorization
 createAPIKey

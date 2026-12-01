@@ -1,0 +1,450 @@
+package pipelinesvc
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	pipelinevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
+)
+
+var (
+	ErrDeploymentPreviewStale       = xerror.New(xerror.KindAlreadyExists, "PIPELINE_DEPLOYMENT_PREVIEW_STALE", "Deployment targets changed. Review a new preview before deploying.")
+	ErrDeploymentPreviewDenied      = xerror.New(xerror.KindForbidden, "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN", "Access to a deployment target or operation is denied.")
+	errDeploymentPreviewUnavailable = xerror.New(xerror.KindInvalidInput, "PIPELINE_DEPLOYMENT_PREVIEW_UNAVAILABLE", "The selected deployment targets could not be resolved.")
+)
+
+// DeploymentPreviewAccess is supplied by the transport and runs in the deployment transaction.
+type DeploymentPreviewAccess func(ctx context.Context, dataSource, operation slug.Slug, retained bool) error
+
+type PipelineDeploymentPreview struct {
+	CandidateSpecHash, CurrentSpecHash, Digest, CurrentTargetsStatus string
+	DeploymentRevision                                               int64
+	Targets                                                          []DeploymentPreviewTarget
+	Changes                                                          []DeploymentPreviewChange
+}
+
+type DeploymentPreviewTarget struct {
+	Step, LogicalRef, DataSource, Operation                slug.Slug
+	Role, DataSourceType, OperationType, OperationRevision string
+}
+
+type DeploymentPreviewChange struct {
+	Kind          string
+	Before, After *DeploymentPreviewTarget
+}
+
+type deploymentPreviewState struct {
+	Target                          DeploymentPreviewTarget
+	BindingRevision                 string
+	SourceRevision                  int64
+	SourceCreatedAt                 time.Time
+	ConfigDigest, DeclarationDigest string
+}
+
+type deploymentPreviewCandidate struct {
+	plan     *deploymentplan.Plan
+	resolved *datasourcerefssvc.ResolvedPipeline
+	targets  []deploymentPreviewState
+}
+
+func (s *service) PreviewDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug, req DeployPipelineRequest) (*PipelineDeploymentPreview, error) {
+	if req.PreviewAccess == nil {
+		return nil, ErrDeploymentPreviewDenied
+	}
+	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, db postgres.DBTX) (*PipelineDeploymentPreview, error) {
+		version, err := s.deploymentVersion(ctx, org, project, pipeline, req.SpecHash)
+		if err != nil {
+			return nil, err
+		}
+		current, err := s.pipelineStore.FindDeployment(ctx, org, project, environment, pipeline)
+		if err != nil && !xerror.Is(err, ErrPipelineDeploymentNotFound) {
+			return nil, err
+		}
+		preview := &PipelineDeploymentPreview{CandidateSpecHash: version.SpecHash, CurrentTargetsStatus: "no_deployment"}
+		if current != nil {
+			preview.CurrentSpecHash, preview.DeploymentRevision = current.CurrentVersionSpecHash, current.Revision
+		}
+		req.ExpectedRevision = &preview.DeploymentRevision
+		candidate, err := s.deploymentPreviewCandidate(ctx, db, org, project, environment, version, req)
+		if err != nil {
+			return nil, previewResolutionError(err)
+		}
+		preview.Digest, err = candidate.digest(org, project, environment, version, req)
+		if err != nil {
+			return nil, err
+		}
+		preview.Targets = make([]DeploymentPreviewTarget, 0, len(candidate.targets))
+		for _, state := range candidate.targets {
+			preview.Targets = append(preview.Targets, state.Target)
+		}
+		preview.Changes = []DeploymentPreviewChange{}
+		var baseline []deploymentPreviewState
+		if current != nil {
+			baseline, preview.CurrentTargetsStatus = s.deploymentPreviewBaseline(ctx, db, org, project, environment, pipeline, current, req.PreviewAccess)
+		}
+		if preview.CurrentTargetsStatus != "unavailable" {
+			preview.Changes = deploymentPreviewChanges(baseline, candidate.targets)
+		}
+		return preview, nil
+	})
+}
+
+func (s *service) deploymentVersion(ctx context.Context, org, project, pipeline slug.Slug, hash string) (*pipelinesrepo.PipelineVersion, error) {
+	hash = strings.TrimSpace(hash)
+	if hash == "" {
+		return nil, xerror.InvalidRequired(xerror.PipelineVersion)
+	}
+	version, err := s.pipelineStore.FindVersionBySpecHash(ctx, org, project, pipeline, hash)
+	if xerror.Is(err, pipelinesrepo.ErrPipelineVersionNotFound) {
+		return s.findVersionByShortSpecHash(ctx, org, project, pipeline, hash)
+	}
+	return version, err
+}
+
+func deploymentVersionPipeline(version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest) (*pipelinespec.Pipeline, error) {
+	if req.CompiledPlanDigest != nil || req.ResolutionDigest != nil {
+		return pipelineFromJSON(version.SpecJSONB)
+	}
+	return pipelineFromVersion(version)
+}
+
+func (s *service) resolveFlatDeployment(ctx context.Context, org, project, environment slug.Slug, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+	if s.dataSourceRefResolver == nil {
+		return nil, nil //nolint:nilnil // Older service wiring may omit the resolver.
+	}
+	return s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
+}
+
+func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest) (*deploymentPreviewCandidate, error) {
+	authored, err := deploymentVersionPipeline(version, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := pipelinevalidate.Validate(authored); err != nil {
+		return nil, err
+	}
+
+	plan, err := s.prepareDeploymentResolution(ctx, db, org, project, env, version, req, false)
+	if err != nil {
+		return nil, err
+	}
+	candidate := &deploymentPreviewCandidate{plan: plan}
+	if plan != nil {
+		candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, plan.Pipeline, plan.Targets, plan, req)
+		return candidate, err
+	}
+	if err := lockDeploymentPreviewVariables(ctx, db, org, authored, req); err != nil {
+		return nil, err
+	}
+	resolved, err := s.resolveFlatDeployment(ctx, org, project, env, authored)
+	if err != nil {
+		return nil, err
+	}
+	if resolved == nil || resolved.Pipeline == nil {
+		return nil, errDeploymentPreviewUnavailable
+	}
+	candidate.resolved = resolved
+	candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, resolved.Pipeline, previewFlatBindings(resolved), nil, req)
+	return candidate, err
+}
+
+func lockDeploymentPreviewVariables(ctx context.Context, db postgres.DBTX, org slug.Slug, pipeline *pipelinespec.Pipeline, req DeployPipelineRequest) error {
+	if req.PreviewDigest == nil || len(pipelinevars.EnvironmentKeys(pipeline)) == 0 {
+		return nil
+	}
+	_, err := dbgen.New(db).LockDeploymentPreviewRuntimeVariables(ctx, org)
+	return err
+}
+
+func previewFlatBindings(resolved *datasourcerefssvc.ResolvedPipeline) []deploymentplan.Target {
+	targets := make([]deploymentplan.Target, 0, len(resolved.Resolutions))
+	for _, step := range resolved.Pipeline.Steps {
+		operation := deploymentStepOperationFor(step)
+		if operation.source == "" {
+			continue
+		}
+		if len(targets) >= len(resolved.Resolutions) {
+			return nil
+		}
+		binding := resolved.Resolutions[len(targets)]
+		targets = append(targets, deploymentplan.Target{
+			Step: step.Slug, Role: operation.role, DataSource: binding.DataSourceSlug,
+			Reference: binding.RefSlug, BindingRevision: binding.BindingRevision,
+		})
+	}
+	return targets
+}
+
+type deploymentStepOperation struct {
+	role, family      string
+	source, operation slug.Slug
+	declaration       any
+}
+
+func deploymentStepOperationFor(step pipelinespec.Step) deploymentStepOperation {
+	if query := step.Query; query != nil {
+		return deploymentStepOperation{"query", query.OperationType, query.DataSourceSlug, query.OperationRef, query}
+	}
+	if sink := step.Sink; sink != nil {
+		return deploymentStepOperation{"sink", sink.OperationType, sink.DataSourceSlug, sink.OperationRef, sink}
+	}
+	return deploymentStepOperation{}
+}
+
+func (s *service) deploymentPreviewTargets(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, pipeline *pipelinespec.Pipeline, bindings []deploymentplan.Target, plan *deploymentplan.Plan, req DeployPipelineRequest) ([]deploymentPreviewState, error) {
+	type key struct {
+		step slug.Slug
+		role string
+	}
+	byStep := make(map[key]deploymentplan.Target, len(bindings))
+	for _, binding := range bindings {
+		byStep[key{binding.Step, binding.Role}] = binding
+	}
+	operations := map[key]contractplan.Operation{}
+	if plan != nil {
+		compiled, err := contractplan.Read(plan.CompiledPlan, plan.CompiledDigest)
+		if err != nil {
+			return nil, err
+		}
+		for _, operation := range compiled.Operations {
+			operations[key{operation.Step, operation.Role}] = operation
+		}
+	}
+	var targets []deploymentPreviewState
+	for _, step := range pipeline.Steps {
+		operation := deploymentStepOperationFor(step)
+		if operation.source == "" {
+			continue
+		}
+		stepKey := key{step.Slug, operation.role}
+		binding, exists := byStep[stepKey]
+		if !exists || binding.DataSource != operation.source {
+			return nil, errDeploymentPreviewUnavailable
+		}
+		pin, pinned := operations[stepKey]
+		state, err := s.deploymentPreviewTarget(ctx, db, org, project, environment, pipeline.Metadata.Slug, binding, operation, pin, pinned, req)
+		if err != nil {
+			return nil, err
+		}
+		targets = append(targets, state)
+	}
+	return targets, nil
+}
+
+func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, binding deploymentplan.Target, operation deploymentStepOperation, pin contractplan.Operation, pinned bool, req DeployPipelineRequest) (deploymentPreviewState, error) {
+	if err := req.PreviewAccess(ctx, binding.DataSource, "", false); err != nil {
+		return deploymentPreviewState{}, err
+	}
+	if pinned {
+		operation.operation = pin.Slug
+	}
+	if operation.operation != "" {
+		if err := req.PreviewAccess(ctx, binding.DataSource, operation.operation, pinned); err != nil {
+			return deploymentPreviewState{}, err
+		}
+	}
+	if req.PreviewDigest != nil {
+		locked, err := dbgen.New(db).LockDeploymentPreviewBinding(ctx, dbgen.LockDeploymentPreviewBindingParams{
+			OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
+			PipelineSlug: pipeline, ReferenceSlug: binding.Reference,
+		})
+		if err != nil {
+			return deploymentPreviewState{}, err
+		}
+		if locked != binding.DataSource {
+			return deploymentPreviewState{}, ErrDeploymentPreviewStale
+		}
+	}
+	ds, err := s.dataSourceService.FindBySlug(ctx, org, binding.DataSource)
+	if err != nil {
+		return deploymentPreviewState{}, err
+	}
+	var operationRevision string
+	if pinned {
+		operationRevision = pin.Revision
+	} else if operation.operation != "" {
+		if req.PreviewDigest != nil {
+			_, err := dbgen.New(db).LockDeploymentPreviewOperation(ctx, dbgen.LockDeploymentPreviewOperationParams{
+				OrgSlug: org, DataSourceSlug: binding.DataSource, OperationSlug: operation.operation,
+			})
+			if err != nil {
+				return deploymentPreviewState{}, err
+			}
+		}
+		saved, err := s.queryExecutor.FindBySlug(ctx, org, binding.DataSource, operation.operation)
+		if err != nil {
+			return deploymentPreviewState{}, err
+		}
+		operationRevision = saved.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	role := "read"
+	if operation.role == "sink" {
+		role = "write"
+	}
+	configDigest := binding.ConfigDigest
+	if configDigest == "" {
+		// Flat deployments also support sources that cannot be pinned.
+		configDigest, _ = connector.PublicConfigDigest(ds.Type, ds.Config)
+	}
+	raw, err := json.Marshal(operation.declaration)
+	if err != nil {
+		return deploymentPreviewState{}, err
+	}
+	family := operation.family
+	if family == "" {
+		family = ds.Type.String()
+	}
+	return deploymentPreviewState{
+		Target: DeploymentPreviewTarget{
+			Step: binding.Step, LogicalRef: binding.Reference, DataSource: binding.DataSource, Operation: operation.operation,
+			Role: role, DataSourceType: ds.Type.String(), OperationType: family, OperationRevision: operationRevision,
+		},
+		BindingRevision: binding.BindingRevision, SourceRevision: ds.ConnectionRevision, SourceCreatedAt: ds.CreatedAt,
+		ConfigDigest: configDigest, DeclarationDigest: fmt.Sprintf("%x/%s", sha256.Sum256(raw), pin.Digest),
+	}, nil
+}
+
+func (s *service) deploymentPreviewBaseline(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, current *pipelinesrepo.PipelineDeployment, access DeploymentPreviewAccess) ([]deploymentPreviewState, string) {
+	req := DeployPipelineRequest{PreviewAccess: access}
+	if digest := current.CurrentResolutionDigest; digest != nil {
+		raw, err := s.resolutions.Find(ctx, db, org, project, environment, pipeline, *digest)
+		if err != nil {
+			return nil, "unavailable"
+		}
+		plan, err := deploymentplan.Read(raw, *digest)
+		if err != nil || !plan.Matches(org, project, environment, pipeline) {
+			return nil, "unavailable"
+		}
+		targets, err := s.deploymentPreviewTargets(ctx, db, org, project, environment, plan.Pipeline, plan.Targets, plan, req)
+		if err != nil {
+			return nil, "unavailable"
+		}
+		return targets, "pinned"
+	}
+	version, err := s.pipelineStore.FindVersionBySpecHash(ctx, org, project, pipeline, current.CurrentVersionSpecHash)
+	if err != nil {
+		return nil, "unavailable"
+	}
+	baseline, err := s.deploymentPreviewCandidate(ctx, db, org, project, environment, version, req)
+	if err != nil {
+		return nil, "unavailable"
+	}
+	return baseline.targets, "live"
+}
+
+func (candidate *deploymentPreviewCandidate) digest(org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest) (string, error) {
+	type inputRevision struct{ Key, Type, Revision string }
+	guard := struct {
+		Scope              [4]slug.Slug
+		Version            string
+		VersionID          int64
+		DeploymentRevision int64
+		Compiled, Rollback *string
+		Executable         string
+		Targets            []deploymentPreviewState
+		Inputs             []inputRevision
+	}{
+		Scope:   [4]slug.Slug{org, project, environment, version.PipelineSlug},
+		Version: version.SpecHash, VersionID: version.ID, DeploymentRevision: *req.ExpectedRevision,
+		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets,
+	}
+	var inputs []deploymentplan.Input
+	if candidate.plan != nil {
+		inputs, guard.Executable = candidate.plan.Inputs, candidate.plan.CompiledDigest
+	} else {
+		inputs = candidate.resolved.Inputs
+	}
+	for _, input := range inputs {
+		guard.Inputs = append(guard.Inputs, inputRevision{input.Key, input.Type.String(), input.Revision})
+	}
+	raw, err := json.Marshal(guard)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), nil
+}
+
+func deploymentPreviewChanges(before, after []deploymentPreviewState) []DeploymentPreviewChange {
+	type key struct {
+		step slug.Slug
+		role string
+	}
+	prior := make(map[key]deploymentPreviewState, len(before))
+	for _, state := range before {
+		prior[key{state.Target.Step, state.Target.Role}] = state
+	}
+	changes := []DeploymentPreviewChange{}
+	for _, state := range after {
+		targetKey := key{state.Target.Step, state.Target.Role}
+		old, exists := prior[targetKey]
+		delete(prior, targetKey)
+		switch {
+		case !exists:
+			changes = append(changes, DeploymentPreviewChange{Kind: "added", After: &state.Target})
+		case old.Target != state.Target || old.ConfigDigest != state.ConfigDigest || old.DeclarationDigest != state.DeclarationDigest:
+			changes = append(changes, DeploymentPreviewChange{Kind: "changed", Before: &old.Target, After: &state.Target})
+		}
+	}
+	for _, state := range before {
+		if _, removed := prior[key{state.Target.Step, state.Target.Role}]; removed {
+			changes = append(changes, DeploymentPreviewChange{Kind: "removed", Before: &state.Target})
+		}
+	}
+	return changes
+}
+
+func previewResolutionError(err error) error {
+	if xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrProjectEnvironmentNotFound) {
+		return err
+	}
+	var failure *xerror.Error
+	if xerror.As(err, &failure) && failure.Kind() == xerror.KindInternal {
+		return err
+	}
+	if diagnostic, ok := datasourcerefssvc.AsResolutionDiagnostic(err); ok {
+		if xerror.Is(err, datasourcerefssvc.ErrDataSourceRefNotFound) {
+			return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Create reference %s for this pipeline and bind it in the selected environment before reviewing again.", diagnostic.DataSourceRefSlug))
+		}
+		return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Check binding %s for the selected environment.", diagnostic.DataSourceRefSlug))
+	}
+	return errDeploymentPreviewUnavailable
+}
+
+func deploymentPreviewConfirmationError(err error) error {
+	err = reviewedDeploymentError(err)
+	var failure *xerror.Error
+	if xerror.As(err, &failure) {
+		kind := failure.Kind()
+		if kind == xerror.KindInvalidInput || kind == xerror.KindNotFound || kind == xerror.KindAlreadyExists {
+			return ErrDeploymentPreviewStale
+		}
+	}
+	return err
+}
+
+func reviewedDeploymentError(err error) error {
+	var pgErr *pgconn.PgError
+	if xerror.Is(err, ErrPipelineDeploymentConflict) || xerror.Is(err, pgx.ErrNoRows) ||
+		xerror.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01") {
+		return ErrDeploymentPreviewStale
+	}
+	return err
+}
