@@ -44,6 +44,15 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).SendString("invalid organization slug")
 	}
 
+	if isHTMXRequest(c) && c.Get("HX-History-Restore-Request") != "true" && c.Get("HX-Target") == "create-data-source" && c.Query("create") == "true" {
+		if !r.resolvePagePermissions(c, orgSlug.String()).Can("datasources", "create") {
+			return c.SendStatus(fiber.StatusForbidden)
+		}
+		formData := r.defaultDataSourceCreateFormData()
+		r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
+		return renderTempl(c, views.DataSourceCreateForm(orgSlug.String(), requestRuntimeEnvironmentSlug(c), formData))
+	}
+
 	if isHTMXRequest(c) && c.Get("HX-History-Restore-Request") != "true" && c.Get("HX-Target") == "data-source-side-panel" {
 		selected, panel, connection, form, status, summary, _, unauthorized := r.loadSelectedDataSourcePanel(c, orgSlug, strings.TrimSpace(c.Query("selected")))
 		if unauthorized {
@@ -139,14 +148,7 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 		)
 		shellData.Subtitle = "Connector inventory, credential-safe setup, connection readiness, and schema entry points."
 		permissions := r.resolvePagePermissions(c, orgSlug.String())
-		formData := r.defaultDataSourceCreateFormData()
-		formData.ShowCreateForm = c.Query("create") == "true"
-		formData.Name = strings.TrimSpace(c.Query("name"))
-		formData.Slug = strings.TrimSpace(c.Query("slug"))
-		if dsType, ok := normalizeDataSourceType(c.Query("type")); ok {
-			formData.Type = string(dsType)
-		}
-		r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
+		formData := r.dataSourceCreateFormForList(c, orgSlug.String(), permissions)
 		c.Status(status)
 		return renderTempl(
 			c,
@@ -216,14 +218,7 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 	)
 	shellData.Subtitle = "Connector inventory, credential-safe setup, connection readiness, and schema entry points."
 	permissions := r.resolvePagePermissions(c, orgSlug.String())
-	formData := r.defaultDataSourceCreateFormData()
-	formData.ShowCreateForm = c.Query("create") == "true"
-	formData.Name = strings.TrimSpace(c.Query("name"))
-	formData.Slug = strings.TrimSpace(c.Query("slug"))
-	if dsType, ok := normalizeDataSourceType(c.Query("type")); ok {
-		formData.Type = string(dsType)
-	}
-	r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
+	formData := r.dataSourceCreateFormForList(c, orgSlug.String(), permissions)
 
 	return renderTempl(
 		c,
@@ -247,6 +242,20 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 			pageFeedback,
 		),
 	)
+}
+
+func (r *Router) dataSourceCreateFormForList(c fiber.Ctx, orgSlug string, permissions views.OrganizationPermissions) views.DataSourceCreateFormData {
+	formData := r.defaultDataSourceCreateFormData()
+	formData.ShowCreateForm = c.Query("create") == "true"
+	formData.Name = strings.TrimSpace(c.Query("name"))
+	formData.Slug = strings.TrimSpace(c.Query("slug"))
+	if dsType, ok := normalizeDataSourceType(c.Query("type")); ok {
+		formData.Type = string(dsType)
+	}
+	if formData.HasInput() && permissions.Can("datasources", "create") {
+		r.loadManagedGitRepositories(c, orgSlug, &formData)
+	}
+	return formData
 }
 
 // validatedDataSourceOAuthFeedback accepts success only when persisted OAuth metadata proves activation.

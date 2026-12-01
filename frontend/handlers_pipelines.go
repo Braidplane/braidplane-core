@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -160,7 +161,8 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 			}
 			pageError = message
 			pageErrorDetails = backendErrorDetails("list pipeline deployments", deploymentStatus, deploymentErrorResponse, deploymentErr)
-			shellData = r.buildPipelineShellData(c, orgSlug.String(), activeProjectSlug, pageError, pageErrorDetails)
+			shellData.PageError = pageError
+			shellData.PageErrorDetails = pageErrorDetails
 		}
 	}
 	latestRuns := map[string]views.PipelineLatestRunSummary{}
@@ -186,7 +188,8 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 				}
 				pageError = message
 				pageErrorDetails = backendErrorDetails("list latest pipeline runs", latestRunStatus, latestRunErrorResponse, latestRunErr)
-				shellData = r.buildPipelineShellData(c, orgSlug.String(), activeProjectSlug, pageError, pageErrorDetails)
+				shellData.PageError = pageError
+				shellData.PageErrorDetails = pageErrorDetails
 			}
 		}
 	}
@@ -205,7 +208,8 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 	if selectedDetail.ErrorSummary != "" && pageError == "" {
 		pageError = selectedDetail.ErrorSummary
 		pageErrorDetails = mergeErrorDetails(pageErrorDetails, selectedDetail.ErrorDetails)
-		shellData = r.buildPipelineShellData(c, orgSlug.String(), activeProjectSlug, pageError, pageErrorDetails)
+		shellData.PageError = pageError
+		shellData.PageErrorDetails = pageErrorDetails
 	}
 	if selectedStatus >= http.StatusBadRequest {
 		setHTMLResponseStatus(c, selectedStatus)
@@ -1457,19 +1461,33 @@ func (r *Router) listProjectPipelineDeploymentsViaAPI(
 	}
 	environmentColors := views.ProjectEnvironmentColorMap(projectEnvironments.ProjectEnvironments)
 
+	type deploymentLookup struct {
+		list          *api.PipelineDeploymentListResponse
+		status        int
+		errorResponse *api.ErrorResponse
+		err           error
+	}
+
+	results := make([]deploymentLookup, len(projectEnvironments.ProjectEnvironments))
+	var lookups errgroup.Group
+	lookups.SetLimit(4)
+	for index, environment := range projectEnvironments.ProjectEnvironments {
+		lookups.Go(func() error {
+			result := &results[index]
+			result.list, result.status, result.errorResponse, result.err = r.listPipelineDeploymentsViaAPI(
+				ctx, cookieHeader, organizationSlug, projectSlug, environment.EnvironmentSlug,
+			)
+			return nil
+		})
+	}
+	_ = lookups.Wait()
+
 	deployments := []api.PipelineDeployment{}
-	for _, environment := range projectEnvironments.ProjectEnvironments {
-		deploymentList, status, errorResponse, err := r.listPipelineDeploymentsViaAPI(
-			ctx,
-			cookieHeader,
-			organizationSlug,
-			projectSlug,
-			environment.EnvironmentSlug,
-		)
-		if err != nil {
-			return nil, nil, status, errorResponse, err
+	for _, result := range results {
+		if result.err != nil {
+			return nil, nil, result.status, result.errorResponse, result.err
 		}
-		deployments = append(deployments, deploymentList.Deployments...)
+		deployments = append(deployments, result.list.Deployments...)
 	}
 
 	return deployments, environmentColors, http.StatusOK, nil, nil

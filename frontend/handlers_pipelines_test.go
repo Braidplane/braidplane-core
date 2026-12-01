@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -321,6 +322,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesProjectContext(t *testing.T)
 
 func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShowsDeploymentLookupFailure(t *testing.T) {
 	t.Parallel()
+	var environmentCalls atomic.Int32
 
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -338,6 +340,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShow
 				`{"projects":[{"name":"Data migration","slug":"data-migration","created_at":"2026-03-02T00:00:00Z","updated_at":"2026-03-02T00:00:00Z"}],"has_more":false,"next_cursor":null,"prev_cursor":null}`,
 			))
 		case "/api/organizations/acme-hq/projects/data-migration/environments":
+			environmentCalls.Add(1)
 			_, _ = w.Write([]byte(
 				`{"project_environments":[{"environment_slug":"dev","environment_name":"Development","environment_description":null,"is_default":true,"enabled_at":"2026-03-02T00:00:00Z","updated_at":"2026-03-02T00:00:00Z"},{"environment_slug":"prod","environment_name":"Production","environment_description":null,"is_default":false,"enabled_at":"2026-03-02T00:00:00Z","updated_at":"2026-03-02T00:00:00Z"}],"has_more":false,"next_cursor":null,"prev_cursor":null}`,
 			))
@@ -394,6 +397,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShow
 	html := string(body)
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.EqualValues(t, 1, environmentCalls.Load(), "shell and badges share project environments even when deploy status fails")
 	require.Contains(t, html, "deployment metadata unavailable")
 	require.Contains(t, html, "deployments unavailable")
 	require.Contains(t, html, "Runtime target")

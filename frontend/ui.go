@@ -545,6 +545,10 @@ func (r *Router) requireAuth(c fiber.Ctx) error {
 		}
 		c.Locals(browserSessionSnapshotKey{}, observation)
 	}
+	if c.Method() == http.MethodGet {
+		reads := &projectEnvironmentReads{results: make(map[projectEnvironmentScope]*api.ProjectEnvironmentListResponse)}
+		c.SetContext(context.WithValue(c.Context(), projectEnvironmentReadsKey{}, reads))
+	}
 	c.Locals(authenticatedBrowserPage, true)
 	return r.verifySession(c, userSlug)
 }
@@ -569,6 +573,11 @@ func (r *Router) backendSessionStatus(c fiber.Ctx, userSlug slug.Slug) int {
 	if err != nil || user == nil || user.Slug != userSlug.String() {
 		r.logger.Warn("backend session validation failed", slog.Int("status", status))
 		return fiber.StatusServiceUnavailable
+	}
+	if c.Method() == http.MethodGet {
+		c.SetContext(context.WithValue(c.Context(), validatedProfileKey{}, validatedProfile{
+			cookie: strings.Clone(c.Get(fiber.HeaderCookie)), user: user,
+		}))
 	}
 	return fiber.StatusOK
 }

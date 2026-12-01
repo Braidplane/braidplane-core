@@ -1585,14 +1585,26 @@ func TestValidatedDataSourceOAuthFeedbackRequiresActiveHubSpotGrantForSuccess(t 
 func TestRouter_HandleDataSourcesPage_RendersList(t *testing.T) {
 	t.Parallel()
 
-	var schemaCalls atomic.Int32
+	var schemaCalls, githubCalls, gitlabCalls, listCalls atomic.Int32
+	var denyCreate atomic.Bool
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if denyCreate.Load() && strings.HasSuffix(r.URL.Path, "/authorization/permissions") {
+			_, _ = w.Write([]byte(`{"permissions":[]}`))
+			return
+		}
 		if handleTestAdminRolePermissions(w, r) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/organizations/acme-hq/github-app-connection":
+			githubCalls.Add(1)
+			writeJSON(w, `{"repositories":[{"id":42,"full_name":"synthetic/example"}]}`)
+		case "/api/organizations/acme-hq/gitlab-connection/repositories":
+			gitlabCalls.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
 		case "/api/organizations/acme-hq/data-sources":
+			listCalls.Add(1)
 			_, _ = w.Write(
 				[]byte(
 					`{"data_sources":[{"slug":"prod-db","name":"Production DB","type":"postgres","config":{"host":"db","port":5432,"database":"app"},"is_active":true,"last_tested_at":null,"test_error":null,"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-03-01T00:00:00Z"}],"has_more":false,"next_cursor":null,"prev_cursor":null}`,
@@ -1661,12 +1673,10 @@ func TestRouter_HandleDataSourcesPage_RendersList(t *testing.T) {
 	require.Contains(t, string(body), "Production DB")
 	require.NotContains(t, string(body), "HubSpot connected successfully.")
 	require.NotContains(t, string(body), `data-provider-oauth-feedback`)
-	require.Contains(t, string(body), `name="hubspot_auth_type"`)
-	require.Contains(t, string(body), `<option value="oauth2" selected>OAuth 2.0 (recommended)</option>`)
-	require.Contains(t, string(body), `data-provider="hubspot" data-provider-auth-fields="private_app"`)
-	require.Contains(t, string(body), `>Connect HubSpot</button>`)
-	require.NotContains(t, string(body), `name="gitlab_auth_type"`)
-	require.Contains(t, string(body), `>Manage provider connections</a>`)
+	require.Contains(t, string(body), `aria-controls="create-data-source" aria-expanded="false"`)
+	require.NotContains(t, string(body), `name="hubspot_auth_type"`)
+	require.Zero(t, githubCalls.Load())
+	require.Zero(t, gitlabCalls.Load())
 	require.Contains(t, string(body), `href="/orgs/acme-hq/data-sources?environment_slug=dev&amp;selected=prod-db"`)
 	require.Contains(t, string(body), `id="data-sources-browser"`)
 	require.Contains(t, string(body), `hx-target="#data-source-side-panel"`)
@@ -1687,6 +1697,40 @@ func TestRouter_HandleDataSourcesPage_RendersList(t *testing.T) {
 	require.Contains(t, string(body), `option selected value="/orgs/acme-hq/data-sources?environment_slug=dev&amp;selected=prod-db"`)
 	require.NotContains(t, string(body), ">No runtime<")
 	require.Equal(t, int32(0), schemaCalls.Load())
+	loadForm := func(wantStatus int) string {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/orgs/acme-hq/data-sources?environment_slug=dev&create=true", nil)
+		req.Header.Set("Cookie", authCookie)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", "create-data-source")
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, wantStatus, resp.StatusCode)
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return string(body)
+	}
+	html := loadForm(http.StatusOK)
+	require.NotContains(t, html, "shell-layout")
+	require.Contains(t, html, `name="environment_slug" value="dev"`)
+	require.Contains(t, html, "Could not load GitLab repositories")
+	require.Contains(t, html, `<option value="42">synthetic/example</option>`)
+	require.Contains(t, html, `name="hubspot_auth_type"`)
+	require.Contains(t, html, `<option value="oauth2" selected>OAuth 2.0 (recommended)</option>`)
+	require.Contains(t, html, `data-provider="hubspot" data-provider-auth-fields="private_app"`)
+	require.Contains(t, html, `>Connect HubSpot</button>`)
+	require.NotContains(t, html, `name="gitlab_auth_type"`)
+	require.Contains(t, html, `>Manage provider connections</a>`)
+	require.EqualValues(t, 1, githubCalls.Load())
+	require.EqualValues(t, 1, gitlabCalls.Load())
+	require.EqualValues(t, 1, listCalls.Load(), "opening the form does not reload the list")
+
+	denyCreate.Store(true)
+	require.NotContains(t, loadForm(http.StatusForbidden), "data-data-source-create-form")
+	require.EqualValues(t, 1, githubCalls.Load())
+	require.EqualValues(t, 1, gitlabCalls.Load())
+	denyCreate.Store(false)
+
 	for _, query := range []string{"create=true", "create=true&type=github&name=Team+Repository&slug=team-repo", "create=true&type=postgresql&name=Team+Repository&slug=team-repo"} {
 		createReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/orgs/acme-hq/data-sources?environment_slug=dev&"+query, nil)
 		createReq.Header.Set("Cookie", authCookie)
@@ -2034,7 +2078,7 @@ func TestRouter_HandleDataSourcesPage_RendersHTTPOpenAPIImportFields(t *testing.
 	router.RegisterRoutes(app, CommunityPresentation{})
 
 	authCookie := getAuthenticatedSessionCookie(t, app)
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/data-sources", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/data-sources?create=true", nil)
 	req.Header.Set("Cookie", authCookie)
 	addCSRFToken(t, app, req)
 

@@ -274,9 +274,15 @@ describe("delegated UI actions", () => {
         const form = document.getElementById("filters");
         form.requestSubmit = vi.fn();
 
-        document.querySelector("[data-toggle-target]").click();
-        expect(document.getElementById("advanced").classList.contains("hidden")).toBe(false);
-        expect(document.querySelector("[data-toggle-target]").getAttribute("aria-expanded")).toBe("true");
+        const toggle = document.querySelector("[data-toggle-target]");
+        const section = document.getElementById("advanced");
+        const opened = vi.fn();
+        section.addEventListener("braidplane:section-open", opened);
+        toggle.click();
+        expect(section.classList.contains("hidden")).toBe(false);
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
+        toggle.click();
+        expect(opened).toHaveBeenCalledTimes(1);
 
         document.querySelector("[data-popup-dismiss]").click();
         expect(document.querySelector("[data-error-popup]")).toBeNull();

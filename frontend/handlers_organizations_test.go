@@ -1675,7 +1675,7 @@ func TestRouter_HandleOrganizationProjectsPage_PaginatesBackendSourcesBeyondFirs
 	require.NotContains(t, html, "Selected Git data source is not available.")
 	require.EqualValues(t, 2, sourceRequests.Load(), "both panels share the same two-page source listing")
 	require.EqualValues(t, 1, projectRequests.Load(), "project shell builds navigation once")
-	require.EqualValues(t, 2, environmentRequests.Load(), "shell and operational content each load environments once")
+	require.EqualValues(t, 1, environmentRequests.Load(), "shell and operational content share the environment list")
 }
 
 func TestRouter_HandleOrganizationProjectSubmit_CreatesAndDeletesProject(t *testing.T) {

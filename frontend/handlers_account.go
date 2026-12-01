@@ -908,10 +908,20 @@ func optionalStringPointer(value string) *string {
 	return &value
 }
 
+type validatedProfileKey struct{}
+
+type validatedProfile struct {
+	cookie string
+	user   *api.User
+}
+
 func (r *Router) getProfileViaAPI(
 	ctx context.Context,
 	cookieHeader string,
 ) (*api.User, int, *api.ErrorResponse, error) {
+	if profile, ok := ctx.Value(validatedProfileKey{}).(validatedProfile); ok && profile.cookie == cookieHeader {
+		return profile.user, http.StatusOK, nil, nil
+	}
 	resp, err := r.apiClient.GetUsersProfileWithResponse(
 		ctx,
 		frontendRequestEditor(ctx, cookieHeader),

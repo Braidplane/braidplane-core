@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -519,11 +520,12 @@ func TestRouter_HandlePipelineRunsPage_RendersFilteredEmptyDashboardState(t *tes
 func TestRouter_HandlePipelineRunDetailPage_RendersTimeline(t *testing.T) {
 	t.Parallel()
 
-	var requestedRun bool
+	var requestedRun atomic.Bool
+	var profileCalls atomic.Int32
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/organizations/acme-hq/authorization/permissions" && r.URL.Query().Get("target_kind") == "runs" {
-			requestedRun = true
+			requestedRun.Store(true)
 			assert.Equal(t, "default", r.URL.Query().Get("project_slug"))
 			assert.Equal(t, "run-001", r.URL.Query().Get("target_slug"))
 			assert.Equal(t, "prod", r.URL.Query().Get("environment_slug"))
@@ -533,6 +535,9 @@ func TestRouter_HandlePipelineRunDetailPage_RendersTimeline(t *testing.T) {
 		}
 
 		switch {
+		case r.URL.Path == "/api/users/profile":
+			profileCalls.Add(1)
+			writeJSON(w, `{"slug":"test-user","timezone":"UTC"}`)
 		case r.URL.Path == "/api/organizations/acme-hq/projects/default/environments":
 			writeJSON(w, `{"project_environments":[{"environment_slug":"prod","is_default":true}]}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/organizations":
@@ -559,7 +564,7 @@ func TestRouter_HandlePipelineRunDetailPage_RendersTimeline(t *testing.T) {
 	defer apiServer.Close()
 
 	store := session.NewStore()
-	router, err := newHandlerTestRouter(apiServer.URL, slog.New(slog.DiscardHandler), store)
+	router, err := NewRouter(apiServer.URL, slog.New(slog.DiscardHandler), store)
 	require.NoError(t, err)
 
 	app := fiber.New()
@@ -579,7 +584,8 @@ func TestRouter_HandlePipelineRunDetailPage_RendersTimeline(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.True(t, requestedRun)
+	require.True(t, requestedRun.Load())
+	require.EqualValues(t, 1, profileCalls.Load(), "run detail reuses the profile read during session validation")
 	require.Contains(t, string(body), "Run details")
 	require.Contains(t, string(body), "run-001")
 	require.Contains(t, string(body), "Execution timeline")

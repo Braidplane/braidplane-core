@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -794,6 +795,19 @@ func (r *Router) renderQueriesPage(
 		}
 	}
 
+	permissionParams := api.GetEffectivePermissionsParams{}
+	if selectedDataSource != "" {
+		permissionParams.TargetKind = new("datasources")
+		permissionParams.TargetSlug = &selectedDataSource
+	}
+	ctx, cookie := c.Context(), c.Get(fiber.HeaderCookie)
+	var permissions views.OrganizationPermissions
+	var permissionLookup sync.WaitGroup
+	permissionLookup.Go(func() {
+		permissions = organizationPermissions(r.effectivePermissions(ctx, cookie, orgSlug.String(), &permissionParams))
+	})
+	defer permissionLookup.Wait()
+
 	queries := []api.Query{}
 	var selectedQuery *api.Query
 	selectedQueryFormData := views.QueryEditorFormData{}
@@ -879,11 +893,7 @@ func (r *Router) renderQueriesPage(
 		c.Get(fiber.HeaderCookie),
 	)
 	shellData.Subtitle = "Reusable connector operations for source reads, sink payloads, validation, and direct execution."
-	params := api.GetEffectivePermissionsParams{}
-	if selectedDataSource != "" {
-		params.TargetKind, params.TargetSlug = new("datasources"), &selectedDataSource
-	}
-	permissions := r.targetPermissions(c, orgSlug.String(), params)
+	permissionLookup.Wait()
 	archivedPermissions := make(map[string]views.OrganizationPermissions)
 	if showDeleted {
 		for _, query := range queries {
