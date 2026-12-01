@@ -36,6 +36,11 @@ credentials and query strings, and stored connection and import diagnostics.
 The schema endpoint uses the same source permission and diagnostics filtering.
 It reads the cache without connecting to the provider.
 
+Reading a repository source's Proof configuration also requires
+organization-wide `pipelines:read` because it includes assessment targets
+across projects. Listing Proof configurations requires both permissions
+organization-wide. These reads use saved configuration and connection status.
+
 ## Delegated saved query definitions
 
 Listing saved definitions requires `queries:read` on the selected data source.

@@ -37,6 +37,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/postgres/proofconfig"
 	"github.com/Braidplane/braidplane-core/postgres/retention"
 	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
@@ -52,6 +53,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
@@ -199,9 +201,11 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
 	webhookService := newWebhookCatalog(t, txm)
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
+	proofConfigurationService, err := proofconfigsvc.New(txm, proofconfig.New(), dataSources, audit)
+	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
-		bindingService, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, nil, nil, triggerService, webhookService, runRecencyService,
+		bindingService, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, nil, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -366,6 +370,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		const warehouse = sourceList + "/warehouse"
 		const repository = sourceList + "/repository"
 		const cachedSchema = sourceList + "/http-cache/schema"
+		const proofDetail = repository + "/proof"
+		const proofList = "/proof-configurations"
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -377,13 +383,15 @@ INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,enc
     (32,10,'repository-key','static_secret','git','active','synthetic-repository-secret'::bytea),
     (33,20,'warehouse-key','static_secret','postgres','active','synthetic-foreign-secret'::bytea),
     (34,10,'http-cache-key','static_secret','http','active','synthetic-http-secret'::bytea),
-    (35,20,'http-cache-key','static_secret','http','active','synthetic-http-secret'::bytea);
+    (35,20,'http-cache-key','static_secret','http','active','synthetic-http-secret'::bytea),
+    (36,20,'repository-key','static_secret','git','active','synthetic-repository-secret'::bytea);
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,test_error) VALUES
     (41,10,31,'warehouse','Local warehouse','postgres','{"host":"db.example.test","port":5432,"database":"orders","password":"legacy-fixture-secret"}',true,'legacy-fixture-diagnostic'),
     (42,10,32,'repository','Local repository','git','{"repo_url":"https://fixture:legacy-fixture-secret@git.example.test/local.git?secret=legacy-fixture-secret"}',true,NULL),
     (43,20,33,'warehouse','Foreign warehouse','postgres','{"host":"other.example.test","port":5432,"database":"orders"}',true,NULL),
     (44,10,34,'http-cache','Local HTTP cache','http','{"base_url":"https://api.example.test"}',true,NULL),
-    (45,20,35,'http-cache','Foreign HTTP cache','http','{"base_url":"https://other.example.test"}',true,NULL);
+    (45,20,35,'http-cache','Foreign HTTP cache','http','{"base_url":"https://other.example.test"}',true,NULL),
+    (46,20,36,'repository','Foreign repository','git','{"repo_url":"https://other.example.test/foreign.git"}',true,NULL);
 INSERT INTO schema_metadata (slug,data_source_id,schema_data) VALUES
     ('first-cache',44,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"local-orders","path":"/orders","method":"GET","diagnostics":["synthetic-private-diagnostic"]}]}}'),
     ('second-cache',45,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"foreign-orders","path":"/orders","method":"GET"}]}}');
@@ -438,7 +446,37 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.NotContains(t, list, "Foreign warehouse")
 			require.NotContains(t, list, "legacy-fixture-")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
 		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (123,10,'Proof pipeline reader','proof-pipeline-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 123,id FROM permissions WHERE (resource,action)=('pipelines','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,123,'organization','organizations',10),(10,NULL,15,123,'organization','organizations',10);
+DELETE FROM authorization_scoped_grants WHERE role_id=16 AND scope='organization';
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,16,'resource','datasources',42),(10,NULL,15,16,'resource','datasources',42);
+`)
+		for _, token := range subjects {
+			detail := request(t, http.MethodGet, first+proofDetail, token, "", http.StatusOK)
+			require.Contains(t, detail, "Local repository")
+			require.NotContains(t, detail, "legacy-fixture-")
+			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+proofDetail, token, "", http.StatusUnauthorized)
+			request(t, http.MethodPut, first+proofDetail, token, "{}", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organization','organizations',10);
+`)
+		for _, token := range subjects {
+			list := request(t, http.MethodGet, first+proofList, token, "", http.StatusOK)
+			require.Contains(t, list, "Local repository")
+			require.NotContains(t, list, "Foreign repository")
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=123`)
 		t.Run("saved query definitions use source and query scopes", func(t *testing.T) {
 			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
 		})
