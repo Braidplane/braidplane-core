@@ -344,6 +344,47 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		write(`{"pipeline_slug":"daily-sync","environment_slug":"dev","current_version_spec_hash":"` + version + `"}`)
+	case prefix + "/environments/dev/pipelines/daily-sync/deployment:preview",
+		prefix + "/environments/staging/pipelines/daily-sync/deployment:preview":
+		var req apiwire.PipelineDeploymentPreviewRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if !bound && rollbackRevision == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			write(`{"error":{"message":"Required data-source binding is missing"}}`)
+			return
+		}
+		current, revision, target := "", int64(0), "development-warehouse"
+		status := "no_deployment"
+		switch {
+		case strings.Contains(r.URL.Path, "/staging/"):
+			current, revision, target = version, 3, "staging-warehouse"
+			status = "live"
+		case rollbackRevision > 0:
+			current, revision = rollbackCurrentVersion, rollbackRevision
+			status = "pinned"
+		case deployed:
+			current, status = version, "live"
+		}
+		preview := map[string]any{
+			"candidate_spec_hash": req.SpecHash, "deployment_revision": revision,
+			"preview_digest": deploymentPreviewFixtureDigest(revision), "current_targets_status": status,
+			"candidate_targets": []map[string]string{
+				{
+					"step_slug": "fetch", "role": "read", "logical_ref": "source", "data_source_slug": target,
+					"data_source_type": "postgres", "operation_type": "sql", "operation_slug": "orders",
+				},
+			},
+			"target_changes": []any{},
+		}
+		if current != "" {
+			preview["current_spec_hash"] = current
+		}
+		if err := json.NewEncoder(w).Encode(preview); err != nil {
+			panic(err)
+		}
 	case prefix + "/environments/dev/pipelines/daily-sync:deploy":
 		if deploymentBackendDenied {
 			deploymentBackendDenied = false
@@ -356,13 +397,14 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			SpecHash           string  `json:"spec_hash"`
 			Confirmation       string  `json:"protected_environment_confirmation"`
 			ExpectedRevision   *int64  `json:"expected_revision"`
+			PreviewDigest      string  `json:"preview_digest"`
 			CompiledPlanDigest *string `json:"compiled_plan_digest"`
 			ResolutionDigest   string  `json:"resolution_digest"`
 			ExpectedCurrent    string  `json:"expected_current_spec_hash"`
 		}
 		decodeErr := json.NewDecoder(r.Body).Decode(&req)
 		if rollbackRevision > 0 {
-			if decodeErr != nil || req.SpecHash != version || req.Confirmation != "dev" || req.ExpectedRevision == nil || *req.ExpectedRevision != rollbackRevision || req.ExpectedCurrent != rollbackCurrentVersion || req.CompiledPlanDigest != nil || req.ResolutionDigest != rollbackResolution {
+			if decodeErr != nil || req.SpecHash != version || req.Confirmation != "dev" || req.ExpectedRevision == nil || *req.ExpectedRevision != rollbackRevision || req.PreviewDigest != deploymentPreviewFixtureDigest(rollbackRevision) || req.ExpectedCurrent != rollbackCurrentVersion || req.CompiledPlanDigest != nil || req.ResolutionDigest != rollbackResolution {
 				w.WriteHeader(http.StatusBadRequest)
 				write(`{"error":{"message":"Invalid rollback selection"}}`)
 				return
@@ -376,7 +418,7 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			write(`{"pipeline_slug":"daily-sync","environment_slug":"dev","current_version_spec_hash":"` + version + `","current_resolution_digest":"` + rollbackResolution + `","revision":9}`)
 			return
 		}
-		if decodeErr != nil || req.SpecHash != version || req.Confirmation != "dev" || req.ExpectedRevision == nil || *req.ExpectedRevision != 0 || req.CompiledPlanDigest == nil || *req.CompiledPlanDigest != compiledDigest {
+		if decodeErr != nil || req.SpecHash != version || req.Confirmation != "dev" || req.ExpectedRevision == nil || *req.ExpectedRevision != 0 || req.PreviewDigest != deploymentPreviewFixtureDigest(0) || req.CompiledPlanDigest == nil || *req.CompiledPlanDigest != compiledDigest {
 			w.WriteHeader(http.StatusBadRequest)
 			write(`{"error":{"message":"Invalid version or protected environment confirmation"}}`)
 			return
@@ -446,6 +488,10 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+func deploymentPreviewFixtureDigest(revision int64) string {
+	return fmt.Sprintf("sha256:%064x", revision)
 }
 
 const workspacePipeline = `{

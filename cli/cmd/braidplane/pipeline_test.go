@@ -1804,12 +1804,22 @@ func TestRunWithArgsPipelineDeployPostsRequestAndPrintsDeployment(t *testing.T) 
 	t.Parallel()
 
 	configPath := filepath.Join(t.TempDir(), "braidplane.toml")
+	var gotPreview api.PipelineDeploymentPreviewRequest
 	var gotAuth string
 	var gotPath string
 	var gotMethod string
 	var gotBody api.PipelineDeploymentRequest
 	var decodeErr error
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/deployment:preview") {
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "Bearer xto_saved_token", r.Header.Get("Authorization"))
+			assert.Equal(t, "/api/organizations/acme/projects/data-pipelines/environments/prod/pipelines/acme-users-sync/deployment:preview", r.URL.Path)
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotPreview))
+			_, _ = w.Write([]byte(`{"candidate_spec_hash":"abc1234","deployment_revision":7,"preview_digest":"sha256:reviewed","current_targets_status":"live","candidate_targets":[{"step_slug":"store","role":"write","data_source_slug":"fixture-warehouse","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"}],"target_changes":[]}`))
+			return
+		}
 		gotAuth = r.Header.Get("Authorization")
 		gotPath = r.URL.Path
 		gotMethod = r.Method
@@ -1839,12 +1849,39 @@ func TestRunWithArgsPipelineDeployPostsRequestAndPrintsDeployment(t *testing.T) 
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
+	runtime := cliRuntime{configPath: configPath}
 	err := runWithRuntime(
+		[]string{
+			"braidplane", "pipeline", "deployment", "preview", "acme-users-sync",
+			"--project", "data-pipelines", "--environment", "prod", "--spec-hash", "abc1234",
+			"--compiled-plan-digest", "sha256:" + strings.Repeat("a", 64),
+		},
+		&stdout, &stderr, runtime,
+	)
+	require.NoError(t, err)
+	require.Equal(t, "abc1234", gotPreview.SpecHash)
+	var reviewed api.PipelineDeploymentPreview
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &reviewed))
+	require.Equal(t, "fixture-warehouse", reviewed.CandidateTargets[0].DataSourceSlug)
+	stdout.Reset()
+	err = runWithRuntime(
+		[]string{
+			"braidplane", "pipeline", "deploy", "acme-users-sync",
+			"--project", "data-pipelines", "--environment", "prod", "--spec-hash", "abc1234",
+			"--preview-digest", reviewed.PreviewDigest,
+		},
+		&stdout, &stderr, runtime,
+	)
+	require.ErrorContains(t, err, "--preview-digest requires --expected-revision")
+	require.Empty(t, gotPath)
+	stderr.Reset()
+	err = runWithRuntime(
 		[]string{
 			"braidplane", "pipeline", "deploy", "acme-users-sync",
 			"--project", "data-pipelines",
 			"--environment", "prod",
-			"--expected-revision", "7",
+			"--expected-revision", fmt.Sprint(reviewed.DeploymentRevision),
+			"--preview-digest", reviewed.PreviewDigest,
 			"--compiled-plan-digest", "sha256:" + strings.Repeat("a", 64),
 			"--spec-hash", "abc1234",
 			"--expected-current-spec-hash", "def5678",
@@ -1853,7 +1890,7 @@ func TestRunWithArgsPipelineDeployPostsRequestAndPrintsDeployment(t *testing.T) 
 		},
 		&stdout,
 		&stderr,
-		cliRuntime{configPath: configPath},
+		runtime,
 	)
 
 	require.NoError(t, err)
@@ -1864,6 +1901,7 @@ func TestRunWithArgsPipelineDeployPostsRequestAndPrintsDeployment(t *testing.T) 
 	require.Equal(t, "/api/organizations/acme/projects/data-pipelines/environments/prod/pipelines/acme-users-sync:deploy", gotPath)
 	require.Equal(t, "abc1234", gotBody.SpecHash)
 	require.EqualValues(t, 7, *gotBody.ExpectedRevision)
+	require.Equal(t, &reviewed.PreviewDigest, gotBody.PreviewDigest)
 	require.Equal(t, "sha256:"+strings.Repeat("a", 64), *gotBody.CompiledPlanDigest)
 	require.NotNil(t, gotBody.ExpectedCurrentSpecHash)
 	require.Equal(t, "def5678", *gotBody.ExpectedCurrentSpecHash)

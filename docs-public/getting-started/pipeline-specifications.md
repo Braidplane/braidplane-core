@@ -8,6 +8,57 @@ Braidplane stores an immutable version for validation and deployment.
 Use filenames ending in `.pipeline.yaml`, `.pipeline.yml`, or `.pipeline.json`.
 The examples below use YAML.
 
+## Review deployment targets
+
+The deployment page resolves the selected version in the selected environment.
+Review the concrete data source and operation for each read and write step.
+The same version can show different targets in different environments. The
+preview omits connection settings, operation bodies, input values, and data
+rows. Access to the concrete data sources and saved operations is required.
+Matching target identities in a change can indicate an update to details the
+preview omits, such as an inline operation body.
+
+For CLI use, set `SPEC_HASH` to the version you want to review. Save the JSON
+response and review the targets before confirming.
+
+```sh
+PREVIEW_JSON=$(braidplane pipeline deployment preview customer-export --project ops \
+  --environment prod --spec-hash "$SPEC_HASH")
+printf '%s\n' "$PREVIEW_JSON"
+```
+
+The response includes these confirmation fields.
+
+```json
+{
+  "preview_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "deployment_revision": 7
+}
+```
+
+Use `jq` to extract both fields. Deploy with the same project, environment,
+and `--spec-hash` you used for the preview.
+
+```sh
+PREVIEW_DIGEST=$(printf '%s\n' "$PREVIEW_JSON" | jq -er '.preview_digest')
+DEPLOYMENT_REVISION=$(printf '%s\n' "$PREVIEW_JSON" | jq -er '.deployment_revision')
+braidplane pipeline deploy customer-export --project ops --environment prod \
+  --spec-hash "$SPEC_HASH" --preview-digest "$PREVIEW_DIGEST" \
+  --expected-revision "$DEPLOYMENT_REVISION"
+```
+
+For protected environments, also pass `--confirm-environment prod`. The API uses
+`POST .../pipelines/{pipeline_slug}/deployment:preview` and accepts the same
+digest as `preview_digest` on deploy. A stale review returns `409 Conflict`.
+Run the preview again and deploy with the new digest and revision. Confirmation
+rechecks the candidate targets and the targets shown for the current deployment.
+Flat deployments continue to resolve their bindings each time they run.
+
+If an older version references a logical source that is missing, create the
+reference with `POST .../pipelines/{pipeline_slug}/data-source-refs`. Use the
+binding setup page to select a concrete source for the environment. Then open
+the preview again.
+
 ## Top-level shape
 
 ```yaml

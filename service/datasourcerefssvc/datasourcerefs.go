@@ -381,7 +381,7 @@ func (s *service) ResolvePipelineDataSourceRefs(
 	var resolved *ResolvedPipeline
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		var err error
-		resolved, err = s.resolvePipelineDataSourceRefs(ctx, tx, orgSlug, projectSlug, environmentSlug, pipeline)
+		resolved, err = s.resolvePipelineDataSourceRefs(ctx, tx, orgSlug, projectSlug, environmentSlug, pipeline, nil)
 		return err
 	})
 	if err != nil {
@@ -390,12 +390,24 @@ func (s *service) ResolvePipelineDataSourceRefs(
 	return resolved, nil
 }
 
+// PreviewPipelineDataSourceRefs projects safe expansions from the authored spec without persisting them.
+func (s *service) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline) (*ResolvedPipeline, error) {
+	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) (*ResolvedPipeline, error) {
+		capabilities, err := s.planPipelineRefCapabilities(ctx, tx, org, project, authored)
+		if err != nil {
+			return nil, err
+		}
+		return s.resolvePipelineDataSourceRefs(ctx, tx, org, project, environment, executable, capabilities)
+	})
+}
+
 // resolvePipelineDataSourceRefs resolves logical refs using the supplied DB handle.
 func (s *service) resolvePipelineDataSourceRefs(
 	ctx context.Context,
 	tx postgres.DBTX,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
 	pipeline *pipelinespec.Pipeline,
+	capabilities map[slug.Slug][]model.DataSourceRefCapability,
 ) (*ResolvedPipeline, error) {
 	resolved, err := clonePipeline(pipeline)
 	if err != nil {
@@ -446,7 +458,7 @@ func (s *service) resolvePipelineDataSourceRefs(
 	for i := range resolved.Steps {
 		step := &resolved.Steps[i]
 		if step.Query != nil && step.Query.DataSourceSlug != "" {
-			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "query", step.Query.DataSourceSlug, step.Query.OperationType, model.DataSourceRefCapabilityPipelineSource)
+			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "query", step.Query.DataSourceSlug, step.Query.OperationType, model.DataSourceRefCapabilityPipelineSource, capabilities[step.Query.DataSourceSlug])
 			if err != nil {
 				return nil, err
 			}
@@ -454,7 +466,7 @@ func (s *service) resolvePipelineDataSourceRefs(
 			resolutions = append(resolutions, resolution)
 		}
 		if step.Sink != nil && step.Sink.DataSourceSlug != "" {
-			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "sink", step.Sink.DataSourceSlug, step.Sink.OperationType, model.DataSourceRefCapabilityPipelineSink)
+			resolution, err := s.resolveStepDataSource(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, step, i, "sink", step.Sink.DataSourceSlug, step.Sink.OperationType, model.DataSourceRefCapabilityPipelineSink, capabilities[step.Sink.DataSourceSlug])
 			if err != nil {
 				return nil, err
 			}
@@ -469,7 +481,7 @@ func (s *service) resolvePipelineDataSourceRefs(
 			resolutions = append(resolutions, resolution)
 		}
 	}
-	return &ResolvedPipeline{Pipeline: resolved, Resolutions: resolutions, Inputs: inputs}, nil
+	return &ResolvedPipeline{Pipeline: resolved, Resolutions: resolutions, Inputs: inputs, RefSyncRequired: len(capabilities) > 0}, nil
 }
 
 func (s *service) resolveStepDataSource(
@@ -482,6 +494,7 @@ func (s *service) resolveStepDataSource(
 	refSlug slug.Slug,
 	operationType string,
 	requiredCapability model.DataSourceRefCapability,
+	capabilities []model.DataSourceRefCapability,
 ) (model.ResolvedPipelineDataSourceRef, error) {
 	if _, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
 		return model.ResolvedPipelineDataSourceRef{}, stepResolutionError(
@@ -509,6 +522,9 @@ func (s *service) resolveStepDataSource(
 		)
 	}
 	modelBinding := toModelBinding(binding)
+	if capabilities != nil {
+		modelBinding.RequiredCapabilities = capabilities
+	}
 	candidateTypes := candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability)
 	if err := validateResolvedBinding(modelBinding, requiredCapability, strings.TrimSpace(operationType), candidateTypes); err != nil {
 		return model.ResolvedPipelineDataSourceRef{}, stepResolutionErrorForBinding(

@@ -169,6 +169,9 @@ func (s *service) DeleteRuntimeVariable(
 		if err := protectedenv.ConfirmEnvironment(toEnvironment(environment), confirmation); err != nil {
 			return err
 		}
+		if err := s.environments.LockRuntimeVariableOrganization(ctx, tx, orgSlug); err != nil {
+			return err
+		}
 		if err := s.environments.DeleteRuntimeVariable(ctx, tx, orgSlug, environmentSlug, key); err != nil {
 			return xerror.Wrapf("delete runtime variable: %w", err)
 		}

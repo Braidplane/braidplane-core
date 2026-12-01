@@ -21,15 +21,16 @@ var (
 )
 
 type ResolutionDiagnostic struct {
-	Field                  string
-	StepSlug               *slug.Slug
-	DataSourceRefSlug      slug.Slug
-	DataSourceRef          slug.Slug
-	ResolvedDataSourceSlug slug.Slug
-	EnvironmentSlug        slug.Slug
-	DataSourceType         model.DataSourceType
-	ExpectedDataSourceType model.DataSourceType
-	RequiredCapability     model.DataSourceRefCapability
+	Field                            string
+	StepSlug                         *slug.Slug
+	DataSourceRefSlug                slug.Slug
+	DataSourceRef                    slug.Slug
+	ResolvedDataSourceSlug           slug.Slug
+	EnvironmentSlug                  slug.Slug
+	DataSourceType                   model.DataSourceType
+	ExpectedDataSourceType           model.DataSourceType
+	RequiredCapability               model.DataSourceRefCapability
+	RefExpansionRequiresConfirmation bool
 }
 
 type resolutionError struct {

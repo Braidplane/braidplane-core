@@ -19,7 +19,7 @@ import (
 
 func TestPipelineGitWorkflow(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"preview", "apply", "stale", "missing preview", "changed directory", "selected pipeline sync denied", "deploy", "environment list forbidden", "environment deploy only", "protected", "bindings", "deployment conflict", "disabled target", "unauthorized", "cross tenant", "csrf", "pipeline named sync", "compile projection", "compile without deployment read", "invalid projection", "compile scopes", "invalid scopes", "deploy denied", "compile denied", "backend compile denied"} {
+	for _, scenario := range []string{"preview", "apply", "stale", "missing preview", "changed directory", "selected pipeline sync denied", "deploy", "review deployment targets", "submit without target review", "environment list forbidden", "environment deploy only", "protected", "bindings", "deployment conflict", "disabled target", "unauthorized", "cross tenant", "csrf", "pipeline named sync", "compile projection", "compile without deployment read", "invalid projection", "compile scopes", "invalid scopes", "deploy denied", "compile denied", "backend compile denied"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			updateDenied := scenario == "deploy denied" || scenario == "compile denied"
@@ -128,11 +128,26 @@ func TestPipelineGitWorkflow(t *testing.T) {
 						"synced":   []map[string]string{{"pipeline_slug": "daily-sync", "source_path": "pipelines/daily-sync.yaml", "spec_hash": "exact-version"}},
 						"failures": []map[string]string{{"pipeline_path": "pipelines/broken.yaml", "stage": "load", "message": "secret provider error MUST NOT RENDER"}},
 					})
+				case strings.HasSuffix(path, "/pipelines/daily-sync/deployment:preview"):
+					var body api.PipelineDeploymentPreviewRequest
+					assert.Equal(t, http.MethodPost, req.Method)
+					assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+					assert.Equal(t, "exact-version", body.SpecHash)
+					writeJSON(w, `{"candidate_spec_hash":"exact-version","current_spec_hash":"old-version","deployment_revision":7,"preview_digest":"sha256:reviewed","current_targets_status":"live",
+						"candidate_targets":[{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"}],
+						"target_changes":[
+							{"kind":"changed","before":{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse-v1","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"},"after":{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse-v2","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"}},
+							{"kind":"changed","before":{"step_slug":"read","role":"read","data_source_slug":"synth-input","data_source_type":"postgres","operation_type":"sql"},"after":{"step_slug":"read","role":"read","data_source_slug":"synth-input","data_source_type":"postgres","operation_type":"sql"}}
+						]}`)
 				case strings.HasSuffix(path, "/pipelines/daily-sync/deployment") || strings.HasSuffix(path, "/pipelines/daily-sync:deploy"):
 					if req.Method == http.MethodGet {
 						if scenario == "compile without deployment read" {
 							w.WriteHeader(http.StatusForbidden)
 							writeJSON(w, `{"error":{"code":"AUTH_FORBIDDEN","message":"Current deployment access denied."}}`)
+							return
+						}
+						if scenario == "review deployment targets" {
+							writeJSON(w, `{"pipeline_slug":"daily-sync","environment_slug":"dev","current_version_spec_hash":"earlier-version","revision":6,"previous_version_spec_hash":"earlier-rollback","previous_resolution_digest":"sha256:earlier-rollback"}`)
 							return
 						}
 						_, _ = w.Write([]byte(`{"pipeline_slug":"daily-sync","environment_slug":"dev","current_version_spec_hash":"old-version","revision":7}`))
@@ -145,6 +160,7 @@ func TestPipelineGitWorkflow(t *testing.T) {
 						return
 					}
 					assert.Equal(t, "exact-version", body.SpecHash)
+					assert.Equal(t, new("sha256:reviewed"), body.PreviewDigest)
 					if !assert.NotNil(t, body.ExpectedCurrentSpecHash) {
 						return
 					}
@@ -191,9 +207,9 @@ func TestPipelineGitWorkflow(t *testing.T) {
 				form.Set("pipeline_dir", "previous-directory")
 			case "cross tenant":
 				path = "/orgs/other/projects/default/pipeline-sync"
-			case "deploy", "environment list forbidden", "environment deploy only", "protected", "bindings", "deployment conflict", "disabled target", "compile projection", "compile without deployment read", "invalid projection", "compile scopes", "invalid scopes", "deploy denied", "compile denied", "backend compile denied":
+			case "deploy", "review deployment targets", "submit without target review", "environment list forbidden", "environment deploy only", "protected", "bindings", "deployment conflict", "disabled target", "compile projection", "compile without deployment read", "invalid projection", "compile scopes", "invalid scopes", "deploy denied", "compile denied", "backend compile denied":
 				path = "/orgs/acme-hq/projects/default/pipelines/daily-sync/deploy"
-				form = url.Values{"spec_hash": {"exact-version"}, "environment_slug": {"dev"}, "expected_current_spec_hash": {"old-version"}, "expected_revision": {"7"}, "protected_environment_confirmation": {"dev"}}
+				form = url.Values{"spec_hash": {"exact-version"}, "environment_slug": {"dev"}, "expected_current_spec_hash": {"old-version"}, "expected_revision": {"7"}, "preview_digest": {"sha256:reviewed"}, "protected_environment_confirmation": {"dev"}}
 				if scenario == "compile projection" || scenario == "compile without deployment read" || scenario == "invalid projection" || scenario == "compile scopes" || scenario == "invalid scopes" {
 					form.Set("action", "compile")
 					form.Set("projection", `{"inputs":[{"contract_slug":"orders","revision_slug":"v1","schema_object_id":"row","digest":"sha256:exact","mapping":{"id":"mapping/v1","representation":"json","root_shape":"object","types":["object","integer","instant","vector","number"]}}]}`)
@@ -218,6 +234,13 @@ func TestPipelineGitWorkflow(t *testing.T) {
 				}
 			}
 			method := http.MethodPost
+			if scenario == "submit without target review" {
+				form.Del("preview_digest")
+			}
+			if scenario == "review deployment targets" {
+				method = http.MethodGet
+				path += "?" + form.Encode()
+			}
 			if scenario == "pipeline named sync" {
 				method = http.MethodGet
 				path = "/orgs/acme-hq/projects/default/pipelines/sync"
@@ -317,8 +340,25 @@ func TestPipelineGitWorkflow(t *testing.T) {
 				require.Contains(t, html, "Deployed exact-version to dev")
 				require.Contains(t, html, "Open pipeline to run")
 				require.Contains(t, html, `href="/builder?org_slug=acme-hq&amp;pipeline_slug=daily-sync&amp;project_slug=default&amp;target_environment_slug=dev"`)
+			case "review deployment targets":
+				require.Contains(t, html, `Currently deployed: <span class="font-mono">old-version</span>`)
+				require.Contains(t, html, `name="expected_current_spec_hash" value="old-version"`)
+				require.NotContains(t, html, "earlier-version")
+				require.NotContains(t, html, "earlier-rollback")
+				require.Contains(t, html, "Resolved targets")
+				require.Contains(t, html, "synth-warehouse")
+				require.Contains(t, html, "save-orders")
+				require.Contains(t, html, "synth-warehouse-v1")
+				require.Contains(t, html, "synth-warehouse-v2")
+				require.Contains(t, html, "Details hidden from the preview changed.")
+				require.Contains(t, html, `name="preview_digest" value="sha256:reviewed"`)
+				require.Zero(t, calls)
+			case "submit without target review":
+				require.Contains(t, html, "Review the resolved target before deploying.")
+				require.NotContains(t, html, `name="preview_digest"`)
+				require.Zero(t, calls)
 			case "deployment conflict":
-				require.Contains(t, html, "Refresh deployment state")
+				require.Contains(t, html, "Review the resolved target before retrying.")
 				require.NotContains(t, html, ">Deploy to dev</button>")
 			default:
 				require.Contains(t, html, "Missing binding or protected environment confirmation")
