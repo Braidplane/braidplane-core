@@ -86,29 +86,29 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 		spec             = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
 	)
 	version := versions + "/" + strings.Repeat("a", 64)
-	exec := func(sql string, args ...any) {
+	exec := func(t *testing.T, sql string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql, args...)
 		require.NoError(t, err)
 	}
-	exec(`
+	exec(t, `
 INSERT INTO pipeline_specs (id,project_id,slug,name,spec_jsonb,spec_hash,source_path,source_ref,last_applied_commit) VALUES
     (71,11,'catalog','Visible local pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40)),
     (72,12,'catalog','Hidden local pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40)),
     (73,21,'catalog','Foreign pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40));`, spec)
-	exec(`
+	exec(t, `
 INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash) VALUES
     (71,11,'catalog',$1,repeat('a',64)),(72,12,'catalog',$1,repeat('a',64)),(73,21,'catalog',$1,repeat('a',64));`, spec)
-	exec(`
+	exec(t, `
 UPDATE pipeline_specs SET current_version_id=id WHERE id IN (71,72,73);
 INSERT INTO pipeline_references (id,project_id,slug,name,current_version_id) VALUES
     (71,11,'catalog','Visible local pipeline',71),(72,12,'catalog','Hidden local pipeline',72),(73,21,'catalog','Foreign pipeline',73);
 INSERT INTO users (id,slug,email,role,verified_at) VALUES (90,'catalog-other','catalog-other@example.test','user',now());
 INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (90,10,90,13);
 INSERT INTO environments (id,organization_id,slug,name) VALUES
-    (71,10,'catalog-qa','Catalog QA'),(72,10,'catalog-staging','Catalog Staging'),(73,20,'catalog-qa','Foreign QA');
+    (72,10,'catalog-staging','Catalog Staging'),(73,20,'catalog-qa','Foreign QA');
 INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES
-    (71,10,11,71),(72,10,11,72),(73,20,21,73);
+    (72,10,11,72),(73,20,21,73);
 INSERT INTO pipeline_deployments (id,project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,deployed_by_actor_slug,revision) VALUES
     (71,11,71,'catalog',71,'user','member',2),(73,21,73,'catalog',73,'user','member',5);
 INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
@@ -147,11 +147,11 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 	require.NoError(t, err)
 	plan, err := contractplan.Read(materialization, compiledDigest)
 	require.NoError(t, err)
-	exec(`INSERT INTO pipeline_compiled_plans (project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
+	exec(t, `INSERT INTO pipeline_compiled_plans (project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
 VALUES (11,'catalog',$1,$2,$3,$4),(12,'catalog',$1,$2,$3,$4),(21,'catalog',$1,$2,$3,$4)`,
 		compiledDigest, plan.AuthoredSpecHash, plan.FormatVersion, materialization)
 	compiled := pipeline + "/compiled-plans/" + compiledDigest
-	exec(`INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (90,10,11,'catalog',90,$1)`,
+	exec(t, `INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (90,10,11,'catalog',90,$1)`,
 		strings.Replace(spec, "Synthetic catalog spec", "Other member draft", 1))
 	t.Cleanup(func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (72,129)`)
@@ -161,7 +161,7 @@ VALUES (11,'catalog',$1,$2,$3,$4),(12,'catalog',$1,$2,$3,$4),(21,'catalog',$1,$2
 	require.NoError(t, err)
 	comparisonPath := deploymentTarget + "/deployment:compare"
 	candidate := strings.Replace(spec, "Synthetic catalog spec", "synthetic-private-candidate", 1)
-	exec(`
+	exec(t, `
 DELETE FROM authorization_scoped_grants WHERE role_id=72;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
@@ -172,7 +172,7 @@ VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environme
 		request(t, http.MethodPost, deploymentTarget+"/deployment:preview", token, `{"spec_hash":"`+strings.Repeat("a", 64)+`"}`, http.StatusForbidden)
 	}
 	request(t, http.MethodPost, comparisonPath, native, candidate, http.StatusOK)
-	exec(`
+	exec(t, `
 DELETE FROM authorization_scoped_grants WHERE role_id=72;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
@@ -214,15 +214,15 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
 		request(t, http.MethodPost, format, token, string(formatRequest), http.StatusForbidden)
 	}
-	t.Run("execution control permits pause without permitting delegated resume", func(t *testing.T) {
+	if !t.Run("execution control permits pause without permitting delegated resume", func(t *testing.T) {
 		const path = deploymentTarget + "/execution-control"
 		const pause = `{"paused":true,"expected_revision":0}`
 		const resume = `{"paused":false,"expected_revision":1}`
-		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=72`)
+		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=72`)
 		for _, token := range []string{writer, machine} {
 			request(t, http.MethodPut, path, token, pause, http.StatusForbidden)
 		}
-		exec(`
+		exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
 `)
@@ -237,13 +237,15 @@ VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environme
 		}
 		require.Contains(t, request(t, http.MethodGet, path, user, "", http.StatusOK), `"paused":true`)
 		require.Contains(t, request(t, http.MethodPut, path, native, resume, http.StatusOK), `"paused":false`)
-		exec(`
+		exec(t, `
 DELETE FROM authorization_scoped_grants WHERE role_id=72;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
 `)
-	})
-	exec(`
+	}) {
+		return
+	}
+	exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
 `)
@@ -272,7 +274,7 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 	}
 	request(t, http.MethodGet, strings.Replace(reports, "/first/", "/second/", 1)+"/foreign-drift", machine, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, strings.Replace(validations, "/first/", "/second/", 1)+"/foreign-validation", machine, "", http.StatusUnauthorized)
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=129`)
+	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=129`)
 	for _, token := range []string{user, machine} {
 		pipelineDetail := request(t, http.MethodGet, visible+pipeline, token, "", http.StatusOK)
 		require.Contains(t, pipelineDetail, `"has_pending_spec":false`)
@@ -287,7 +289,7 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 	request(t, http.MethodPut, draft, machine, draftBody, http.StatusForbidden)
 	request(t, http.MethodPut, hidden+pipeline+"/draft", writer, draftBody, http.StatusForbidden)
 	require.Contains(t, request(t, http.MethodPut, draft, writer, draftBody, http.StatusOK), "Delegated member draft")
-	exec(`UPDATE pipeline_drafts SET failure_message='synthetic-provider-diagnostic', proposal_url='https://git.example.test/pull/42?token=synthetic-secret'
+	exec(t, `UPDATE pipeline_drafts SET failure_message='synthetic-provider-diagnostic', proposal_url='https://git.example.test/pull/42?token=synthetic-secret'
     WHERE organization_id=10 AND project_id=11 AND pipeline_slug='catalog' AND member_id=19`)
 	for _, path := range []string{draft, visible + pipeline} {
 		detail := request(t, http.MethodGet, path, user, "", http.StatusOK)
@@ -303,7 +305,7 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 	var otherDrafts int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_drafts WHERE member_id=90 AND pipeline_slug='catalog'`).Scan(&otherDrafts))
 	require.Equal(t, 1, otherDrafts)
-	exec(`
+	exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','projects',11),
        (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
@@ -354,8 +356,8 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 	t.Run("creation proposal reads are filtered by owner before pagination", func(t *testing.T) {
 		checkCreationProposalCatalog(t, db, user, writer, machine, native, request)
 	})
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=129`)
-	exec(`
+	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=129`)
+	exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organization','organizations',10);
 `)

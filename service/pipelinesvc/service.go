@@ -1387,7 +1387,7 @@ func persistContractImpactReport(
 	}
 
 	var created *DriftImpactReport
-	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	write := func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.driftReports.SupersedeOpen(ctx, tx, orgSlug, params); err != nil {
 			return err
 		}
@@ -1397,6 +1397,13 @@ func persistContractImpactReport(
 		}
 		created, err = driftImpactReportFromRepo(row)
 		return err
+	}
+	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if authorization.DelegatedSource(ctx) != "" {
+			// An optional report failure must leave the validation snapshot usable.
+			return postgres.InSavepoint(ctx, tx, func(db postgres.DBTX) error { return write(ctx, db) })
+		}
+		return write(ctx, tx)
 	})
 	if err != nil {
 		return nil, err

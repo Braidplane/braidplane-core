@@ -31,7 +31,7 @@ func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer,
 	require.NoError(t, err)
 	hash := fmt.Sprintf("%x", sha256.Sum256(canonical))
 	path := "/organizations/first/projects/visible/pipelines/catalog/versions/" + hash + "/compiled-plans?environment_slug=catalog-qa"
-	exec := func(statement string, args ...any) {
+	exec := func(t *testing.T, statement string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), statement, args...)
 		require.NoError(t, err)
@@ -56,15 +56,15 @@ DELETE FROM odcs_contracts WHERE project_id=11 AND slug='compile-contract';
 	_, err = catalog.CreateRevision(t.Context(), "first", "visible", "compile-contract", "v1", json.RawMessage(
 		`{"apiVersion":"v3.2.0","kind":"DataContract","id":"compile-contract","version":"1","schema":[{"id":"row","name":"Orders","properties":[{"id":"id","name":"id","logicalType":"integer","required":true}]}]}`))
 	require.NoError(t, err)
-	exec(`INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash,git_commit_sha,source_path)
+	exec(t, `INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash,git_commit_sha,source_path)
 VALUES (201,11,'catalog',$1,$2,repeat('b',40),'pipelines/compile.json')`, canonical, hash)
 	pipeline.Steps[0].Query.OutputContractRef = nil
 	flat, err := json.Marshal(pipeline)
 	require.NoError(t, err)
 	flatHash := fmt.Sprintf("%x", sha256.Sum256(flat))
-	exec(`INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
+	exec(t, `INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
 VALUES (202,11,'catalog',$1,$2)`, flat, flatHash)
-	exec(`
+	exec(t, `
 INSERT INTO data_source_refs (id,pipeline_spec_id,slug,name,data_source_type,required_capabilities)
 VALUES (201,71,'compile-ref','Compile source','postgres',ARRAY['pipeline_source']);
 INSERT INTO data_source_bindings (id,organization_id,project_id,pipeline_spec_id,project_environment_id,data_source_ref_id,data_source_id)
@@ -108,7 +108,7 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 			request(t, http.MethodPost, path, token, "", http.StatusForbidden)
 		}
 		planCount(0)
-		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) ` + statement)
+		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) `+statement)
 	}
 	request(t, http.MethodPost, path, readOnly, "", http.StatusForbidden)
 	request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), writer, "", http.StatusUnauthorized)
@@ -130,7 +130,7 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		require.Equal(t, digest, summary.Digest)
 	}
 	planCount(1)
-	t.Run("deployment preview checks every resolved input without deploying", func(t *testing.T) {
+	if !t.Run("deployment preview checks every resolved input without deploying", func(t *testing.T) {
 		const path = "/organizations/first/projects/visible/environments/catalog-qa/pipelines/catalog/deployment:preview"
 		flatRequest := fmt.Sprintf(`{"spec_hash":%q}`, flatHash)
 		compiledRequest := fmt.Sprintf(`{"spec_hash":%q,"compiled_plan_digest":%q}`, hash, digest)
@@ -153,22 +153,24 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		var revision int
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))
 		require.Equal(t, 2, revision)
-		exec(`UPDATE queries SET data=jsonb_set(data,'{statement}','"synthetic-replacement"') WHERE id=104`)
+		exec(t, `UPDATE queries SET data=jsonb_set(data,'{statement}','"synthetic-replacement"') WHERE id=104`)
 		for _, token := range []string{readOnly, machine} {
 			request(t, http.MethodPost, path, token, flatRequest, http.StatusOK)
 			request(t, http.MethodPost, path, token, compiledRequest, http.StatusForbidden)
 		}
-		exec(`INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,15,203,'resource','datasources',107)`)
 		request(t, http.MethodPost, path, native, compiledRequest, http.StatusOK)
-		exec(`UPDATE queries SET data=$1 WHERE id=104`, `{"statement":"{\"type\":\"postgres\",\"sql\":\"SELECT 12345\"}"}`)
-		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=203`)
+		exec(t, `UPDATE queries SET data=$1 WHERE id=104`, `{"statement":"{\"type\":\"postgres\",\"sql\":\"SELECT 12345\"}"}`)
+		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=203`)
 		for _, token := range []string{readOnly, machine} {
 			request(t, http.MethodPost, path, token, flatRequest, http.StatusForbidden)
 			request(t, http.MethodPost, path, token, compiledRequest, http.StatusForbidden)
 		}
-	})
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=203`)
+	}) {
+		return
+	}
+	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=203`)
 	request(t, http.MethodPost, path, writer, "", http.StatusForbidden)
 	request(t, http.MethodPost, path, machine, "", http.StatusForbidden)
 	planCount(1)
@@ -189,6 +191,7 @@ func checkDelegatedValidation(t *testing.T, db *pgxpool.Pool, authored, readOnly
 	}
 	t.Cleanup(func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `
+ALTER TABLE drift_impact_reports DROP CONSTRAINT IF EXISTS fixture_refuse_impact_report;
 DELETE FROM pipeline_validation_results WHERE project_environment_id=71 AND pipeline_slug='catalog' AND source='api';
 DELETE FROM drift_impact_reports WHERE pipeline_spec_id=71 AND slug LIKE 'contract-impact-catalog-%';
 UPDATE drift_impact_reports SET status='open' WHERE pipeline_spec_id=71 AND slug='local-drift';
@@ -216,13 +219,24 @@ SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environme
 	expectCounts(0, 0)
 	validate(t, strings.Replace(path, "/first/", "/second/", 1), readOnly, changed, http.StatusUnauthorized)
 	validate(t, strings.Replace(path, "catalog-qa", "catalog-staging", 1), machine, changed, http.StatusForbidden)
+	_, err := db.Exec(t.Context(), `ALTER TABLE drift_impact_reports ADD CONSTRAINT fixture_refuse_impact_report CHECK (slug NOT LIKE 'contract-impact-catalog-%')`)
+	require.NoError(t, err)
+	reports = validate(t, path, writer, changed, http.StatusOK)
+	require.Contains(t, reports, "PIPELINE_CONTRACT_IMPACT_BREAKING")
+	require.NotContains(t, reports, "impact_report")
+	var originalStatus string
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT status FROM drift_impact_reports WHERE pipeline_spec_id=71 AND slug='local-drift'`).Scan(&originalStatus))
+	require.Equal(t, "open", originalStatus)
+	expectCounts(1, 0)
+	_, err = db.Exec(t.Context(), `ALTER TABLE drift_impact_reports DROP CONSTRAINT fixture_refuse_impact_report`)
+	require.NoError(t, err)
 	for _, token := range []string{writer, machine} {
 		reports := validate(t, path, token, changed, http.StatusOK)
 		require.Contains(t, reports, `"impact_report"`)
 		validate(t, path, token, badRevision, http.StatusOK)
 	}
-	expectCounts(4, 2)
-	_, err := db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND target_kind='environment_runtime_variables'`)
+	expectCounts(5, 2)
+	_, err = db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND target_kind='environment_runtime_variables'`)
 	require.NoError(t, err)
 	validate(t, path, readOnly, withRuntimeInput, http.StatusForbidden)
 	validate(t, path, machine, withRuntimeInput, http.StatusForbidden)
@@ -230,5 +244,5 @@ SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environme
 	require.NoError(t, err)
 	validate(t, path, readOnly, badRevision, http.StatusForbidden)
 	validate(t, path, machine, badRevision, http.StatusForbidden)
-	expectCounts(4, 2)
+	expectCounts(5, 2)
 }

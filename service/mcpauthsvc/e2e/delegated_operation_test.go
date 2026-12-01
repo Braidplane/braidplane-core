@@ -109,6 +109,8 @@ func TestDelegatedCoreOperations(t *testing.T) {
 INSERT INTO organizations (id,name,slug) VALUES (10,'First','first'),(20,'Second','second');
 INSERT INTO projects (id,organization_id,name,slug)
 VALUES (11,10,'Visible first','visible'),(12,10,'Hidden first','hidden'),(21,20,'Visible second','visible');
+INSERT INTO environments (id,organization_id,slug,name) VALUES (71,10,'catalog-qa','Catalog QA');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (71,10,11,71);
 INSERT INTO roles (id,organization_id,name,slug)
 VALUES (13,10,'Visitor','visitor'),(14,10,'Project editor','editor'),(23,20,'Project editor','editor');
 INSERT INTO permissions (resource,action)
@@ -322,7 +324,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		}
 		request(t, http.MethodGet, first+discovery, accountToken, "", http.StatusUnauthorized)
 		beforeResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
-			require.Equal(t, slug.Slug("visible"), target.Slug)
+			if target.Slug != "visible" {
+				return xerror.Unexpected().Detailf("expected visible project, got %q", target.Slug)
+			}
 			_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants g SET operation_scope_keys =
 ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEffectivePermissions:%')
 FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly))
@@ -1049,12 +1053,12 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			change       = `{"value_type":"text","value":"scoped-value","protected_environment_confirmation":"config-qa"}`
 			defaultValue = `{"value_type":"text","required":false,"default_value":"default-region","protected_environment_confirmations":["config-qa"]}`
 		)
-		exec := func(sql string) {
+		exec := func(t *testing.T, sql string) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql)
 			require.NoError(t, err)
 		}
-		exec(`
+		exec(t, `
 INSERT INTO environments (id,organization_id,slug,name,protected) VALUES
     (94,10,'config-qa','Config QA',true),(95,20,'config-qa','Foreign QA',true);
 INSERT INTO environment_runtime_variables (id,organization_id,environment_id,key,value_type,value_text) VALUES
@@ -1067,7 +1071,7 @@ VALUES (10,19,NULL,94,'resource','environment_runtime_variables',94),(10,NULL,15
 `)
 		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		readUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		t.Run("environment metadata changes preserve the protection setting", func(t *testing.T) {
+		if !t.Run("environment metadata changes preserve the protection setting", func(t *testing.T) {
 			const catalog = "/environments/config-qa"
 			const keep = `{"name":"Config QA","color":"blue","protected":true,"protected_environment_confirmation":"config-qa"}`
 			const noConfirmation = `{"name":"Config QA","color":"blue","protected":true}`
@@ -1075,7 +1079,7 @@ VALUES (10,19,NULL,94,'resource','environment_runtime_variables',94),(10,NULL,15
 			for _, token := range []string{writeUser, machineToken} {
 				request(t, http.MethodPut, first+catalog, token, keep, http.StatusForbidden)
 			}
-			exec(`
+			exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,94,'resource','environments',94),(10,NULL,15,94,'resource','environments',94);
 `)
@@ -1093,9 +1097,11 @@ VALUES (10,19,NULL,94,'resource','environments',94),(10,NULL,15,94,'resource','e
 			require.Contains(t, updated, `"protected":true`)
 			require.Contains(t, request(t, http.MethodPut, first+catalog, nativeKey, removeProtection, http.StatusOK), `"protected":false`)
 			require.Contains(t, request(t, http.MethodPut, first+catalog, nativeKey, keep, http.StatusOK), `"protected":true`)
-			exec(`DELETE FROM authorization_scoped_grants WHERE role_id=94 AND target_kind='environments'`)
+			exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=94 AND target_kind='environments'`)
 			request(t, http.MethodPut, first+catalog, machineToken, keep, http.StatusForbidden)
-		})
+		}) {
+			return
+		}
 		request(t, http.MethodPut, first+value, readUser, change, http.StatusForbidden)
 		for _, token := range []string{writeUser, machineToken} {
 			request(t, http.MethodPut, second+value, token, change, http.StatusUnauthorized)
@@ -1107,14 +1113,14 @@ VALUES (10,19,NULL,94,'resource','environments',94),(10,NULL,15,94,'resource','e
 		request(t, http.MethodDelete, first+value, writeUser, "", http.StatusBadRequest)
 		request(t, http.MethodDelete, first+value+"?protected_environment_confirmation=config-qa", writeUser, "", http.StatusNoContent)
 		request(t, http.MethodPut, first+value, machineToken, change, http.StatusForbidden)
-		exec(`
+		exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,NULL,15,94,'environment','environments',94);
 `)
 		request(t, http.MethodPut, first+value, machineToken, change, http.StatusOK)
 		request(t, http.MethodGet, first+value, readUser, "", http.StatusForbidden)
 		request(t, http.MethodPut, first+definition, machineToken, defaultValue, http.StatusForbidden)
-		exec(`
+		exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,94,'organization','organizations',10),(10,NULL,15,94,'organization','organizations',10);
 `)
@@ -1122,21 +1128,21 @@ VALUES (10,19,NULL,94,'organization','organizations',10),(10,NULL,15,94,'organiz
 		request(t, http.MethodPut, first+definition, writeUser, `{"value_type":"text","required":true}`, http.StatusBadRequest)
 		require.Contains(t, request(t, http.MethodPut, first+definition, machineToken, defaultValue, http.StatusOK), "default-region")
 		request(t, http.MethodDelete, first+definition+"?protected_environment_confirmations=config-qa", writeUser, "", http.StatusNoContent)
-		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=94`)
+		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=94`)
 
 		t.Run("project environment changes use the project and association separately", func(t *testing.T) {
 			const catalog = projectPath + "/environments"
 			const association = catalog + "/config-qa"
 			const confirmation = "?protected_environment_confirmation=config-qa"
 			const enable = `{"is_default":true,"protected_environment_confirmation":"config-qa"}`
-			exec(`
+			exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,94,'environment','environments',94),(10,NULL,15,94,'environment','environments',94);
 `)
 			for _, token := range []string{writeUser, machineToken} {
 				request(t, http.MethodPut, first+association, token, enable, http.StatusForbidden)
 			}
-			exec(`
+			exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','projects',11);
 `)
@@ -1151,7 +1157,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 				request(t, http.MethodDelete, first+association+confirmation, token, "", http.StatusNoContent)
 				require.NotContains(t, request(t, http.MethodGet, first+catalog, readUser, "", http.StatusOK), "Config QA")
 			}
-			exec(`DELETE FROM authorization_scoped_grants WHERE role_id=94`)
+			exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=94`)
 		})
 	})
 
