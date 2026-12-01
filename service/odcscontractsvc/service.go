@@ -180,7 +180,7 @@ func (s *service) GetAdmittedRevision(ctx context.Context, org, project, identit
 		}
 		admitted, err := odcs.Record(stored.Document, contract.ODCSID)
 		if err != nil {
-			return err
+			return xerror.Unexpected().With(err).Detail("stored ODCS revision failed admission")
 		}
 		if admitted.Digest != stored.Digest || admitted.ODCSVersion != stored.ODCSVersion {
 			return xerror.Unexpected().Detail("ODCS revision digest or version does not match its immutable document")

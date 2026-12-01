@@ -355,12 +355,16 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		require.NoError(t, err)
 		exec(`INSERT INTO odcs_contract_revisions
 (organization_id,project_id,contract_id,slug,digest,odcs_version,document_version,declared_status,document,schema_objects)
-SELECT 10,11,id,'damaged',$1,'v3.2.0','2','',$2,'[]'
-FROM odcs_contracts WHERE organization_id=10 AND project_id=11 AND slug='read-orders'`,
+SELECT 10,11,c.id,fixture.slug,fixture.digest,'v3.2.0','2','',fixture.document,'[]'
+FROM odcs_contracts c CROSS JOIN (VALUES
+    ('damaged',$1::text,$2::bytea),
+    ('inadmissible','sha256:invalid-fixture',convert_to('{}','UTF8'))
+) fixture(slug,digest,document)
+WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
 			original.Digest, []byte(strings.Replace(document, `"version":"1"`, `"version":"3"`, 1)))
 		damaged := visible + "/read-orders/revisions/damaged"
 		for _, token := range []string{readOnly.AccessToken, machineToken} {
-			for _, path := range []string{damaged, damaged + "/inspection?schema_object_id=order"} {
+			for _, path := range []string{damaged, damaged + "/inspection?schema_object_id=order", visible + "/read-orders/revisions/inadmissible"} {
 				body := request(t, http.MethodGet, path, token, "", http.StatusInternalServerError)
 				require.NotContains(t, body, `"document"`)
 				require.NotContains(t, body, `"amount"`)
