@@ -95,7 +95,7 @@ listEnvironmentSecrets,GET,/organizations/:slug/environments/:environment_slug/s
 deleteEnvironmentSecret,DELETE,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key",environments:delete,,environments:delete=environment_secrets
 getEnvironmentSecret,GET,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environment_secrets
 upsertEnvironmentSecret,PUT,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key",environments:update,,environments:update=environment_secrets_upsert
-listEvents,GET,/organizations/:slug/events,tenant,"session, PAT, API key",events:read,,events:read=organization
+listEvents,GET,/organizations/:slug/events,tenant,"session, PAT, API key, delegated user, delegated machine",events:read,Delegated reads expose typed event fields,events:read=organization
 disconnectOrganizationGitHubAppConnection,DELETE,/organizations/:slug/github-app-connection,tenant,session,organizations:update,,organizations:update=organization
 getOrganizationGitHubAppConnection,GET,/organizations/:slug/github-app-connection,tenant,session,organizations:read,,organizations:read=organization
 authorizeOrganizationGitHubAppConnection,POST,/organizations/:slug/github-app-connection/authorize,tenant,session,organizations:update,,organizations:update=organization
@@ -239,8 +239,8 @@ restoreRole,POST,/organizations/:slug/roles/:role_slug/restore,tenant,"session, 
 compareRuntimeVariables,GET,/organizations/:slug/runtime-variable-comparison,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=organization
 deleteRuntimeVariableDefinition,DELETE,/organizations/:slug/runtime-variable-definitions/:runtime_variable_key,tenant,"session, PAT, API key, delegated user, delegated machine",environments:delete,,environments:delete=runtime_variable_definitions
 upsertRuntimeVariableDefinition,PUT,/organizations/:slug/runtime-variable-definitions/:runtime_variable_key,tenant,"session, PAT, API key, delegated user, delegated machine",environments:update,,environments:update=runtime_variable_definitions_upsert
-listSecurityAuditEvents,GET,/organizations/:slug/security-audit-events,tenant,"session, PAT, API key",events:read,,events:read=organization
-exportSecurityAuditEvents,GET,/organizations/:slug/security-audit-events/export,tenant,"session, PAT, API key",events:read,,events:read=organization
+listSecurityAuditEvents,GET,/organizations/:slug/security-audit-events,tenant,"session, PAT, API key, delegated user, delegated machine",events:read,Delegated reads expose typed audit fields,events:read=organization
+exportSecurityAuditEvents,GET,/organizations/:slug/security-audit-events/export,tenant,"session, PAT, API key, delegated user, delegated machine",events:read,Delegated exports expose typed audit fields,events:read=organization
 handleProviderConnectorCallback,GET,/provider-connectors/:provider/callback,tenant,"session, PAT",datasources:create datasources:update alert_destinations:update organizations:update projects:update,datasources:create/update or alert_destinations:update or organizations:update; repository setup also projects:update datasources:create,datasources:create=datasources datasources:create@repository_source=organization datasources:update=datasources alert_destinations:update=notification_connections organizations:update=organization projects:update=projects
 createSession,POST,/sessions,public,anonymous,,authentication lifecycle,
 verifySessionMFA,POST,/sessions/mfa/verify,public,anonymous,,authentication lifecycle,

@@ -295,6 +295,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request)
 	})
+	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkAuditCatalog(t, db, readOnly, machineToken, nativeKey, request)
+	})
 	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
 		const discovery = "/authorization/permissions"
 		const target = discovery + "?target_kind=projects&target_slug="

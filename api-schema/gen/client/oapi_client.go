@@ -30372,7 +30372,7 @@ type ClientInterface interface {
 
 	// ListEvents List organization events
 	//
-	// List tenant-scoped durable event records with optional actor, entity, and action filters
+	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
 	//
 	// Corresponds with GET /organizations/{slug}/events (the `ListEvents` operationId).
 	ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31884,14 +31884,14 @@ type ClientInterface interface {
 
 	// ListSecurityAuditEvents List organization security audit events
 	//
-	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
 	//
 	// Corresponds with GET /organizations/{slug}/security-audit-events (the `ListSecurityAuditEvents` operationId).
 	ListSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ListSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExportSecurityAuditEvents Export organization security audit events
 	//
-	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
 	//
 	// Corresponds with GET /organizations/{slug}/security-audit-events/export (the `ExportSecurityAuditEvents` operationId).
 	ExportSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ExportSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34457,7 +34457,7 @@ func (c *Client) UpsertEnvironmentSecret(ctx context.Context, slug SlugParam, en
 
 // ListEvents List organization events
 //
-// # List tenant-scoped durable event records with optional actor, entity, and action filters
+// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
 //
 // Corresponds with GET /organizations/{slug}/events (the `ListEvents` operationId).
 func (c *Client) ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37859,7 +37859,7 @@ func (c *Client) UpsertRuntimeVariableDefinition(ctx context.Context, slug SlugP
 
 // ListSecurityAuditEvents List organization security audit events
 //
-// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
 //
 // Corresponds with GET /organizations/{slug}/security-audit-events (the `ListSecurityAuditEvents` operationId).
 func (c *Client) ListSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ListSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37876,7 +37876,7 @@ func (c *Client) ListSecurityAuditEvents(ctx context.Context, slug SlugParam, pa
 
 // ExportSecurityAuditEvents Export organization security audit events
 //
-// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
 //
 // Corresponds with GET /organizations/{slug}/security-audit-events/export (the `ExportSecurityAuditEvents` operationId).
 func (c *Client) ExportSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ExportSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -55402,7 +55402,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListEventsWithResponse List organization events
 	//
-	// List tenant-scoped durable event records with optional actor, entity, and action filters
+	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57096,7 +57096,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListSecurityAuditEventsWithResponse List organization security audit events
 	//
-	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57105,7 +57105,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExportSecurityAuditEventsWithResponse Export organization security audit events
 	//
-	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -74090,7 +74090,7 @@ func (c *ClientWithResponses) UpsertEnvironmentSecretWithResponse(ctx context.Co
 
 // ListEventsWithResponse List organization events
 //
-// # List tenant-scoped durable event records with optional actor, entity, and action filters
+// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76918,7 +76918,7 @@ func (c *ClientWithResponses) UpsertRuntimeVariableDefinitionWithResponse(ctx co
 
 // ListSecurityAuditEventsWithResponse List organization security audit events
 //
-// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76933,7 +76933,7 @@ func (c *ClientWithResponses) ListSecurityAuditEventsWithResponse(ctx context.Co
 
 // ExportSecurityAuditEventsWithResponse Export organization security audit events
 //
-// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
 //
 // Returns a wrapper object for the known response body format(s).
 //

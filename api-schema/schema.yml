@@ -8332,7 +8332,7 @@ paths:
   /organizations/{slug}/events:
     get:
       summary: List organization events
-      description: List tenant-scoped durable event records with optional actor, entity, and action filters
+      description: List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
       tags:
         - events
       operationId: listEvents
@@ -8396,7 +8396,7 @@ paths:
   /organizations/{slug}/security-audit-events:
     get:
       summary: List organization security audit events
-      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
       tags:
         - events
       operationId: listSecurityAuditEvents
@@ -8438,7 +8438,7 @@ paths:
   /organizations/{slug}/security-audit-events/export:
     get:
       summary: Export organization security audit events
-      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
       tags:
         - events
       operationId: exportSecurityAuditEvents

@@ -70,8 +70,9 @@ func (s *server) ListEvents(
 	}
 
 	events := make([]api.EventRecord, len(response.Items))
+	delegated := authorization.DelegatedSource(c.Context()) != ""
 	for i, item := range response.Items {
-		events[i] = toAPIEventRecord(item)
+		events[i] = toAPIEventRecord(eventForPrincipal(item, delegated))
 	}
 
 	return c.JSON(api.EventListResponse{
@@ -97,7 +98,8 @@ func (s *server) ListSecurityAuditEvents(
 		return err
 	}
 
-	filters, err := toSecurityAuditEventFilters(securityAuditListFilterParams(params))
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	filters, err := toSecurityAuditEventFilters(securityAuditListFilterParams(params), delegated)
 	if err != nil {
 		return err
 	}
@@ -114,7 +116,7 @@ func (s *server) ListSecurityAuditEvents(
 
 	events := make([]api.EventRecord, len(response.Items))
 	for i, item := range response.Items {
-		events[i] = toAPIEventRecord(item)
+		events[i] = toAPIEventRecord(eventForPrincipal(item, delegated))
 	}
 
 	retentionPolicy, err := s.orgService.GetRetentionPolicy(c.Context(), orgSlug)
@@ -147,7 +149,8 @@ func (s *server) ExportSecurityAuditEvents(
 		return err
 	}
 
-	filters, err := toSecurityAuditEventFilters(securityAuditExportFilterParams(params))
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	filters, err := toSecurityAuditEventFilters(securityAuditExportFilterParams(params), delegated)
 	if err != nil {
 		return err
 	}
@@ -184,7 +187,7 @@ func (s *server) ExportSecurityAuditEvents(
 			if exportedRecords >= securityAuditExportRecordLimit {
 				return securityAuditExportLimitExceeded()
 			}
-			row, rowErr := securityAuditEventCSVRow(orgSlug, event)
+			row, rowErr := securityAuditEventCSVRow(orgSlug, eventForPrincipal(event, delegated))
 			if rowErr != nil {
 				return apierror.InternalServerError()
 			}
@@ -341,7 +344,10 @@ func securityAuditExportFilterParams(params api.ExportSecurityAuditEventsParams)
 	}
 }
 
-func toSecurityAuditEventFilters(params securityAuditEventFilterParams) (eventssvc.ListEventsFilters, error) {
+func toSecurityAuditEventFilters(params securityAuditEventFilterParams, delegated bool) (eventssvc.ListEventsFilters, error) {
+	if delegated && params.RequestID != nil {
+		return eventssvc.ListEventsFilters{}, apierror.ValidationFailed("request_id filtering requires a native credential")
+	}
 	eventClass := model.EventClassSecurityAudit
 	filters := eventssvc.ListEventsFilters{
 		EventClass:     &eventClass,
@@ -447,6 +453,17 @@ func toSourceMetadataFilters(params api.ListAlertPolicySourceMetadataParams) (ev
 	}
 
 	return filters, nil
+}
+
+func eventForPrincipal(event *model.Event, delegated bool) *model.Event {
+	if !delegated {
+		return event
+	}
+	return &model.Event{
+		Slug: event.Slug, SchemaVersion: event.SchemaVersion, EventClass: event.EventClass,
+		ActorType: event.ActorType, ActorSlug: event.ActorSlug, EntityType: event.EntityType, EntitySlug: event.EntitySlug,
+		Action: event.Action, OccurredAt: event.OccurredAt, CreatedAt: event.CreatedAt, Metadata: map[string]any{},
+	}
 }
 
 func toAPIEventRecord(event *model.Event) api.EventRecord {
