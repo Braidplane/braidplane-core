@@ -119,6 +119,12 @@ Reading progress uses the retained run. These delegated responses contain
 status and timing. They omit initiator details, request IDs and free-text
 diagnostics.
 
+Readiness requires `pipelines:read` on the selected project or pipeline,
+`environments:read` on the project, and organization-wide `datasources:read`.
+When an enabled binding selects a saved operation, Core also checks
+`queries:read` on that operation. Readiness evaluates persisted configuration
+without running connectors or returning runtime variable values.
+
 Trigger lists use `pipeline_triggers:read` on the selected project environment.
 Details use the stored trigger, and completion triggers also require read
 authority on their upstream and downstream pipelines. A grant inherited

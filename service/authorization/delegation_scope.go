@@ -62,6 +62,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "getPipeline", "getPipelineDraft", "listPipelineVersions", "getPipelineVersion",
 		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 		"listPipelineRuns", "getPipelineRunProgress",
+		"getProjectReadiness", "getPipelineReadiness",
 		"listQueries", "getQuery",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
 		"listAlertDeliveryAttempts", "listNotificationDeliveryAttempts",
@@ -211,6 +212,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View past and upcoming schedule status for a trigger"
 		case "getPipelineRunProgress":
 			operation = "View progress and step status for one retained run"
+		case "getProjectReadiness":
+			operation = "Check readiness of the pipelines in one project"
+		case "getPipelineReadiness":
+			operation = "Check the selected pipeline's readiness across project environments"
 		case "listQueries":
 			operation = "List saved query definitions on a data source"
 		case "getQuery":
