@@ -2,8 +2,87 @@ package http
 
 import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )
+
+func delegatedRunRecord(run *pipelinesvc.PipelineRunDetail, status api.PipelineRunMetadata, org slug.Slug) api.PipelineRunRecord {
+	// Legacy snapshots do not identify their referenced source, operation, or contract by stable ID.
+	status.ReplayOfRunSlug = nil
+	timeline := pipelinerun.RunTimeline{
+		RunSlug: status.RunSlug, PipelineSlug: slug.Slug(status.PipelineSlug), EnvironmentSlug: slug.Slug(status.EnvironmentSlug),
+		Status: string(status.Status), Revision: run.Timeline.Revision, WorkerObservedAt: run.Timeline.WorkerObservedAt,
+		CompiledPlanDigest: run.Timeline.CompiledPlanDigest, DeploymentResolutionDigest: run.Timeline.DeploymentResolutionDigest,
+		Events: run.Timeline.Events,
+	}
+	for _, step := range run.Timeline.Snapshots {
+		safe := pipelinerun.StepSnapshot{
+			Step: step.Step, Kind: step.Kind,
+			Input: pipelinerun.StepInputSnapshot{
+				OrganizationSlug: org, EnvironmentSlug: timeline.EnvironmentSlug,
+				UsesInline: step.Input.UsesInline, SinkReplayStrategy: step.Input.SinkReplayStrategy,
+				SinkEffectState: step.Input.SinkEffectState, SinkDeliveryOutcome: step.Input.SinkDeliveryOutcome,
+				ParameterKeys: []string{},
+			},
+		}
+		if output := step.Output; output != nil {
+			safe.Output = &pipelinerun.StepOutputSnapshot{ResultType: output.ResultType, VendorType: output.VendorType, DurationMs: output.DurationMs}
+			if details := output.Details; details != nil {
+				safe.Output.Details = &pipelinerun.StepOutputDetails{
+					Kind: details.Kind, RowCount: details.RowCount, DocumentCount: details.DocumentCount,
+					StatusCode: details.StatusCode, WrittenRows: details.WrittenRows, WrittenBytes: details.WrittenBytes,
+				}
+			}
+		}
+		timeline.Snapshots = append(timeline.Snapshots, safe)
+	}
+	for _, check := range run.Timeline.StructuralChecks {
+		timeline.StructuralChecks = append(timeline.StructuralChecks, pipelinerun.StructuralCheck{
+			ID: check.ID, Step: check.Step, Origin: check.Origin, Phase: check.Phase,
+			Declaration: check.Declaration, ProjectionDigest: check.ProjectionDigest,
+			CompiledPlanDigest: check.CompiledPlanDigest, DeploymentResolutionDigest: check.DeploymentResolutionDigest,
+			AttemptNumber: check.AttemptNumber, Evaluator: check.Evaluator, Policy: check.Policy,
+			Status: check.Status, ReasonCode: check.ReasonCode, StartedAt: check.StartedAt,
+			CompletedAt: check.CompletedAt, Evidence: check.Evidence, EvidenceDigest: check.EvidenceDigest,
+			Window: pipelinerun.CheckWindow{Kind: check.Window.Kind, SourceSteps: check.Window.SourceSteps,
+				HasLowerBound: check.Window.HasLowerBound, HasUpperBound: check.Window.HasUpperBound},
+		})
+	}
+	if failure := run.Timeline.Failure; failure != nil {
+		timeline.Failure = &pipelinerun.FailureContext{
+			Step: failure.Step, At: failure.At, Kind: failure.Kind, Side: failure.Side,
+			ReasonCode: failure.ReasonCode, Error: "The run failed.",
+		}
+	}
+	result := api.PipelineRunRecord{
+		Metadata: status,
+		Timeline: toAPIPipelineRunTimeline(timeline),
+		IncrementalDiagnostics: api.PipelineRunIncrementalDiagnostics{
+			ReplaySafety: api.PipelineRunReplaySafety{
+				Status:      api.PipelineRunReplaySafetyStatus(run.IncrementalDiagnostics.ReplaySafety.Status),
+				BlockedSink: run.IncrementalDiagnostics.ReplaySafety.BlockedSink,
+			},
+			Sources: make([]api.PipelineRunIncrementalSourceDiagnostic, 0, len(run.IncrementalDiagnostics.Sources)),
+		},
+	}
+	for _, source := range run.IncrementalDiagnostics.Sources {
+		result.IncrementalDiagnostics.Sources = append(result.IncrementalDiagnostics.Sources, api.PipelineRunIncrementalSourceDiagnostic{
+			SourceStepSlug: source.SourceStepSlug, CheckpointKind: source.CheckpointKind,
+			CommitResult: api.PipelineRunCheckpointCommitResult{
+				Status: api.PipelineRunCheckpointStatus(source.CommitResult.Status), BlockedByStep: source.CommitResult.BlockedByStep,
+			},
+		})
+	}
+	if composition := run.Composition; composition != nil {
+		result.Composition = toAPIRunComposition(&pipelinesvc.RunCompositionInspection{
+			AdmissionEnabled: composition.AdmissionEnabled, Status: composition.Status,
+			TemplateDigest: composition.TemplateDigest, CompiledPlanDigest: composition.CompiledPlanDigest,
+			ResolutionDigest: composition.ResolutionDigest,
+		})
+	}
+	return result
+}
 
 func toAPIRunComposition(value *pipelinesvc.RunCompositionInspection) *api.PipelineRunCompositionInspection {
 	if value == nil {

@@ -112,7 +112,9 @@ INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id
     pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,error_summary,request_id,started_at,ended_at,timeline) VALUES
     (11,71,71,repeat('a',64),'v1','catalog','retained','catalog-qa','failed',50,1,'read-orders',
      'synthetic-provider-diagnostic','synthetic-request-id',now(),now(),
-     '{"events":[{"at":"2026-01-01T00:00:00Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}]}'),
+     '{"events":[{"at":"2026-01-01T00:00:00Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}],
+       "failure":{"step":"read-orders","at":"2026-01-01T00:00:00Z","kind":"data_source","error":"synthetic-timeline-diagnostic","data_source_slug":"private-run-source"},
+       "snapshots":[{"step":"read-orders","kind":"source","input":{"organization_slug":"first","environment_slug":"catalog-qa","data_source_slug":"private-run-source","operation_ref":"private-run-query","parameter_keys":["private-run-parameter"]},"output":{"duration_ms":42,"vendor_type":"postgres","result_type":"sql","details":{"kind":"rows","row_count":3,"column_names":["private-run-column"]}}}]}'),
     (21,73,73,repeat('a',64),'v1','catalog','foreign-run','catalog-qa','succeeded',50,1,'read-orders',NULL,NULL,now(),now(),'{}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (129,10,'Drift source reader','drift-source-reader');
@@ -243,9 +245,20 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 		runs := request(t, http.MethodGet, runList+"?pipeline_slug=catalog", token, "", http.StatusOK)
 		require.Contains(t, runs, `"run_slug":"retained"`)
 		require.NotContains(t, runs, "foreign-run")
+		detail := request(t, http.MethodGet, runList+"/retained", token, "", http.StatusOK)
+		require.Contains(t, detail, `"type":"step_failed"`)
+		require.Contains(t, detail, `"row_count":3`)
 		if token != native {
 			require.NotContains(t, runs, "synthetic-provider-diagnostic")
 			require.NotContains(t, runs, "synthetic-request-id")
+			require.Contains(t, detail, "The run failed.")
+			require.NotContains(t, detail, "private-run-")
+			require.NotContains(t, detail, "synthetic-timeline-diagnostic")
+			require.NotContains(t, detail, "synthetic-request-id")
+		} else {
+			require.Contains(t, detail, "private-run-source")
+			require.Contains(t, detail, "private-run-column")
+			require.Contains(t, detail, "synthetic-timeline-diagnostic")
 		}
 		request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
 		history := request(t, http.MethodGet, validations, token, "", http.StatusOK)
@@ -268,7 +281,7 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 		request(t, http.MethodGet, foreign+version, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "/first/", "/second/", 1)+"/deployment", token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run/progress", token, "", http.StatusUnauthorized)
-		request(t, http.MethodGet, runList+"/retained", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run", token, "", http.StatusUnauthorized)
 		request(t, http.MethodPut, deploymentTarget+"/execution-control", token, `{"paused":true,"expected_revision":0}`, http.StatusForbidden)
 		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
 	}

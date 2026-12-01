@@ -1271,7 +1271,12 @@ func (s *server) GetPipelineRun(
 		return mapServiceError(err)
 	}
 
-	projection := toAPIPipelineRunRecord(run)
+	var projection api.PipelineRunRecord
+	if authorization.DelegatedSource(c.Context()) != "" {
+		projection = delegatedRunRecord(run, pipelineRunStatus(c, &run.Metadata), orgSlug)
+	} else {
+		projection = toAPIPipelineRunRecord(run)
+	}
 	if run.HasArtifactEvidence {
 		evidence, err := s.pipelinesService.GetRunCompletion(c.Context(), orgSlug, projectSlug, environmentSlug, runSlug)
 		if err != nil {

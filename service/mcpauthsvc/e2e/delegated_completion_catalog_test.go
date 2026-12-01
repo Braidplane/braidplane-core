@@ -73,6 +73,8 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,132,'resource','pipelines',78),(10,NULL,15,132,'resource','pipelines',78);
 `)
 	for _, token := range []string{user, machine} {
+		request(t, http.MethodGet, runs+"/retained", token, "", http.StatusOK)
+		request(t, http.MethodGet, runs+"/connected-child", token, "", http.StatusForbidden)
 		for _, route := range []string{"/completion", "/connected"} {
 			visible := request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK)
 			require.Contains(t, visible, "retained")
@@ -137,14 +139,16 @@ INSERT INTO permissions (resource,action) VALUES ('datasources','read') ON CONFL
 INSERT INTO role_permissions (role_id,permission_id) SELECT 133,id FROM permissions WHERE (resource,action)=('datasources','read');
 `)
 	for _, token := range []string{user, machine} {
-		require.NotContains(t, request(t, http.MethodGet, runs+"/retained/completion", token, "", http.StatusOK), receipt)
+		for _, route := range []string{"", "/completion"} {
+			require.NotContains(t, request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK), receipt)
+		}
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,133,'resource','datasources',151),(10,NULL,15,133,'resource','datasources',151);
 `)
 	for _, token := range []string{user, machine} {
-		for _, route := range []string{"/completion", "/connected"} {
+		for _, route := range []string{"", "/completion", "/connected"} {
 			visible := request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK)
 			require.Contains(t, visible, receipt)
 			require.Contains(t, visible, "orders-"+receipt+".csv")
@@ -159,7 +163,9 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,133,'resource','datasources',152),(10,NULL,15,133,'resource','datasources',152);
 `)
 	for _, token := range []string{user, machine} {
-		require.NotContains(t, request(t, http.MethodGet, runs+"/retained/completion", token, "", http.StatusOK), receipt)
+		for _, route := range []string{"", "/completion"} {
+			require.NotContains(t, request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK), receipt)
+		}
 	}
 	t.Run("retry history separates recorded trigger and run authority", func(t *testing.T) {
 		checkDelegatedRetryHistory(t, db, runs, user, machine, request)
