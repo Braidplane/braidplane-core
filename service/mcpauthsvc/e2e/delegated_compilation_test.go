@@ -115,4 +115,56 @@ UNION ALL SELECT 204,id FROM permissions WHERE (resource,action)=('projects','re
 	request(t, http.MethodPost, path, writer, "", http.StatusForbidden)
 	request(t, http.MethodPost, path, machine, "", http.StatusForbidden)
 	planCount(1)
+	t.Run("validation separates read consent from saved results", func(t *testing.T) {
+		checkDelegatedValidation(t, db, authored, readOnly, writer, machine, request)
+	})
+}
+
+func checkDelegatedValidation(t *testing.T, db *pgxpool.Pool, authored, readOnly, writer, machine string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const path = "/organizations/first/projects/visible/environments/catalog-qa/pipeline-validation"
+	const changed = `{"metadata":{"slug":"catalog","name":"Synthetic validation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+	badRevision := strings.Replace(authored, `"revision_slug":"v1"`, `"revision_slug":"unavailable"`, 1)
+	validate := func(t *testing.T, path, token, spec string, status int) string {
+		t.Helper()
+		return request(t, http.MethodPost, path, token, `{"spec":`+spec+`}`, status)
+	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM pipeline_validation_results WHERE project_environment_id=71 AND pipeline_slug='catalog' AND source='api';
+DELETE FROM drift_impact_reports WHERE pipeline_spec_id=71 AND slug LIKE 'contract-impact-catalog-%';
+UPDATE drift_impact_reports SET status='open' WHERE pipeline_spec_id=71 AND slug='local-drift';
+`)
+		require.NoError(t, err)
+	})
+	expectCounts := func(wantHistory, wantReports int) {
+		t.Helper()
+		var history, reports int
+		require.NoError(t, db.QueryRow(t.Context(), `
+SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environment_id=71 AND pipeline_slug='catalog' AND source='api'),
+       (SELECT count(*) FROM drift_impact_reports WHERE pipeline_spec_id=71 AND slug LIKE 'contract-impact-catalog-%')
+`).Scan(&history, &reports))
+		require.Equal(t, wantHistory, history)
+		require.Equal(t, wantReports, reports)
+	}
+	reports := validate(t, path, readOnly, changed, http.StatusOK)
+	require.Contains(t, reports, "PIPELINE_CONTRACT_IMPACT_BREAKING")
+	require.NotContains(t, reports, "impact_report")
+	bad := validate(t, path, readOnly, badRevision, http.StatusOK)
+	require.Contains(t, bad, `"valid":false`)
+	require.Contains(t, bad, "ODCS")
+	expectCounts(0, 0)
+	validate(t, strings.Replace(path, "/first/", "/second/", 1), readOnly, changed, http.StatusUnauthorized)
+	validate(t, strings.Replace(path, "catalog-qa", "catalog-staging", 1), machine, changed, http.StatusForbidden)
+	for _, token := range []string{writer, machine} {
+		reports := validate(t, path, token, changed, http.StatusOK)
+		require.Contains(t, reports, `"impact_report"`)
+		validate(t, path, token, badRevision, http.StatusOK)
+	}
+	expectCounts(4, 2)
+	_, err := db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=204`)
+	require.NoError(t, err)
+	validate(t, path, readOnly, badRevision, http.StatusForbidden)
+	validate(t, path, machine, badRevision, http.StatusForbidden)
+	expectCounts(4, 2)
 }

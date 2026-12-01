@@ -218,7 +218,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	notificationService := newNotificationCatalog(txm)
 	eventsService := eventssvc.New(txm, events.New(), nil)
-	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
+	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, eventtest.NewProducer(nil))
 	compiledPlans, err := contractplansvc.New(pipelines.New(), txm, compiledplans.NewRepository(), queries.New(), contractRepo, pipelineStore, bindingService)
 	require.NoError(t, err)
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, unavailablePipelineExecution{}, audit)

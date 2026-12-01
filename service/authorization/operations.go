@@ -28,6 +28,7 @@ const (
 const (
 	OperationRegisterMCPMachineClient   = "registerMCPMachineClient"
 	OperationDisconnectMCPMachineClient = "disconnectMCPMachineClient"
+	OperationRecordPipelineValidation   = "recordPipelineValidation"
 )
 
 type operation struct {
@@ -84,6 +85,14 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 			}
 		}
 		rules[id] = operation{class: row[3], sources: strings.Split(row[4], ", "), selectors: selectors, route: route, inspectOwnPermissions: inspectOwnPermissions}
+	}
+	if _, duplicate := rules[OperationRecordPipelineValidation]; duplicate {
+		panic("duplicate authorization operation " + OperationRecordPipelineValidation)
+	}
+	rules[OperationRecordPipelineValidation] = operation{
+		class: "tenant", route: rules["validatePipeline"].route,
+		sources:   []string{string(SourceSession), string(SourcePAT), string(SourceAPIKey), string(SourceDelegatedUser), string(SourceDelegatedMachine)},
+		selectors: parseSelectors("pipelines:update=project_environments pipelines:update@contract_impact=pipelines"),
 	}
 	return routes, rules
 }()

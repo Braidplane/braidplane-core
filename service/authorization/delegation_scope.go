@@ -77,7 +77,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getPipelineRunCompletion", "getPipelineRunConnected", "listPipelineRunTriggerRetryAttempts",
 		"getProjectReadiness", "getPipelineReadiness",
 		"listDriftImpactReports", "getDriftImpactReport",
-		"listPipelineValidationResults", "getPipelineValidationResult",
+		"validatePipeline", "listPipelineValidationResults", "getPipelineValidationResult",
 		"listQueries", "getQuery", "getQueryExecutionSummary", "listQueryExecutions", "getQueryExecution",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
 		"listAlertDeliveryAttempts", "listNotificationDeliveryAttempts",
@@ -91,7 +91,8 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		readRoute := strings.HasPrefix(op.route, "GET ") ||
 			(operationID == "formatPipelineSpec" && op.route == `POST /organizations/:slug/pipeline-spec\:format`) ||
 			(operationID == "previewODCSRevisionImpact" && op.route == "POST /organizations/:slug/projects/:project_slug/contracts/:contract_slug/impact") ||
-			(operationID == "comparePipelineDeployment" && op.route == `POST /organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment\:compare`)
+			(operationID == "comparePipelineDeployment" && op.route == `POST /organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment\:compare`) ||
+			(operationID == "validatePipeline" && op.route == "POST /organizations/:slug/projects/:project_slug/environments/:environment_slug/pipeline-validation")
 		if key != "" && readRoute &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(op.selectors)), func(check string) bool {
 				permission, _, _ := strings.Cut(check, "@")
@@ -284,6 +285,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View status and severity for one retained drift or impact report"
 		case "listPipelineValidationResults":
 			operation = "List saved validation status in a project environment"
+		case "validatePipeline":
+			operation = "Validate a submitted pipeline against authorized inputs"
+		case OperationRecordPipelineValidation:
+			operation = "Save pipeline validation history and contract impact reports"
 		case "getPipelineValidationResult":
 			operation = "View the status of one retained validation result"
 		case "listQueries":

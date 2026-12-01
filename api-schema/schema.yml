@@ -5857,6 +5857,11 @@ paths:
         graph editing feedback; CLI --local validation uses the local validator
         without contacting this endpoint and therefore cannot check bindings or
         cached server-side schema metadata.
+        Delegated validation checks each saved input it reads. Comparing an
+        authored baseline requires read access to that pipeline. Saving failed
+        history or a contract impact report requires separate consent and update
+        permission. Delegated history records are saved without queueing
+        notifications.
       tags:
         - pipelines
       operationId: validatePipeline

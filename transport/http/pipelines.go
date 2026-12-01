@@ -265,7 +265,10 @@ func (s *server) ValidatePipeline(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	if delegated {
+		c.SetContext(authorization.WithPipelineInputAuthorization(c.Context(), s.authorizationService, routeOperation(c)))
+	} else if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
 
@@ -282,21 +285,23 @@ func (s *server) ValidatePipeline(
 	if err != nil {
 		return mapServiceError(err)
 	}
-	for _, step := range pipeline.Steps {
-		hasReference := (step.Input != nil && step.Input.OutputContractRef != nil) ||
-			(step.Query != nil && step.Query.OutputContractRef != nil) ||
-			(step.Transform != nil && (step.Transform.InputContractRef != nil || step.Transform.OutputContractRef != nil)) ||
-			(step.Sink != nil && step.Sink.InputContractRef != nil)
-		if step.Transform != nil {
-			for _, attachment := range step.Transform.InputContracts {
-				hasReference = hasReference || (attachment != nil && attachment.ContractRef != nil)
+	if !delegated {
+		for _, step := range pipeline.Steps {
+			hasReference := (step.Input != nil && step.Input.OutputContractRef != nil) ||
+				(step.Query != nil && step.Query.OutputContractRef != nil) ||
+				(step.Transform != nil && (step.Transform.InputContractRef != nil || step.Transform.OutputContractRef != nil)) ||
+				(step.Sink != nil && step.Sink.InputContractRef != nil)
+			if step.Transform != nil {
+				for _, attachment := range step.Transform.InputContracts {
+					hasReference = hasReference || (attachment != nil && attachment.ContractRef != nil)
+				}
 			}
-		}
-		if hasReference {
-			if err := s.canOrg(c, orgSlug, model.Read, model.ResourceProjects); err != nil {
-				return err
+			if hasReference {
+				if err := s.canOrg(c, orgSlug, model.Read, model.ResourceProjects); err != nil {
+					return err
+				}
+				break
 			}
-			break
 		}
 	}
 
@@ -358,10 +363,11 @@ func (s *server) ValidatePipeline(
 // canRecordPipelineValidationHistory checks update permission for optional validation-history writes.
 func (s *server) canRecordPipelineValidationHistory(c fiber.Ctx, orgSlug slug.Slug) (bool, error) {
 	input := authorization.Input{
-		Action:   model.Update,
-		Resource: model.ResourcePipelines,
-		Target:   routeAuthorizationTarget(c, model.ResourcePipelines),
-		OrgSlug:  &orgSlug,
+		Operation: authorization.OperationRecordPipelineValidation,
+		Action:    model.Update,
+		Resource:  model.ResourcePipelines,
+		Target:    routeAuthorizationTarget(c, model.ResourcePipelines),
+		OrgSlug:   &orgSlug,
 	}
 	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		if principal.OrgSlug != orgSlug {
