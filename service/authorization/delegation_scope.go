@@ -13,13 +13,20 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
 		scopes[source] = make(map[string]string)
 		for id, op := range operationRules {
-			if op.class == "tenant" && slices.Contains(op.sources, string(source)) {
+			if op.hasDelegatedTarget() && slices.Contains(op.sources, string(source)) {
 				scopes[source][id] = delegationScopeKey(source, id, op)
 			}
 		}
 	}
 	return scopes
 }()
+
+func (op operation) hasDelegatedTarget() bool {
+	const tenantRoute = "/organizations/:slug"
+	_, route, found := strings.Cut(op.route, " ")
+	return op.class == "tenant" && len(op.selectors) != 0 && found &&
+		(route == tenantRoute || strings.HasPrefix(route, tenantRoute+"/"))
+}
 
 func delegationScopeKey(source Source, id string, op operation) string {
 	var value strings.Builder
@@ -47,6 +54,8 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
 		"getODCSArtifact",
 		"listEnvironments", "getEnvironment", "listProjectEnvironments",
+		"listEnvironmentRuntimeVariables", "getEnvironmentRuntimeVariable", "compareRuntimeVariables",
+		"listEnvironmentSecrets", "getEnvironmentSecret",
 		"listMembers", "getOrganizationRetentionPolicy", "listOrganizationRetentionRuns",
 		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
 	} {
@@ -106,6 +115,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View an environment"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
+		case "listEnvironmentRuntimeVariables":
+			operation = "List runtime variables and their values in an environment"
+		case "getEnvironmentRuntimeVariable":
+			operation = "View the value of an environment runtime variable"
+		case "compareRuntimeVariables":
+			operation = "Compare runtime variable values across the organization"
+		case "listEnvironmentSecrets":
+			operation = "List environment secret names and descriptions"
+		case "getEnvironmentSecret":
+			operation = "View the name and description of an environment secret"
 		case "listMembers":
 			operation = "List organization members, including their email addresses"
 		case "getOrganizationRetentionPolicy":

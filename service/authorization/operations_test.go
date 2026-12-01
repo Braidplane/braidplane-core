@@ -118,6 +118,41 @@ func TestDelegationScopeKeyIsStableAcrossSelectorOrderAndChangesWithAuthority(t 
 	require.NotEqual(t, key, delegationScopeKey(SourceDelegatedMachine, id, base))
 }
 
+func TestDelegationRequiresRegisteredTenantRouteAndSelector(t *testing.T) {
+	valid := operation{class: "tenant", route: "GET /organizations/:slug/projects", selectors: parseSelectors("projects:read=organization")}
+	require.True(t, valid.hasDelegatedTarget())
+	for _, edit := range []func(*operation){
+		func(op *operation) { op.class = "global" },
+		func(op *operation) { op.route = "GET /admin/inventory/organizations/:slug/projects" },
+		func(op *operation) { op.route = "POST /orgs/:slug/projects" },
+		func(op *operation) { op.route = "GET /organizations/:slugify" },
+		func(op *operation) { op.route = "" },
+		func(op *operation) { op.selectors = nil },
+	} {
+		invalid := valid
+		edit(&invalid)
+		require.False(t, invalid.hasDelegatedTarget())
+	}
+	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
+		for id, op := range operationRules {
+			key := delegatedScopeKeys[source][id]
+			if key == "" {
+				continue
+			}
+			require.True(t, op.hasDelegatedTarget(), id)
+			require.NotEqual(t, []string{id}, DelegationScopeDescriptions([]string{key}), "missing consent description for %s", id)
+		}
+		for _, id := range []string{OperationRegisterMCPMachineClient, OperationDisconnectMCPMachineClient, "getEffectivePermissions", "listOrganizations", "getUsersProfile"} {
+			require.Empty(t, delegatedScopeKeys[source][id], id)
+		}
+		for id, op := range operationRules {
+			if op.class == "global" {
+				require.Empty(t, delegatedScopeKeys[source][id], id)
+			}
+		}
+	}
+}
+
 func TestCanRequiresMappedSourceAndPermission(t *testing.T) {
 	org := slug.Slug("tenant")
 	facts := model.AuthorizationFacts{Valid: true, OrganizationID: "1", Bindings: []model.AuthorizationBinding{

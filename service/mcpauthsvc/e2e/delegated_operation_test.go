@@ -229,6 +229,12 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 			request(t, http.MethodPost, first+"/api-keys", subject.token, `{}`, http.StatusForbidden)
 			request(t, http.MethodGet, "/organizations", subject.token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+"/projects/policy-unavailable", subject.token, "", http.StatusInternalServerError)
+			for _, inventory := range []string{
+				"/users", "/organizations", "/organizations/first/projects", "/organizations/first/data-sources",
+				"/organizations/first/pipelines", "/organizations/first/deployments",
+			} {
+				request(t, http.MethodGet, "/admin/inventory"+inventory+"?slug=first", subject.token, "", http.StatusForbidden)
+			}
 		})
 	}
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
@@ -238,6 +244,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		const catalog = "/environments"
 		const environment = catalog + "/qa"
 		const projectCatalog = projectPath + catalog
+		const variables = environment + "/runtime-variables"
+		const secrets = environment + "/secrets"
+		const compare = "/runtime-variable-comparison"
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -248,6 +257,12 @@ INSERT INTO environments (id,organization_id,slug,name) VALUES
     (51,10,'qa','First QA'),(52,10,'staging','First staging'),(53,20,'qa','Foreign QA');
 INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES
     (51,10,11,51),(52,10,12,52),(53,20,21,53);
+INSERT INTO environment_runtime_variables (id,organization_id,environment_id,key,value_type,value_text) VALUES
+    (51,10,51,'REGION','text','fixture-qa'),(52,10,52,'REGION','text','fixture-staging'),(53,20,53,'REGION','text','fixture-foreign');
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
+    (61,10,'environment-secret','static_secret','environment_secret','active','synthetic-encrypted-secret'::bytea);
+INSERT INTO environment_secrets (id,organization_id,environment_id,credential_id,key,description) VALUES
+    (61,10,51,61,'API_TOKEN','Synthetic API key metadata');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (17,10,'Environment reader','environment-reader');
 INSERT INTO permissions (resource,action) VALUES ('environments','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id)
@@ -257,6 +272,22 @@ SELECT 17,id FROM permissions WHERE (resource,action)=('environments','read');
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
 			request(t, http.MethodGet, first+environment, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+projectCatalog, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+variables, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+secrets, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,17,'resource','environment_runtime_variables',51),(10,NULL,15,17,'resource','environment_runtime_variables',51),
+       (10,19,NULL,17,'resource','environment_secrets',61),(10,NULL,15,17,'resource','environment_secrets',61);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+variables+"/REGION", token, "", http.StatusOK), "fixture-qa")
+			metadata := request(t, http.MethodGet, first+secrets+"/API_TOKEN", token, "", http.StatusOK)
+			require.Contains(t, metadata, "Synthetic API key metadata")
+			require.NotContains(t, metadata, "synthetic-encrypted-secret")
+			require.NotContains(t, metadata, `"value"`)
+			request(t, http.MethodGet, first+variables, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+secrets, token, "", http.StatusForbidden)
 		}
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -268,6 +299,10 @@ VALUES (10,19,NULL,17,'environment','environments',51),(10,NULL,15,17,'environme
 			list := request(t, http.MethodGet, first+projectCatalog, token, "", http.StatusOK)
 			require.Contains(t, list, "First QA")
 			require.NotContains(t, list, "First staging")
+			require.Contains(t, request(t, http.MethodGet, first+variables, token, "", http.StatusOK), "fixture-qa")
+			require.Contains(t, request(t, http.MethodGet, first+secrets, token, "", http.StatusOK), "Synthetic API key metadata")
+			request(t, http.MethodGet, first+compare, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+strings.Replace(variables, "/qa/", "/staging/", 1)+"/REGION", token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+catalog, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+catalog+"/staging", token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+"/projects/hidden"+catalog, token, "", http.StatusForbidden)
@@ -275,7 +310,8 @@ VALUES (10,19,NULL,17,'environment','environments',51),(10,NULL,15,17,'environme
 		for _, token := range []string{readOnly.AccessToken, machineToken} {
 			request(t, http.MethodGet, second+environment, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, second+projectCatalog, token, "", http.StatusUnauthorized)
-			request(t, http.MethodGet, first+environment+"/secrets", token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+variables+"/REGION", token, "", http.StatusUnauthorized)
+			request(t, http.MethodPut, first+secrets+"/API_TOKEN", token, `{}`, http.StatusForbidden)
 		}
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -286,6 +322,11 @@ VALUES (10,19,NULL,17,'organization','organizations',10),(10,NULL,15,17,'organiz
 			require.Contains(t, list, "First QA")
 			require.Contains(t, list, "First staging")
 			require.NotContains(t, list, "Foreign QA")
+			comparison := request(t, http.MethodGet, first+compare, token, "", http.StatusOK)
+			require.Contains(t, comparison, "fixture-qa")
+			require.Contains(t, comparison, "fixture-staging")
+			require.NotContains(t, comparison, "fixture-foreign")
+			require.NotContains(t, comparison, "API_TOKEN")
 		}
 		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
 ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEnvironment:%')

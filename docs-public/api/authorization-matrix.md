@@ -13,7 +13,7 @@ The [REST operation matrix](https://github.com/Braidplane/braidplane-core/blob/m
 | Tenant object | Core resolves identifiers against persisted tenant, project, environment and parent relationships. Resource grants follow the stable object identity. Pipeline versions inherit from the logical pipeline. |
 | Permission discovery | The service evaluates the caller's own tenant permissions. Each operation still authorizes its own execution. |
 | Credential and role administration | The shared authorization service checks allowed credential sources and OPA checks assignment authority. A machine key performing key management needs the key-management capability. PATs cannot administer machine keys. |
-| Global administration | Core's global user administration policy requires a super administrator. Tenant membership and grants apply only inside their organization. |
+| Global administration | Core's global user administration policy requires a super administrator. The six instance inventory routes require a PAT held by a current super administrator. An organization slug in the inventory URL selects data inside that global authority. Tenant delegation grants cover organization routes and cannot authorize instance inventory. |
 | Signed pipeline ingress | The receiver verifies the signature. Dispatch uses the configured trigger, deployment and recorded delivery state. |
 
 The permissions column includes checks that depend on the request. For example, listing archived roles requires restore permission, optional readiness data requires reads of the relevant metadata, and enabling a completion execution grant checks the upstream pipeline, trigger and downstream deployment. A failed optional check can omit a section. Operations that need a user principal reject machine keys even when the key has the listed permission.
@@ -43,6 +43,11 @@ catalog requires organization-wide `environments:read`. The three operations
 are included in new read-only user approvals and machine client registrations.
 Existing grants retain their approved operations when refreshed.
 
+Listing runtime variables or secret metadata requires `environments:read`
+on the selected environment. Detail requests use the persisted variable or
+secret. Comparing runtime variable values requires the permission at
+organization scope. Secret reads return keys, descriptions and timestamps.
+
 ## Delegated organization administration reads
 
 Delegated users and organization machines need organization-wide
@@ -61,6 +66,11 @@ The corresponding POST routes can apply a sync, change recency, compile or deplo
 ## Browser-local actions
 
 The browser matrix marks local actions with `local:`. These actions use the browser boundary below. Any backend calls listed on the same row also use their REST principal, OPA and target checks.
+
+An organization OAuth grant authorizes mapped REST operations. Browser session,
+workspace selection, Builder form processing and OAuth approval use their own
+browser or client proofs. A REST operation listed on a browser row can be
+called directly only with a principal allowed by the REST matrix.
 
 | Browser action | Trusted scope |
 | --- | --- |

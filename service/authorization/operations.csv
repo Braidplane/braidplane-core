@@ -87,13 +87,13 @@ createEnvironment,POST,/organizations/:slug/environments,tenant,"session, PAT, A
 deleteEnvironment,DELETE,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:delete,,environments:delete=environments
 getEnvironment,GET,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environments
 updateEnvironment,PUT,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:update,,environments:update=environments
-listEnvironmentRuntimeVariables,GET,/organizations/:slug/environments/:environment_slug/runtime-variables,tenant,"session, PAT, API key",environments:read,,environments:read=environments
+listEnvironmentRuntimeVariables,GET,/organizations/:slug/environments/:environment_slug/runtime-variables,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environments
 deleteEnvironmentRuntimeVariable,DELETE,/organizations/:slug/environments/:environment_slug/runtime-variables/:runtime_variable_key,tenant,"session, PAT, API key",environments:delete,,environments:delete=environment_runtime_variables
-getEnvironmentRuntimeVariable,GET,/organizations/:slug/environments/:environment_slug/runtime-variables/:runtime_variable_key,tenant,"session, PAT, API key",environments:read,,environments:read=environment_runtime_variables
+getEnvironmentRuntimeVariable,GET,/organizations/:slug/environments/:environment_slug/runtime-variables/:runtime_variable_key,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environment_runtime_variables
 upsertEnvironmentRuntimeVariable,PUT,/organizations/:slug/environments/:environment_slug/runtime-variables/:runtime_variable_key,tenant,"session, PAT, API key",environments:update,,environments:update=environment_runtime_variables_upsert
-listEnvironmentSecrets,GET,/organizations/:slug/environments/:environment_slug/secrets,tenant,"session, PAT, API key",environments:read,,environments:read=environments
+listEnvironmentSecrets,GET,/organizations/:slug/environments/:environment_slug/secrets,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environments
 deleteEnvironmentSecret,DELETE,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key",environments:delete,,environments:delete=environment_secrets
-getEnvironmentSecret,GET,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key",environments:read,,environments:read=environment_secrets
+getEnvironmentSecret,GET,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environment_secrets
 upsertEnvironmentSecret,PUT,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key",environments:update,,environments:update=environment_secrets_upsert
 listEvents,GET,/organizations/:slug/events,tenant,"session, PAT, API key",events:read,,events:read=organization
 disconnectOrganizationGitHubAppConnection,DELETE,/organizations/:slug/github-app-connection,tenant,session,organizations:update,,organizations:update=organization
@@ -236,7 +236,7 @@ deleteRole,DELETE,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, AP
 getRole,GET,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read,,roles:read=roles
 updateRole,PUT,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key",roles:update,,roles:update=roles
 restoreRole,POST,/organizations/:slug/roles/:role_slug/restore,tenant,"session, PAT, API key",roles:restore,,roles:restore=deleted_roles
-compareRuntimeVariables,GET,/organizations/:slug/runtime-variable-comparison,tenant,"session, PAT, API key",environments:read,,environments:read=organization
+compareRuntimeVariables,GET,/organizations/:slug/runtime-variable-comparison,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=organization
 deleteRuntimeVariableDefinition,DELETE,/organizations/:slug/runtime-variable-definitions/:runtime_variable_key,tenant,"session, PAT, API key",environments:delete,,environments:delete=runtime_variable_definitions
 upsertRuntimeVariableDefinition,PUT,/organizations/:slug/runtime-variable-definitions/:runtime_variable_key,tenant,"session, PAT, API key",environments:update,,environments:update=runtime_variable_definitions_upsert
 listSecurityAuditEvents,GET,/organizations/:slug/security-audit-events,tenant,"session, PAT, API key",events:read,,events:read=organization
