@@ -104,9 +104,9 @@ disconnectOrganizationGitLabConnection,DELETE,/organizations/:slug/gitlab-connec
 getOrganizationGitLabConnection,GET,/organizations/:slug/gitlab-connection,tenant,session,organizations:read,,organizations:read=organization
 startOrganizationGitLabAuthorization,POST,/organizations/:slug/gitlab-connection/authorization,tenant,session,organizations:update,,organizations:update=organization
 listOrganizationGitLabRepositories,GET,/organizations/:slug/gitlab-connection/repositories,tenant,"session, PAT, API key",datasources:read,,datasources:read=organization
-listMemberInvitations,GET,/organizations/:slug/member-invitations,tenant,"session, PAT, API key",members:read,,members:read=organization
+listMemberInvitations,GET,/organizations/:slug/member-invitations,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,Delegated reads derive expiration from the deadline,members:read=organization
 createMemberInvitation,POST,/organizations/:slug/member-invitations,tenant,"session, PAT, API key",members:create,,members:create=organization
-getMemberInvitation,GET,/organizations/:slug/member-invitations/:invitation_slug,tenant,"session, PAT, API key",members:read,,members:read=member_invitations
+getMemberInvitation,GET,/organizations/:slug/member-invitations/:invitation_slug,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,Delegated reads derive expiration from the deadline,members:read=member_invitations
 resendMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/resend,tenant,"session, PAT, API key",members:update,,members:update=member_invitations
 revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key",members:delete,,members:delete=member_invitations
 listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,,members:read=organization

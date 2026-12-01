@@ -30437,7 +30437,7 @@ type ClientInterface interface {
 
 	// ListMemberInvitations List organization member invitations
 	//
-	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. Inviter and accepting-account references are omitted.
 	//
 	// Corresponds with GET /organizations/{slug}/member-invitations (the `ListMemberInvitations` operationId).
 	ListMemberInvitations(ctx context.Context, slug SlugParam, params *ListMemberInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -30462,7 +30462,7 @@ type ClientInterface interface {
 
 	// GetMemberInvitation Get a member invitation
 	//
-	// Returns one organization member invitation without exposing its raw acceptance token.
+	// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. Inviter and accepting-account references are omitted.
 	//
 	// Corresponds with GET /organizations/{slug}/member-invitations/{invitation_slug} (the `GetMemberInvitation` operationId).
 	GetMemberInvitation(ctx context.Context, slug SlugParam, invitationSlug InvitationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34632,7 +34632,7 @@ func (c *Client) ListOrganizationGitLabRepositories(ctx context.Context, slug Sl
 
 // ListMemberInvitations List organization member invitations
 //
-// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. Inviter and accepting-account references are omitted.
 //
 // Corresponds with GET /organizations/{slug}/member-invitations (the `ListMemberInvitations` operationId).
 func (c *Client) ListMemberInvitations(ctx context.Context, slug SlugParam, params *ListMemberInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34687,7 +34687,7 @@ func (c *Client) CreateMemberInvitation(ctx context.Context, slug SlugParam, bod
 
 // GetMemberInvitation Get a member invitation
 //
-// Returns one organization member invitation without exposing its raw acceptance token.
+// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. Inviter and accepting-account references are omitted.
 //
 // Corresponds with GET /organizations/{slug}/member-invitations/{invitation_slug} (the `GetMemberInvitation` operationId).
 func (c *Client) GetMemberInvitation(ctx context.Context, slug SlugParam, invitationSlug InvitationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -55481,7 +55481,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListMemberInvitationsWithResponse List organization member invitations
 	//
-	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. Inviter and accepting-account references are omitted.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -55508,7 +55508,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetMemberInvitationWithResponse Get a member invitation
 	//
-	// Returns one organization member invitation without exposing its raw acceptance token.
+	// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. Inviter and accepting-account references are omitted.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -74235,7 +74235,7 @@ func (c *ClientWithResponses) ListOrganizationGitLabRepositoriesWithResponse(ctx
 
 // ListMemberInvitationsWithResponse List organization member invitations
 //
-// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. Inviter and accepting-account references are omitted.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -74280,7 +74280,7 @@ func (c *ClientWithResponses) CreateMemberInvitationWithResponse(ctx context.Con
 
 // GetMemberInvitationWithResponse Get a member invitation
 //
-// Returns one organization member invitation without exposing its raw acceptance token.
+// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. Inviter and accepting-account references are omitted.
 //
 // Returns a wrapper object for the known response body format(s).
 //

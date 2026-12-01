@@ -33,6 +33,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
 	"github.com/Braidplane/braidplane-core/postgres/events"
+	"github.com/Braidplane/braidplane-core/postgres/memberinvitations"
 	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
@@ -212,7 +213,8 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
 	environmentService := environmentssvc.New(txm, environmentRepo, audit)
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
-	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
+	invitationAudit := &projectAudit{}
+	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	notificationService := newNotificationCatalog(txm)
 	eventsService := eventssvc.New(txm, events.New(), nil)
@@ -289,6 +291,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("invitation reads use effective expiration without writing", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request)
+	})
 	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
 		const discovery = "/authorization/permissions"
 		const target = discovery + "?target_kind=projects&target_slug="

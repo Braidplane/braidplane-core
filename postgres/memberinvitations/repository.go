@@ -21,7 +21,9 @@ type Repository interface {
 		ctx context.Context,
 		tx postgres.DBTX,
 		orgSlug slug.Slug,
+		invitationSlug slug.Slug,
 		req model.ListRequest,
+		effectiveAsOf time.Time,
 	) ([]*Invitation, error)
 	ExpirePendingByOrganization(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, expiredAt time.Time) ([]*Invitation, error)
 	ListPendingByEmail(ctx context.Context, tx postgres.DBTX, email string, asOf time.Time) ([]*Invitation, error)

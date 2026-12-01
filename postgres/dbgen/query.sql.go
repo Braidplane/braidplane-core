@@ -22056,83 +22056,90 @@ WHERE
     o.slug = $1
     AND (
         $2::text IS NULL
-        OR omi.status = $2::text
+        OR omi.slug = $2::text
     )
     AND (
         $3::text IS NULL
+        OR CASE
+            WHEN omi.status = 'pending' AND omi.expires_at <= $4::timestamp THEN 'expired'
+            ELSE omi.status
+        END = $3::text
+    )
+    AND (
+        $5::text IS NULL
         OR (
             (
-                $4 = 'created_at'
+                $6 = 'created_at'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.created_at, omi.slug) > (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.created_at, omi.slug) < (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                 )
             )
             OR (
-                $4 = 'updated_at'
+                $6 = 'updated_at'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.updated_at, omi.slug) > (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.updated_at, omi.slug) < (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                 )
             )
             OR (
-                $4 = 'email'
+                $6 = 'email'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.email, omi.slug) > (
-                            $7::text,
-                            $3::text
+                            $9::text,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.email, omi.slug) < (
-                            $7::text,
-                            $3::text
+                            $9::text,
+                            $5::text
                         )
                     )
                 )
             )
             OR (
-                $4 = 'expires_at'
+                $6 = 'expires_at'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.expires_at, omi.slug) > (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.expires_at, omi.slug) < (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                 )
@@ -22141,49 +22148,51 @@ WHERE
     )
 ORDER BY
     CASE
-        WHEN $4 = 'created_at'
-        AND $5 = 'asc' THEN omi.created_at
+        WHEN $6 = 'created_at'
+        AND $7 = 'asc' THEN omi.created_at
     END ASC,
     CASE
-        WHEN $4 = 'created_at'
-        AND $5 = 'desc' THEN omi.created_at
+        WHEN $6 = 'created_at'
+        AND $7 = 'desc' THEN omi.created_at
     END DESC,
     CASE
-        WHEN $4 = 'updated_at'
-        AND $5 = 'asc' THEN omi.updated_at
+        WHEN $6 = 'updated_at'
+        AND $7 = 'asc' THEN omi.updated_at
     END ASC,
     CASE
-        WHEN $4 = 'updated_at'
-        AND $5 = 'desc' THEN omi.updated_at
+        WHEN $6 = 'updated_at'
+        AND $7 = 'desc' THEN omi.updated_at
     END DESC,
     CASE
-        WHEN $4 = 'email'
-        AND $5 = 'asc' THEN omi.email
+        WHEN $6 = 'email'
+        AND $7 = 'asc' THEN omi.email
     END ASC,
     CASE
-        WHEN $4 = 'email'
-        AND $5 = 'desc' THEN omi.email
+        WHEN $6 = 'email'
+        AND $7 = 'desc' THEN omi.email
     END DESC,
     CASE
-        WHEN $4 = 'expires_at'
-        AND $5 = 'asc' THEN omi.expires_at
+        WHEN $6 = 'expires_at'
+        AND $7 = 'asc' THEN omi.expires_at
     END ASC,
     CASE
-        WHEN $4 = 'expires_at'
-        AND $5 = 'desc' THEN omi.expires_at
+        WHEN $6 = 'expires_at'
+        AND $7 = 'desc' THEN omi.expires_at
     END DESC,
     CASE
-        WHEN $5 = 'asc' THEN omi.slug
+        WHEN $7 = 'asc' THEN omi.slug
     END ASC,
     CASE
-        WHEN $5 = 'desc' THEN omi.slug
+        WHEN $7 = 'desc' THEN omi.slug
     END DESC
-LIMIT $8
+LIMIT $10
 `
 
 type ListOrganizationMemberInvitationsParams struct {
 	OrgSlug         slug.Slug
+	InvitationSlug  pgtype.Text
 	Status          pgtype.Text
+	EffectiveAsOf   pgtype.Timestamp
 	CursorSlug      pgtype.Text
 	SortBy          pgtype.Text
 	OrderDir        pgtype.Text
@@ -22220,7 +22229,9 @@ type ListOrganizationMemberInvitationsRow struct {
 func (q *Queries) ListOrganizationMemberInvitations(ctx context.Context, arg ListOrganizationMemberInvitationsParams) ([]ListOrganizationMemberInvitationsRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationMemberInvitations,
 		arg.OrgSlug,
+		arg.InvitationSlug,
 		arg.Status,
+		arg.EffectiveAsOf,
 		arg.CursorSlug,
 		arg.SortBy,
 		arg.OrderDir,

@@ -2744,8 +2744,15 @@ FROM
 WHERE
     o.slug = sqlc.arg ('org_slug')
     AND (
+        sqlc.narg ('invitation_slug')::text IS NULL
+        OR omi.slug = sqlc.narg ('invitation_slug')::text
+    )
+    AND (
         sqlc.narg ('status')::text IS NULL
-        OR omi.status = sqlc.narg ('status')::text
+        OR CASE
+            WHEN omi.status = 'pending' AND omi.expires_at <= sqlc.narg ('effective_as_of')::timestamp THEN 'expired'
+            ELSE omi.status
+        END = sqlc.narg ('status')::text
     )
     AND (
         sqlc.narg ('cursor_slug')::text IS NULL

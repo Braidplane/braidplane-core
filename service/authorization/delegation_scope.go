@@ -65,6 +65,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listEnvironmentRuntimeVariables", "getEnvironmentRuntimeVariable", "compareRuntimeVariables",
 		"listEnvironmentSecrets", "getEnvironmentSecret",
 		"listMembers", "getOrganizationRetentionPolicy", "listOrganizationRetentionRuns",
+		"listMemberInvitations", "getMemberInvitation",
 		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
 		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "getPipeline", "getPipelineDraft", "listPipelineVersions", "getPipelineVersion",
 		"getPipelineCompiledPlan",
@@ -180,6 +181,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the name and description of an environment secret"
 		case "listMembers":
 			operation = "List organization members, including their email addresses"
+		case "listMemberInvitations":
+			operation = "List organization invitations and recipients"
+		case "getMemberInvitation":
+			operation = "View a member invitation and its recipient"
 		case "getOrganizationRetentionPolicy":
 			operation = "View the organization's retention policy"
 		case "listOrganizationRetentionRuns":

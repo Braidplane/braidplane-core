@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/memberinvitations"
 	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 const (
@@ -33,26 +34,41 @@ func (s *service) ListMemberInvitations(
 ) (model.ListResponse[model.MemberInvitation], error) {
 	normalized, queryReq := model.PrepareListQuery(req, model.ListSortCreatedAt)
 
+	delegated := authorization.DelegatedSource(ctx) != ""
+	run := s.txm.RunInTx
+	var effectiveAsOf time.Time
+	if delegated {
+		run = s.txm.RunRead
+		effectiveAsOf = s.clock.Now().UTC().Truncate(time.Microsecond)
+	}
+
 	var ret []model.MemberInvitation
-	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		expired, err := s.memberInvitationsRepo.ExpirePendingByOrganization(ctx, tx, orgSlug, s.clock.Now().UTC())
-		if err != nil {
-			return xerror.Wrapf("expire pending member invitations before list: %w", err)
-		}
-		for _, invitation := range expired {
-			if err := s.enqueueRequiredAuditEvent(ctx, tx, orgSlug, model.SystemEventActor(), memberInvitationExpiredEvent{
-				invitation: *toMemberInvitation(invitation),
-			}); err != nil {
-				return err
+	err := run(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if !delegated {
+			expired, err := s.memberInvitationsRepo.ExpirePendingByOrganization(ctx, tx, orgSlug, s.clock.Now().UTC())
+			if err != nil {
+				return xerror.Wrapf("expire pending member invitations before list: %w", err)
+			}
+			for _, invitation := range expired {
+				if err := s.enqueueRequiredAuditEvent(ctx, tx, orgSlug, model.SystemEventActor(), memberInvitationExpiredEvent{
+					invitation: *toMemberInvitation(invitation),
+				}); err != nil {
+					return err
+				}
 			}
 		}
 
-		invitations, err := s.memberInvitationsRepo.ListByOrganization(ctx, tx, orgSlug, queryReq)
+		invitations, err := s.memberInvitationsRepo.ListByOrganization(ctx, tx, orgSlug, "", queryReq, effectiveAsOf)
 		if err != nil {
 			return xerror.Wrapf("list member invitations: %w", err)
 		}
 
 		ret = toMemberInvitations(invitations)
+		if delegated {
+			for i := range ret {
+				projectDelegatedInvitation(&ret[i], effectiveAsOf)
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -281,6 +297,21 @@ func (s *service) GetMemberInvitation(
 	ctx context.Context,
 	orgSlug, invitationSlug slug.Slug,
 ) (*model.MemberInvitation, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		asOf := s.clock.Now().UTC().Truncate(time.Microsecond)
+		return postgres.InRead(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitation, error) {
+			invitations, err := s.memberInvitationsRepo.ListByOrganization(ctx, tx, orgSlug, invitationSlug, model.ListRequest{Limit: 1}, asOf)
+			if err != nil {
+				return nil, xerror.Wrapf("find member invitation: %w", err)
+			}
+			if len(invitations) == 0 {
+				return nil, memberinvitations.ErrNotFound
+			}
+			invitation := toMemberInvitation(invitations[0])
+			projectDelegatedInvitation(invitation, asOf)
+			return invitation, nil
+		})
+	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitation, error) {
 		invitation, err := s.memberInvitationsRepo.Find(ctx, tx, orgSlug, invitationSlug)
 		if err != nil {
@@ -294,6 +325,14 @@ func (s *service) GetMemberInvitation(
 
 		return toMemberInvitation(invitation), nil
 	})
+}
+
+func projectDelegatedInvitation(invitation *model.MemberInvitation, asOf time.Time) {
+	invitation.InvitedByUserSlug, invitation.AcceptedUserSlug = nil, nil
+	if invitation.Status == model.MemberInvitationStatusPending && !asOf.Before(invitation.ExpiresAt) {
+		invitation.Status = model.MemberInvitationStatusExpired
+		invitation.ExpiredAt = &invitation.ExpiresAt
+	}
 }
 
 // CreateMemberInvitation stores a pending invitation and queues its acceptance email atomically.

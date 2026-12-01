@@ -3361,7 +3361,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: List organization member invitations
-      description: Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+      description: Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. Inviter and accepting-account references are omitted.
       tags:
         - members
       operationId: listMemberInvitations
@@ -3384,7 +3384,7 @@ paths:
   /organizations/{slug}/member-invitations/{invitation_slug}:
     get:
       summary: Get a member invitation
-      description: Returns one organization member invitation without exposing its raw acceptance token.
+      description: Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. Inviter and accepting-account references are omitted.
       tags:
         - members
       operationId: getMemberInvitation
