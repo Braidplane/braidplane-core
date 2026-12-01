@@ -9,6 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/filedata"
+	"github.com/Braidplane/braidplane-core/connector/ftp"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -18,9 +21,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"

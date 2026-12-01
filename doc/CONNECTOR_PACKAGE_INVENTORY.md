@@ -1,6 +1,6 @@
 # Connector package inventory
 
-The [registry](../service/datasourcessvc/connector/registry.go) constructs
+The [registry](../connector/registry.go) constructs
 the 13 connector kinds below. The [catalog](../pkg/connector/catalog/catalog.go)
 defines operation identifiers, payload and binding modes, replay strategies,
 schema families and supported Proof observations. The
@@ -23,14 +23,14 @@ schema families and supported Proof observations. The
 | S3 | Local client wraps AWS SDK for Go v2. Endpoint, bucket, region, prefix, path style and timeout. | Access key, secret and optional session token | Object reads return rows or native file bytes. Buffered create-if-absent uses AWS S3 conditional PutObject. Object puts serialize compatible payloads or stream native files. | Object listing/file discovery. `s3.object_metadata` | Bucket/prefix confinement, object and sample byte budgets, bounded listing and deadlines. See `NotFound` and `ExecutionResponseSizeExceeded`. |
 | Google Workspace | `pkg/googleworkspace` wraps official Drive, Sheets, Docs and Slides clients. Connection config selects the selected-files access mode. | Resolved OAuth access token and granted scopes | Sheets rows, Drive files and Docs/Slides reads/exports. Sinks update Sheets ranges, create/update Drive files or create/update native text content. | File discovery. `google_workspace.worksheet_metadata` and `google_workspace.file_metadata` | Selected-file scope, bounded lists, cells, file bytes and deadlines. See `DataSourceReadOnly` and `ReplayUnsafe`. |
 
-All adapters implement [Connector](../service/datasourcessvc/connector/types.go).
+All adapters implement [Connector](../connector/types.go).
 Operation JSON and typed parameters enter the adapter, and
 [`ExecutionResult`](../pkg/connector/result/result.go) carries normalized data and safe
 metadata. Adapters use [`xerror`](../pkg/xerror/xerror.go) for typed failures such as invalid
 operations, connection failures and limit violations. Callers check both the
 returned error and `ExecutionResult.Error()` according to the existing contract.
 
-Core supplies [execution limits](../service/datasourcessvc/connector/types/param.go)
+Core supplies [execution limits](../connector/types/param.go)
 and trusted transport policy. Adapters apply the relevant fields and honor context
 cancellation. Shared [schema quotas](../pkg/connector/schemaquota/quota.go) bound discovery,
 [file streams](../pkg/connector/filestream/retained.go) carry bounded transfers, and
@@ -40,7 +40,7 @@ admission and retry orchestration. HTTP's adapter-level write retries require it
 marker and idempotency conditions.
 
 Proof observers implement [`MetadataObserver`](../pkg/proofevidence/metadata.go) through
-the [connector observation contract](../service/datasourcessvc/connector/observation.go).
+the [connector observation contract](../connector/observation.go).
 Adapters own selector matching, provider metadata reads and typed assessments
 using `ProofVerdict` and `ProofDiagnostic`. Core owns grant admission, protected
 transport, the durable ledger and receipts. Schema discovery and Proof use

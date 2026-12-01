@@ -319,7 +319,7 @@ boundary and a Braidplane adapter:
 - `internal/hubspot/oauth` owns provider-owned consent, token exchange, refresh, and revocation. It receives the deployment-owned app client ID and secret, never a data-source credential record.
 - `service/credentialssvc/provider/hubspot` is a thin lifecycle bridge that maps those OAuth protocol results into Braidplane credential grants.
 - `internal/hubspot/crm` owns provider-facing CRM transport and primitives: bearer authentication, request construction, supported object metadata, account details fetches, per-object property fetches, paging, and provider error mapping. It receives only a portal access token.
-- `service/datasourcessvc/connector/hubspot` is the Braidplane adapter layer. It assembles Braidplane connection testing and schema introspection from CRM primitives, and keeps `HubSpotStatement` decoding, `{{param_name}}` substitution, execution-limit coordination, and normalization into the shared Braidplane object-row execution result.
+- `connector/hubspot` is the Braidplane adapter layer. It assembles Braidplane connection testing and schema introspection from CRM primitives, and keeps `HubSpotStatement` decoding, `{{param_name}}` substitution, execution-limit coordination, and normalization into the shared Braidplane object-row execution result.
 
 This keeps shared HubSpot protocol ownership reusable without leaking the OAuth
 app secret into datasource runtime or pulling Braidplane query-editor and

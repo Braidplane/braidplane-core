@@ -198,7 +198,7 @@ flowchart LR
   executionbroker --> proofevidence["service/proofevidencesvc"]
   executionbroker --> executiondelivery["executiondelivery"]
   worker --> executiondelivery
-  service --> connectors["service/datasourcessvc/connector"]
+  service --> connectors["connector"]
   service --> gitprovider["gitprovider"]
   service --> oauthflow["oauthflow"]
   service --> shared
@@ -227,7 +227,7 @@ Allowed direction:
 | `service/notificationsvc/provider` | Notification delivery provider adapters and safe delivery error classification | Shared provider clients in shared packages and organization-scoped credential resolution; no pipeline data-source prerequisite. `notificationsvc` owns policy routing and durable attempt orchestration. |
 | `service/worker`, `service/worker/producer`, `service/worker/consumer` | River worker host and queue adapters | Other allowed service dependencies and shared packages; `backend/runtime.go` composes worker adapters with `service/executionbroker` through `pkg/executiondelivery` |
 | `postgres` | Persistence, SQLC-backed repositories, transaction boundaries, DB error mapping | `postgres/dbgen`, shared packages |
-| `service/datasourcessvc/connector` | Braidplane connector adapters, connector-local provider clients, and normalized connector capabilities | Connector sibling packages, connector-local client packages, and shared packages |
+| `connector` | Braidplane connector adapters, connector-local provider clients, and normalized connector capabilities | Connector sibling packages, connector-local client packages, and shared packages |
 | `pkg/gitprovider` | GitHub/GitLab provider API clients, authenticated change adapters, and provider-neutral proposal/change metadata used by Git-authored pipeline publish, refresh, and Proof ingestion | Shared packages and third-party provider SDKs |
 | `pkg/proofevidence` | Runtime-neutral Proof evidence request, authorization, operation, egress, runner-trust, retention, and budget admission contract | Standard library plus `pkg/hostguard`, `pkg/domain/model`, `pkg/slug`, and `pkg/xerror`; never connector clients, Git-provider clients, credentials, persistence, worker queues, or receipt transport |
 | `pkg/oauthflow` | Runtime-neutral OAuth helper plumbing such as authorization URLs, state generation/hashing/expiry, token exchange helpers, refresh/revoke request helpers, and safe provider error mapping | Shared packages and OAuth libraries |
@@ -238,15 +238,15 @@ Forbidden direction:
 | From | Must not import | Reason |
 |---|---|---|
 | `main.go` | `frontend`, `config/frontend`, `api-schema/gen/client` | The backend process must not compose or configure the standalone SSR frontend or frontend API client |
-| `cmd/frontend` | `service/*`, `postgres/*`, `transport/http`, `config/backend`, `api-schema/gen/server`, backend-specific shared packages | The standalone frontend calls the backend API instead of in-process backend packages |
+| `cmd/frontend` | `connector/`, `service/*`, `postgres/*`, `transport/http`, `config/backend`, `api-schema/gen/server`, backend-specific shared packages | The standalone frontend calls the backend API instead of in-process backend packages |
 | `service` | `transport/http`, `frontend`, `api-schema/gen/*` | Services must not know HTTP handlers, SSR rendering, or generated transport DTOs |
 | `service/executionbroker` | `service/worker` and all worker subpackages | The execution broker implements the backend-neutral persisted processor. River adapters and the broker share `pkg/executiondelivery`, and `main.go` composes them; the broker must not depend on its worker adapter. |
-| `frontend` | `service/*`, `postgres/*`, `transport/http`, `config/backend`, backend-specific shared packages | Frontend calls the backend API instead of in-process service, repository, transport, connector, queue, or backend storage packages |
-| `postgres` | `service/*`, `transport/http`, `frontend`, `api-schema/gen/*` | Persistence must not depend on business services or transport concerns |
+| `frontend` | `connector/`, `service/*`, `postgres/*`, `transport/http`, `config/backend`, backend-specific shared packages | Frontend calls the backend API instead of in-process service, repository, transport, connector, queue, or backend storage packages |
+| `postgres` | `connector/`, `service/*`, `transport/http`, `frontend`, `api-schema/gen/*` | Persistence must not depend on business services or transport concerns |
 | `transport/http` | `postgres/*`, `frontend`, `api-schema/gen/client` | HTTP handlers go through services, use generated server stubs, and must not render frontend SSR packages |
-| Connectors | Application services outside the connector subtree, `backend`, `config`, `postgres`, `transport`, `frontend`, `api-schema/gen`, `pkg/pipeline` | Adapters perform provider I/O from resolved inputs. Core services and composition own application orchestration. |
+| Connectors | Application services, `backend`, `config`, `postgres`, `transport`, `frontend`, `api-schema/gen`, `pkg/pipeline` | Adapters perform provider I/O from resolved inputs. Core services and composition own application orchestration. |
 | Shared packages | `transport/http`, `frontend` | Shared helpers must not depend on application adapter packages |
-| `pkg/pipeline/*` | `service/*`, `postgres/*`, `transport/http`, `frontend`, `api-schema/gen/*` | Pipeline spec, graph, validation, payload, run-state, and transform packages are runtime-neutral packages. Service-layer execution belongs in `service/pipelineruntime`. |
+| `pkg/pipeline/*` | `connector/`, `service/*`, `postgres/*`, `transport/http`, `frontend`, `api-schema/gen/*` | Pipeline spec, graph, validation, payload, run-state, and transform packages are runtime-neutral packages. Service-layer execution belongs in `service/pipelineruntime`. |
 | `config/backend` | `config/frontend`, `frontend`, `api-schema/gen/client` | Backend configuration must remain owned by the backend runtime |
 | `config/frontend` | `config/backend`, `service/*`, `postgres/*`, `transport/http`, `api-schema/gen/server`, backend-specific shared packages | Frontend configuration must remain owned by the standalone frontend runtime |
 
@@ -260,7 +260,7 @@ packages remain available to the frontend.
 ## Shared package ownership
 
 Owners are code areas. Grouped paths cover subpackages unless separately listed.
-Shared packages forbid frontend/HTTP adapters and service/persistence imports
+Shared packages forbid connector and frontend/HTTP adapters and service/persistence imports
 except for queue and named composition below. Shared contracts live in the core module.
 
 | Category / owner | Packages | Allowed consumers and restrictions |

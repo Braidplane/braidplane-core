@@ -12,6 +12,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -20,7 +21,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/repositorysetups"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )

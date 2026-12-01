@@ -26,11 +26,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider/providerclient"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
 )
 
 const providerTimeout = 30 * time.Second

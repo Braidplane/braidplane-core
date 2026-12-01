@@ -19,6 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
@@ -33,8 +35,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	connectortypes "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 )
 
 func TestService_ExecuteGoogleWorkspaceTransformedPipeline(t *testing.T) {

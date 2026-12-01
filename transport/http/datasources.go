@@ -8,15 +8,15 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
+	snowflakeconnector "github.com/Braidplane/braidplane-core/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
-	snowflakeconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql/snowflake"
 )
 
 type createDataSourcePayload struct {

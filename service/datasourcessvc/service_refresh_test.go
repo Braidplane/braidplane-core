@@ -10,6 +10,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/filedata"
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
+	hubspotconnector "github.com/Braidplane/braidplane-core/connector/hubspot"
+	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
+	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
@@ -19,12 +25,6 @@ import (
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	driftimpactrepo "github.com/Braidplane/braidplane-core/postgres/driftimpact"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
-	hubspotconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/hubspot"
-	sqlconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 

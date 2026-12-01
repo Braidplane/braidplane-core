@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	stripeconnector "github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
@@ -21,7 +22,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	stripeconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/stripe"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 

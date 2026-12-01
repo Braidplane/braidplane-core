@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
@@ -46,7 +47,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/users"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"

@@ -103,7 +103,7 @@ linters:
               desc: frontend must use the pipeline capability projection
             - pkg: github.com/Braidplane/braidplane-core/pkg/sinkbinding
               desc: frontend may use only the neutral sink-binding names package
-            - pkg: github.com/Braidplane/braidplane-core/pkg/connector
+            - pkg: github.com/Braidplane/braidplane-core/connector
               desc: frontend must not depend on backend connector internals
             - pkg: github.com/Braidplane/braidplane-core/pkg/crypto
               desc: frontend must not depend on backend credential or password crypto internals
@@ -185,7 +185,7 @@ linters:
               desc: frontend must use the pipeline capability projection
             - pkg: github.com/Braidplane/braidplane-core/pkg/sinkbinding
               desc: frontend may use only the neutral sink-binding names package
-            - pkg: github.com/Braidplane/braidplane-core/pkg/connector
+            - pkg: github.com/Braidplane/braidplane-core/connector
               desc: frontend configuration must not depend on backend connector internals
             - pkg: github.com/Braidplane/braidplane-core/pkg/crypto
               desc: frontend configuration must not depend on backend credential or password crypto internals
@@ -236,6 +236,8 @@ linters:
               desc: postgres must not depend on SSR frontend rendering or handlers
             - pkg: github.com/Braidplane/braidplane-core/service
               desc: postgres must not depend on business services
+            - pkg: github.com/Braidplane/braidplane-core/connector
+              desc: persistence must not import connector adapters
             - pkg: github.com/Braidplane/braidplane-core/transport/http
               desc: postgres must not depend on HTTP transport handlers
         transport_http_boundary:
@@ -253,8 +255,8 @@ linters:
               desc: backend HTTP handlers must use services instead of reaching into repositories directly
         connector_provider_client_boundary:
           files:
-            - "${base-path}/service/datasourcessvc/connector/**/client/*.go"
-            - "${base-path}/service/datasourcessvc/connector/**/client/**/*.go"
+            - "${base-path}/connector/**/client/*.go"
+            - "${base-path}/connector/**/client/**/*.go"
             - "${base-path}/pkg/gitprovider/*.go"
             - "${base-path}/pkg/gitprovider/**/*.go"
             - "${base-path}/pkg/stripeoauth/*.go"
@@ -289,19 +291,15 @@ linters:
             - pkg: github.com/Braidplane/braidplane-core/service/credentialssvc/provider/hubspot
               desc: provider clients must not depend on the HubSpot credential-lifecycle adapter
             - pkg: github.com/Braidplane/braidplane-core/service/datasourcessvc
-              desc: provider clients must not depend on Braidplane data-source services or connector adapters
-            - pkg: github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types
-              desc: provider clients must not depend on Braidplane connector execution parameter contracts
+              desc: provider clients must not depend on Braidplane data-source services
+            - pkg: github.com/Braidplane/braidplane-core/connector
+              desc: provider clients must not depend on connector adapters
             - pkg: github.com/Braidplane/braidplane-core/transport/http
               desc: provider clients must not depend on HTTP transport handlers
         connector_boundary:
-          list-mode: lax
           files:
-            - "${base-path}/service/datasourcessvc/connector/*.go"
-            - "${base-path}/service/datasourcessvc/connector/**/*.go"
-          allow:
-            - github.com/Braidplane/braidplane-core/service/datasourcessvc/connector$
-            - github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/
+            - "${base-path}/connector/*.go"
+            - "${base-path}/connector/**/*.go"
           deny:
             - pkg: github.com/Braidplane/braidplane-core/api-schema/gen
               desc: connectors must not depend on generated API DTOs or transport contracts
@@ -314,37 +312,37 @@ linters:
             - pkg: github.com/Braidplane/braidplane-core/postgres
               desc: connectors must not depend on Braidplane persistence repositories
             - pkg: github.com/Braidplane/braidplane-core/service
-              desc: connectors must not depend on application services outside the connector subtree
+              desc: connectors must not depend on application services
             - pkg: github.com/Braidplane/braidplane-core/transport
               desc: connectors must not depend on application transport handlers
         connector_pipeline_boundary:
           files:
-            - "${base-path}/service/datasourcessvc/connector/*.go"
-            - "${base-path}/service/datasourcessvc/connector/**/*.go"
-            - "!${base-path}/service/datasourcessvc/connector/googleworkspace/native_test.go"
-            - "!${base-path}/service/datasourcessvc/connector/ftp/e2e/sql_transform_test.go"
+            - "${base-path}/connector/*.go"
+            - "${base-path}/connector/**/*.go"
+            - "!${base-path}/connector/googleworkspace/native_test.go"
+            - "!${base-path}/connector/ftp/e2e/sql_transform_test.go"
           deny: &connector_pipeline_denials
             - pkg: github.com/Braidplane/braidplane-core/pkg/pipeline
               desc: connectors use neutral contracts instead of pipeline implementation
         connector_workspace_payload_test_boundary:
           list-mode: lax
           files:
-            - "${base-path}/service/datasourcessvc/connector/googleworkspace/native_test.go"
+            - "${base-path}/connector/googleworkspace/native_test.go"
           allow:
             - github.com/Braidplane/braidplane-core/pkg/pipeline/run$
           deny: *connector_pipeline_denials
         connector_ftp_transform_test_boundary:
           list-mode: lax
           files:
-            - "${base-path}/service/datasourcessvc/connector/ftp/e2e/sql_transform_test.go"
+            - "${base-path}/connector/ftp/e2e/sql_transform_test.go"
           allow:
             - github.com/Braidplane/braidplane-core/pkg/pipeline/payload$
             - github.com/Braidplane/braidplane-core/pkg/pipeline/transform/sql$
           deny: *connector_pipeline_denials
         bigquery_execution_auth_boundary:
           files:
-            - "${base-path}/service/datasourcessvc/connector/bigquery/*.go"
-            - "${base-path}/service/datasourcessvc/connector/bigquery/**/*.go"
+            - "${base-path}/connector/bigquery/*.go"
+            - "${base-path}/connector/bigquery/**/*.go"
           deny:
             - pkg: github.com/Braidplane/braidplane-core/pkg/googleoauth
               desc: BigQuery execution receives resolved credentials and must not own OAuth consent or refresh
@@ -594,6 +592,8 @@ linters:
               desc: internal packages must not own persistence
             - pkg: github.com/Braidplane/braidplane-core/service
               desc: internal packages must not orchestrate business services
+            - pkg: github.com/Braidplane/braidplane-core/connector
+              desc: neutral packages must not import connector adapters
         queue_persistence_boundary:
           list-mode: lax
           files:
@@ -609,6 +609,8 @@ linters:
               desc: queue uses only its transaction and execution-request ports
             - pkg: github.com/Braidplane/braidplane-core/service
               desc: queue must not depend on business consumers
+            - pkg: github.com/Braidplane/braidplane-core/connector
+              desc: queue must not import connector adapters
         test_composition_visibility:
           files:
             - "$all"
@@ -660,7 +662,9 @@ linters:
             - pkg: github.com/Braidplane/braidplane-core/postgres
               desc: internal pipeline packages must not depend on persistence repositories
             - pkg: github.com/Braidplane/braidplane-core/service
-              desc: internal pipeline packages must not depend on service-layer orchestration or connector packages
+              desc: internal pipeline packages must not depend on service-layer orchestration
+            - pkg: github.com/Braidplane/braidplane-core/connector
+              desc: pipeline packages must not import connector adapters
             - pkg: github.com/Braidplane/braidplane-core/transport/http
               desc: internal pipeline packages must not depend on HTTP transport handlers
         no_stdlib_errors:
@@ -784,13 +788,13 @@ linters:
         linters:
           - gosec
       # Executable helper scripts intentionally need owner execute permission.
-      - path: ^service/datasourcessvc/connector/git/auth\.go$
+      - path: ^connector/git/auth\.go$
         text: "G306:"
         linters:
           - gosec
       # HTTP and HubSpot connectors issue customer-configured outbound requests;
       # provider/network restrictions are enforced by connector configuration.
-      - path: ^(service/datasourcessvc/connector/http/connector|pkg/hubspot/crm/client)\.go$
+      - path: ^(connector/http/connector|pkg/hubspot/crm/client)\.go$
         text: "G704:"
         linters:
           - gosec

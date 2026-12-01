@@ -3,10 +3,10 @@ package datasourcessvc
 import (
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/stripe"
 )
 
 // StripeOAuthProvider selects the deployment's app from the source's explicit mode.

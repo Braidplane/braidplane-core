@@ -4,6 +4,7 @@ import (
 	"context"
 
 	apischema "github.com/Braidplane/braidplane-core/api-schema"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -11,7 +12,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 	corehttp "github.com/Braidplane/braidplane-core/transport/http"

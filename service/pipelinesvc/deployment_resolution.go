@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -17,7 +18,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 )
 
 // resolveDeployment never chooses a compiled plan by authored hash. Rollback

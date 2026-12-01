@@ -6,11 +6,11 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector/stripe"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/stripe"
 )
 
 // enforceReadOnlyDirectExecution blocks direct connector dispatch when a read-only data source

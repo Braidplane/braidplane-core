@@ -24,7 +24,7 @@ a feature changes them; pipeline packages must not import these layers.
 | Deployment, saved bindings, admission and run inspection | `service/pipelinesvc/` |
 | Execution orchestration and sinks | `service/pipelineruntime/`; dispatch in `service/executionbroker/` |
 | Queues and triggers | `service/worker/`, `service/pipelineschedulesvc/`, `service/pipelinewebhooksvc/`, `service/pipelinetriggersvc/` |
-| Connector integration and provider adapters | `service/datasourcessvc/connector/`; neutral contracts and catalog in `pkg/connector/` |
+| Connector integration and provider adapters | `connector/`; neutral contracts and catalog in `pkg/connector/` |
 | Public HTTP, CLI and UI | `transport/http/`, `api-schema/schema.yml`, `cli/cmd/braidplane/`, `frontend/` |
 
 Keep `pkg/pipeline/` runtime-neutral: no service, persistence, HTTP, frontend or

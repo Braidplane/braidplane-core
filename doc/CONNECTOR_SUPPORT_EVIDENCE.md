@@ -37,14 +37,14 @@ source-owned coverage includes:
 
 | Scope | Deterministic evidence entrypoints |
 |---|---|
-| SQL / database | [shared SQL harness](../service/datasourcessvc/connector/sql/harness_test.go), [PostgreSQL E2E](../service/datasourcessvc/connector/sql/postgres/e2e/postgres_test.go), [MySQL E2E](../service/datasourcessvc/connector/sql/mysql/e2e/mysql_test.go), [MongoDB E2E](../service/datasourcessvc/connector/mongo/e2e/mongo_test.go) |
-| BigQuery | [adapter normalization](../service/datasourcessvc/connector/bigquery/adapter_test.go), [fake client](../service/datasourcessvc/connector/bigquery/client/client_test.go) |
-| Snowflake | [SQL connector](../service/datasourcessvc/connector/sql/snowflake/connector_test.go), [identity onboarding](../service/datasourcessvc/connector/sql/snowflake/client/onboarding_test.go) |
-| HTTP | [next-link policy](../service/datasourcessvc/connector/http/next_link_test.go), [numbered pages](../service/datasourcessvc/connector/http/page_number_test.go) |
-| Stripe | [synthetic provider fixtures](../service/datasourcessvc/connector/stripe/connector_test.go) |
-| HubSpot | [adapter](../service/datasourcessvc/connector/hubspot/adapter_test.go), [connector](../service/datasourcessvc/connector/hubspot/connector_test.go) |
-| Workspace | [Sheets](../service/datasourcessvc/connector/googleworkspace/connector_test.go), [Drive](../service/datasourcessvc/connector/googleworkspace/file_test.go), [Docs/Slides](../service/datasourcessvc/connector/googleworkspace/native_test.go) |
-| Files / objects | [FTP writes](../service/datasourcessvc/connector/ftp/connector_write_test.go), [Git reads](../service/datasourcessvc/connector/git/connector_read_test.go), [S3 client](../service/datasourcessvc/connector/s3/client/client_test.go) |
+| SQL / database | [shared SQL harness](../connector/sql/harness_test.go), [PostgreSQL E2E](../connector/sql/postgres/e2e/postgres_test.go), [MySQL E2E](../connector/sql/mysql/e2e/mysql_test.go), [MongoDB E2E](../connector/mongo/e2e/mongo_test.go) |
+| BigQuery | [adapter normalization](../connector/bigquery/adapter_test.go), [fake client](../connector/bigquery/client/client_test.go) |
+| Snowflake | [SQL connector](../connector/sql/snowflake/connector_test.go), [identity onboarding](../connector/sql/snowflake/client/onboarding_test.go) |
+| HTTP | [next-link policy](../connector/http/next_link_test.go), [numbered pages](../connector/http/page_number_test.go) |
+| Stripe | [synthetic provider fixtures](../connector/stripe/connector_test.go) |
+| HubSpot | [adapter](../connector/hubspot/adapter_test.go), [connector](../connector/hubspot/connector_test.go) |
+| Workspace | [Sheets](../connector/googleworkspace/connector_test.go), [Drive](../connector/googleworkspace/file_test.go), [Docs/Slides](../connector/googleworkspace/native_test.go) |
+| Files / objects | [FTP writes](../connector/ftp/connector_write_test.go), [Git reads](../connector/git/connector_read_test.go), [S3 client](../connector/s3/client/client_test.go) |
 
 These are coverage entrypoints, not a claim that every readiness failure is
 tested or that this source review reran the connector suites. Ordinary tests

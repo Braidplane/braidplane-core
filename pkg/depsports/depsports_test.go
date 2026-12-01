@@ -9,7 +9,7 @@ import (
 func TestGitTestPrivateKeyPath_ResolvesRelativePathFromRepoRoot(t *testing.T) {
 	tmp := t.TempDir()
 	repoRoot := filepath.Join(tmp, "repo")
-	nested := filepath.Join(repoRoot, "service", "datasourcessvc", "connector", "git", "e2e")
+	nested := filepath.Join(repoRoot, "connector", "git", "e2e")
 	keyPath := filepath.Join(repoRoot, ".worktree", "git-keys", "id_ed25519")
 
 	if err := os.MkdirAll(nested, 0o750); err != nil {

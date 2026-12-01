@@ -9,12 +9,12 @@ import (
 	"strings"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
 )
 
 func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSource) (api.DataSource, error) {

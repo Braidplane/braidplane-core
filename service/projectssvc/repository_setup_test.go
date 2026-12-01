@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -18,7 +19,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/repositorysetups"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )

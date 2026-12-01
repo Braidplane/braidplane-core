@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Go consumers should import connector adapters from
+  `github.com/Braidplane/braidplane-core/connector` and its subpackages.
+  Neutral connector contracts remain under `pkg/connector` and `pkg/sinkbinding`.
+
 - Prepare release candidates automatically after successful main CI, with
   label-selected versions and generated notes bound to the exact artifacts.
 - Publish v0 release candidates as GitHub prereleases and explicitly promote a

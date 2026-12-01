@@ -6,12 +6,12 @@ import (
 	"slices"
 	"strings"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
 )
 
 func (s *service) AttachOrganizationGitLabConnection(ctx context.Context, org, ds slug.Slug, actor model.EventActor) error {

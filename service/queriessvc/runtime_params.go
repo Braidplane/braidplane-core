@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/types"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 )
 
 func validateRuntimeExecutionData(ctx context.Context, data json.RawMessage, inline bool) error {

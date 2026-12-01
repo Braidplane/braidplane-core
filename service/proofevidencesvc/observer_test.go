@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
+	bqconnector "github.com/Braidplane/braidplane-core/connector/bigquery"
+	bigquery "github.com/Braidplane/braidplane-core/connector/bigquery/client"
+	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	bqconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/bigquery"
-	bigquery "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/bigquery/client"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/hubspot"
 	"github.com/stretchr/testify/require"
 )
 

@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	runtimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 	"github.com/stretchr/testify/require"
 )
 

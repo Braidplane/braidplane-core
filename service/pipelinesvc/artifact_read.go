@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Braidplane/braidplane-core/connector/ftp"
+	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
@@ -22,8 +24,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"

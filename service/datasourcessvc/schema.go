@@ -3,15 +3,15 @@ package datasourcessvc
 import (
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/connector/filedata"
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
+	hubspotconnector "github.com/Braidplane/braidplane-core/connector/hubspot"
+	mongoconnector "github.com/Braidplane/braidplane-core/connector/mongo"
+	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
-	hubspotconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/hubspot"
-	mongoconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/mongo"
-	sqlconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql"
 )
 
 //go:generate -command enumer go tool -modfile=../../tools/go.mod enumer

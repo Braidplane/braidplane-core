@@ -24,6 +24,7 @@ import (
 
 	oapi "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	backendconfig "github.com/Braidplane/braidplane-core/config/backend"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
@@ -97,7 +98,6 @@ import (
 	stripeprovider "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/stripe"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 	"github.com/Braidplane/braidplane-core/service/email"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"

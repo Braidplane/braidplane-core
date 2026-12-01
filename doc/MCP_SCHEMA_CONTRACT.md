@@ -60,7 +60,7 @@ authorization under [issue 13](https://github.com/Braidplane/braidplane-core/iss
 ```sh
 task generate-api
 bash scripts/go-toolchain.sh test -short ./api-schema/... ./pkg/publicschema ./cmd/clischema
-bash scripts/go-toolchain.sh test -short ./transport/http ./cli/... ./frontend/... ./service/datasourcessvc/connector/http
+bash scripts/go-toolchain.sh test -short ./transport/http ./cli/... ./frontend/... ./connector/http
 task docs-check
 ```
 
