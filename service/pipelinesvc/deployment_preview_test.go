@@ -1,6 +1,8 @@
 package pipelinesvc
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -46,6 +48,8 @@ func TestDeploymentPreviewDigestIncludesTargetFingerprints(t *testing.T) {
 func TestDeploymentPreviewConfirmationErrors(t *testing.T) {
 	unavailable := xerror.Unexpected().Detail("synthetic authorization failure")
 	require.ErrorIs(t, previewResolutionError(unavailable), unavailable)
+	require.ErrorIs(t, previewResolutionError(fmt.Errorf("authorize target: %w", context.DeadlineExceeded)), context.DeadlineExceeded)
+	require.ErrorIs(t, previewResolutionError(context.Canceled), context.Canceled)
 	require.ErrorIs(t, deploymentPreviewConfirmationError(unavailable), unavailable)
 	require.ErrorIs(t, deploymentPreviewConfirmationError(ErrDeploymentPreviewDenied), ErrDeploymentPreviewDenied)
 	require.ErrorIs(t, deploymentPreviewConfirmationError(datasourcerefssvc.ErrDataSourceRefNotFound), ErrDeploymentPreviewStale)

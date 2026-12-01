@@ -338,6 +338,9 @@ func (s *service) deploymentPreviewBaseline(ctx context.Context, db postgres.DBT
 	}
 	baseline, err := s.resolveDeploymentPreviewBaseline(ctx, db, org, project, environment, pipeline, current, review)
 	if err != nil {
+		if xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
+			return deploymentPreviewComparison{}, err
+		}
 		// A missing row is represented by the baseline status and compared in the digest.
 		if current.CurrentResolutionDigest == nil && review.PreviewDigest != nil && !xerror.Is(err, pgx.ErrNoRows) && xerror.Is(reviewedDeploymentError(err), ErrDeploymentPreviewStale) {
 			return deploymentPreviewComparison{}, ErrDeploymentPreviewStale
@@ -439,7 +442,8 @@ func deploymentPreviewChanges(before, after []deploymentPreviewState) []Deployme
 }
 
 func previewResolutionError(err error) error {
-	if xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrProjectEnvironmentNotFound) {
+	if xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrProjectEnvironmentNotFound) ||
+		xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	var failure *xerror.Error
