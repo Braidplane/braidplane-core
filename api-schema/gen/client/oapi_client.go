@@ -31919,7 +31919,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31928,7 +31928,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeployment Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32372,21 +32372,21 @@ type ClientInterface interface {
 
 	// DeletePipelineDraft Discard pipeline draft
 	//
-	// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 	DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPipelineDraft Get pipeline draft
 	//
-	// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 	GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SavePipelineDraftWithBody Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32395,7 +32395,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraft Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32792,7 +32792,7 @@ type ClientInterface interface {
 
 	// ExportSecurityAuditEvents Export organization security audit events
 	//
-	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
+	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 	//
 	// Corresponds with GET /organizations/{slug}/security-audit-events/export (the `ExportSecurityAuditEvents` operationId).
 	ExportSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ExportSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36909,7 +36909,7 @@ func (c *Client) ComparePipelineDeployment(ctx context.Context, slug SlugParam, 
 
 // PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36928,7 +36928,7 @@ func (c *Client) PreviewPipelineDeploymentWithBody(ctx context.Context, slug Slu
 
 // PreviewPipelineDeployment Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37912,7 +37912,7 @@ func (c *Client) UpdateDataSourceRef(ctx context.Context, slug SlugParam, projec
 
 // DeletePipelineDraft Discard pipeline draft
 //
-// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37929,7 +37929,7 @@ func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projec
 
 // GetPipelineDraft Get pipeline draft
 //
-// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37946,7 +37946,7 @@ func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSl
 
 // SavePipelineDraftWithBody Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37965,7 +37965,7 @@ func (c *Client) SavePipelineDraftWithBody(ctx context.Context, slug SlugParam, 
 
 // SavePipelineDraft Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38832,7 +38832,7 @@ func (c *Client) ListSecurityAuditEvents(ctx context.Context, slug SlugParam, pa
 
 // ExportSecurityAuditEvents Export organization security audit events
 //
-// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
+// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 //
 // Corresponds with GET /organizations/{slug}/security-audit-events/export (the `ExportSecurityAuditEvents` operationId).
 func (c *Client) ExportSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ExportSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57231,7 +57231,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57240,7 +57240,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57726,7 +57726,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineDraftWithResponse Discard pipeline draft
 	//
-	// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57735,7 +57735,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPipelineDraftWithResponse Get pipeline draft
 	//
-	// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57744,7 +57744,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithBodyWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57753,7 +57753,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58190,7 +58190,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExportSecurityAuditEventsWithResponse Export organization security audit events
 	//
-	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
+	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -76595,7 +76595,7 @@ func (c *ClientWithResponses) ComparePipelineDeploymentWithResponse(ctx context.
 
 // PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76610,7 +76610,7 @@ func (c *ClientWithResponses) PreviewPipelineDeploymentWithBodyWithResponse(ctx 
 
 // PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77420,7 +77420,7 @@ func (c *ClientWithResponses) UpdateDataSourceRefWithResponse(ctx context.Contex
 
 // DeletePipelineDraftWithResponse Discard pipeline draft
 //
-// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77435,7 +77435,7 @@ func (c *ClientWithResponses) DeletePipelineDraftWithResponse(ctx context.Contex
 
 // GetPipelineDraftWithResponse Get pipeline draft
 //
-// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77450,7 +77450,7 @@ func (c *ClientWithResponses) GetPipelineDraftWithResponse(ctx context.Context, 
 
 // SavePipelineDraftWithBodyWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77465,7 +77465,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithBodyWithResponse(ctx context.
 
 // SavePipelineDraftWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78184,7 +78184,7 @@ func (c *ClientWithResponses) ListSecurityAuditEventsWithResponse(ctx context.Co
 
 // ExportSecurityAuditEventsWithResponse Export organization security audit events
 //
-// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
+// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 //
 // Returns a wrapper object for the known response body format(s).
 //

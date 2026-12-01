@@ -45,9 +45,9 @@ func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) 
 	var fields []string
 	switch envelope.Kind {
 	case "sql":
-		fields = []string{"column_names", "row_count"}
+		fields = []string{"column_names", "row_count", "rows"}
 		if envelope.Success {
-			fields = append(fields, "rows", "file")
+			fields = append(fields, "file")
 		}
 	case "mongodb":
 		fields = []string{"operation_type", "document_count", "deleted_count", "matched_count", "modified_count", "upserted_count"}
@@ -66,10 +66,7 @@ func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) 
 			fields = append(fields, "body", "file")
 		}
 	case "object_rows":
-		fields = []string{"column_names", "has_more", "object_type", "operation", "row_count", "next_cursor"}
-		if envelope.Success {
-			fields = append(fields, "rows")
-		}
+		fields = []string{"column_names", "has_more", "object_type", "operation", "row_count", "rows", "next_cursor"}
 	case "ftp", "git", "s3", "workspace_file":
 		fields = []string{"column_names", "format", "is_headless_csv", "is_headless_spreadsheet", "operation", "range", "row_count", "sheet", "written_bytes", "written_rows", "mime_type"}
 		if envelope.Success {
@@ -78,7 +75,7 @@ func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) 
 	default:
 		return xerror.Unexpected().Detail("unknown retained query result type")
 	}
-	if err := retainQueryResultFields(&envelope.Payload, fields); err != nil {
+	if err := retainQueryResultFields(&envelope.Payload, fields, !envelope.Success); err != nil {
 		return err
 	}
 	raw, err = json.Marshal(envelope)
@@ -88,7 +85,7 @@ func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) 
 	return result.UnmarshalJSON(raw)
 }
 
-func retainQueryResultFields(raw *json.RawMessage, fields []string) error {
+func retainQueryResultFields(raw *json.RawMessage, fields []string, clearRows bool) error {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(*raw, &payload); err != nil {
 		return err
@@ -98,6 +95,10 @@ func retainQueryResultFields(raw *json.RawMessage, fields []string) error {
 	}
 	projected := make(map[string]json.RawMessage, len(fields))
 	for _, field := range fields {
+		if field == "rows" && clearRows {
+			projected[field] = json.RawMessage("[]")
+			continue
+		}
 		if field == "next_cursor" {
 			projected[field] = json.RawMessage("null")
 			continue
@@ -107,7 +108,7 @@ func retainQueryResultFields(raw *json.RawMessage, fields []string) error {
 			continue
 		}
 		if field == "file" {
-			if err := retainQueryResultFields(&value, []string{"digest", "digest_algorithm", "filename", "mime_type", "size_bytes"}); err != nil {
+			if err := retainQueryResultFields(&value, []string{"digest", "digest_algorithm", "filename", "mime_type", "size_bytes"}, false); err != nil {
 				return err
 			}
 		}

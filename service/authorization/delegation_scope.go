@@ -219,7 +219,7 @@ func DelegationScopeDescriptions(keys []string) []string {
 		case "listPipelines":
 			operation = "List pipelines in a project"
 		case "getPipeline":
-			operation = "View an authored pipeline and your own draft status"
+			operation = "Read an authored pipeline and your own draft"
 		case "getPipelineDraft":
 			operation = "Read your own pipeline draft"
 		case "savePipelineDraft":

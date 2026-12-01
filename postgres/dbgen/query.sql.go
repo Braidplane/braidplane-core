@@ -18086,7 +18086,9 @@ func (q *Queries) InspectPipelineExecutionControl(ctx context.Context, arg Inspe
 
 const inspectPipelineLogicalRun = `-- name: InspectPipelineLogicalRun :many
 WITH target AS (
-    SELECT p.organization_id, pr.project_environment_id, COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug
+    SELECT p.organization_id, pr.project_environment_id, pr.pipeline_slug,
+        COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug,
+        CASE WHEN COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) = pr.run_slug THEN pr.created_at END AS root_created_at
     FROM pipeline_runs pr
     JOIN project_environments pe ON pe.id = pr.project_environment_id
     JOIN projects p ON p.id = pe.project_id
@@ -18100,9 +18102,11 @@ SELECT target.root_run_slug, closure.id IS NOT NULL AS closed,
     (closure.id IS NULL AND EXISTS (
         SELECT 1 FROM pipeline_trigger_retry_attempts retry
         WHERE retry.project_environment_id = target.project_environment_id AND retry.root_run_slug = target.root_run_slug
+            AND retry.pipeline_slug = target.pipeline_slug
+            AND (target.root_created_at IS NULL OR retry.created_at >= target.root_created_at)
             AND retry.status IN ('queued', 'running')
     ))::boolean AS waiting_for_retry,
-    attempt.pipeline_slug, attempt.run_slug, attempt.source_attempt_number, attempt.status,
+    attempt.pipeline_slug, attempt.run_slug, attempt.id AS run_id, attempt.source_attempt_number, attempt.status,
     attempt.pipeline_version_spec_hash, attempt.deployment_revision,
     EXISTS (
         SELECT 1 FROM pipeline_artifact_deliveries d
@@ -18111,9 +18115,12 @@ SELECT target.root_run_slug, closure.id IS NOT NULL AS closed,
     ) AS has_artifact_delivery
 FROM target
 JOIN pipeline_runs attempt ON attempt.project_environment_id = target.project_environment_id
+    AND attempt.pipeline_slug = target.pipeline_slug
     AND COALESCE(NULLIF(attempt.source_root_run_slug, ''), attempt.run_slug) = target.root_run_slug
+    AND (target.root_created_at IS NULL OR attempt.created_at >= target.root_created_at)
 LEFT JOIN pipeline_run_logical_closures closure ON closure.organization_id=target.organization_id AND closure.project_environment_id = target.project_environment_id
     AND closure.root_run_slug = target.root_run_slug
+    AND (target.root_created_at IS NULL OR closure.closed_at >= target.root_created_at)
 ORDER BY attempt.source_attempt_number, attempt.id
 LIMIT 11
 `
@@ -18134,6 +18141,7 @@ type InspectPipelineLogicalRunRow struct {
 	WaitingForRetry         bool
 	PipelineSlug            string
 	RunSlug                 string
+	RunID                   int
 	SourceAttemptNumber     int32
 	Status                  string
 	PipelineVersionSpecHash pgtype.Text
@@ -18164,6 +18172,7 @@ func (q *Queries) InspectPipelineLogicalRun(ctx context.Context, arg InspectPipe
 			&i.WaitingForRetry,
 			&i.PipelineSlug,
 			&i.RunSlug,
+			&i.RunID,
 			&i.SourceAttemptNumber,
 			&i.Status,
 			&i.PipelineVersionSpecHash,
@@ -23321,7 +23330,9 @@ func (q *Queries) ListPipelineReferencesByProject(ctx context.Context, arg ListP
 
 const listPipelineRunCompletionDecisions = `-- name: ListPipelineRunCompletionDecisions :many
 WITH target AS (
-    SELECT p.organization_id, pr.project_environment_id, COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug
+    SELECT p.organization_id, pr.project_environment_id,
+        COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug,
+        CASE WHEN COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) = pr.run_slug THEN pr.created_at END AS root_created_at
     FROM pipeline_runs pr
     JOIN project_environments pe ON pe.id = pr.project_environment_id
     JOIN projects p ON p.id = pe.project_id
@@ -23332,6 +23343,13 @@ WITH target AS (
 )
 SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean AS is_parent,
     snapshot.trigger_id, snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
+    COALESCE(root_run.id, 0)::bigint AS root_run_id, COALESCE(upstream.id, 0)::bigint AS final_attempt_run_id,
+    COALESCE(child.id, 0)::bigint AS child_run_id, COALESCE(child_final.id, 0)::bigint AS child_final_attempt_id,
+    COALESCE(upstream.created_at <= snapshot.created_at AND root_run.id IS NOT NULL AND (snapshot.child_run_slug IS NULL OR (
+        child.source_type = 'completion' AND child.pipeline_slug = snapshot.downstream_pipeline_slug
+        AND child.created_at >= snapshot.created_at
+        AND (snapshot.selected_version_hash IS NULL OR child.pipeline_version_spec_hash = snapshot.selected_version_hash)
+    )), false)::boolean AS retained_run_identities_match,
     snapshot.root_run_slug, snapshot.final_attempt_run_slug, snapshot.downstream_pipeline_slug,
     COALESCE((snapshot.trigger_configuration->>'pipeline_id')::bigint, 0)::bigint AS downstream_pipeline_id,
     COALESCE(snapshot.trigger_configuration->'completion_config'->>'condition', '')::text AS condition,
@@ -23349,9 +23367,14 @@ SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean 
     END, '')::text AS child_failure_reason
 FROM target
 JOIN pipeline_completion_snapshots snapshot ON snapshot.organization_id=target.organization_id AND snapshot.project_environment_id = target.project_environment_id
-    AND (snapshot.root_run_slug = target.root_run_slug OR snapshot.child_run_slug = target.root_run_slug)
+    AND ((snapshot.root_run_slug = target.root_run_slug
+            AND (target.root_created_at IS NULL OR snapshot.created_at >= target.root_created_at))
+        OR snapshot.child_run_slug = target.root_run_slug)
 LEFT JOIN pipeline_runs upstream ON upstream.project_environment_id = target.project_environment_id
     AND upstream.run_slug = snapshot.final_attempt_run_slug
+LEFT JOIN pipeline_runs root_run ON root_run.project_environment_id = target.project_environment_id
+    AND root_run.run_slug = snapshot.root_run_slug AND root_run.pipeline_slug = upstream.pipeline_slug
+    AND root_run.created_at <= snapshot.created_at
 LEFT JOIN pipeline_runs child ON child.project_environment_id = target.project_environment_id
     AND child.run_slug = snapshot.child_run_slug
 LEFT JOIN pipeline_run_logical_closures child_closure ON child_closure.project_environment_id = target.project_environment_id
@@ -23386,6 +23409,11 @@ type ListPipelineRunCompletionDecisionsRow struct {
 	TriggerSlug                string
 	TriggerRevision            int64
 	UpstreamPipelineSlug       string
+	RootRunID                  int64
+	FinalAttemptRunID          int64
+	ChildRunID                 int64
+	ChildFinalAttemptID        int64
+	RetainedRunIdentitiesMatch bool
 	RootRunSlug                string
 	FinalAttemptRunSlug        string
 	DownstreamPipelineSlug     string
@@ -23426,6 +23454,11 @@ func (q *Queries) ListPipelineRunCompletionDecisions(ctx context.Context, arg Li
 			&i.TriggerSlug,
 			&i.TriggerRevision,
 			&i.UpstreamPipelineSlug,
+			&i.RootRunID,
+			&i.FinalAttemptRunID,
+			&i.ChildRunID,
+			&i.ChildFinalAttemptID,
+			&i.RetainedRunIdentitiesMatch,
 			&i.RootRunSlug,
 			&i.FinalAttemptRunSlug,
 			&i.DownstreamPipelineSlug,
@@ -26361,8 +26394,10 @@ FROM
         AND snapshot.trigger_slug = ptra.completion_trigger_slug AND snapshot.trigger_revision = ptra.trigger_revision
     LEFT JOIN pipeline_runs root_run ON root_run.project_environment_id = ptra.project_environment_id
         AND root_run.run_slug = ptra.root_run_slug AND root_run.pipeline_slug = ptra.pipeline_slug
+        AND root_run.created_at <= ptra.created_at
     LEFT JOIN pipeline_runs previous_run ON previous_run.project_environment_id = ptra.project_environment_id
         AND previous_run.run_slug = ptra.retry_of_run_slug AND previous_run.pipeline_slug = ptra.pipeline_slug
+        AND previous_run.created_at <= ptra.created_at
         AND COALESCE(NULLIF(previous_run.source_root_run_slug, ''), previous_run.run_slug) = ptra.root_run_slug
     LEFT JOIN pipeline_runs retry_run ON retry_run.project_environment_id = ptra.project_environment_id
         AND retry_run.run_slug = ptra.run_slug AND retry_run.pipeline_slug = ptra.pipeline_slug

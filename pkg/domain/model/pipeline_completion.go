@@ -27,6 +27,7 @@ type PipelineRunCompletion struct {
 
 type PipelineCompletionAttempt struct {
 	RunSlug            slug.Slug
+	RunID              int64
 	AttemptNumber      int
 	Status             string
 	VersionHash        string
@@ -41,6 +42,11 @@ type PipelineCompletionDecision struct {
 	ArtifactDelivery           *PipelineArtifactDeliveryEvidence
 	ChildFinalAttemptSlug      *slug.Slug
 	IsParent                   bool
+	RetainedRunIdentitiesMatch bool
+	RootRunID                  int64
+	FinalAttemptRunID          int64
+	ChildRunID                 int64
+	ChildFinalAttemptID        int64
 	TriggerSlug                slug.Slug
 	TriggerID                  int64
 	TriggerRevision            int64

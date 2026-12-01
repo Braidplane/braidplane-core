@@ -37,9 +37,6 @@ INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
 SELECT 78,project_id,slug,spec_jsonb,spec_hash FROM pipeline_specs WHERE id=78;
 UPDATE pipeline_specs SET current_version_id=78 WHERE id=78;
 INSERT INTO pipeline_references (project_id,slug,name,current_version_id) VALUES (11,'completion-target','Synthetic completion target',78);
-INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
-    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,started_at,ended_at,timeline)
-VALUES (11,71,78,repeat('c',64),'v1','completion-target','connected-child','catalog-qa','succeeded',25,1,'read-orders',now(),now(),'{}');
 INSERT INTO pipeline_run_logical_closures (organization_id,project_environment_id,root_run_slug,final_attempt_run_slug,status,decision_reason)
 VALUES (10,71,'retained','retained','failed','terminal_failure') ON CONFLICT DO NOTHING;
 INSERT INTO pipeline_triggers (id,project_id,project_environment_id,pipeline_id,pipeline_slug,slug,name,trigger_type,enabled,revision,
@@ -60,6 +57,9 @@ FROM pipeline_run_logical_closures closure CROSS JOIN (VALUES
     (9132,2,'recreated-trigger',78,'refused','trigger_deleted',NULL)
 ) AS e(trigger_id,revision,trigger_slug,pipeline_id,state,reason,child_slug)
 WHERE closure.project_environment_id=71 AND closure.root_run_slug='retained';
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,source_type,status,duration_ms,step_count,step_slug,started_at,ended_at,timeline)
+VALUES (11,71,78,repeat('c',64),'v1','completion-target','connected-child','catalog-qa','completion','succeeded',25,1,'read-orders',now(),now(),'{}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES
     (131,10,'Completion run reader','completion-run-reader'),(132,10,'Completion trigger reader','completion-trigger-reader');
 INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline_triggers','read') ON CONFLICT DO NOTHING;
@@ -167,6 +167,19 @@ VALUES (10,19,NULL,133,'resource','datasources',152),(10,NULL,15,133,'resource',
 			require.NotContains(t, request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK), receipt)
 		}
 	}
+	exec(`
+DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='connected-child';
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,started_at,timeline)
+VALUES (11,71,78,repeat('c',64),'v1','completion-target','connected-child','catalog-qa','running',0,1,'read-orders',now(),'{}');
+`)
+	for _, token := range []string{user, machine} {
+		request(t, http.MethodGet, runs+"/connected-child", token, "", http.StatusOK)
+		for _, route := range []string{"/completion", "/connected"} {
+			require.NotContains(t, request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK), `"child_run_slug":"connected-child"`)
+			require.NotContains(t, request(t, http.MethodGet, runs+"/connected-child"+route, token, "", http.StatusOK), "retained-trigger")
+		}
+	}
 	t.Run("retry history separates recorded trigger and run authority", func(t *testing.T) {
 		checkDelegatedRetryHistory(t, db, runs, user, machine, request)
 	})
@@ -246,5 +259,18 @@ WHERE r.project_environment_id=71 AND r.run_slug='persisted-retry';
 		require.Contains(t, retries, "historical-schedule-retry")
 		require.Contains(t, retries, `"run_slug":"persisted-retry"`)
 		request(t, http.MethodPost, runs+"/retry-root:recover", token, "{}", http.StatusForbidden)
+	}
+	exec(`
+DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='retry-root';
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,started_at,timeline)
+VALUES (11,71,71,repeat('a',64),'v1','catalog','retry-root','catalog-qa','running',0,1,'read-orders',now(),'{}');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,a.member_id,a.api_key_id,131,'resource','runs',r.id
+FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) a(member_id,api_key_id)
+WHERE r.project_environment_id=71 AND r.run_slug='retry-root';
+`)
+	for _, token := range []string{user, machine} {
+		require.JSONEq(t, `{"retry_attempts":[]}`, request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK))
 	}
 }

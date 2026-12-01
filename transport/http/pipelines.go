@@ -1729,6 +1729,7 @@ func pipelineRunStatus(c fiber.Ctx, item *pipelinesvc.PipelineRunMetadata) api.P
 	status := toAPIPipelineRunMetadata(item)
 	if authorization.DelegatedSource(c.Context()) != "" {
 		status.Source, status.RequestId, status.ErrorSummary = nil, nil, nil
+		status.ReplayOfRunSlug = nil
 		status.Incremental.BlockedReason, status.Incremental.ReplayBlockedReason = "", ""
 	}
 	return status

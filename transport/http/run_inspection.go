@@ -9,7 +9,6 @@ import (
 
 func delegatedRunRecord(run *pipelinesvc.PipelineRunDetail, status api.PipelineRunMetadata, org slug.Slug) api.PipelineRunRecord {
 	// Legacy snapshots do not identify their referenced source, operation, or contract by stable ID.
-	status.ReplayOfRunSlug = nil
 	timeline := pipelinerun.RunTimeline{
 		RunSlug: status.RunSlug, PipelineSlug: slug.Slug(status.PipelineSlug), EnvironmentSlug: slug.Slug(status.EnvironmentSlug),
 		Status: string(status.Status), Revision: run.Timeline.Revision, WorkerObservedAt: run.Timeline.WorkerObservedAt,

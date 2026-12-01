@@ -6878,7 +6878,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:
     get:
       summary: Get pipeline draft
-      description: Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: getPipelineDraft
@@ -6914,7 +6914,7 @@ paths:
 
     put:
       summary: Save pipeline draft
-      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: savePipelineDraft
@@ -6964,7 +6964,7 @@ paths:
 
     delete:
       summary: Discard pipeline draft
-      description: Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: deletePipelineDraft
@@ -8095,7 +8095,8 @@ paths:
         retained resolution details and does not project capability expansions
         across environments. Preview of a saved operation requires its current
         definition to match the compiled snapshot. For rollback, artifact
-        handoff, or compiled provider scopes, use a native preview.
+        handoff, or compiled provider scopes, use a native preview. Obtain the
+        confirmation digest with the principal that will authorize deployment.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:
@@ -8531,7 +8532,7 @@ paths:
   /organizations/{slug}/security-audit-events/export:
     get:
       summary: Export organization security audit events
-      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports omit request IDs and free-form metadata and cannot filter by request ID.
+      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
       tags:
         - events
       operationId: exportSecurityAuditEvents

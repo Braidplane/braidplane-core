@@ -114,13 +114,14 @@ INSERT INTO project_environments (id,organization_id,project_id,environment_id) 
 INSERT INTO pipeline_deployments (id,project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,deployed_by_actor_slug,revision) VALUES
     (71,11,71,'catalog',71,'user','member',2),(73,21,73,'catalog',73,'user','member',5);
 INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
-    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,error_summary,request_id,started_at,ended_at,timeline) VALUES
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,error_summary,request_id,started_at,ended_at,replay_of_run_slug,timeline) VALUES
     (11,71,71,repeat('a',64),'v1','catalog','retained','catalog-qa','failed',50,1,'read-orders',
-     'synthetic-provider-diagnostic','synthetic-request-id',now(),now(),
+     'synthetic-provider-diagnostic','synthetic-request-id',now(),now(),'synthetic-original-run',
      '{"events":[{"at":"2026-01-01T00:00:00Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}],
        "failure":{"step":"read-orders","at":"2026-01-01T00:00:00Z","kind":"data_source","error":"synthetic-timeline-diagnostic","data_source_slug":"private-run-source"},
        "snapshots":[{"step":"read-orders","kind":"source","input":{"organization_slug":"first","environment_slug":"catalog-qa","data_source_slug":"private-run-source","operation_ref":"private-run-query","parameter_keys":["private-run-parameter"]},"output":{"duration_ms":42,"vendor_type":"postgres","result_type":"sql","details":{"kind":"rows","row_count":3,"column_names":["private-run-column"]}}}]}'),
-    (21,73,73,repeat('a',64),'v1','catalog','foreign-run','catalog-qa','succeeded',50,1,'read-orders',NULL,NULL,now(),now(),'{}');
+    (21,73,73,repeat('a',64),'v1','catalog','foreign-run','catalog-qa','succeeded',50,1,'read-orders',NULL,NULL,now(),now(),NULL,'{}'),
+    (11,71,71,repeat('a',64),'v1','catalog','synthetic-original-run','catalog-qa','failed',50,1,'read-orders',NULL,NULL,now(),now(),NULL,'{}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (129,10,'Drift source reader','drift-source-reader');
 INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipelines','update'),('datasources','read') ON CONFLICT DO NOTHING;
@@ -215,6 +216,29 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		request(t, http.MethodGet, hidden+version, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
 		request(t, http.MethodPost, format, token, string(formatRequest), http.StatusForbidden)
+	}
+	if !t.Run("scoped progress protects the replay parent identity", func(t *testing.T) {
+		exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id, actor.api_key_id, 72, 'resource', 'runs', r.id
+FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) actor(member_id,api_key_id)
+WHERE r.project_environment_id=71 AND r.run_slug='retained';
+`)
+		for _, token := range []string{user, machine} {
+			response := request(t, http.MethodGet, runProgress, token, "", http.StatusOK)
+			require.NotContains(t, response, "synthetic-original-run")
+			request(t, http.MethodGet, runList+"/synthetic-original-run/progress", token, "", http.StatusForbidden)
+		}
+		nativeProgress := request(t, http.MethodGet, runProgress, native, "", http.StatusOK)
+		require.Contains(t, nativeProgress, `"replay_of_run_slug":"synthetic-original-run"`)
+		exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	}) {
+		return
 	}
 	if !t.Run("execution control permits pause without permitting delegated resume", func(t *testing.T) {
 		const path = deploymentTarget + "/execution-control"

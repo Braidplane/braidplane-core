@@ -29,7 +29,7 @@ func (r *repository) InspectLogicalRun(ctx context.Context, db postgres.DBTX, or
 		rows = rows[:10]
 	}
 	for _, row := range rows {
-		evidence.Attempts = append(evidence.Attempts, model.PipelineCompletionAttempt{RunSlug: slug.Slug(row.RunSlug), AttemptNumber: int(row.SourceAttemptNumber), Status: row.Status, VersionHash: row.PipelineVersionSpecHash.String, DeploymentRevision: postgres.FromNullableInt64(row.DeploymentRevision)})
+		evidence.Attempts = append(evidence.Attempts, model.PipelineCompletionAttempt{RunSlug: slug.Slug(row.RunSlug), RunID: int64(row.RunID), AttemptNumber: int(row.SourceAttemptNumber), Status: row.Status, VersionHash: row.PipelineVersionSpecHash.String, DeploymentRevision: postgres.FromNullableInt64(row.DeploymentRevision)})
 	}
 	return evidence, nil
 }
@@ -62,6 +62,9 @@ func (r *repository) ListCompletionDecisions(ctx context.Context, db postgres.DB
 			ChildArtifactFailureReason: failureReason, ArtifactBound: row.ArtifactBound,
 			ArtifactReceiptID:  uuid.UUID{UUID: row.ArtifactDeliveryID.Bytes},
 			ArtifactSourceSlug: slug.Slug(row.ArtifactSourceSlug), ChildFinalAttemptSlug: childFinalAttempt, IsParent: row.IsParent,
+			RetainedRunIdentitiesMatch: row.RetainedRunIdentitiesMatch,
+			RootRunID:                  row.RootRunID, FinalAttemptRunID: row.FinalAttemptRunID,
+			ChildRunID: row.ChildRunID, ChildFinalAttemptID: row.ChildFinalAttemptID,
 			TriggerID: row.TriggerID, TriggerSlug: slug.Slug(row.TriggerSlug), TriggerRevision: row.TriggerRevision,
 			UpstreamPipelineSlug: slug.Slug(row.UpstreamPipelineSlug), RootRunSlug: slug.Slug(row.RootRunSlug),
 			FinalAttemptRunSlug: slug.Slug(row.FinalAttemptRunSlug), DownstreamPipelineSlug: slug.Slug(row.DownstreamPipelineSlug),

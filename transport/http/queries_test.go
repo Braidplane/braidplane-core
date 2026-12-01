@@ -2137,6 +2137,9 @@ func TestDelegatedFailedQueryResultWithholdsReturnedData(t *testing.T) {
 				require.Contains(t, string(raw), tc.metadata)
 				if status == "failed" {
 					require.NotContains(t, string(raw), "synthetic-private")
+					if tc.kind == "sql" || tc.kind == "object_rows" {
+						require.Contains(t, string(raw), `"rows":[]`)
+					}
 				} else {
 					require.Contains(t, string(raw), "synthetic-private")
 				}

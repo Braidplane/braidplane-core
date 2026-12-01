@@ -142,7 +142,8 @@ pipeline. Preview checks the selected environment, runtime variables, logical
 bindings, physical sources, saved operations, and compiled contract inputs.
 A compiled operation must match the live saved definition. Delegated preview
 omits retained resolution details. Rollback, artifact handoff, and compiled
-provider-scope previews use the native path.
+provider-scope previews use the native path. Use the deployment principal to
+obtain the preview digest for confirmation.
 
 Delegated callers can pause execution with read and update authority on the
 deployment target. Resuming held attempts uses the existing native authority.

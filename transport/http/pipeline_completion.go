@@ -102,14 +102,21 @@ func toAPICompletion(evidence *model.PipelineRunCompletion) *api.PipelineRunComp
 }
 
 func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environment slug.Slug, decision model.PipelineCompletionDecision) (bool, error) {
+	if authorization.DelegatedSource(c.Context()) != "" && !decision.RetainedRunIdentitiesMatch {
+		return false, nil
+	}
 	if readable, err := s.retainedTriggerReadable(c, org, project, environment, decision.TriggerSlug, decision.TriggerID, decision.TriggerRevision); err != nil || !readable {
 		return readable, err
 	}
-	for _, run := range []slug.Slug{decision.RootRunSlug, decision.FinalAttemptRunSlug} {
-		if err := s.canTarget(c, org, model.Read, model.ResourcePipelines, model.AuthorizationTarget{Kind: "runs", Slug: run, ProjectSlug: project, EnvironmentSlug: environment}); err != nil {
+	for _, run := range []struct {
+		slug slug.Slug
+		id   int64
+	}{{decision.RootRunSlug, decision.RootRunID}, {decision.FinalAttemptRunSlug, decision.FinalAttemptRunID}} {
+		target := model.AuthorizationTarget{Kind: "runs", Slug: run.slug, ProjectSlug: project, EnvironmentSlug: environment}
+		if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelines, target, "", run.id); err != nil {
 			return optionalAuthorizationResult(err)
 		}
-		if _, err := s.pipelinesService.GetRun(c.Context(), org, project, environment, run.String()); err != nil {
+		if _, err := s.pipelinesService.GetRun(c.Context(), org, project, environment, run.slug.String()); err != nil {
 			return optionalAuthorizationResult(err)
 		}
 	}
@@ -123,14 +130,18 @@ func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environme
 		}
 	}
 	if decision.ChildRunSlug != nil {
-		for _, run := range []*slug.Slug{decision.ChildRunSlug, decision.ChildFinalAttemptSlug} {
-			if run == nil {
+		for _, run := range []struct {
+			slug *slug.Slug
+			id   int64
+		}{{decision.ChildRunSlug, decision.ChildRunID}, {decision.ChildFinalAttemptSlug, decision.ChildFinalAttemptID}} {
+			if run.slug == nil {
 				continue
 			}
-			if err := s.canTarget(c, org, model.Read, model.ResourcePipelines, model.AuthorizationTarget{Kind: "runs", Slug: *run, ProjectSlug: project, EnvironmentSlug: environment}); err != nil {
+			target := model.AuthorizationTarget{Kind: "runs", Slug: *run.slug, ProjectSlug: project, EnvironmentSlug: environment}
+			if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelines, target, "", run.id); err != nil {
 				return optionalAuthorizationResult(err)
 			}
-			if _, err := s.pipelinesService.GetRun(c.Context(), org, project, environment, run.String()); err != nil {
+			if _, err := s.pipelinesService.GetRun(c.Context(), org, project, environment, run.slug.String()); err != nil {
 				return optionalAuthorizationResult(err)
 			}
 		}
@@ -319,6 +330,24 @@ func (s *server) canReadCompletionAttempts(c fiber.Ctx, org, project, env, selec
 	}
 	for _, attempt := range evidence.Attempts {
 		runs = append(runs, attempt.RunSlug)
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		ids := make(map[slug.Slug]int64, len(evidence.Attempts))
+		for _, attempt := range evidence.Attempts {
+			ids[attempt.RunSlug] = attempt.RunID
+		}
+		checked := map[slug.Slug]bool{selected: true, "": true}
+		for _, run := range runs {
+			if checked[run] {
+				continue
+			}
+			target := model.AuthorizationTarget{Kind: "runs", Slug: run, ProjectSlug: project, EnvironmentSlug: env}
+			if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelines, target, "", ids[run]); err != nil {
+				return err
+			}
+			checked[run] = true
+		}
+		return nil
 	}
 	return s.canReadRelatedRuns(c, org, project, env, selected, runs)
 }
