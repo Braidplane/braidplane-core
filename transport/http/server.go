@@ -275,30 +275,21 @@ func (s *server) authorizeOrgTarget(c fiber.Ctx, orgSlug slug.Slug, action model
 }
 
 func (s *server) authorizeOrgTargetFor(c fiber.Ctx, orgSlug slug.Slug, action model.Action, resource model.Resource, target model.AuthorizationTarget, checkWriteAdmission bool, purpose string) error {
-	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
-		if principal.OrgSlug != orgSlug {
-			return apierror.Forbidden(resource.String(), action.String())
-		}
-		return s.authorize(c, authorization.Input{
-			APIKeySlug:     principal.Slug,
-			APIKeyRoleSlug: principal.Role,
-			Action:         action,
-			Resource:       resource,
-			Target:         target,
-			CheckPurpose:   purpose,
-			OrgSlug:        &orgSlug,
-		}, checkWriteAdmission)
-	}
-
-	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-	return s.authorize(c, authorization.Input{
-		UserSlug:     userSlug,
-		Action:       action,
-		Resource:     resource,
-		Target:       target,
-		CheckPurpose: purpose,
-		OrgSlug:      &orgSlug,
+	return s.authorizeOrgTargetInput(c, authorization.Input{
+		OrgSlug: &orgSlug, Action: action, Resource: resource, Target: target, CheckPurpose: purpose,
 	}, checkWriteAdmission)
+}
+
+func (s *server) authorizeOrgTargetInput(c fiber.Ctx, input authorization.Input, checkWriteAdmission bool) error {
+	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
+		if principal.OrgSlug != *input.OrgSlug {
+			return apierror.Forbidden(input.Resource.String(), input.Action.String())
+		}
+		input.APIKeySlug, input.APIKeyRoleSlug = principal.Slug, principal.Role
+	} else {
+		input.UserSlug = reqctx.GetUserSlug(c, s.sessionStore)
+	}
+	return s.authorize(c, input, checkWriteAdmission)
 }
 
 func (s *server) canOrgUserSession(

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
@@ -245,7 +246,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		resp, err := app.Test(req)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, resp.Body.Close()) }()
 		data, err := io.ReadAll(resp.Body)

@@ -42,11 +42,13 @@ type PipelineCompletionDecision struct {
 	ChildFinalAttemptSlug      *slug.Slug
 	IsParent                   bool
 	TriggerSlug                slug.Slug
+	TriggerID                  int64
 	TriggerRevision            int64
 	UpstreamPipelineSlug       slug.Slug
 	RootRunSlug                slug.Slug
 	FinalAttemptRunSlug        slug.Slug
 	DownstreamPipelineSlug     slug.Slug
+	DownstreamPipelineID       int64
 	Condition                  *PipelineCompletionCondition
 	State                      string
 	DecisionReason             *string
@@ -62,6 +64,7 @@ type PipelineCompletionDecision struct {
 type PipelineArtifactDeliveryEvidence struct {
 	ReceiptID                                                         uuid.UUID
 	ProducerAttemptSlug, SinkStepSlug, SourceSlug                     slug.Slug
+	SourceID                                                          int64
 	ProducerVersionHash, ProducerResolutionDigest, SourceConfigDigest string
 	ProducerDeploymentRevision                                        *int64
 	Basename, Status, Reason                                          string

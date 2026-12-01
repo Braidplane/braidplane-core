@@ -59,7 +59,12 @@ func InspectConnectedRuns(ctx context.Context, selected slug.Slug, read func(slu
 			if d.ChildFinalAttemptSlug != nil {
 				finalChild = d.ChildFinalAttemptSlug.String()
 			}
-			key := fmt.Sprintf("%s/%s/%d/%s/%s/%s/%s/%t/%s", d.RootRunSlug, d.TriggerSlug, d.TriggerRevision, d.FinalAttemptRunSlug, d.DownstreamPipelineSlug, child, finalChild, d.ArtifactBound, d.ArtifactSourceSlug)
+			var sourceID int64
+			if d.ArtifactDelivery != nil {
+				sourceID = d.ArtifactDelivery.SourceID
+			}
+			key := fmt.Sprintf("%s/%d/%s/%d/%s/%d/%s/%s/%s/%t/%s/%d", d.RootRunSlug, d.TriggerID, d.TriggerSlug, d.TriggerRevision,
+				d.FinalAttemptRunSlug, d.DownstreamPipelineID, d.DownstreamPipelineSlug, child, finalChild, d.ArtifactBound, d.ArtifactSourceSlug, sourceID)
 			allowed, known := decisions[key]
 			if !known {
 				if len(decisions) >= 100 {

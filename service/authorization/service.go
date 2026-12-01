@@ -24,6 +24,7 @@ type Input struct {
 	SessionAuthenticatedAt    time.Time      // Trusted session authentication time for sensitive self-service changes.
 	Operation                 string         // Registered action chosen by the server or trusted adapter.
 	CheckPurpose              string         // Named secondary check when the same permission protects multiple targets.
+	ExpectedTargetID          string         // Optional stable identity read from trusted historical evidence.
 	Source                    Source         // Authenticated credential type.
 	UserSlug                  slug.Slug      // The user performing the action
 	APIKeySlug                slug.Slug      // Optional API key service principal
@@ -145,7 +146,8 @@ func evaluateTenant(ctx context.Context, input Input, facts model.AuthorizationF
 	}
 	// Older records may predate the current pipeline's ownership of this trigger.
 	if (input.Operation == "listPipelineWebhookDeliveries" && input.CheckPurpose == "delivery_history") ||
-		(input.Operation == "listPipelineScheduleFires" && input.CheckPurpose == "schedule_history") {
+		(input.Operation == "listPipelineScheduleFires" && input.CheckPurpose == "schedule_history") ||
+		(input.Resource == model.ResourcePipelineTriggers && input.CheckPurpose == "completion_history") {
 		facts.AncestorIDs = nil
 	}
 	return evaluate(ctx, query, opaAuthorizationInput{

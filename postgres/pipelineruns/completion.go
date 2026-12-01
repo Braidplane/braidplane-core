@@ -58,7 +58,20 @@ func (r *repository) ListCompletionDecisions(ctx context.Context, db postgres.DB
 		case "artifact_read_transient", "artifact_read_unavailable", "artifact_changed", "artifact_binding_refused", "artifact_expired":
 			failureReason = row.ChildFailureReason
 		}
-		decisions = append(decisions, model.PipelineCompletionDecision{ChildArtifactFailureReason: failureReason, ArtifactBound: row.ArtifactBound, ArtifactReceiptID: uuid.UUID{UUID: row.ArtifactDeliveryID.Bytes}, ArtifactSourceSlug: slug.Slug(row.ArtifactSourceSlug), ChildFinalAttemptSlug: childFinalAttempt, IsParent: row.IsParent, TriggerSlug: slug.Slug(row.TriggerSlug), TriggerRevision: row.TriggerRevision, UpstreamPipelineSlug: slug.Slug(row.UpstreamPipelineSlug), RootRunSlug: slug.Slug(row.RootRunSlug), FinalAttemptRunSlug: slug.Slug(row.FinalAttemptRunSlug), DownstreamPipelineSlug: slug.Slug(row.DownstreamPipelineSlug), Condition: condition, State: row.State, DecisionReason: postgres.FromNullableText(row.DecisionReason), ChildRunSlug: nullableTextSlug(row.ChildRunSlug), ChildStatus: postgres.FromNullableText(row.ChildStatus), ChildOutcome: postgres.FromNullableText(row.ChildOutcome), SelectedVersionHash: postgres.FromNullableText(row.SelectedVersionHash), SelectedDeploymentRevision: postgres.FromNullableInt64(row.SelectedDeploymentRevision), SelectedResolutionDigest: postgres.FromNullableText(row.SelectedResolutionDigest)})
+		decisions = append(decisions, model.PipelineCompletionDecision{
+			ChildArtifactFailureReason: failureReason, ArtifactBound: row.ArtifactBound,
+			ArtifactReceiptID:  uuid.UUID{UUID: row.ArtifactDeliveryID.Bytes},
+			ArtifactSourceSlug: slug.Slug(row.ArtifactSourceSlug), ChildFinalAttemptSlug: childFinalAttempt, IsParent: row.IsParent,
+			TriggerID: row.TriggerID, TriggerSlug: slug.Slug(row.TriggerSlug), TriggerRevision: row.TriggerRevision,
+			UpstreamPipelineSlug: slug.Slug(row.UpstreamPipelineSlug), RootRunSlug: slug.Slug(row.RootRunSlug),
+			FinalAttemptRunSlug: slug.Slug(row.FinalAttemptRunSlug), DownstreamPipelineSlug: slug.Slug(row.DownstreamPipelineSlug),
+			DownstreamPipelineID: row.DownstreamPipelineID, Condition: condition, State: row.State,
+			DecisionReason: postgres.FromNullableText(row.DecisionReason), ChildRunSlug: nullableTextSlug(row.ChildRunSlug),
+			ChildStatus: postgres.FromNullableText(row.ChildStatus), ChildOutcome: postgres.FromNullableText(row.ChildOutcome),
+			SelectedVersionHash:        postgres.FromNullableText(row.SelectedVersionHash),
+			SelectedDeploymentRevision: postgres.FromNullableInt64(row.SelectedDeploymentRevision),
+			SelectedResolutionDigest:   postgres.FromNullableText(row.SelectedResolutionDigest),
+		})
 	}
 	return decisions, nil
 }
@@ -76,7 +89,7 @@ func InspectArtifactDelivery(ctx context.Context, db postgres.DBTX, org, project
 	}
 	evidence := &model.PipelineArtifactDeliveryEvidence{
 		ReceiptID: uuid.UUID{UUID: row.ReceiptID.Bytes}, ProducerAttemptSlug: slug.Slug(row.ProducerAttemptSlug), SinkStepSlug: slug.Slug(row.SinkStepSlug),
-		SourceSlug: slug.Slug(row.SourceSlug), SourceConfigDigest: row.SourceConfigDigest,
+		SourceSlug: slug.Slug(row.SourceSlug), SourceID: row.SourceID, SourceConfigDigest: row.SourceConfigDigest,
 		ProducerVersionHash: row.PipelineVersionSpecHash.String, ProducerDeploymentRevision: postgres.FromNullableInt64(row.DeploymentRevision),
 		ProducerResolutionDigest: row.DeploymentResolutionDigest,
 	}

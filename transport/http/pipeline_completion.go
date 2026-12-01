@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/gofiber/fiber/v3"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -101,8 +102,8 @@ func toAPICompletion(evidence *model.PipelineRunCompletion) *api.PipelineRunComp
 }
 
 func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environment slug.Slug, decision model.PipelineCompletionDecision) (bool, error) {
-	if err := s.canTarget(c, org, model.Read, model.ResourcePipelineTriggers, model.AuthorizationTarget{Kind: "pipeline_triggers", Slug: decision.TriggerSlug, ProjectSlug: project, EnvironmentSlug: environment}); err != nil {
-		return optionalAuthorizationResult(err)
+	if readable, err := s.completionTriggerReadable(c, org, project, environment, decision); err != nil || !readable {
+		return readable, err
 	}
 	for _, run := range []slug.Slug{decision.RootRunSlug, decision.FinalAttemptRunSlug} {
 		if err := s.canTarget(c, org, model.Read, model.ResourcePipelines, model.AuthorizationTarget{Kind: "runs", Slug: run, ProjectSlug: project, EnvironmentSlug: environment}); err != nil {
@@ -113,7 +114,11 @@ func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environme
 		}
 	}
 	if decision.ArtifactBound {
-		if ok, err := s.artifactSourceReadable(c, org, decision.ArtifactSourceSlug); !ok || err != nil {
+		var sourceID int64
+		if decision.ArtifactDelivery != nil {
+			sourceID = decision.ArtifactDelivery.SourceID
+		}
+		if ok, err := s.artifactSourceReadable(c, org, decision.ArtifactSourceSlug, sourceID); !ok || err != nil {
 			return ok, err
 		}
 	}
@@ -132,11 +137,42 @@ func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environme
 		return true, nil
 	}
 	downstream := model.AuthorizationTarget{Kind: "pipelines", Slug: decision.DownstreamPipelineSlug, ProjectSlug: project}
-	if err := s.authorizeOrgTargetFor(c, org, model.Read, model.ResourcePipelines, downstream, true, "related_pipeline"); err != nil {
+	if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelines, downstream, "related_pipeline", decision.DownstreamPipelineID); err != nil {
 		return optionalAuthorizationResult(err)
 	}
 	_, err := s.pipelinesService.Get(c.Context(), org, project, decision.DownstreamPipelineSlug, reqctx.GetUserSlug(c, s.sessionStore))
 	return optionalAuthorizationResult(err)
+}
+
+func (s *server) completionTriggerReadable(c fiber.Ctx, org, project, environment slug.Slug, decision model.PipelineCompletionDecision) (bool, error) {
+	target := model.AuthorizationTarget{Kind: "pipeline_triggers", Slug: decision.TriggerSlug, ProjectSlug: project, EnvironmentSlug: environment}
+	if authorization.DelegatedSource(c.Context()) == "" {
+		return optionalAuthorizationResult(s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "", decision.TriggerID))
+	}
+	// Authority on the trigger itself covers its retained revisions without a revision lookup.
+	readable, err := optionalAuthorizationResult(s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "completion_history", decision.TriggerID))
+	if err != nil || readable {
+		return readable, err
+	}
+	if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "", decision.TriggerID); err != nil {
+		return optionalAuthorizationResult(err)
+	}
+	trigger, err := s.pipelineTriggersService.GetPipelineTrigger(c.Context(), org, project, environment, decision.TriggerSlug)
+	if err != nil {
+		return optionalAuthorizationResult(err)
+	}
+	return trigger != nil && trigger.Revision == decision.TriggerRevision, nil
+}
+
+func (s *server) authorizeRetainedTarget(c fiber.Ctx, org slug.Slug, resource model.Resource, target model.AuthorizationTarget, purpose string, id int64) error {
+	input := authorization.Input{OrgSlug: &org, Resource: resource, Action: model.Read, Target: target, CheckPurpose: purpose}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if id <= 0 {
+			return apierror.Forbidden(resource.String(), model.Read.String())
+		}
+		input.ExpectedTargetID = fmt.Sprintf("%s:%d", target.Kind, id)
+	}
+	return s.authorizeOrgTargetInput(c, input, true)
 }
 
 func optionalAuthorizationResult(err error) (bool, error) {
@@ -169,12 +205,12 @@ func toAPICompletionDecision(d model.PipelineCompletionDecision) api.PipelineCom
 	return result
 }
 
-func (s *server) artifactSourceReadable(c fiber.Ctx, org, source slug.Slug) (bool, error) {
+func (s *server) artifactSourceReadable(c fiber.Ctx, org, source slug.Slug, sourceID int64) (bool, error) {
 	if source == "" {
 		return false, nil
 	}
-	return optionalAuthorizationResult(s.canTarget(c, org, model.Read, model.ResourceDataSources,
-		model.AuthorizationTarget{Kind: "datasources", Slug: source}))
+	return optionalAuthorizationResult(s.authorizeRetainedTarget(c, org, model.ResourceDataSources,
+		model.AuthorizationTarget{Kind: "datasources", Slug: source}, "", sourceID))
 }
 
 func (s *server) filterArtifactDelivery(c fiber.Ctx, org, project, environment slug.Slug, evidence *model.PipelineRunCompletion) error {
@@ -188,7 +224,7 @@ func (s *server) filterArtifactDelivery(c fiber.Ctx, org, project, environment s
 		_, failure := optionalAuthorizationResult(err)
 		return failure
 	}
-	allowed, err := s.artifactSourceReadable(c, org, evidence.ArtifactDelivery.SourceSlug)
+	allowed, err := s.artifactSourceReadable(c, org, evidence.ArtifactDelivery.SourceSlug, evidence.ArtifactDelivery.SourceID)
 	if !allowed {
 		evidence.ArtifactDelivery = nil
 	}

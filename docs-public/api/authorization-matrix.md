@@ -135,6 +135,14 @@ Reading progress uses the retained run. These delegated responses contain
 status and timing. They omit initiator details, request IDs and free-text
 diagnostics.
 
+Completion and connected-run reads require `pipelines:read` on each retained
+attempt shown. Dispatch decisions also require `pipeline_triggers:read` on
+the recorded trigger, and permission on the recorded downstream pipeline if
+there is no child run. For an older trigger revision a delegated caller
+needs permission on the trigger or a containing scope. Artifact evidence
+also requires `datasources:read` on the recorded source. Core omits decisions
+whose retained target cannot be verified.
+
 Readiness requires `pipelines:read` on the selected project or pipeline,
 `environments:read` on the project, and organization-wide `datasources:read`.
 When an enabled binding selects a saved operation, Core also checks

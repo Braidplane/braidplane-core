@@ -13559,8 +13559,9 @@ WITH target AS (
         AND e.slug = sqlc.arg('environment_slug') AND pr.run_slug = sqlc.arg('run_slug')
 )
 SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean AS is_parent,
-    snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
+    snapshot.trigger_id, snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
     snapshot.root_run_slug, snapshot.final_attempt_run_slug, snapshot.downstream_pipeline_slug,
+    COALESCE((snapshot.trigger_configuration->>'pipeline_id')::bigint, 0)::bigint AS downstream_pipeline_id,
     COALESCE(snapshot.trigger_configuration->'completion_config'->>'condition', '')::text AS condition,
     snapshot.state, snapshot.decision_reason, snapshot.child_run_slug,
     child.status AS child_status, child_closure.status AS child_outcome,
@@ -13602,6 +13603,7 @@ LIMIT 101;
 -- name: InspectPipelineArtifactDelivery :one
 SELECT d.id AS receipt_id, d.producer_attempt_slug, d.sink_step_slug, d.size_bytes, d.sha256, d.confirmed_at,
     d.source_config_digest, COALESCE(source.slug, '')::text AS source_slug,
+    COALESCE(source.id, 0)::bigint AS source_id,
     right(d.final_path, strpos(reverse(d.final_path) || '/', '/') - 1) AS basename,
     (d.permit_spent_at IS NOT NULL)::boolean AS permit_spent,
     run.status AS run_status, effect.state AS effect_state, run.pipeline_version_spec_hash, run.deployment_revision,

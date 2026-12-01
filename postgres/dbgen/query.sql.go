@@ -17881,6 +17881,7 @@ func (q *Queries) InsertCommittedIncrementalCheckpoint(ctx context.Context, arg 
 const inspectPipelineArtifactDelivery = `-- name: InspectPipelineArtifactDelivery :one
 SELECT d.id AS receipt_id, d.producer_attempt_slug, d.sink_step_slug, d.size_bytes, d.sha256, d.confirmed_at,
     d.source_config_digest, COALESCE(source.slug, '')::text AS source_slug,
+    COALESCE(source.id, 0)::bigint AS source_id,
     right(d.final_path, strpos(reverse(d.final_path) || '/', '/') - 1) AS basename,
     (d.permit_spent_at IS NOT NULL)::boolean AS permit_spent,
     run.status AS run_status, effect.state AS effect_state, run.pipeline_version_spec_hash, run.deployment_revision,
@@ -17923,6 +17924,7 @@ type InspectPipelineArtifactDeliveryRow struct {
 	ConfirmedAt                pgtype.Timestamptz
 	SourceConfigDigest         string
 	SourceSlug                 string
+	SourceID                   int64
 	Basename                   string
 	PermitSpent                bool
 	RunStatus                  string
@@ -17949,6 +17951,7 @@ func (q *Queries) InspectPipelineArtifactDelivery(ctx context.Context, arg Inspe
 		&i.ConfirmedAt,
 		&i.SourceConfigDigest,
 		&i.SourceSlug,
+		&i.SourceID,
 		&i.Basename,
 		&i.PermitSpent,
 		&i.RunStatus,
@@ -23297,8 +23300,9 @@ WITH target AS (
         AND e.slug = $3 AND pr.run_slug = $4
 )
 SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean AS is_parent,
-    snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
+    snapshot.trigger_id, snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
     snapshot.root_run_slug, snapshot.final_attempt_run_slug, snapshot.downstream_pipeline_slug,
+    COALESCE((snapshot.trigger_configuration->>'pipeline_id')::bigint, 0)::bigint AS downstream_pipeline_id,
     COALESCE(snapshot.trigger_configuration->'completion_config'->>'condition', '')::text AS condition,
     snapshot.state, snapshot.decision_reason, snapshot.child_run_slug,
     child.status AS child_status, child_closure.status AS child_outcome,
@@ -23347,12 +23351,14 @@ type ListPipelineRunCompletionDecisionsParams struct {
 
 type ListPipelineRunCompletionDecisionsRow struct {
 	IsParent                   bool
+	TriggerID                  int64
 	TriggerSlug                string
 	TriggerRevision            int64
 	UpstreamPipelineSlug       string
 	RootRunSlug                string
 	FinalAttemptRunSlug        string
 	DownstreamPipelineSlug     string
+	DownstreamPipelineID       int64
 	Condition                  string
 	State                      string
 	DecisionReason             pgtype.Text
@@ -23385,12 +23391,14 @@ func (q *Queries) ListPipelineRunCompletionDecisions(ctx context.Context, arg Li
 		var i ListPipelineRunCompletionDecisionsRow
 		if err := rows.Scan(
 			&i.IsParent,
+			&i.TriggerID,
 			&i.TriggerSlug,
 			&i.TriggerRevision,
 			&i.UpstreamPipelineSlug,
 			&i.RootRunSlug,
 			&i.FinalAttemptRunSlug,
 			&i.DownstreamPipelineSlug,
+			&i.DownstreamPipelineID,
 			&i.Condition,
 			&i.State,
 			&i.DecisionReason,

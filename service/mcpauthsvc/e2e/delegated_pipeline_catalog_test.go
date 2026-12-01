@@ -278,4 +278,7 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 	t.Run("trigger and delivery reads honor revision and completion endpoint authority", func(t *testing.T) {
 		checkTriggerCatalog(t, db, user, machine, native, request)
 	})
+	t.Run("completion reads require persisted trigger and related run authority", func(t *testing.T) {
+		checkCompletionCatalog(t, db, user, machine, request)
+	})
 }

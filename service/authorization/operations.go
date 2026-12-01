@@ -131,6 +131,9 @@ func permitsOperation(input Input, facts model.AuthorizationFacts) bool {
 	if !input.validPermission() || !input.Source.matchesPrincipal(input) {
 		return false
 	}
+	if input.ExpectedTargetID != "" && input.ExpectedTargetID != facts.TargetID {
+		return false
+	}
 	if input.Operation == "patchUsersProfile" && input.CheckPurpose == "mfa" &&
 		(input.Source != SourceSession || !RecentSessionAuthentication(input.SessionAuthenticatedAt)) {
 		return false
