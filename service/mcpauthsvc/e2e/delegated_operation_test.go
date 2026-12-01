@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,12 +23,15 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
+	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
@@ -141,8 +145,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, nil, admission)
 	projectService := projectssvc.New(txm, projectRepo, nil, nil, nil, nil, nil, nil, audit)
 	dataSources := datasourcee2e.NewStack(t, db).Service(t, nil)
+	contracts := odcscontractsvc.New(txm, odcscontracts.NewRepository(), projectRepo, compiledplans.NewRepository())
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, dataSources,
+		nil, nil, contracts, nil, nil, nil, nil, nil, nil, nil, nil, dataSources,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
@@ -249,6 +254,83 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.NotContains(t, list, "legacy-fixture-")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 		}
+	})
+	t.Run("delegated ODCS writes preserve catalog scope and immutability", func(t *testing.T) {
+		const (
+			visible = first + projectPath + "/contracts"
+			hidden  = first + "/projects/hidden/contracts"
+			foreign = second + projectPath + "/contracts"
+			create  = `{"slug":"denied","name":"Denied","odcs_id":"denied"}`
+			rename  = `{"name":"Renamed contract","status":"active"}`
+			archive = `{"name":"Archived contract","status":"archived"}`
+		)
+		for _, fixture := range []struct{ org, project slug.Slug }{{"first", "visible"}, {"first", "hidden"}, {"second", "visible"}} {
+			_, err := contracts.CreateContract(t.Context(), fixture.org, fixture.project, model.NewODCSContract{Slug: "orders", Name: "Orders", ODCSID: "orders"})
+			require.NoError(t, err)
+		}
+		revision := func(identity, version string) string {
+			return fmt.Sprintf(`{"slug":"%s","document":{"kind":"DataContract","apiVersion":"v3.2.0","id":"%s","version":"%s","schema":[]}}`,
+				version, identity, version)
+		}
+		_, err := db.Exec(t.Context(), `
+INSERT INTO roles (id,organization_id,name,slug) VALUES (1964,10,'ODCS writer','odcs-writer');
+INSERT INTO permissions (resource,action) VALUES ('projects','create') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 1964,id FROM permissions WHERE resource='projects' AND action IN ('read','create','update');
+INSERT INTO authorization_scoped_grants (slug,organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES ('odcs-write-user-project',10,19,NULL,1964,'project','projects',11),
+       ('odcs-write-machine-project',10,NULL,15,1964,'project','projects',11);`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			admission.afterWriteCheck = nil
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=1964`)
+			require.NoError(t, err)
+		})
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		request(t, http.MethodPost, visible, readOnly, create, http.StatusForbidden)
+		request(t, http.MethodPut, visible+"/orders", readOnly, rename, http.StatusForbidden)
+		request(t, http.MethodPost, visible+"/orders/revisions", readOnly, revision("orders", "readonly"), http.StatusForbidden)
+		request(t, http.MethodPost, visible, accountToken, create, http.StatusUnauthorized)
+		for _, subject := range []struct{ identity, token string }{{"user-orders", userToken}, {"machine-orders", machineToken}} {
+			for _, scope := range []struct {
+				path   string
+				status int
+			}{{hidden, http.StatusForbidden}, {foreign, http.StatusUnauthorized}} {
+				request(t, http.MethodPost, scope.path, subject.token, create, scope.status)
+				request(t, http.MethodPut, scope.path+"/orders", subject.token, rename, scope.status)
+				request(t, http.MethodPost, scope.path+"/orders/revisions", subject.token, revision("orders", "barred"), scope.status)
+			}
+			path := visible + "/" + subject.identity
+			body := fmt.Sprintf(`{"slug":"%[1]s","name":"New contract","odcs_id":"%[1]s"}`, subject.identity)
+			request(t, http.MethodPost, visible, subject.token, body, http.StatusCreated)
+			require.Contains(t, request(t, http.MethodPut, path, subject.token, rename, http.StatusOK), "Renamed contract")
+			request(t, http.MethodPost, path+"/revisions", subject.token, revision(subject.identity, "v1"), http.StatusCreated)
+			request(t, http.MethodPost, path+"/revisions", subject.token, revision(subject.identity, "v1"), http.StatusConflict)
+			request(t, http.MethodPut, path, subject.token, archive, http.StatusOK)
+			request(t, http.MethodPost, path+"/revisions", subject.token, revision(subject.identity, "v2"), http.StatusConflict)
+			stored, err := contracts.GetRevision(t.Context(), "first", "visible", slug.Slug(subject.identity), "v1")
+			require.NoError(t, err)
+			require.Equal(t, "v1", stored.DocumentVersion)
+		}
+
+		_, err = db.Exec(t.Context(), `
+INSERT INTO authorization_scoped_grants (slug,organization_id,member_id,role_id,scope,target_kind,target_id)
+SELECT 'odcs-write-user-contract',10,19,1964,'resource','contracts',id FROM odcs_contracts
+WHERE organization_id=10 AND project_id=12 AND slug='orders';`)
+		require.NoError(t, err)
+		request(t, http.MethodPost, hidden, userToken, create, http.StatusForbidden)
+		request(t, http.MethodPost, hidden+"/orders/revisions", userToken, revision("orders", "v2"), http.StatusCreated)
+		request(t, http.MethodPut, hidden+"/orders", userToken, rename, http.StatusOK)
+		admission.afterWriteCheck = func(ctx context.Context) error {
+			_, err := db.Exec(ctx, `DELETE FROM role_permissions rp USING permissions p
+WHERE rp.role_id=1964 AND rp.permission_id=p.id AND (p.resource,p.action)=('projects','update')`)
+			return err
+		}
+		require.Contains(t, request(t, http.MethodPut, hidden+"/orders", userToken, archive, http.StatusForbidden), "AUTHORIZATION_REVOKED")
+		admission.afterWriteCheck = nil
+		stored, err := contracts.GetContract(t.Context(), "first", "hidden", "orders")
+		require.NoError(t, err)
+		require.Equal(t, "active", stored.Status)
 	})
 	t.Run("read-only consent cannot rename before or after refresh", func(t *testing.T) {
 		grant := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

@@ -74,6 +74,12 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename projects"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "createODCSContract":
+			operation = "Create a data contract"
+		case "updateODCSContract":
+			operation = "Update or archive a data contract"
+		case "createODCSRevision":
+			operation = "Record a data contract revision"
 		case "listDataSources":
 			operation = "List data sources in the organization"
 		}
