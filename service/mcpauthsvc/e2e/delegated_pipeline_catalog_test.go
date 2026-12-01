@@ -29,6 +29,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
 
@@ -40,6 +41,7 @@ type unavailablePipelineExecution struct {
 	datasourcerefssvc.Service
 	pipelineruntime.EnvironmentSecretResolver
 	pipelinerun.SinkEffectLedger
+	runrecencysvc.Notifications
 }
 
 type unavailableQueries struct{ queriessvc.Service }
@@ -62,15 +64,18 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
 	t.Helper()
 	const (
-		org          = "/organizations/first"
-		foreign      = "/organizations/second/projects/visible/pipelines"
-		visible      = org + "/projects/visible/pipelines"
-		hidden       = org + "/projects/hidden/pipelines"
-		pipeline     = "/catalog"
-		versions     = pipeline + "/versions"
-		capabilities = org + "/pipeline-operational-capabilities"
-		format       = org + "/pipeline-spec:format"
-		spec         = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+		org              = "/organizations/first"
+		foreign          = "/organizations/second/projects/visible/pipelines"
+		visible          = org + "/projects/visible/pipelines"
+		hidden           = org + "/projects/hidden/pipelines"
+		pipeline         = "/catalog"
+		versions         = pipeline + "/versions"
+		capabilities     = org + "/pipeline-operational-capabilities"
+		format           = org + "/pipeline-spec:format"
+		deploymentEnv    = org + "/projects/visible/environments/catalog-qa"
+		deploymentTarget = deploymentEnv + "/pipelines/catalog"
+		deploymentList   = deploymentEnv + "/pipeline-deployments"
+		spec             = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
 	)
 	version := versions + "/" + strings.Repeat("a", 64)
 	exec := func(sql string, args ...any) {
@@ -88,6 +93,12 @@ INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
     (71,11,'catalog',$1,repeat('a',64)),(72,12,'catalog',$1,repeat('a',64)),(73,21,'catalog',$1,repeat('a',64));`, spec)
 	exec(`
 UPDATE pipeline_specs SET current_version_id=id WHERE id IN (71,72,73);
+INSERT INTO environments (id,organization_id,slug,name) VALUES
+    (71,10,'catalog-qa','Catalog QA'),(72,10,'catalog-staging','Catalog Staging'),(73,20,'catalog-qa','Foreign QA');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES
+    (71,10,11,71),(72,10,11,72),(73,20,21,73);
+INSERT INTO pipeline_deployments (id,project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,deployed_by_actor_slug,revision) VALUES
+    (71,11,71,'catalog',71,'user','member',2),(73,21,73,'catalog',73,'user','member',5);
 INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
 INSERT INTO permissions (resource,action) VALUES ('pipelines','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions WHERE (resource,action)=('pipelines','read');
@@ -103,6 +114,12 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 	for _, token := range []string{user, machine, native} {
 		require.Contains(t, request(t, http.MethodGet, visible+versions, token, "", http.StatusOK), strings.Repeat("a", 64))
 		require.Contains(t, request(t, http.MethodGet, visible+version, token, "", http.StatusOK), "Synthetic catalog spec")
+		deployment := request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
+		require.Contains(t, deployment, `"revision":2`)
+		require.Contains(t, request(t, http.MethodGet, deploymentTarget+"/execution-control", token, "", http.StatusOK), `"paused":false`)
+		require.Contains(t, request(t, http.MethodGet, deploymentTarget+"/successful-run-recency", token, "", http.StatusOK), `"enabled":false`)
+		request(t, http.MethodGet, strings.Replace(deploymentTarget, "catalog-qa", "catalog-staging", 1)+"/successful-run-recency", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, deploymentList, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, visible, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, hidden+version, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
@@ -117,6 +134,9 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 		require.Contains(t, list, "Visible local pipeline")
 		require.NotContains(t, list, "Hidden local pipeline")
 		require.NotContains(t, list, "Foreign pipeline")
+		deployments := request(t, http.MethodGet, deploymentList, token, "", http.StatusOK)
+		require.Contains(t, deployments, `"revision":2`)
+		require.NotContains(t, deployments, `"revision":5`)
 		request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
 	}
 	exec(`
@@ -129,6 +149,8 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 	}
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+version, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, strings.Replace(deploymentTarget, "/first/", "/second/", 1)+"/deployment", token, "", http.StatusUnauthorized)
+		request(t, http.MethodPut, deploymentTarget+"/execution-control", token, `{"paused":true,"expected_revision":0}`, http.StatusForbidden)
 		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
 	}
 }

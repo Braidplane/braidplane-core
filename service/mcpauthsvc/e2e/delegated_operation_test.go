@@ -36,6 +36,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/postgres/retention"
 	"github.com/Braidplane/braidplane-core/postgres/roles"
+	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
@@ -48,6 +49,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
+	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
@@ -185,9 +187,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, audit)
+	runRecencyService := runrecencysvc.New(txm, runrecency.New(), unavailablePipelineExecution{})
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
-		nil, nil, nil, nil, nil, retentionService, pipelineService, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)

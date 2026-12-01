@@ -59,6 +59,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listMembers", "getOrganizationRetentionPolicy", "listOrganizationRetentionRuns",
 		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
 		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "listPipelineVersions", "getPipelineVersion",
+		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
@@ -163,6 +164,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List retained versions of a pipeline"
 		case "getPipelineVersion":
 			operation = "Read the authored specification of a retained pipeline version"
+		case "listPipelineDeployments":
+			operation = "List deployments in a project environment"
+		case "getPipelineDeployment":
+			operation = "View a pipeline deployment and its active version"
+		case "getPipelineExecutionControl":
+			operation = "View pipeline pause and execution attempt status"
+		case "getSuccessfulRunRecency":
+			operation = "View successful run recency for a deployed pipeline"
 		}
 		descriptions = append(descriptions, operation)
 	}

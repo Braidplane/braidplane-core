@@ -76,6 +76,10 @@ versions and reading a retained version's authored specification require
 formatting a submitted specification use organization-wide `pipelines:read`.
 Formatting operates on the submitted text and does not save it.
 
+Listing deployments uses `pipelines:read` on the selected project environment.
+Deployment detail and execution control use the pipeline in that environment.
+Successful run recency requires a current deployment there.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.
