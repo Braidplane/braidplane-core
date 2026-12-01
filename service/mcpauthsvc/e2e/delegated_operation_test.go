@@ -35,6 +35,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/postgres/retention"
 	"github.com/Braidplane/braidplane-core/postgres/roles"
@@ -49,6 +50,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
@@ -194,10 +196,12 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	notificationService := newNotificationCatalog(txm)
 	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
+	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
+	webhookService := newWebhookCatalog(t, txm)
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
-		bindingService, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
+		bindingService, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, nil, nil, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)

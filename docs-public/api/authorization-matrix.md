@@ -101,6 +101,13 @@ Listing deployments uses `pipelines:read` on the selected project environment.
 Deployment detail and execution control use the pipeline in that environment.
 Successful run recency requires a current deployment there.
 
+Trigger lists use `pipeline_triggers:read` on the selected project environment.
+Details use the stored trigger, and completion triggers also require read
+authority on their upstream and downstream pipelines. A grant inherited
+through the current pipeline covers deliveries from the current revision.
+Reading older deliveries requires authority on the trigger or a containing
+scope. Webhook delivery responses contain status metadata and digests.
+
 ## Delegated data source references and bindings
 
 Listing references requires `datasources:read` on the project. Listing
