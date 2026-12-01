@@ -29,6 +29,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
 	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
@@ -40,6 +41,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
@@ -182,6 +184,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	sourceStack := datasourcee2e.NewStack(t, db)
 	dataSources := sourceStack.Service(t, nil)
 	queryService := newQueryCatalog(t, sourceStack, dataSources)
+	bindingService := datasourcerefssvc.New(txm, datasourcerefs.NewRepository(), dataSources, eventtest.NewProducer(nil))
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
@@ -194,7 +197,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
-		nil, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
+		bindingService, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)

@@ -188,4 +188,7 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 		request(t, http.MethodPut, deploymentTarget+"/execution-control", token, `{"paused":true,"expected_revision":0}`, http.StatusForbidden)
 		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
 	}
+	t.Run("project bindings retain independent shared-source authority", func(t *testing.T) {
+		checkBindingCatalog(t, db, user, writer, machine, native, request)
+	})
 }

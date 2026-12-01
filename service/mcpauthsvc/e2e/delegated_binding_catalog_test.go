@@ -1,0 +1,87 @@
+package e2e
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+)
+
+func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const (
+		org          = "/organizations/first"
+		project      = "/projects/visible"
+		pipeline     = project + "/pipelines/catalog"
+		environment  = "/environments/catalog-qa"
+		references   = project + "/data-source-refs"
+		bindings     = project + environment + "/data-source-bindings"
+		ref          = pipeline + "/data-source-refs/warehouse"
+		binding      = pipeline + environment + "/data-source-bindings/warehouse"
+		bindingBody  = `{"data_source_slug":"binding-target","protected_environment_confirmation":"catalog-qa"}`
+		sharedSource = "/data-sources/binding-base"
+	)
+	exec := func(sql string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), sql)
+		require.NoError(t, err)
+	}
+	exec(`
+UPDATE environments SET protected=true WHERE id=71;
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
+    (107,10,'binding-base-key','static_secret','postgres','active','synthetic-secret'::bytea),
+    (108,10,'binding-target-key','static_secret','postgres','active','synthetic-secret'::bytea),
+    (109,20,'binding-base-key','static_secret','postgres','active','synthetic-secret'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active) VALUES
+    (107,10,107,'binding-base','Local bound source','postgres','{"host":"first.example.test","port":5432,"database":"fixture"}',true),
+    (108,10,108,'binding-target','Replacement source','postgres','{"host":"next.example.test","port":5432,"database":"fixture"}',true),
+    (109,20,109,'binding-base','Foreign bound source','postgres','{"host":"foreign.example.test","port":5432,"database":"fixture"}',true);
+INSERT INTO data_source_refs (id,pipeline_spec_id,slug,name,data_source_type,required_capabilities) VALUES
+    (101,71,'warehouse','Local reference','postgres',ARRAY['pipeline_source']),
+    (102,73,'warehouse','Foreign reference','postgres',ARRAY['pipeline_source']);
+INSERT INTO data_source_bindings (id,organization_id,project_id,pipeline_spec_id,project_environment_id,data_source_ref_id,data_source_id) VALUES
+    (101,10,11,71,71,101,107),(102,20,21,73,73,102,109);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (112,10,'Binding author','binding-author');
+INSERT INTO permissions (resource,action) VALUES ('datasources','read'),('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 112,id FROM permissions WHERE resource='datasources' AND action IN ('read','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,112,'resource','data_source_refs',101),(10,NULL,15,112,'resource','data_source_refs',101),
+       (10,19,NULL,112,'resource','data_source_bindings',101),(10,NULL,15,112,'resource','data_source_bindings',101);
+`)
+	for _, token := range []string{user, machine, native} {
+		require.Contains(t, request(t, http.MethodGet, org+ref, token, "", http.StatusOK), "Local reference")
+		require.Contains(t, request(t, http.MethodGet, org+binding, token, "", http.StatusOK), "Local bound source")
+		for _, path := range []string{references, bindings, sharedSource} {
+			request(t, http.MethodGet, org+path, token, "", http.StatusForbidden)
+		}
+	}
+	for _, token := range []string{writer, machine} {
+		request(t, http.MethodGet, "/organizations/second"+binding, token, "", http.StatusUnauthorized)
+		request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusForbidden)
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,112,'project','projects',11),(10,NULL,15,112,'project','projects',11),
+       (10,19,NULL,112,'resource','datasources',108),(10,NULL,15,112,'resource','datasources',108);
+`)
+	for _, token := range []string{user, machine, native} {
+		refs := request(t, http.MethodGet, org+references, token, "", http.StatusOK)
+		require.Contains(t, refs, "Local reference")
+		require.NotContains(t, refs, "Foreign reference")
+		listed := request(t, http.MethodGet, org+bindings, token, "", http.StatusOK)
+		require.Contains(t, listed, "Local bound source")
+		require.NotContains(t, listed, "Foreign bound source")
+		request(t, http.MethodGet, org+sharedSource, token, "", http.StatusForbidden)
+	}
+	request(t, http.MethodPut, org+binding, user, bindingBody, http.StatusForbidden)
+	request(t, http.MethodPut, org+binding, writer, `{"data_source_slug":"binding-target"}`, http.StatusBadRequest)
+	for _, token := range []string{writer, machine} {
+		updated := request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusOK)
+		require.Contains(t, updated, "Replacement source")
+		require.NotContains(t, updated, "next.example.test")
+		request(t, http.MethodPut, org+strings.Replace(binding, "/visible/", "/hidden/", 1), token, bindingBody, http.StatusForbidden)
+	}
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=112`)
+}

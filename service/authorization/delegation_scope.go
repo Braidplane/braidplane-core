@@ -62,6 +62,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 		"listQueries", "getQuery",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
+		"listDataSourceRefs", "getDataSourceRef", "listDataSourceBindings", "getDataSourceBinding",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
@@ -208,6 +209,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization alert policies"
 		case "getAlertPolicy":
 			operation = "View one alert policy and its routing rules"
+		case "listDataSourceRefs":
+			operation = "List project pipeline data source references"
+		case "getDataSourceRef":
+			operation = "View a pipeline data source reference"
+		case "listDataSourceBindings":
+			operation = "List the concrete data source bindings for a project environment"
+		case "getDataSourceBinding":
+			operation = "View which data source a pipeline reference uses"
+		case "upsertDataSourceBinding":
+			operation = "Bind a pipeline reference to a data source"
 		}
 		descriptions = append(descriptions, operation)
 	}

@@ -101,6 +101,16 @@ Listing deployments uses `pipelines:read` on the selected project environment.
 Deployment detail and execution control use the pipeline in that environment.
 Successful run recency requires a current deployment there.
 
+## Delegated data source references and bindings
+
+Listing references requires `datasources:read` on the project. Listing
+bindings uses the selected project environment. Detail requests use the
+stored reference or binding. Binding reads return routing metadata. Reading
+the underlying shared data source still requires permission on that source.
+Updating a binding also requires `datasources:read` on the selected source,
+`datasources:update` on the binding or its creation scope, and any protected
+environment confirmation. Delegated users need change consent for updates.
+
 ## Delegated notification and alert policy reads
 
 Notifications and alert policies use their respective `notifications:read`
