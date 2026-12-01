@@ -885,6 +885,60 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=57`)
 	})
 
+	t.Run("non-secret runtime settings preserve protected confirmations and resource identity", func(t *testing.T) {
+		const (
+			value        = "/environments/config-qa/runtime-variables/REGION"
+			definition   = "/runtime-variable-definitions/REGION"
+			change       = `{"value_type":"text","value":"scoped-value","protected_environment_confirmation":"config-qa"}`
+			defaultValue = `{"value_type":"text","required":false,"default_value":"default-region","protected_environment_confirmations":["config-qa"]}`
+		)
+		exec := func(sql string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql)
+			require.NoError(t, err)
+		}
+		exec(`
+INSERT INTO environments (id,organization_id,slug,name,protected) VALUES
+    (94,10,'config-qa','Config QA',true),(95,20,'config-qa','Foreign QA',true);
+INSERT INTO environment_runtime_variables (id,organization_id,environment_id,key,value_type,value_text) VALUES
+    (94,10,94,'REGION','text','previous'),(95,20,95,'REGION','text','foreign');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (94,10,'Runtime writer','runtime-writer');
+INSERT INTO permissions (resource,action) VALUES ('environments','read'),('environments','update'),('environments','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 94,id FROM permissions WHERE resource='environments' AND action IN ('read','update','delete');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'resource','environment_runtime_variables',94),(10,NULL,15,94,'resource','environment_runtime_variables',94);
+`)
+		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		readUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		request(t, http.MethodPut, first+value, readUser, change, http.StatusForbidden)
+		for _, token := range []string{writeUser, machineToken} {
+			request(t, http.MethodPut, second+value, token, change, http.StatusUnauthorized)
+			denied := request(t, http.MethodPut, first+value, token, `{"value_type":"text","value":"unconfirmed"}`, http.StatusBadRequest)
+			require.Contains(t, denied, "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+			require.Contains(t, request(t, http.MethodPut, first+value, token, change, http.StatusOK), "scoped-value")
+			request(t, http.MethodPut, first+definition, token, defaultValue, http.StatusForbidden)
+		}
+		request(t, http.MethodDelete, first+value, writeUser, "", http.StatusBadRequest)
+		request(t, http.MethodDelete, first+value+"?protected_environment_confirmation=config-qa", writeUser, "", http.StatusNoContent)
+		request(t, http.MethodPut, first+value, machineToken, change, http.StatusForbidden)
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,NULL,15,94,'environment','environments',94);
+`)
+		request(t, http.MethodPut, first+value, machineToken, change, http.StatusOK)
+		request(t, http.MethodGet, first+value, readUser, "", http.StatusForbidden)
+		request(t, http.MethodPut, first+definition, machineToken, defaultValue, http.StatusForbidden)
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'organization','organizations',10),(10,NULL,15,94,'organization','organizations',10);
+`)
+		request(t, http.MethodPut, first+definition, readUser, defaultValue, http.StatusForbidden)
+		request(t, http.MethodPut, first+definition, writeUser, `{"value_type":"text","required":true}`, http.StatusBadRequest)
+		require.Contains(t, request(t, http.MethodPut, first+definition, machineToken, defaultValue, http.StatusOK), "default-region")
+		request(t, http.MethodDelete, first+definition+"?protected_environment_confirmations=config-qa", writeUser, "", http.StatusNoContent)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=94`)
+	})
+
 	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {
 		const (
 			rolePath = "/roles/editor"

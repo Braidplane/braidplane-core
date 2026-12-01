@@ -58,6 +58,13 @@ on the selected environment. Detail requests use the persisted variable or
 secret. Comparing runtime variable values requires the permission at
 organization scope. Secret reads return keys, descriptions and timestamps.
 
+Changing a non-secret runtime variable uses the stored value or definition
+when it already exists. Creating a value requires `environments:update` on its
+environment. Creating a definition requires that permission organization-wide.
+Deleting a value or definition requires `environments:delete` on the selected
+object. User grants need change consent, and native protected-environment
+confirmations still apply.
+
 ## Delegated organization administration reads
 
 Delegated users and organization machines need organization-wide

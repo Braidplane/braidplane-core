@@ -139,6 +139,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the value of an environment runtime variable"
 		case "compareRuntimeVariables":
 			operation = "Compare runtime variable values across the organization"
+		case "upsertEnvironmentRuntimeVariable":
+			operation = "Create or change non-secret environment variable values"
+		case "deleteEnvironmentRuntimeVariable":
+			operation = "Delete non-secret environment variable values"
+		case "upsertRuntimeVariableDefinition":
+			operation = "Create or change non-secret runtime variable definitions"
+		case "deleteRuntimeVariableDefinition":
+			operation = "Delete non-secret runtime variable definitions"
 		case "listEnvironmentSecrets":
 			operation = "List environment secret names and descriptions"
 		case "getEnvironmentSecret":
