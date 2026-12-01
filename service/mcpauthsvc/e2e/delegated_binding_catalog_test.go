@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -33,6 +34,10 @@ func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, 
 		_, err := db.Exec(t.Context(), sql)
 		require.NoError(t, err)
 	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `UPDATE environments SET protected=false WHERE id=71`)
+		require.NoError(t, err)
+	})
 	exec(`
 UPDATE environments SET protected=true WHERE id=71;
 INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
