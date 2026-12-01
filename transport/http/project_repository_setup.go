@@ -103,6 +103,12 @@ func (s *server) AbandonProjectRepositorySetup(c fiber.Ctx, orgParam api.SlugPar
 	if err != nil {
 		return apierror.ValidationFailed("Invalid repository setup slug")
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		target := model.AuthorizationTarget{Kind: "project_repository_setups", Slug: setup, ProjectSlug: project}
+		if err := s.authorizeOrgTargetFor(c, org, model.Update, model.ResourceProjects, target, false, "setup"); err != nil {
+			return err
+		}
+	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "pipeline.reconcile", false); err != nil {
 		return err
 	}
@@ -110,7 +116,7 @@ func (s *server) AbandonProjectRepositorySetup(c fiber.Ctx, orgParam api.SlugPar
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(projectRepositorySetupToHTTP(result))
+	return c.JSON(projectRepositorySetupStatus(c, result))
 }
 
 func (s *server) CompleteProjectRepositoryGitHubAuthorization(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam) error {

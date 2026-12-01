@@ -205,8 +205,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
 	proofConfigurationService, err := proofconfigsvc.New(txm, proofconfig.New(), dataSources, audit)
 	require.NoError(t, err)
+	setupAudit := &projectAudit{}
 	repositorySetupService, err := projectssvc.NewRepositorySetupService(txm, repositorysetups.New(), projectService, dataSources,
-		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, audit, unavailableRepositorySetupPolicy{})
+		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
@@ -273,6 +274,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		require.Equal(t, []model.EventActor{model.UserEventActor("member")}, setupAudit.actors)
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

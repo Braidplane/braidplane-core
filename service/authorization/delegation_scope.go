@@ -220,6 +220,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 		case "getProjectRepositorySetupAttempt":
 			operation = "View a retained repository setup attempt"
 		case "getPipelineReadiness":
+		case "abandonProjectRepositorySetup":
+			operation = "Abandon an unfinished repository setup while preserving provider resources"
 			operation = "Check the selected pipeline's readiness across project environments"
 		case "listQueries":
 			operation = "List saved query definitions on a data source"

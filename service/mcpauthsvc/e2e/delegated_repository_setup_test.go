@@ -29,6 +29,8 @@ func checkRepositorySetup(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 	const org, foreign = "/organizations/first", "/organizations/second"
 	const current = "/projects/visible/repository-setup"
 	const attempt = "/projects/visible/repository-setups/fixture-repo"
+	const abandon = current + "/abandon"
+	const abandonBody = `{"setup_slug":"fixture-repo","preserve_resources":true}`
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -64,5 +66,25 @@ FROM project_repository_setups WHERE organization_id=10 AND project_id=11;
 		request(t, http.MethodGet, foreign+attempt, token, "", http.StatusUnauthorized)
 	}
 	request(t, http.MethodPost, org+current, writer, "{}", http.StatusForbidden)
-	request(t, http.MethodPost, org+current+"/abandon", machine, "{}", http.StatusForbidden)
+	request(t, http.MethodPost, org+abandon, writer, abandonBody, http.StatusForbidden)
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (128,10,'Setup operator','setup-operator');
+INSERT INTO permissions (resource,action) VALUES ('organizations','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 128,id FROM permissions WHERE (resource,action)=('organizations','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,128,'organization','organizations',10),(10,NULL,15,128,'organization','organizations',10);
+`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=128 OR target_kind='project_repository_setups'`)
+		require.NoError(t, err)
+	})
+	request(t, http.MethodPost, org+abandon, user, abandonBody, http.StatusForbidden)
+	request(t, http.MethodPost, foreign+abandon, writer, abandonBody, http.StatusUnauthorized)
+	request(t, http.MethodPost, org+abandon, machine, `{"setup_slug":"unresolved","preserve_resources":true}`, http.StatusForbidden)
+	request(t, http.MethodPost, org+abandon, machine, `{"setup_slug":"fixture-repo","preserve_resources":false}`, http.StatusBadRequest)
+	body := request(t, http.MethodPost, org+abandon, writer, abandonBody, http.StatusOK)
+	require.Contains(t, body, `"abandoned_at"`)
+	require.NotContains(t, body, "synthetic-secret")
+	request(t, http.MethodGet, org+current, machine, "", http.StatusNoContent)
+	require.Contains(t, request(t, http.MethodPost, org+abandon, machine, abandonBody, http.StatusOK), `"abandoned_at"`)
 }

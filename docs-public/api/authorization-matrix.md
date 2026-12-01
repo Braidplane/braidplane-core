@@ -100,6 +100,10 @@ Repository setup status uses `projects:read` on the selected project, or on
 the stored attempt when requested by name. Delegated responses omit
 authorization links and remove credentials and query strings from repository
 URLs. Provider setup and consent use separate authority.
+Abandoning an unfinished attempt requires organization-wide
+`organizations:update` and `projects:update` on both the project and the
+selected attempt. Delegated users need change consent. Core requires
+confirmation that existing provider resources will be preserved.
 
 ## Delegated pipeline catalog reads
 
