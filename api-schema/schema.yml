@@ -6878,7 +6878,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:
     get:
       summary: Get pipeline draft
-      description: Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: getPipelineDraft
@@ -6914,7 +6914,7 @@ paths:
 
     put:
       summary: Save pipeline draft
-      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: savePipelineDraft
@@ -6964,7 +6964,7 @@ paths:
 
     delete:
       summary: Discard pipeline draft
-      description: Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: deletePipelineDraft
@@ -7154,7 +7154,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans:
     post:
       summary: Compile an exact retained pipeline version
-      description: Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+      description: Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
       tags: [pipelines]
       operationId: compilePipelineVersion
       parameters:
@@ -8425,7 +8425,7 @@ paths:
   /organizations/{slug}/events:
     get:
       summary: List organization events
-      description: List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
+      description: List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
       tags:
         - events
       operationId: listEvents
@@ -8489,7 +8489,7 @@ paths:
   /organizations/{slug}/security-audit-events:
     get:
       summary: List organization security audit events
-      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
+      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
       tags:
         - events
       operationId: listSecurityAuditEvents

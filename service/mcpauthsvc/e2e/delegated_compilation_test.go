@@ -90,25 +90,33 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash=$1`, hash).Scan(&count))
 		require.Equal(t, want, count)
 	}
-	statements := []string{
-		`VALUES (10,19,NULL,201,'resource','project_environments',71),(10,NULL,15,201,'resource','project_environments',71)`,
-		`SELECT 10,p.member,p.key,205,'resource','runtime_variable_definitions',d.authorization_id
+	grants := []struct {
+		role            int
+		kind, statement string
+	}{
+		{201, "project_environments", `VALUES (10,19,NULL,201,'resource','project_environments',71),(10,NULL,15,201,'resource','project_environments',71)`},
+		{205, "runtime_variable_definitions", `SELECT 10,p.member,p.key,205,'resource','runtime_variable_definitions',d.authorization_id
 		  FROM runtime_variable_definitions d CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) p(member,key)
-		  WHERE d.organization_id=10 AND d.key='COMPILE_LABEL'`,
-		`VALUES (10,19,NULL,205,'resource','environment_runtime_variables',201),(10,NULL,15,205,'resource','environment_runtime_variables',201)`,
-		`VALUES (10,19,NULL,202,'resource','data_source_bindings',201),(10,NULL,15,202,'resource','data_source_bindings',201)`,
-		`VALUES (10,19,NULL,202,'resource','datasources',107),(10,NULL,15,202,'resource','datasources',107)`,
-		`SELECT 10,p.member,p.key,204,'resource','contracts',c.id
+		  WHERE d.organization_id=10 AND d.key='COMPILE_LABEL'`},
+		{205, "environment_runtime_variables", `VALUES (10,19,NULL,205,'resource','environment_runtime_variables',201),(10,NULL,15,205,'resource','environment_runtime_variables',201)`},
+		{202, "data_source_bindings", `VALUES (10,19,NULL,202,'resource','data_source_bindings',201),(10,NULL,15,202,'resource','data_source_bindings',201)`},
+		{202, "datasources", `VALUES (10,19,NULL,202,'resource','datasources',107),(10,NULL,15,202,'resource','datasources',107)`},
+		{204, "contracts", `SELECT 10,p.member,p.key,204,'resource','contracts',c.id
 		  FROM odcs_contracts c CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) p(member,key)
-		  WHERE c.project_id=11 AND c.slug='compile-contract'`,
-		`VALUES (10,19,NULL,203,'resource','queries',104),(10,NULL,15,203,'resource','queries',104)`,
+		  WHERE c.project_id=11 AND c.slug='compile-contract'`},
+		{203, "queries", `VALUES (10,19,NULL,203,'resource','queries',104),(10,NULL,15,203,'resource','queries',104)`},
 	}
-	for _, statement := range statements {
+	const grantSQL = `INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) `
+	for _, grant := range grants {
+		exec(t, grantSQL+grant.statement)
+	}
+	for _, grant := range grants {
+		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=$1 AND target_kind=$2`, grant.role, grant.kind)
 		for _, token := range []string{writer, machine} {
 			request(t, http.MethodPost, path, token, "", http.StatusForbidden)
 		}
 		planCount(0)
-		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) `+statement)
+		exec(t, grantSQL+grant.statement)
 	}
 	request(t, http.MethodPost, path, readOnly, "", http.StatusForbidden)
 	request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), writer, "", http.StatusUnauthorized)

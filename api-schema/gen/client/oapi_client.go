@@ -31255,7 +31255,7 @@ type ClientInterface interface {
 
 	// ListEvents List organization events
 	//
-	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
+	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 	//
 	// Corresponds with GET /organizations/{slug}/events (the `ListEvents` operationId).
 	ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32372,21 +32372,21 @@ type ClientInterface interface {
 
 	// DeletePipelineDraft Discard pipeline draft
 	//
-	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 	DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPipelineDraft Get pipeline draft
 	//
-	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 	GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SavePipelineDraftWithBody Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32395,7 +32395,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraft Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32482,7 +32482,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersionWithBody Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32491,7 +32491,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersion Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32785,7 +32785,7 @@ type ClientInterface interface {
 
 	// ListSecurityAuditEvents List organization security audit events
 	//
-	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
+	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 	//
 	// Corresponds with GET /organizations/{slug}/security-audit-events (the `ListSecurityAuditEvents` operationId).
 	ListSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ListSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35375,7 +35375,7 @@ func (c *Client) UpsertEnvironmentSecret(ctx context.Context, slug SlugParam, en
 
 // ListEvents List organization events
 //
-// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
+// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 //
 // Corresponds with GET /organizations/{slug}/events (the `ListEvents` operationId).
 func (c *Client) ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37912,7 +37912,7 @@ func (c *Client) UpdateDataSourceRef(ctx context.Context, slug SlugParam, projec
 
 // DeletePipelineDraft Discard pipeline draft
 //
-// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37929,7 +37929,7 @@ func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projec
 
 // GetPipelineDraft Get pipeline draft
 //
-// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37946,7 +37946,7 @@ func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSl
 
 // SavePipelineDraftWithBody Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37965,7 +37965,7 @@ func (c *Client) SavePipelineDraftWithBody(ctx context.Context, slug SlugParam, 
 
 // SavePipelineDraft Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38162,7 +38162,7 @@ func (c *Client) GetPipelineVersion(ctx context.Context, slug SlugParam, project
 
 // CompilePipelineVersionWithBody Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38181,7 +38181,7 @@ func (c *Client) CompilePipelineVersionWithBody(ctx context.Context, slug SlugPa
 
 // CompilePipelineVersion Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38815,7 +38815,7 @@ func (c *Client) UpsertRuntimeVariableDefinition(ctx context.Context, slug SlugP
 
 // ListSecurityAuditEvents List organization security audit events
 //
-// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
+// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 //
 // Corresponds with GET /organizations/{slug}/security-audit-events (the `ListSecurityAuditEvents` operationId).
 func (c *Client) ListSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ListSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56469,7 +56469,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListEventsWithResponse List organization events
 	//
-	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
+	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57726,7 +57726,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineDraftWithResponse Discard pipeline draft
 	//
-	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57735,7 +57735,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPipelineDraftWithResponse Get pipeline draft
 	//
-	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57744,7 +57744,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithBodyWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57753,7 +57753,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57852,7 +57852,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57861,7 +57861,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58181,7 +58181,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListSecurityAuditEventsWithResponse List organization security audit events
 	//
-	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
+	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75311,7 +75311,7 @@ func (c *ClientWithResponses) UpsertEnvironmentSecretWithResponse(ctx context.Co
 
 // ListEventsWithResponse List organization events
 //
-// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. Request IDs and free-form metadata are omitted.
+// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77420,7 +77420,7 @@ func (c *ClientWithResponses) UpdateDataSourceRefWithResponse(ctx context.Contex
 
 // DeletePipelineDraftWithResponse Discard pipeline draft
 //
-// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77435,7 +77435,7 @@ func (c *ClientWithResponses) DeletePipelineDraftWithResponse(ctx context.Contex
 
 // GetPipelineDraftWithResponse Get pipeline draft
 //
-// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session, PAT, or scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77450,7 +77450,7 @@ func (c *ClientWithResponses) GetPipelineDraftWithResponse(ctx context.Context, 
 
 // SavePipelineDraftWithBodyWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77465,7 +77465,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithBodyWithResponse(ctx context.
 
 // SavePipelineDraftWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session, PAT, or scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77630,7 +77630,7 @@ func (c *ClientWithResponses) GetPipelineVersionWithResponse(ctx context.Context
 
 // CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77645,7 +77645,7 @@ func (c *ClientWithResponses) CompilePipelineVersionWithBodyWithResponse(ctx con
 
 // CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78169,7 +78169,7 @@ func (c *ClientWithResponses) UpsertRuntimeVariableDefinitionWithResponse(ctx co
 
 // ListSecurityAuditEventsWithResponse List organization security audit events
 //
-// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. Delegated reads omit request IDs and free-form metadata and cannot filter by request ID.
+// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
