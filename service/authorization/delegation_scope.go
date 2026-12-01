@@ -214,6 +214,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization notifications"
 		case "getNotification":
 			operation = "View one notification and its display metadata"
+		case "acknowledgeNotification":
+			operation = "Acknowledge a notification"
+		case "resolveNotification":
+			operation = "Resolve a notification"
 		case "listAlertPolicies":
 			operation = "List organization alert policies"
 		case "getAlertPolicy":

@@ -119,9 +119,9 @@ connectNotificationConnection,POST,/organizations/:slug/notification-connections
 disconnectNotificationConnection,POST,/organizations/:slug/notification-connections/:notification_connection_slug/disconnect,tenant,"session, PAT, API key",alert_destinations:update,,alert_destinations:update=notification_connections
 listNotifications,GET,/organizations/:slug/notifications,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:read,,notifications:read=organization
 getNotification,GET,/organizations/:slug/notifications/:notification_slug,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:read,,notifications:read=notifications
-acknowledgeNotification,POST,/organizations/:slug/notifications/:notification_slug/acknowledge,tenant,"session, PAT, API key",notifications:update,,notifications:update=notifications
+acknowledgeNotification,POST,/organizations/:slug/notifications/:notification_slug/acknowledge,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:update,,notifications:update=notifications
 listNotificationDeliveryAttempts,GET,/organizations/:slug/notifications/:notification_slug/delivery-attempts,tenant,"session, PAT, API key",notifications:read,,notifications:read=notifications
-resolveNotification,POST,/organizations/:slug/notifications/:notification_slug/resolve,tenant,"session, PAT, API key",notifications:update,,notifications:update=notifications
+resolveNotification,POST,/organizations/:slug/notifications/:notification_slug/resolve,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:update,,notifications:update=notifications
 getPipelineOperationalCapabilities,GET,/organizations/:slug/pipeline-operational-capabilities,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=organization
 formatPipelineSpec,POST,/organizations/:slug/pipeline-spec\:format,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=organization
 listProjects,GET,/organizations/:slug/projects,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=organization

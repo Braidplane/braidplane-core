@@ -126,12 +126,14 @@ Updating a binding also requires `datasources:read` on the selected source,
 `datasources:update` on the binding or its creation scope, and any protected
 environment confirmation. Delegated users need change consent for updates.
 
-## Delegated notification and alert policy reads
+## Delegated notifications and alert policy reads
 
 Notifications and alert policies use their respective `notifications:read`
 and `alert_policies:read` permissions. A list requires organization-wide
 authority. A detail request uses the selected notification or policy. Provider
 delivery attempts and destination configuration have separate scopes.
+Acknowledging or resolving a notification requires `notifications:update` on
+that notification. Delegated users also need change consent.
 
 ## Browser pipeline actions
 

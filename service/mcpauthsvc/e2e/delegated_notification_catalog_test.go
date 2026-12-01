@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -8,23 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/notifications"
+	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
 type unavailableNotificationEffects struct {
 	notificationsvc.NotificationDeliveryProducer
 	notificationsvc.NotificationEmailProducer
-	notificationsvc.LifecycleEventProducer
 }
 
 func newNotificationCatalog(txm postgres.TransactionManager) notificationsvc.Service {
 	effects := unavailableNotificationEffects{}
-	return notificationsvc.New(txm, notifications.New(), clock.New(), effects, effects, effects, notificationsvc.ConnectionProviders{}, "")
+	audit := notificationsvc.LifecycleEventProducerFunc(func(context.Context, postgres.DBTX, slug.Slug, model.EventActor, eventrecorder.Event) {})
+	return notificationsvc.New(txm, notifications.New(), clock.New(), effects, effects, audit, notificationsvc.ConnectionProviders{}, "")
 }
 
-func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
 	t.Helper()
 	const org, foreign = "/organizations/first", "/organizations/second"
 	const notifications, policies = "/notifications", "/alert-policies"
@@ -73,5 +77,19 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		request(t, http.MethodPost, org+record+"/acknowledge", token, `{}`, http.StatusForbidden)
 		request(t, http.MethodGet, org+record+"/delivery-attempts", token, "", http.StatusForbidden)
 	}
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=111`)
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (118,10,'Notification updater','notification-updater');
+INSERT INTO permissions (resource,action) VALUES ('notifications','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 118,id FROM permissions WHERE (resource,action)=('notifications','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,118,'resource','notifications',111),(10,NULL,15,118,'resource','notifications',111);
+`)
+	for _, token := range []string{writer, machine} {
+		request(t, http.MethodPost, org+notifications+"/other/resolve", token, "", http.StatusForbidden)
+		request(t, http.MethodPost, foreign+record+"/resolve", token, "", http.StatusUnauthorized)
+	}
+	request(t, http.MethodPost, org+record+"/resolve", user, "", http.StatusForbidden)
+	require.Contains(t, request(t, http.MethodPost, org+record+"/acknowledge", writer, "", http.StatusOK), `"lifecycle_state":"acknowledged"`)
+	require.Contains(t, request(t, http.MethodPost, org+record+"/resolve", machine, "", http.StatusOK), `"lifecycle_state":"resolved"`)
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118)`)
 }
