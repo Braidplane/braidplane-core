@@ -31583,7 +31583,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersionWithBody Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31592,7 +31592,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersion Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37208,7 +37208,7 @@ func (c *Client) GetPipelineVersion(ctx context.Context, slug SlugParam, project
 
 // CompilePipelineVersionWithBody Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37227,7 +37227,7 @@ func (c *Client) CompilePipelineVersionWithBody(ctx context.Context, slug SlugPa
 
 // CompilePipelineVersion Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56769,7 +56769,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56778,7 +56778,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -76381,7 +76381,7 @@ func (c *ClientWithResponses) GetPipelineVersionWithResponse(ctx context.Context
 
 // CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76396,7 +76396,7 @@ func (c *ClientWithResponses) CompilePipelineVersionWithBodyWithResponse(ctx con
 
 // CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

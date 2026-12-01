@@ -31,6 +31,12 @@ func (s *server) CompilePipelineVersion(c fiber.Ctx, orgParam api.SlugParam, pro
 	if err := s.canOrg(c, org, model.Update, model.ResourcePipelines); err != nil {
 		return err
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
+			return err
+		}
+		c.SetContext(authorization.WithPipelineInputAuthorization(c.Context(), s.authorizationService, routeOperation(c)))
+	}
 	var environment slug.Slug
 	if params.EnvironmentSlug != nil {
 		environment, err = slug.New(*params.EnvironmentSlug)

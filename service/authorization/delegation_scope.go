@@ -226,6 +226,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Read the authored specification of a retained pipeline version"
 		case "getPipelineCompiledPlan":
 			operation = "View the identity and status of a retained compiled pipeline plan"
+		case "compilePipelineVersion":
+			operation = "Compile and retain a plan for an existing pipeline version"
 		case "listPipelineCreationProposals":
 			operation = "List the pipeline creation proposals you initiated in a project"
 		case "getPipelineCreationProposal":

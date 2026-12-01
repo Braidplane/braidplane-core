@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
@@ -401,6 +402,12 @@ func (s *service) resolvePipelineDataSourceRefs(
 	if err != nil {
 		return nil, err
 	}
+	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+		Resource: model.ResourceEnvironments,
+		Target:   model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug},
+	}); err != nil {
+		return nil, err
+	}
 	if err := s.requireEnabledProjectEnvironment(ctx, tx, orgSlug, projectSlug, environmentSlug); err != nil {
 		return nil, err
 	}
@@ -483,6 +490,12 @@ func (s *service) resolveStepDataSource(
 	operationType string,
 	requiredCapability model.DataSourceRefCapability,
 ) (model.ResolvedPipelineDataSourceRef, error) {
+	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+		Resource: model.ResourceDataSources, ProjectDataSourceBindings: true,
+		Target: model.AuthorizationTarget{Kind: "data_source_bindings", Slug: refSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug, ParentSlug: pipelineSlug},
+	}); err != nil {
+		return model.ResolvedPipelineDataSourceRef{}, err
+	}
 	if _, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
 		return model.ResolvedPipelineDataSourceRef{}, stepResolutionError(
 			err,
@@ -507,6 +520,12 @@ func (s *service) resolveStepDataSource(
 			requiredCapability,
 			fmt.Sprintf("data source binding %s is not configured for environment %s", refSlug, environmentSlug),
 		)
+	}
+	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+		Resource: model.ResourceDataSources,
+		Target:   model.AuthorizationTarget{Kind: "datasources", Slug: binding.DataSourceSlug},
+	}); err != nil {
+		return model.ResolvedPipelineDataSourceRef{}, err
 	}
 	modelBinding := toModelBinding(binding)
 	candidateTypes := candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability)

@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 var ErrODCSContractReference = xerror.New(xerror.KindInvalidInput, "PIPELINE_ODCS_REFERENCE_INVALID", "pipeline ODCS contract reference cannot be resolved")
@@ -103,6 +104,12 @@ func (s *pipelineStore) resolvePipelineContracts(ctx context.Context, org, proje
 		}
 		var revision *model.ODCSRevision
 		err := s.txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+				Resource: model.ResourceProjects,
+				Target:   model.AuthorizationTarget{Kind: "contracts", Slug: ref.ContractSlug, ProjectSlug: project},
+			}); err != nil {
+				return err
+			}
 			var readErr error
 			revision, readErr = s.odcs.GetRevision(ctx, tx, org, project, ref.ContractSlug, ref.RevisionSlug)
 			return readErr

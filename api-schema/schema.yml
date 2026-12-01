@@ -7114,7 +7114,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans:
     post:
       summary: Compile an exact retained pipeline version
-      description: Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+      description: Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation requires change consent and read permission on the authored pipeline and any selected environment, binding, source, saved operation, or contract used as input.
       tags: [pipelines]
       operationId: compilePipelineVersion
       parameters:

@@ -1,0 +1,118 @@
+package e2e
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
+)
+
+func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const authored = `{"metadata":{"slug":"catalog","name":"Synthetic compilation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders","output_contract_ref":{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","representation":"rows","root_shape":"object"}}}]}`
+	pipeline, err := pipelinespec.Load("compile.json", []byte(authored))
+	require.NoError(t, err)
+	canonical, err := json.Marshal(pipeline)
+	require.NoError(t, err)
+	hash := fmt.Sprintf("%x", sha256.Sum256(canonical))
+	path := "/organizations/first/projects/visible/pipelines/catalog/versions/" + hash + "/compiled-plans?environment_slug=catalog-qa"
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), statement, args...)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM authorization_scoped_grants WHERE role_id BETWEEN 201 AND 204;
+DELETE FROM roles WHERE id BETWEEN 201 AND 204;
+DELETE FROM data_source_bindings WHERE id=201;
+DELETE FROM data_source_refs WHERE id=201;
+DELETE FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash=(SELECT spec_hash FROM pipeline_versions WHERE id=201);
+DELETE FROM pipeline_versions WHERE id=201;
+DELETE FROM odcs_contracts WHERE project_id=11 AND slug='compile-contract';
+`)
+		require.NoError(t, err)
+	})
+	catalog := odcscontractsvc.New(postgres.NewTransactionManager(db), odcscontracts.NewRepository(), projects.NewRepository(), compiledplans.NewRepository())
+	_, err = catalog.CreateContract(t.Context(), "first", "visible", model.NewODCSContract{Slug: "compile-contract", Name: "Compile contract", ODCSID: "compile-contract"})
+	require.NoError(t, err)
+	_, err = catalog.CreateRevision(t.Context(), "first", "visible", "compile-contract", "v1", json.RawMessage(
+		`{"apiVersion":"v3.2.0","kind":"DataContract","id":"compile-contract","version":"1","schema":[{"id":"row","name":"Orders","properties":[{"id":"id","name":"id","logicalType":"integer","required":true}]}]}`))
+	require.NoError(t, err)
+	exec(`INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash,git_commit_sha,source_path)
+VALUES (201,11,'catalog',$1,$2,repeat('b',40),'pipelines/compile.json')`, canonical, hash)
+	exec(`
+INSERT INTO data_source_refs (id,pipeline_spec_id,slug,name,data_source_type,required_capabilities)
+VALUES (201,71,'compile-ref','Compile source','postgres',ARRAY['pipeline_source']);
+INSERT INTO data_source_bindings (id,organization_id,project_id,pipeline_spec_id,project_environment_id,data_source_ref_id,data_source_id)
+VALUES (201,10,11,71,71,201,107);
+INSERT INTO roles (id,organization_id,name,slug) VALUES
+    (201,10,'Compile environment reader','compile-environment-reader'),(202,10,'Compile source reader','compile-source-reader'),
+    (203,10,'Compile operation reader','compile-operation-reader'),(204,10,'Compile contract reader','compile-contract-reader');
+INSERT INTO permissions (resource,action) VALUES ('environments','read'),('datasources','read'),('queries','read'),('projects','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 201,id FROM permissions WHERE (resource,action)=('environments','read')
+UNION ALL SELECT 202,id FROM permissions WHERE (resource,action)=('datasources','read')
+UNION ALL SELECT 203,id FROM permissions WHERE (resource,action)=('queries','read')
+UNION ALL SELECT 204,id FROM permissions WHERE (resource,action)=('projects','read');
+`)
+	planCount := func(want int) {
+		t.Helper()
+		var count int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash=$1`, hash).Scan(&count))
+		require.Equal(t, want, count)
+	}
+	statements := []string{
+		`VALUES (10,19,NULL,201,'resource','project_environments',71),(10,NULL,15,201,'resource','project_environments',71)`,
+		`VALUES (10,19,NULL,202,'resource','data_source_bindings',201),(10,NULL,15,202,'resource','data_source_bindings',201)`,
+		`VALUES (10,19,NULL,202,'resource','datasources',107),(10,NULL,15,202,'resource','datasources',107)`,
+		`SELECT 10,p.member,p.key,204,'resource','contracts',c.id
+		  FROM odcs_contracts c CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) p(member,key)
+		  WHERE c.project_id=11 AND c.slug='compile-contract'`,
+		`VALUES (10,19,NULL,203,'resource','queries',104),(10,NULL,15,203,'resource','queries',104)`,
+	}
+	for _, statement := range statements {
+		for _, token := range []string{writer, machine} {
+			request(t, http.MethodPost, path, token, "", http.StatusForbidden)
+		}
+		planCount(0)
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) ` + statement)
+	}
+	request(t, http.MethodPost, path, readOnly, "", http.StatusForbidden)
+	request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), writer, "", http.StatusUnauthorized)
+	request(t, http.MethodPost, strings.Replace(path, "catalog-qa", "catalog-staging", 1), machine, "", http.StatusForbidden)
+	var digest string
+	for _, token := range []string{writer, machine, native} {
+		raw := request(t, http.MethodPost, path, token, "", http.StatusOK)
+		var summary api.PipelineCompiledPlan
+		require.NoError(t, json.Unmarshal([]byte(raw), &summary))
+		require.Equal(t, hash, summary.SpecHash)
+		require.NotEmpty(t, summary.Digest)
+		require.Len(t, summary.Pins, 1)
+		require.Len(t, summary.Operations, 1)
+		require.NotContains(t, raw, "SELECT 12345")
+		if digest == "" {
+			digest = summary.Digest
+		}
+		require.Equal(t, digest, summary.Digest)
+	}
+	planCount(1)
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=203`)
+	request(t, http.MethodPost, path, writer, "", http.StatusForbidden)
+	request(t, http.MethodPost, path, machine, "", http.StatusForbidden)
+	planCount(1)
+}

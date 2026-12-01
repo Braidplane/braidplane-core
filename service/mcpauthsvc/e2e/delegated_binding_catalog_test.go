@@ -80,6 +80,11 @@ INSERT INTO permissions (resource,action) VALUES ('environments','read'),('queri
 INSERT INTO role_permissions (role_id,permission_id) SELECT 125,id FROM permissions WHERE (resource,action)=('datasources','read')
 UNION ALL SELECT 126,id FROM permissions WHERE (resource,action)=('environments','read')
 UNION ALL SELECT 127,id FROM permissions WHERE (resource,action)=('queries','read');
+`)
+	t.Run("compilation checks persisted inputs before saving a plan", func(t *testing.T) {
+		checkDelegatedCompilation(t, db, user, writer, machine, native, request)
+	})
+	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,125,'organization','organizations',10),(10,NULL,15,125,'organization','organizations',10),
        (10,19,NULL,126,'project','projects',11),(10,NULL,15,126,'project','projects',11);
