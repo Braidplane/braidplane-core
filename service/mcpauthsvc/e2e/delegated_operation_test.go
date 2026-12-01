@@ -37,15 +37,18 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
+	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/postgres/proofconfig"
+	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/postgres/repositorysetups"
 	"github.com/Braidplane/braidplane-core/postgres/retention"
 	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
@@ -211,7 +214,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	notificationService := newNotificationCatalog(txm)
 	eventsService := eventssvc.New(txm, events.New(), nil)
-	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
+	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
+	compiledPlans, err := contractplansvc.New(pipelines.New(), txm, compiledplans.NewRepository(), queries.New(), contractRepo, pipelineStore, bindingService)
+	require.NoError(t, err)
 	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
 	webhookService := newWebhookCatalog(t, txm)
@@ -223,7 +228,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		repositorySetupService, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
+		repositorySetupService, nil, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)

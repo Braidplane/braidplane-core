@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/resourcescope"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/gofiber/fiber/v3"
 )
@@ -156,6 +157,14 @@ func (s *server) GetPipelineCompiledPlan(c fiber.Ctx, orgParam api.SlugParam, pr
 	stored, err := s.compiledPlansService.Get(c.Context(), org, project, pipeline, digest)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		// Retained plans do not bind catalog references to stable authorization IDs.
+		return c.JSON(toAPICompiledPlan(&contractplansvc.Summary{
+			PipelineSlug: stored.PipelineSlug, Digest: stored.Digest, SpecHash: stored.SpecHash,
+			Status: stored.Status, AdmissionEnabled: stored.AdmissionEnabled, CompilerID: stored.CompilerID,
+			StructuralPolicyID: stored.StructuralPolicyID,
+		}))
 	}
 	return c.JSON(toAPICompiledPlan(stored))
 }

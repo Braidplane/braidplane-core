@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -44,7 +45,7 @@ type unavailablePipelineExecution struct {
 
 type unavailableQueries struct{ queriessvc.Service }
 
-func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, projects pipelinegit.ProjectBackendService, audit workerproducer.EventProducer) pipelinesvc.Service {
+func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, projects pipelinegit.ProjectBackendService, audit workerproducer.EventProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
 	t.Helper()
 	store, err := pipelinesvc.NewPipelineStore(db, txm, pipelines.New(), odcscontracts.NewRepository())
 	require.NoError(t, err)
@@ -56,7 +57,7 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 		store, db, txm, runs, incrementalcheckpoints.New(), runStore, driftimpact.New(), unavailableQueries{}, policy, admission,
 		dataSources, projects, deps, nil, deps, deps, audit, deps, deps, proofreceipts.New(), notifier)
 	require.NoError(t, err)
-	return service
+	return service, store
 }
 
 func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
@@ -133,6 +134,21 @@ INSERT INTO pipeline_validation_results (project_id,project_environment_id,pipel
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
 `)
+	materialization, compiledDigest, err := contractplan.Compile(contractplan.Input{
+		Source:   contractplan.Source{Commit: strings.Repeat("b", 40), Path: "pipelines/private-plan-path.json"},
+		Authored: json.RawMessage(spec),
+		Operations: []contractplan.Operation{{
+			Step: "read-orders", Role: "query", DataSource: "warehouse", Slug: "fetch-orders", Revision: "private-plan-revision",
+			Content: json.RawMessage(`{"data":{"statement":"private-plan-statement"}}`),
+		}},
+	})
+	require.NoError(t, err)
+	plan, err := contractplan.Read(materialization, compiledDigest)
+	require.NoError(t, err)
+	exec(`INSERT INTO pipeline_compiled_plans (project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
+VALUES (11,'catalog',$1,$2,$3,$4),(12,'catalog',$1,$2,$3,$4),(21,'catalog',$1,$2,$3,$4)`,
+		compiledDigest, plan.AuthoredSpecHash, plan.FormatVersion, materialization)
+	compiled := pipeline + "/compiled-plans/" + compiledDigest
 	exec(`INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (90,10,11,'catalog',90,$1)`,
 		strings.Replace(spec, "Synthetic catalog spec", "Other member draft", 1))
 	t.Cleanup(func() {
@@ -248,6 +264,10 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 		detail := request(t, http.MethodGet, runList+"/retained", token, "", http.StatusOK)
 		require.Contains(t, detail, `"type":"step_failed"`)
 		require.Contains(t, detail, `"row_count":3`)
+		compiledDetail := request(t, http.MethodGet, visible+compiled, token, "", http.StatusOK)
+		require.Contains(t, compiledDetail, `"status":"available"`)
+		require.Contains(t, compiledDetail, compiledDigest)
+		require.NotContains(t, compiledDetail, "private-plan-statement")
 		if token != native {
 			require.NotContains(t, runs, "synthetic-provider-diagnostic")
 			require.NotContains(t, runs, "synthetic-request-id")
@@ -255,10 +275,15 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 			require.NotContains(t, detail, "private-run-")
 			require.NotContains(t, detail, "synthetic-timeline-diagnostic")
 			require.NotContains(t, detail, "synthetic-request-id")
+			require.NotContains(t, compiledDetail, "private-plan-")
+			require.NotContains(t, compiledDetail, "fetch-orders")
+			request(t, http.MethodGet, hidden+compiled, token, "", http.StatusForbidden)
 		} else {
 			require.Contains(t, detail, "private-run-source")
 			require.Contains(t, detail, "private-run-column")
 			require.Contains(t, detail, "synthetic-timeline-diagnostic")
+			require.Contains(t, compiledDetail, "private-plan-path")
+			require.Contains(t, compiledDetail, "private-plan-revision")
 		}
 		request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
 		history := request(t, http.MethodGet, validations, token, "", http.StatusOK)
@@ -279,6 +304,8 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 	}
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+version, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, foreign+compiled, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, visible+pipeline+"/compiled-plans/sha256:"+strings.Repeat("0", 64), token, "", http.StatusNotFound)
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "/first/", "/second/", 1)+"/deployment", token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run/progress", token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run", token, "", http.StatusUnauthorized)
