@@ -31,6 +31,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
+	"github.com/Braidplane/braidplane-core/postgres/events"
 	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
@@ -47,6 +48,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
+	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
@@ -199,6 +201,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	notificationService := newNotificationCatalog(txm)
+	eventsService := eventssvc.New(txm, events.New(), nil)
 	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
 	webhookService := newWebhookCatalog(t, txm)
@@ -211,7 +214,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
-		bindingService, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, nil, triggerService, webhookService, runRecencyService,
+		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, nil, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -269,7 +272,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkNotificationCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

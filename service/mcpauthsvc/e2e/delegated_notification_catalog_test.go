@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/notifications"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
+	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
@@ -28,7 +30,7 @@ func newNotificationCatalog(txm postgres.TransactionManager) notificationsvc.Ser
 	return notificationsvc.New(txm, notifications.New(), clock.New(), effects, effects, audit, notificationsvc.ConnectionProviders{}, "")
 }
 
-func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
 	t.Helper()
 	const org, foreign = "/organizations/first", "/organizations/second"
 	const notifications, policies = "/notifications", "/alert-policies"
@@ -37,6 +39,8 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, user, writer, mach
 	const batch = "/alert-delivery-attempts?notification_slugs=synthetic"
 	const destinations, connections = "/alert-destinations", "/notification-connections"
 	const destination = destinations + "/synthetic-email"
+	const sourceCatalog = "/alert-policy-source-metadata"
+	const sourceReferences = sourceCatalog + "?source_kind=project&source_action=create"
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -74,6 +78,14 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
        (10,19,NULL,111,'resource','alert_policies',111),(10,NULL,15,111,'resource','alert_policies',111),
        (10,19,NULL,111,'resource','alert_destinations',111),(10,NULL,15,111,'resource','alert_destinations',111);
 `)
+	for _, entry := range []struct{ org, project slug.Slug }{{"first", "local-event-project"}, {"second", "foreign-event-project"}} {
+		_, err := events.CreateEvent(t.Context(), eventssvc.CreateEventParams{
+			OrgSlug: entry.org, Slug: entry.project, ActorType: model.EventActorTypeSystem, EntityType: model.EventEntityTypeProject,
+			EntitySlug: &entry.project, Action: model.EventActionCreate, OccurredAt: time.Now().UTC(),
+			Metadata: map[string]any{"project_slug": entry.project.String(), "source_ref": entry.project.String()},
+		})
+		require.NoError(t, err)
+	}
 	for _, token := range []string{user, machine, native} {
 		require.Contains(t, request(t, http.MethodGet, org+record, token, "", http.StatusOK), "Local notification")
 		require.Contains(t, request(t, http.MethodGet, org+policy, token, "", http.StatusOK), "Local policy")
@@ -101,6 +113,7 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		request(t, http.MethodGet, org+destinations+"/synthetic-slack", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, org+destinations, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, org+connections, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, org+sourceCatalog, token, "", http.StatusForbidden)
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -131,6 +144,7 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		require.NotContains(t, connectionsList, "foreign-workspace")
 		require.NotContains(t, connectionsList, "synthetic-encrypted-token")
 		require.NotContains(t, connectionsList, "synthetic-legacy-token")
+		require.Contains(t, request(t, http.MethodGet, org+sourceCatalog, token, "", http.StatusOK), `"source_refs":[]`)
 	}
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+record, token, "", http.StatusUnauthorized)
@@ -141,6 +155,22 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		request(t, http.MethodGet, foreign+destination, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+connections, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPost, org+connections, token, "{}", http.StatusForbidden)
+		request(t, http.MethodGet, org+sourceReferences, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, foreign+sourceCatalog, token, "", http.StatusUnauthorized)
+	}
+	require.Contains(t, request(t, http.MethodGet, org+sourceReferences, native, "", http.StatusOK), "local-event-project")
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (130,10,'Alert event reader','alert-event-reader');
+INSERT INTO permissions (resource,action) VALUES ('events','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 130,id FROM permissions WHERE (resource,action)=('events','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,130,'organization','organizations',10),(10,NULL,15,130,'organization','organizations',10);
+`)
+	for _, token := range []string{user, machine} {
+		refs := request(t, http.MethodGet, org+sourceReferences, token, "", http.StatusOK)
+		require.Contains(t, refs, "local-event-project")
+		require.NotContains(t, refs, "foreign-event-project")
+		request(t, http.MethodGet, org+"/events", token, "", http.StatusForbidden)
 	}
 	exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (118,10,'Notification updater','notification-updater');
@@ -156,5 +186,5 @@ VALUES (10,19,NULL,118,'resource','notifications',111),(10,NULL,15,118,'resource
 	request(t, http.MethodPost, org+record+"/resolve", user, "", http.StatusForbidden)
 	require.Contains(t, request(t, http.MethodPost, org+record+"/acknowledge", writer, "", http.StatusOK), `"lifecycle_state":"acknowledged"`)
 	require.Contains(t, request(t, http.MethodPost, org+record+"/resolve", machine, "", http.StatusOK), `"lifecycle_state":"resolved"`)
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118)`)
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118,130)`)
 }

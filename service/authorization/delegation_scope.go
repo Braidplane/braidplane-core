@@ -70,6 +70,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
 		"listAlertDeliveryAttempts", "listNotificationDeliveryAttempts",
 		"listAlertDestinations", "getAlertDestination", "listNotificationConnections",
+		"listAlertPolicySourceMetadata",
 		"listDataSourceRefs", "getDataSourceRef", "listDataSourceBindings", "getDataSourceBinding",
 		"listPipelineTriggers", "getPipelineTrigger", "listPipelineWebhookDeliveries", "getPipelineWebhookDelivery", "listPipelineScheduleFires",
 	} {
@@ -260,6 +261,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View routing settings for the selected alert destination"
 		case "listNotificationConnections":
 			operation = "List notification connection status and workspace and channel metadata"
+		case "listAlertPolicySourceMetadata":
+			operation = "List alert policy source choices and authorized event references"
 		case "acknowledgeNotification":
 			operation = "Acknowledge a notification"
 		case "resolveNotification":

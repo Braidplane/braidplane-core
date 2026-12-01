@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 )
 
@@ -242,6 +243,11 @@ func (s *server) ListAlertPolicySourceMetadata(
 	filters, err := toSourceMetadataFilters(params)
 	if err != nil {
 		return err
+	}
+	if filters.SourceKind != nil && authorization.DelegatedSource(c.Context()) != "" {
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceEvents); err != nil {
+			return err
+		}
 	}
 
 	response, err := s.eventsService.ListSourceMetadata(c.Context(), orgSlug, filters)

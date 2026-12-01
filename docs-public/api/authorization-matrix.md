@@ -176,6 +176,9 @@ destination. Listing destinations and notification connections requires that
 permission organization-wide. Delegated destination reads return the
 documented adapter fields. Connection reads return stored workspace and
 channel metadata without opening the provider connection.
+Viewing the alert source catalog requires organization-wide
+`alert_policies:read`. Delegated requests for event-derived source references
+also require organization-wide `events:read`.
 Acknowledging or resolving a notification requires `notifications:update` on
 that notification. Delegated users also need change consent.
 
