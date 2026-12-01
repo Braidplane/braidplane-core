@@ -293,6 +293,9 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 			require.NotContains(t, history, "synthetic-private-validation")
 		}
 	}
+	t.Run("creation proposal reads are filtered by owner before pagination", func(t *testing.T) {
+		checkCreationProposalCatalog(t, db, user, writer, machine, native, request)
+	})
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=129`)
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)

@@ -5740,7 +5740,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipeline-creations:
     get:
       summary: List recorded first-pipeline proposals
-      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
       operationId: listPipelineCreationProposals
       tags: [pipelines]
       parameters:
@@ -5808,6 +5808,7 @@ paths:
       summary: Inspect a new-pipeline proposal
       operationId: getPipelineCreationProposal
       tags: [pipelines]
+      description: Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'

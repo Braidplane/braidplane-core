@@ -23,7 +23,7 @@ type creationMemoryRepo struct {
 	list func(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, int) ([]*pipelinecreations.Row, error)
 }
 
-func (r *creationMemoryRepo) List(ctx context.Context, db postgres.DBTX, org, project, after slug.Slug, limit int) ([]*pipelinecreations.Row, error) {
+func (r *creationMemoryRepo) List(ctx context.Context, db postgres.DBTX, org, project, _, after slug.Slug, limit int) ([]*pipelinecreations.Row, error) {
 	return r.list(ctx, db, org, project, after, limit)
 }
 
@@ -37,7 +37,7 @@ func (r *creationMemoryRepo) Create(_ context.Context, _ postgres.DBTX, _, _ slu
 	return true, nil
 }
 
-func (r *creationMemoryRepo) Get(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error) {
+func (r *creationMemoryRepo) Get(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error) {
 	if r.row == nil {
 		return nil, pipelinecreations.ErrNotFound
 	}
@@ -46,7 +46,7 @@ func (r *creationMemoryRepo) Get(context.Context, postgres.DBTX, slug.Slug, slug
 }
 
 func (r *creationMemoryRepo) Find(ctx context.Context, db postgres.DBTX, o, p, _ slug.Slug) (*pipelinecreations.Row, error) {
-	return r.Get(ctx, db, o, p, "")
+	return r.Get(ctx, db, o, p, "", "")
 }
 
 func (r *creationMemoryRepo) Update(_ context.Context, _ postgres.DBTX, _, _ slug.Slug, row *pipelinecreations.Row) (bool, error) {
@@ -77,18 +77,18 @@ func TestCreationListBoundsAndVerifiesRecordedDefinitions(t *testing.T) {
 		require.Equal(t, 2, limit)
 		return []*pipelinecreations.Row{repo.row, nil}, nil
 	}
-	page, err := svc.List(t.Context(), "acme", "project", "creation-before", 1)
+	page, err := svc.List(t.Context(), "acme", "project", "", "creation-before", 1)
 	require.NoError(t, err)
 	require.True(t, page.HasMore)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, created.Slug, page.Items[0].Slug)
 	require.Equal(t, created.SpecHash, page.Items[0].SpecHash)
 	for _, limit := range []int{0, -1, 101} {
-		_, err := svc.List(t.Context(), "acme", "project", "", limit)
+		_, err := svc.List(t.Context(), "acme", "project", "", "", limit)
 		require.Error(t, err)
 	}
 	repo.row.Request = []byte(`{}`)
-	_, err = svc.List(t.Context(), "acme", "project", "creation-before", 1)
+	_, err = svc.List(t.Context(), "acme", "project", "", "creation-before", 1)
 	require.ErrorContains(t, err, "identity is inconsistent")
 }
 
@@ -106,7 +106,7 @@ func TestCreationProposalPublishesWithoutCanonicalPipelineAndResumesExactContent
 	require.NoError(t, svc.AuthorizeProposalPublish(t.Context(), args))
 	require.NoError(t, svc.FailProposal(t.Context(), pipelinegit.ProposalFailure{CreationSlug: created.Slug, OrganizationSlug: "acme", ProjectSlug: "project", PipelineSlug: spec.Metadata.Slug, MemberSlug: "alice", PublishAttemptID: args.PublishAttemptID, FailureCode: pipelinegit.ProposalAuthorityRevokedCode}))
 	require.Equal(t, "publish_failed", repo.row.Status)
-	recovery, err := svc.Get(t.Context(), "acme", "project", created.Slug)
+	recovery, err := svc.Get(t.Context(), "acme", "project", "", created.Slug)
 	require.NoError(t, err)
 	require.Equal(t, args.BranchName, recovery.RecoveryBranch)
 	require.Nil(t, recovery.Proposal)
@@ -149,7 +149,7 @@ func TestCreationPreservesWideIntegerThroughProposalInspectionAndRetry(t *testin
 	spec.Steps[0].Query.Parameters = map[string]any{"id": int64(9007199254740993)}
 	created, err := svc.Create(t.Context(), "acme", "project", "alice", model.UserEventActor("alice"), spec)
 	require.NoError(t, err)
-	inspected, err := svc.Get(t.Context(), "acme", "project", created.Slug)
+	inspected, err := svc.Get(t.Context(), "acme", "project", "", created.Slug)
 	require.NoError(t, err)
 	require.Equal(t, int64(9007199254740993), inspected.Spec.Steps[0].Query.Parameters["id"])
 	storedJSON, err := json.Marshal(inspected.Spec)
@@ -171,7 +171,7 @@ func TestCreationInspectionReturnsImmutableProposedDefinitionAndRejectsHashMisma
 	require.NoError(t, err)
 	originalName := created.Spec.Metadata.Name
 	created.Spec.Metadata.Name = "Caller mutation"
-	inspected, err := svc.Get(t.Context(), "acme", "project", created.Slug)
+	inspected, err := svc.Get(t.Context(), "acme", "project", "", created.Slug)
 	require.NoError(t, err)
 	require.Equal(t, originalName, inspected.Spec.Metadata.Name)
 	var args jobs.PipelineGitPublishProposalArgs
@@ -179,7 +179,7 @@ func TestCreationInspectionReturnsImmutableProposedDefinitionAndRejectsHashMisma
 	args.DraftSpecHash = "substituted-hash"
 	repo.row.Request, err = json.Marshal(args)
 	require.NoError(t, err)
-	_, err = svc.Get(t.Context(), "acme", "project", created.Slug)
+	_, err = svc.Get(t.Context(), "acme", "project", "", created.Slug)
 	require.ErrorContains(t, err, "does not match its recorded identity")
 }
 

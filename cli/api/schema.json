@@ -29761,6 +29761,7 @@
     },
     "/organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug}": {
       "get": {
+        "description": "",
         "operationId": "getPipelineCreationProposal",
         "parameters": [
           {

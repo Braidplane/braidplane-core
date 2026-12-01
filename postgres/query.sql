@@ -13202,7 +13202,8 @@ JOIN projects p ON p.id=c.project_id AND p.organization_id=c.organization_id
 JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
-WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug') AND c.slug=sqlc.arg('creation_slug');
+WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug') AND c.slug=sqlc.arg('creation_slug')
+  AND (sqlc.arg('owner_slug')::text = '' OR u.slug = sqlc.arg('owner_slug'));
 
 -- name: FindPipelineCreationProposal :one
 SELECT c.*, u.slug AS member_slug
@@ -13222,6 +13223,7 @@ JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug')
+  AND (sqlc.arg('owner_slug')::text = '' OR u.slug = sqlc.arg('owner_slug'))
   AND c.slug > sqlc.arg('after_slug')
 ORDER BY c.slug
 LIMIT sqlc.arg('page_limit');

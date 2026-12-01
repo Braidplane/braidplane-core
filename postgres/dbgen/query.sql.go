@@ -16926,12 +16926,14 @@ JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=$1 AND p.slug=$2 AND c.slug=$3
+  AND ($4::text = '' OR u.slug = $4)
 `
 
 type GetPipelineCreationProposalParams struct {
 	OrgSlug      slug.Slug
 	ProjectSlug  slug.Slug
 	CreationSlug slug.Slug
+	OwnerSlug    string
 }
 
 type GetPipelineCreationProposalRow struct {
@@ -16952,7 +16954,12 @@ type GetPipelineCreationProposalRow struct {
 }
 
 func (q *Queries) GetPipelineCreationProposal(ctx context.Context, arg GetPipelineCreationProposalParams) (GetPipelineCreationProposalRow, error) {
-	row := q.db.QueryRow(ctx, getPipelineCreationProposal, arg.OrgSlug, arg.ProjectSlug, arg.CreationSlug)
+	row := q.db.QueryRow(ctx, getPipelineCreationProposal,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.CreationSlug,
+		arg.OwnerSlug,
+	)
 	var i GetPipelineCreationProposalRow
 	err := row.Scan(
 		&i.OrganizationID,
@@ -23085,14 +23092,16 @@ JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=$1 AND p.slug=$2
-  AND c.slug > $3
+  AND ($3::text = '' OR u.slug = $3)
+  AND c.slug > $4
 ORDER BY c.slug
-LIMIT $4
+LIMIT $5
 `
 
 type ListPipelineCreationProposalsParams struct {
 	OrgSlug     slug.Slug
 	ProjectSlug slug.Slug
+	OwnerSlug   string
 	AfterSlug   slug.Slug
 	PageLimit   int64
 }
@@ -23118,6 +23127,7 @@ func (q *Queries) ListPipelineCreationProposals(ctx context.Context, arg ListPip
 	rows, err := q.db.Query(ctx, listPipelineCreationProposals,
 		arg.OrgSlug,
 		arg.ProjectSlug,
+		arg.OwnerSlug,
 		arg.AfterSlug,
 		arg.PageLimit,
 	)

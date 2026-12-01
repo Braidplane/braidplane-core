@@ -37,6 +37,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinecreations"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
@@ -59,6 +60,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
@@ -217,6 +219,8 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
 	compiledPlans, err := contractplansvc.New(pipelines.New(), txm, compiledplans.NewRepository(), queries.New(), contractRepo, pipelineStore, bindingService)
 	require.NoError(t, err)
+	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, unavailablePipelineExecution{}, audit)
+	require.NoError(t, err)
 	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
 	webhookService := newWebhookCatalog(t, txm)
@@ -228,7 +232,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		repositorySetupService, nil, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
+		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)

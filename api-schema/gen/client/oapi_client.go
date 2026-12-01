@@ -31350,7 +31350,7 @@ type ClientInterface interface {
 
 	// ListPipelineCreationProposals List recorded first-pipeline proposals
 	//
-	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations (the `ListPipelineCreationProposals` operationId).
 	ListPipelineCreationProposals(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *ListPipelineCreationProposalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31374,6 +31374,8 @@ type ClientInterface interface {
 	CreatePipelineProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body CreatePipelineProposalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPipelineCreationProposal Inspect a new-pipeline proposal
+	//
+	// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug} (the `GetPipelineCreationProposal` operationId).
 	GetPipelineCreationProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, creationSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36683,7 +36685,7 @@ func (c *Client) SetProjectPipelineBackend(ctx context.Context, slug SlugParam, 
 
 // ListPipelineCreationProposals List recorded first-pipeline proposals
 //
-// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations (the `ListPipelineCreationProposals` operationId).
 func (c *Client) ListPipelineCreationProposals(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *ListPipelineCreationProposalsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36737,6 +36739,8 @@ func (c *Client) CreatePipelineProposal(ctx context.Context, slug SlugParam, pro
 }
 
 // GetPipelineCreationProposal Inspect a new-pipeline proposal
+//
+// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug} (the `GetPipelineCreationProposal` operationId).
 func (c *Client) GetPipelineCreationProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, creationSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56502,7 +56506,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListPipelineCreationProposalsWithResponse List recorded first-pipeline proposals
 	//
-	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56528,6 +56532,8 @@ type ClientWithResponsesInterface interface {
 	CreatePipelineProposalWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body CreatePipelineProposalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreatePipelineProposalResponse, error)
 
 	// GetPipelineCreationProposalWithResponse Inspect a new-pipeline proposal
+	//
+	// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75938,7 +75944,7 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithResponse(ctx context.
 
 // ListPipelineCreationProposalsWithResponse List recorded first-pipeline proposals
 //
-// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75982,6 +75988,8 @@ func (c *ClientWithResponses) CreatePipelineProposalWithResponse(ctx context.Con
 }
 
 // GetPipelineCreationProposalWithResponse Inspect a new-pipeline proposal
+//
+// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 //
 // Returns a wrapper object for the known response body format(s).
 //

@@ -24,9 +24,9 @@ import (
 )
 
 type creationRepository interface {
-	List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, int) ([]*pipelinecreations.Row, error)
+	List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int) ([]*pipelinecreations.Row, error)
 	Create(context.Context, postgres.DBTX, slug.Slug, slug.Slug, *pipelinecreations.Row) (bool, error)
-	Get(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error)
+	Get(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error)
 	Find(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error)
 	Update(context.Context, postgres.DBTX, slug.Slug, slug.Slug, *pipelinecreations.Row) (bool, error)
 }
@@ -70,12 +70,12 @@ type CreationProposalPage struct {
 	HasMore bool
 }
 
-func (s *CreationService) List(ctx context.Context, org, project, after slug.Slug, limit int) (*CreationProposalPage, error) {
+func (s *CreationService) List(ctx context.Context, org, project, owner, after slug.Slug, limit int) (*CreationProposalPage, error) {
 	if limit < 1 || limit > 100 {
 		return nil, xerror.ValidationFailed().Detail("proposal page limit must be between 1 and 100")
 	}
 	rows, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) ([]*pipelinecreations.Row, error) {
-		return s.repo.List(ctx, db, org, project, after, limit+1)
+		return s.repo.List(ctx, db, org, project, owner, after, limit+1)
 	})
 	if err != nil {
 		return nil, err
@@ -178,9 +178,9 @@ func (s *CreationService) Create(ctx context.Context, org, project, member slug.
 	return creationDetail(project, saved)
 }
 
-func (s *CreationService) Get(ctx context.Context, org, project, creation slug.Slug) (*CreationProposal, error) {
+func (s *CreationService) Get(ctx context.Context, org, project, owner, creation slug.Slug) (*CreationProposal, error) {
 	row, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (*pipelinecreations.Row, error) {
-		return s.repo.Get(ctx, db, org, project, creation)
+		return s.repo.Get(ctx, db, org, project, owner, creation)
 	})
 	if err != nil {
 		return nil, err
@@ -220,7 +220,7 @@ func (s *CreationService) AuthorizeProposalPublish(ctx context.Context, args job
 		return ErrPipelineProposalAuthorityDenied.Detail("initiating member no longer has pipeline create permission")
 	}
 	row, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (*pipelinecreations.Row, error) {
-		return s.repo.Get(ctx, db, args.OrganizationSlug, args.ProjectSlug, args.CreationSlug)
+		return s.repo.Get(ctx, db, args.OrganizationSlug, args.ProjectSlug, "", args.CreationSlug)
 	})
 	if err != nil {
 		return ErrPipelineProposalAuthorityDenied.With(err)
@@ -266,7 +266,7 @@ func (s *CreationService) AuthorizeProposalPublish(ctx context.Context, args job
 
 func (s *CreationService) CompleteProposal(ctx context.Context, completed pipelinegit.ProposalCompletion) error {
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		row, err := s.repo.Get(ctx, tx, completed.OrganizationSlug, completed.ProjectSlug, completed.CreationSlug)
+		row, err := s.repo.Get(ctx, tx, completed.OrganizationSlug, completed.ProjectSlug, "", completed.CreationSlug)
 		if err != nil {
 			return err
 		}
@@ -312,7 +312,7 @@ func (s *CreationService) CompleteProposal(ctx context.Context, completed pipeli
 
 func (s *CreationService) FailProposal(ctx context.Context, failed pipelinegit.ProposalFailure) error {
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		row, err := s.repo.Get(ctx, tx, failed.OrganizationSlug, failed.ProjectSlug, failed.CreationSlug)
+		row, err := s.repo.Get(ctx, tx, failed.OrganizationSlug, failed.ProjectSlug, "", failed.CreationSlug)
 		if err != nil {
 			return err
 		}
