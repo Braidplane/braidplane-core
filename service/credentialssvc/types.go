@@ -59,6 +59,7 @@ const (
 	StaticCredentialTypeEnvironmentSecret                             // environment_secret
 	StaticCredentialTypeSnowflake                                     // snowflake
 	StaticCredentialTypeStripe                                        // stripe
+	StaticCredentialTypeRegistered                                    // registered
 )
 
 type OAuthInstallIntent int

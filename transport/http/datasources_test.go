@@ -777,8 +777,12 @@ func TestTestDataSourceConnection(t *testing.T) {
 			wantErr:    apierror.InvalidRequestBody(),
 		},
 		{
-			name: "Returns403WhenAuthorizationDenied",
-			body: req,
+			name: "Returns403WhenRegisteredConnectionTestAuthorizationDenied",
+			body: map[string]any{
+				"type": "registered", "connector_id": "test-co/feed",
+				"config":      map[string]any{"registered_fields": map[string]any{}},
+				"credentials": map[string]any{"registered_secrets": map[string]any{"token": "fixture"}},
+			},
 			authFn: func(_ context.Context, input authorization.Input) (bool, error) {
 				if input.Action == model.ActionCreate &&
 					input.Resource == model.ResourceDataSources {

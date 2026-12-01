@@ -403,6 +403,9 @@ func hubSpotRecordIDObjectAPIField() SchemaObjectAPIField {
 }
 
 func emptySchemaForType(dsType model.DataSourceType) (SchemaResult, error) {
+	if dsType.IsCustom() {
+		return registeredSchema(dsType, nil), nil
+	}
 	schemaType, vendorType, err := schemaTypeForDataSource(dsType)
 	if err != nil {
 		return nil, err

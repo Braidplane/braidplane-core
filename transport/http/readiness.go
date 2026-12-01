@@ -40,7 +40,7 @@ func (s *server) getReadiness(c fiber.Ctx, org api.SlugParam, project api.Projec
 			return mapServiceError(err)
 		}
 	}
-	report, err := readinesssvc.Load(c.Context(), s.pipelinesService, s.environmentsService, s.dataSourceRefsService, s.readinessOperations(c, orgSlug), orgSlug, projectSlug, pipeline)
+	report, err := readinesssvc.Load(c.Context(), s.pipelinesService, s.environmentsService, s.dataSourceRefsService, s.readinessOperations(c, orgSlug), orgSlug, projectSlug, pipeline, s.connectorRegistry)
 	if err != nil {
 		var authErr *apierror.Error
 		if xerror.As(err, &authErr) {

@@ -1,10 +1,11 @@
 package model
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 // DataSourceType carries both bundled and distribution-registered connector IDs.
@@ -63,7 +64,7 @@ func DataSourceTypeString(s string) (DataSourceType, error) {
 	if custom := DataSourceType(s); custom.IsCustom() {
 		return custom, nil
 	}
-	return DataSourceTypeUnknown, fmt.Errorf("%q does not belong to DataSourceType values", s)
+	return DataSourceTypeUnknown, xerror.Wrapf("%q does not belong to DataSourceType values", s)
 }
 
 // DataSourceTypeValues lists the bundled IDs and the legacy unknown value.

@@ -3,6 +3,8 @@ package datasourcerefssvc
 import (
 	"context"
 
+	"github.com/Braidplane/braidplane-core/connector"
+
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -118,6 +120,7 @@ type PipelineDataSourceRefSyncResult struct {
 }
 
 type service struct {
+	registry      *connector.Registry
 	txm           postgres.TransactionManager
 	repo          datasourcerefs.Repository
 	dataSources   datasourcessvc.Service
@@ -129,8 +132,14 @@ func New(
 	repo datasourcerefs.Repository,
 	dataSources datasourcessvc.Service,
 	eventProducer workerproducer.EventProducer,
+	registries ...*connector.Registry,
 ) Service {
+	var registry *connector.Registry
+	if len(registries) != 0 {
+		registry = registries[0]
+	}
 	return &service{
+		registry:      registry,
 		txm:           txm,
 		repo:          repo,
 		dataSources:   dataSources,

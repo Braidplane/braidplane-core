@@ -95,7 +95,7 @@ func (s *service) syncPipelineDataSourceRefs(
 	if err != nil {
 		return nil, err
 	}
-	requirements, err := pipelineDataSourceRefRequirements(pipeline)
+	requirements, err := s.pipelineDataSourceRefRequirements(pipeline)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func pipelineSlugFromSpec(pipeline *pipelinespec.Pipeline) (slug.Slug, error) {
 }
 
 // pipelineDataSourceRefRequirements extracts source and sink ref requirements from the spec.
-func pipelineDataSourceRefRequirements(
+func (s *service) pipelineDataSourceRefRequirements(
 	pipeline *pipelinespec.Pipeline,
 ) ([]pipelineDataSourceRefRequirement, error) {
 	if pipeline == nil {
@@ -156,7 +156,7 @@ func pipelineDataSourceRefRequirements(
 	for i := range pipeline.Steps {
 		step := pipeline.Steps[i]
 		if step.Query != nil && step.Query.DataSourceSlug != "" {
-			req := newPipelineDataSourceRefRequirement(
+			req := s.newPipelineDataSourceRefRequirement(
 				step.Query.DataSourceSlug,
 				step.Slug,
 				i,
@@ -178,7 +178,7 @@ func pipelineDataSourceRefRequirements(
 			requirements = append(requirements, req)
 		}
 		if step.Sink != nil && step.Sink.DataSourceSlug != "" {
-			req := newPipelineDataSourceRefRequirement(
+			req := s.newPipelineDataSourceRefRequirement(
 				step.Sink.DataSourceSlug,
 				step.Slug,
 				i,
@@ -204,7 +204,7 @@ func pipelineDataSourceRefRequirements(
 }
 
 // newPipelineDataSourceRefRequirement builds one normalized ref requirement.
-func newPipelineDataSourceRefRequirement(
+func (s *service) newPipelineDataSourceRefRequirement(
 	refSlug slug.Slug,
 	stepSlug slug.Slug,
 	stepIndex int,
@@ -219,7 +219,7 @@ func newPipelineDataSourceRefRequirement(
 		field:              field,
 		operationType:      strings.TrimSpace(operationType),
 		requiredCapability: requiredCapability,
-		candidateTypes:     candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability),
+		candidateTypes:     s.candidateDataSourceTypes(strings.TrimSpace(operationType), requiredCapability),
 	}
 }
 
@@ -325,7 +325,7 @@ func (s *service) syncExistingPipelineDataSourceRef(
 	group pipelineDataSourceRefRequirementGroup,
 	actor model.EventActor,
 ) (PipelineDataSourceRefSyncItem, error) {
-	if err := validateExistingRefRequirements(existing, group.requirements); err != nil {
+	if err := s.validateExistingRefRequirements(existing, group.requirements); err != nil {
 		return PipelineDataSourceRefSyncItem{}, err
 	}
 
@@ -395,14 +395,14 @@ func (s *service) deleteStalePipelineDataSourceRefs(
 }
 
 // validateExistingRefRequirements checks that an existing ref matches spec operation types.
-func validateExistingRefRequirements(
+func (s *service) validateExistingRefRequirements(
 	existing *model.DataSourceRef,
 	requirements []pipelineDataSourceRefRequirement,
 ) error {
 	if existing.DataSourceType == model.DataSourceTypeUnknown {
 		return nil
 	}
-	_, ok := catalog.DescriptorFor(existing.DataSourceType)
+	_, ok := s.registry.Capability(existing.DataSourceType)
 	if !ok {
 		return stepDataSourceRefSyncError(
 			ErrDataSourceRefIncompatible,
@@ -425,7 +425,7 @@ func validateExistingRefRequirements(
 				),
 			)
 		}
-		if err := validateRefCapabilities(existing.DataSourceType, []model.DataSourceRefCapability{req.requiredCapability}); err != nil {
+		if err := s.validateRefCapabilities(existing.DataSourceType, []model.DataSourceRefCapability{req.requiredCapability}); err != nil {
 			return stepDataSourceRefSyncError(err, req, err.Error())
 		}
 	}
@@ -492,7 +492,7 @@ func (s *service) validateSafeCapabilityExpansion(
 			IsActive: binding.DataSourceActive,
 			ReadOnly: binding.DataSourceReadOnly,
 		}
-		if err := validateConcreteTarget(nextRef, target); err != nil {
+		if err := s.validateConcreteTarget(nextRef, target); err != nil {
 			return stepDataSourceRefSyncError(err, diagnosticReq, err.Error())
 		}
 	}
@@ -500,11 +500,20 @@ func (s *service) validateSafeCapabilityExpansion(
 }
 
 // candidateDataSourceTypes returns catalog data-source types matching a step requirement.
-func candidateDataSourceTypes(
+func (s *service) candidateDataSourceTypes(
 	operationType string,
 	requiredCapability model.DataSourceRefCapability,
 ) []model.DataSourceType {
 	candidates := make([]model.DataSourceType, 0)
+	if operationType == catalog.OperationTypeRegistered && requiredCapability == model.DataSourceRefCapabilityPipelineSource {
+		for _, descriptor := range s.registry.Descriptors() {
+			if descriptor.ID.IsCustom() && s.registry.Require(descriptor.ID, "") == nil {
+				candidates = append(candidates, descriptor.ID)
+			}
+		}
+		return candidates
+	}
+
 	for _, descriptor := range catalog.AllDescriptors() {
 		if descriptor.QueryOperationType != operationType {
 			continue

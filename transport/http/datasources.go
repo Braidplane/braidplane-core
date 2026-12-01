@@ -8,6 +8,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	snowflakeconnector "github.com/Braidplane/braidplane-core/connector/sql/snowflake"
@@ -109,7 +110,7 @@ func (s *server) CreateDataSource(c fiber.Ctx, slugParam api.SlugParam) error {
 		return mapServiceError(err)
 	}
 
-	return c.Status(fiber.StatusCreated).JSON(dataSourceToHTTP(ds))
+	return c.Status(fiber.StatusCreated).JSON(dataSourceToHTTP(ds, s.connectorRegistry))
 }
 
 // TestDataSourceConnection tests draft data source connection without creating it.
@@ -286,7 +287,7 @@ func (s *server) SelectDataSourceProviderRepository(
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(dataSourceToHTTP(dataSource))
+	return c.JSON(dataSourceToHTTP(dataSource, s.connectorRegistry))
 }
 
 func dataSourceSlugs(slugParam api.SlugParam, dsSlugParam api.DataSourceSlugParam) (slug.Slug, slug.Slug, error) {
@@ -345,7 +346,7 @@ func (s *server) ListDataSources(
 
 	apiList := make([]api.DataSource, 0, len(dsList.Items))
 	for i := range dsList.Items {
-		response, err := dataSourceReadResponse(c.Context(), &dsList.Items[i])
+		response, err := dataSourceReadResponse(c.Context(), &dsList.Items[i], s.connectorRegistry)
 		if err != nil {
 			return mapServiceError(err)
 		}
@@ -389,7 +390,7 @@ func (s *server) GetDataSource(
 		return mapServiceError(err)
 	}
 
-	response, err := dataSourceReadResponse(c.Context(), ds)
+	response, err := dataSourceReadResponse(c.Context(), ds, s.connectorRegistry)
 	if err != nil {
 		return mapServiceError(err)
 	}
@@ -448,16 +449,28 @@ func (s *server) UpdateDataSource(
 	}
 
 	var configBytes []byte
+	var registeredConfig bool
 	if req.Config != nil {
 		configBytes, err = req.Config.MarshalJSON()
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid config format: %v", err))
+			return apierror.ValidationFailed("Invalid config format")
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(configBytes, &fields); err != nil {
+			return apierror.ValidationFailed("Invalid config format")
+		}
+		if _, registeredConfig = fields["registered_fields"]; registeredConfig {
+			configBytes, err = registeredFieldObject(configBytes, "registered_fields")
+			if err != nil {
+				return mapServiceError(err)
+			}
 		}
 	}
 
 	params := &datasourcessvc.UpdateParams{
 		ConfigJSON:         configBytes,
 		ConfigFromCustomer: req.Config != nil,
+		RegisteredConfig:   registeredConfig,
 		ReadOnly:           req.ReadOnly != nil && *req.ReadOnly,
 		IsActive:           req.IsActive,
 	}
@@ -486,7 +499,7 @@ func (s *server) UpdateDataSource(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(dataSourceToHTTP(ds))
+	return c.JSON(dataSourceToHTTP(ds, s.connectorRegistry))
 }
 
 // UpdateDataSourceCredentials updates credentials for an existing data source.
@@ -523,7 +536,20 @@ func (s *server) UpdateDataSourceCredentials(
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid credentials: %v", err))
 	}
 
-	credentials, err := credentialsToMap(req.Credentials)
+	var credentials map[string]any
+	if current.Type.IsCustom() {
+		raw, marshalErr := req.Credentials.MarshalJSON()
+		if marshalErr != nil {
+			return apierror.ValidationFailed("Invalid credential format")
+		}
+		fields, fieldErr := registeredFieldObject(raw, "registered_secrets")
+		if fieldErr != nil {
+			return mapServiceError(fieldErr)
+		}
+		err = json.Unmarshal(fields, &credentials)
+	} else {
+		credentials, err = credentialsToMap(req.Credentials)
+	}
 	if err != nil {
 		return apierror.ValidationFailed(fmt.Sprintf("Failed to process credentials: %v", err))
 	}
@@ -542,7 +568,7 @@ func (s *server) UpdateDataSourceCredentials(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(dataSourceToHTTP(updated))
+	return c.JSON(dataSourceToHTTP(updated, s.connectorRegistry))
 }
 
 // DeleteDataSource deletes a data source.
@@ -683,6 +709,18 @@ func createDataSourcePayloadFromRequest(
 	}
 
 	switch v := value.(type) {
+	case api.CreateRegisteredDataSourceRequest:
+		id, err := decodeRegisteredConnectorID(v.ConnectorId)
+		if err != nil {
+			return createDataSourcePayload{}, err
+		}
+		if v.Config.RegisteredFields == nil || v.Credentials.RegisteredSecrets == nil {
+			return createDataSourcePayload{}, xerror.ValidationFailed().Detail("registered configuration and credentials are required")
+		}
+		return createDataSourcePayload{
+			Name: v.Name, Slug: apiSlugPtrToStringPtr(v.Slug), Type: id, ReadOnly: true,
+			Config: v.Config.RegisteredFields, Credentials: *v.Credentials.RegisteredSecrets,
+		}, nil
 	case api.CreatePostgresDataSourceRequest:
 		return createDataSourcePayload{
 			Name:        v.Name,
@@ -822,6 +860,17 @@ func testDataSourceConnectionPayloadFromRequest(
 	}
 
 	switch v := value.(type) {
+	case api.TestRegisteredDataSourceConnectionRequest:
+		id, err := decodeRegisteredConnectorID(v.ConnectorId)
+		if err != nil {
+			return testDataSourceConnectionPayload{}, err
+		}
+		if v.Config.RegisteredFields == nil || v.Credentials.RegisteredSecrets == nil {
+			return testDataSourceConnectionPayload{}, xerror.ValidationFailed().Detail("registered configuration and credentials are required")
+		}
+		return testDataSourceConnectionPayload{
+			Type: id, Config: v.Config.RegisteredFields, Credentials: *v.Credentials.RegisteredSecrets,
+		}, nil
 	case api.TestPostgresDataSourceConnectionRequest:
 		return testDataSourceConnectionPayload{
 			Type:        model.DataSourceTypePostgres,
@@ -1002,7 +1051,7 @@ func credentialsToMap(creds any) (map[string]any, error) {
 }
 
 // dataSourceToHTTP converts a service-layer DataSource to an API response.
-func dataSourceToHTTP(ds *datasourcessvc.DataSource) api.DataSource {
+func dataSourceToHTTP(ds *datasourcessvc.DataSource, registries ...*connector.Registry) api.DataSource {
 	resp := api.DataSource{
 		ConnectionRevision:           &ds.ConnectionRevision,
 		OrganizationGitlabConnection: ds.OrganizationGitLabConnection,
@@ -1022,7 +1071,27 @@ func dataSourceToHTTP(ds *datasourcessvc.DataSource) api.DataSource {
 		resp.Credential = &credential
 	}
 	resp.SchemaDiagnostic = schemaImportDiagnosticToHTTP(ds.SchemaImportDiagnostic)
-	if ds.Type == model.DataSourceTypeGit {
+	var registry *connector.Registry
+	if len(registries) > 0 {
+		registry = registries[0]
+	}
+	provider := ""
+	if ds.Credential != nil {
+		provider = ds.Credential.OAuth.Provider
+	}
+	availability := registry.Availability(ds.Type, connector.StoredMethod(ds.Type, provider))
+	if registry != nil || ds.Type.IsCustom() {
+		resp.Availability = new(connectorAvailabilityToAPI(availability))
+	}
+	if ds.Type.IsCustom() {
+		resp.Type = api.DataSourceTypeRegistered
+		resp.ConnectorId = new(ds.Type.String())
+		fields := make(map[string]any)
+		if registry.ValidateConfig(ds.Type, ds.Config) == nil {
+			_ = json.Unmarshal(ds.Config, &fields)
+		}
+		_ = resp.Config.FromRegisteredConnectorConfig(api.RegisteredConnectorConfig{RegisteredFields: fields})
+	} else if ds.Type == model.DataSourceTypeGit {
 		var config api.GitConfig
 		if err := json.Unmarshal(ds.Config, &config); err != nil {
 			config = api.GitConfig{}
@@ -1151,6 +1220,12 @@ func schemaResponseMappingDiagnosticToHTTP() *api.DataSourceSchemaDiagnostic {
 // emptySchemaResponseForDataSourceType builds a non-provider placeholder schema for DataSource responses.
 func emptySchemaResponseForDataSourceType(dsType model.DataSourceType) (api.IntrospectSchemaResponse, error) {
 	var resp api.IntrospectSchemaResponse
+
+	if dsType.IsCustom() {
+		return resp, resp.FromObjectAPISchemaResponse(api.ObjectAPISchemaResponse{
+			Objects: []api.ObjectAPIObjectInfo{}, Type: dsType.String(),
+		})
+	}
 
 	switch dsType {
 	case model.DataSourceTypePostgres, model.DataSourceTypeMySQL, model.DataSourceTypeBigQuery:

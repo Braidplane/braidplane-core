@@ -4081,6 +4081,35 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/connector-descriptors:
+    get:
+      summary: List connector descriptors
+      description: Lists connection methods and connector operations supported by this installation.
+      tags:
+        - data-sources
+      operationId: listConnectorDescriptors
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+      responses:
+        '200':
+          description: Installation connector descriptors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connectors]
+                properties:
+                  connectors:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConnectorDescriptor'
+        '403':
+          description: Data source read permission is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/data-sources:
     post:
       summary: Create a data source
@@ -12798,6 +12827,8 @@ components:
       description: Request to create a pipeline-scoped logical data source reference.
       additionalProperties: false
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         name:
           $ref: '#/components/schemas/Name'
         slug:
@@ -12822,6 +12853,8 @@ components:
       description: Request to update a pipeline-scoped logical data source reference.
       additionalProperties: false
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         name:
           $ref: '#/components/schemas/Name'
         data_source_type:
@@ -12845,6 +12878,8 @@ components:
       type: object
       description: Pipeline-scoped logical data source reference used by portable pipeline specs.
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         pipeline_slug:
           description: Pipeline that owns this logical ref.
           allOf:
@@ -12913,6 +12948,8 @@ components:
       type: object
       description: Environment-specific binding from a pipeline-scoped logical data source ref to a concrete data source.
       properties:
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
         pipeline_slug:
           description: Pipeline that owns the logical ref.
           allOf:
@@ -13480,8 +13517,177 @@ components:
     DataSourceType:
       type: string
       description: Type of the data source
-      enum: [postgres, mysql, bigquery, google_workspace, snowflake, http, hubspot, mongodb, ftp, git, github, gitlab, s3, stripe]
+      enum: [postgres, mysql, bigquery, google_workspace, snowflake, http, hubspot, mongodb, ftp, git, github, gitlab, s3, stripe, registered]
       example: "postgres"
+
+    RegisteredConnectorID:
+      type: string
+      maxLength: 96
+      pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$'
+      example: example-co/token-feed
+
+    ConnectorAvailability:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum: [available, operator_disabled, missing_operator_setup, unsupported]
+        reason:
+          type: string
+        action:
+          type: string
+
+    ConnectorField:
+      type: object
+      required: [key, label, type, required]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+          enum: [string, integer, boolean]
+        required:
+          type: boolean
+
+    ConnectorReadOperation:
+      type: object
+      required: [key, label]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+
+    ConnectorMethod:
+      type: object
+      required: [id, name, availability]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        availability:
+          $ref: '#/components/schemas/ConnectorAvailability'
+        secrets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+
+    ConnectorDescriptor:
+      type: object
+      required: [id, name, availability, methods, operation_type, schema_family, supports_pipeline_source, supports_pipeline_sink, forced_read_only]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        availability:
+          $ref: '#/components/schemas/ConnectorAvailability'
+        methods:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorMethod'
+        config:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorField'
+        operations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectorReadOperation'
+        operation_type:
+          type: string
+        schema_family:
+          type: string
+        supports_pipeline_source:
+          type: boolean
+        supports_pipeline_sink:
+          type: boolean
+        forced_read_only:
+          type: boolean
+
+    RegisteredConnectorConfig:
+      type: object
+      required: [registered_fields]
+      additionalProperties: false
+      properties:
+        registered_fields:
+          type: object
+          description: Public setup fields declared by this installation for the connector.
+          additionalProperties: true
+
+    RegisteredConnectorCredentials:
+      type: object
+      required: [registered_secrets]
+      additionalProperties: false
+      properties:
+        registered_secrets:
+          type: object
+          writeOnly: true
+          description: Write-only credential fields declared by this installation.
+          additionalProperties: true
+
+    CreateRegisteredDataSourceRequest:
+      type: object
+      required: [type, connector_id, name, config, credentials]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [registered]
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
+        name:
+          $ref: '#/components/schemas/Name'
+        slug:
+          $ref: '#/components/schemas/Slug'
+        config:
+          $ref: '#/components/schemas/RegisteredConnectorConfig'
+        credentials:
+          $ref: '#/components/schemas/RegisteredConnectorCredentials'
+
+    TestRegisteredDataSourceConnectionRequest:
+      type: object
+      required: [type, connector_id, config, credentials]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [registered]
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
+        config:
+          $ref: '#/components/schemas/RegisteredConnectorConfig'
+        credentials:
+          $ref: '#/components/schemas/RegisteredConnectorCredentials'
+
+    RegisteredStatement:
+      type: object
+      required: [type, operation, fields]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [registered]
+        operation:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: '^[a-z][a-z0-9_]*$'
+        fields:
+          type: object
+          additionalProperties: true
 
     # PostgreSQL-specific schemas
     PostgresConfig:
@@ -14515,6 +14721,7 @@ components:
         - $ref: '#/components/schemas/ProviderGitConfig'
         - $ref: '#/components/schemas/S3Config'
         - $ref: '#/components/schemas/StripeConfig'
+        - $ref: '#/components/schemas/RegisteredConnectorConfig'
 
     DataSourceCredentials:
       anyOf:
@@ -14529,6 +14736,7 @@ components:
         - $ref: '#/components/schemas/GitCredentials'
         - $ref: '#/components/schemas/S3Credentials'
         - $ref: '#/components/schemas/StripeCredentials'
+        - $ref: '#/components/schemas/RegisteredConnectorCredentials'
 
     ProviderKey:
       type: string
@@ -14764,6 +14972,10 @@ components:
           $ref: '#/components/schemas/Name'
         type:
           $ref: '#/components/schemas/DataSourceType'
+        connector_id:
+          $ref: '#/components/schemas/RegisteredConnectorID'
+        availability:
+          $ref: '#/components/schemas/ConnectorAvailability'
         config:
           anyOf:
             - $ref: '#/components/schemas/PostgresConfig'
@@ -14780,6 +14992,7 @@ components:
             - $ref: '#/components/schemas/ProviderGitConfig'
             - $ref: '#/components/schemas/S3Config'
             - $ref: '#/components/schemas/StripeConfig'
+            - $ref: '#/components/schemas/RegisteredConnectorConfig'
         is_active:
           type: boolean
           description: Whether the data source is active
@@ -14926,9 +15139,11 @@ components:
         - $ref: '#/components/schemas/CreateGitLabDataSourceRequest'
         - $ref: '#/components/schemas/CreateS3DataSourceRequest'
         - $ref: '#/components/schemas/CreateStripeDataSourceRequest'
+        - $ref: '#/components/schemas/CreateRegisteredDataSourceRequest'
       discriminator:
         propertyName: type
         mapping:
+          registered: '#/components/schemas/CreateRegisteredDataSourceRequest'
           postgres: '#/components/schemas/CreatePostgresDataSourceRequest'
           mysql: '#/components/schemas/CreateMySQLDataSourceRequest'
           bigquery: '#/components/schemas/CreateBigQueryDataSourceRequest'
@@ -14959,9 +15174,11 @@ components:
         - $ref: '#/components/schemas/TestGitLabDataSourceConnectionRequest'
         - $ref: '#/components/schemas/TestS3DataSourceConnectionRequest'
         - $ref: '#/components/schemas/TestStripeDataSourceConnectionRequest'
+        - $ref: '#/components/schemas/TestRegisteredDataSourceConnectionRequest'
       discriminator:
         propertyName: type
         mapping:
+          registered: '#/components/schemas/TestRegisteredDataSourceConnectionRequest'
           postgres: '#/components/schemas/TestPostgresDataSourceConnectionRequest'
           mysql: '#/components/schemas/TestMySQLDataSourceConnectionRequest'
           bigquery: '#/components/schemas/TestBigQueryDataSourceConnectionRequest'
@@ -16856,9 +17073,11 @@ components:
         - $ref: '#/components/schemas/FTPStatement'
         - $ref: '#/components/schemas/GitStatement'
         - $ref: '#/components/schemas/S3Statement'
+        - $ref: '#/components/schemas/RegisteredStatement'
       discriminator:
         propertyName: type
         mapping:
+          registered: '#/components/schemas/RegisteredStatement'
           postgres: '#/components/schemas/PostgresStatement'
           mysql: '#/components/schemas/MySQLStatement'
           bigquery: '#/components/schemas/BigQueryStatement'
@@ -21135,7 +21354,7 @@ components:
         operation_type:
           type: string
           description: Operation type identifier. Must match the connector type of the referenced data source.
-          enum: [sql, bigquery, google_workspace, snowflake, http, hubspot, ftp, mongodb, git, s3, stripe]
+          enum: [sql, bigquery, google_workspace, snowflake, http, hubspot, ftp, mongodb, git, s3, stripe, registered]
           example: sql
         operation_ref:
           $ref: '#/components/schemas/Slug'

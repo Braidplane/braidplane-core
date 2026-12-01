@@ -12,6 +12,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -79,7 +80,7 @@ func (s *server) StartProviderDataSourceInstall(
 		return mapServiceError(err)
 	}
 	return c.Status(http.StatusCreated).JSON(api.ProviderDataSourceInstall{
-		DataSource: dataSourceToHTTP(result.DataSource),
+		DataSource: dataSourceToHTTP(result.DataSource, s.connectorRegistry),
 		Install:    providerInstallToHTTP(result.Install),
 	})
 }
@@ -119,12 +120,16 @@ func (s *server) StartProviderConnectorInstall(
 	if err != nil {
 		return mapServiceError(err)
 	}
+
 	intent := oauthInstallIntentForDataSource(dataSource)
 	if err := s.canTarget(c, orgSlug, oauthInstallAction(provider, intent), model.ResourceDataSources, target); err != nil {
 		return err
 	}
 	if provider != dataSource.Type.String() {
 		return apierror.ValidationFailed("Provider must match the data source type")
+	}
+	if err := s.connectorRegistry.Require(dataSource.Type, connector.StoredMethod(dataSource.Type, provider)); err != nil {
+		return mapServiceError(err)
 	}
 	if dataSource.Type == model.DataSourceTypeStripe {
 		provider, err = datasourcessvc.StripeOAuthProvider(dataSource.Config)
@@ -228,6 +233,19 @@ func (s *server) HandleProviderConnectorCallback(
 			return s.redirectProviderOAuthResult(c, install.Owner, "error")
 		}
 		return s.redirectProviderOAuthResult(c, install.Owner, "error")
+	}
+	if s.connectorRegistry != nil && install.Owner.Kind == credentialssvc.CredentialOwnerKindDataSource {
+		source, err := s.datasourcesService.FindBySlug(c.Context(), install.Owner.OrgSlug, install.Owner.DataSourceSlug)
+		if err != nil {
+			return s.redirectProviderOAuthResult(c, install.Owner, "error")
+		}
+		method := connector.StoredMethod(source.Type, provider)
+		if source.Type == model.DataSourceTypeHTTP {
+			method = connector.MethodOAuth
+		}
+		if s.connectorRegistry.Require(source.Type, method) != nil {
+			return s.redirectProviderOAuthResult(c, install.Owner, "error")
+		}
 	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, install.Owner.OrgSlug.String(), "credential.mutation", true); err != nil {
 		return s.redirectProviderOAuthResult(c, install.Owner, "error")

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector"
+
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
@@ -19,7 +21,11 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
-func checkOperation(step pipelinespec.Step, binding model.DataSourceBinding, query *queriessvc.Query, graph operationGraph, problem func(code, action string)) {
+func checkOperation(step pipelinespec.Step, binding model.DataSourceBinding, query *queriessvc.Query, graph operationGraph, problem func(code, action string), registries ...*connector.Registry) {
+	var registry *connector.Registry
+	if len(registries) > 0 {
+		registry = registries[0]
+	}
 	sink := step.Sink != nil
 	var operationType string
 	var parameters map[string]any
@@ -31,7 +37,7 @@ func checkOperation(step pipelinespec.Step, binding model.DataSourceBinding, que
 		incremental = step.Query.Incremental != nil
 	}
 	target := binding.DataSourceType
-	descriptor, ok := catalog.DescriptorFor(target)
+	descriptor, ok := registry.Capability(target)
 	raw, err := queriessvc.ExtractQueryStatement(query.Data)
 	var statement *struct {
 		Type      string `json:"type"`
@@ -44,7 +50,11 @@ func checkOperation(step pipelinespec.Step, binding model.DataSourceBinding, que
 		problem("incompatible_operation_type", "select_compatible_operation")
 		return
 	}
-	if !operationSupportsRole(descriptor, raw, statement.Operation, statement.SQL, sink) ||
+	if target.IsCustom() {
+		if sink || incremental || len(query.Parameters) > 0 || registry.ValidateStatement(target, raw) != nil {
+			problem("missing_operation_capability", "select_compatible_operation")
+		}
+	} else if !operationSupportsRole(descriptor, raw, statement.Operation, statement.SQL, sink) ||
 		!sink && binding.DataSourceReadOnly && !queriessvc.DirectOperationIsReadOnly(target, raw) {
 		problem("missing_operation_capability", "select_compatible_operation")
 	}

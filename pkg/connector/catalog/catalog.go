@@ -65,6 +65,7 @@ const (
 	OperationTypeHubSpot         = "hubspot"
 	OperationTypeS3              = "s3"
 	OperationTypeSnowflake       = "snowflake"
+	OperationTypeRegistered      = "registered"
 )
 
 // ProofMetadataCapability declares fresh selected-resource support separately
@@ -555,6 +556,9 @@ func SupportsSinkReplayStrategy(dsType model.DataSourceType, strategy SinkReplay
 }
 
 func IsSupportedQueryOperationType(operationType string) bool {
+	if operationType == OperationTypeRegistered {
+		return true
+	}
 	for _, descriptor := range descriptors {
 		if descriptor.QueryOperationType == operationType {
 			return true

@@ -112,6 +112,7 @@ type operationAdmission interface {
 // Broker owns persisted request submission and the shared request processor.
 // factory is required only in compositions that process execution requests.
 type Broker struct {
+	registry         *connector.Registry
 	admission        operationAdmission
 	audit            eventrecorder.Recorder
 	txm              postgres.TransactionManager
@@ -157,6 +158,7 @@ func New(
 	factory connector.NewConnectorFunc,
 	logger *slog.Logger,
 	admission operationAdmission,
+	registries ...*connector.Registry,
 ) (*Broker, error) {
 	if txm == nil || cipher == nil || dispatcher == nil || admission == nil {
 		return nil, xerror.Unexpected().Detail("execution broker dependencies are required")
@@ -174,6 +176,9 @@ func New(
 		dispatcher: dispatcher, requestTimeout: requestTimeout,
 		factory: factory, logger: logger, heartbeatEvery: heartbeatInterval,
 		maintenanceEvery: maintenanceInterval,
+	}
+	if len(registries) != 0 {
+		broker.registry = registries[0]
 	}
 	if factory != nil {
 		runtimePool, err := connector.NewManager(factory, connector.RuntimePoolSettings{})
@@ -194,6 +199,12 @@ func (b *Broker) Close() error {
 }
 
 func (b *Broker) TestConnection(ctx context.Context, request datasourcessvc.ConnectionTestRequest) error {
+	if b.registry != nil {
+		if err := b.registry.RequireRuntime(request.DataSourceType, request.CredentialsJSON); err != nil {
+			return executiondelivery.MarkNotExecuted(err)
+		}
+	}
+
 	_, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kindConnectionTest, request)
 	if xerror.Is(err, credentialssvc.ErrCredentialAuditUnavailable) {
 		return executiondelivery.MarkNotExecuted(err)
@@ -210,6 +221,10 @@ func (b *Broker) ExecuteConnector(
 	ctx context.Context,
 	request queriessvc.ConnectorExecutionRequest,
 ) (*result.ExecutionResult, error) {
+	if err := b.checkConnectorExecution(request); err != nil {
+		return nil, executiondelivery.MarkNotExecuted(err)
+	}
+
 	if writegate.HasGuard(ctx) {
 		if request.DataSourceType != model.DataSourceTypeS3 || !request.SinkExecution {
 			return nil, writegate.ErrPreparationFailed
@@ -704,6 +719,12 @@ func (b *Broker) IntrospectSchema(
 	ctx context.Context,
 	request datasourcessvc.SchemaIntrospectionRequest,
 ) ([]byte, error) {
+	if b.registry != nil {
+		if err := b.registry.RequireRuntime(request.DataSourceType, request.CredentialsJSON); err != nil {
+			return nil, executiondelivery.MarkNotExecuted(err)
+		}
+	}
+
 	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kindSchema, request)
 	if err != nil {
 		return nil, err
@@ -1291,6 +1312,8 @@ func responseErrorCause(response encryptedResponse) error {
 		return writegate.ErrOutcomeUnknown
 	case "sink_preparation_failed":
 		return writegate.ErrPreparationFailed.WithPublicDetail(response.PublicDetail)
+	case connectorUnavailableCode:
+		return executiondelivery.MarkNotExecuted(connector.ErrConnectorUnavailable.WithPublicDetail(response.PublicDetail))
 	case "connection_failed":
 		return datasourcessvc.ErrConnectionFailed.
 			WithPublicDetail(response.PublicDetail).
@@ -1478,17 +1501,29 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 	succeeded := true
 	execCtx = executiondelivery.WithRequest(execCtx, id)
 	execute := func(execCtx context.Context) error {
+		if err := b.checkQueuedGitConnector(request.Kind, plaintext); err != nil {
+			response, succeeded = unavailableConnectorResponse(err), false
+			return nil
+		}
+
 		switch request.Kind {
 		case kindFTPArtifactPrepare, kindFTPArtifactPublish, kindFTPArtifactRead:
 			response, succeeded = b.processFTPArtifact(execCtx, request, plaintext)
 		case kindProofMetadata:
-			response, succeeded = processProofMetadata(execCtx, request.OrganizationSlug, plaintext, authorityTime)
+			response, succeeded = processProofMetadata(execCtx, request.OrganizationSlug, plaintext, authorityTime, b.registry)
 		case kindConnectionTest:
 			var payload datasourcessvc.ConnectionTestRequest
 			if err := json.Unmarshal(plaintext, &payload); err != nil {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
+			if b.registry != nil {
+				if err := b.registry.RequireRuntime(payload.DataSourceType, payload.CredentialsJSON); err != nil {
+					response, succeeded = unavailableConnectorResponse(err), false
+					break
+				}
+			}
+
 			execCtx = connector.WithDataSourceIdentity(execCtx, payload.OrganizationSlug, payload.DataSourceSlug)
 			conn, err := b.factory(execCtx, payload.DataSourceType, payload.ConfigJSON, payload.CredentialsJSON)
 			if err == nil {
@@ -1516,6 +1551,14 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			payload, err := unmarshalConnectorExecutionRequest(plaintext)
 			if err != nil {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
+				break
+			}
+
+			if err := b.checkConnectorExecution(payload); err != nil {
+				response.ErrorCode, succeeded = errorCodeQueryInvalid, false
+				if xerror.Is(err, connector.ErrConnectorUnavailable) {
+					response = unavailableConnectorResponse(err)
+				}
 				break
 			}
 
@@ -1588,7 +1631,13 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
-			response.SchemaJSON, err = datasourcessvc.ExecuteSchemaIntrospection(execCtx, b.factory, payload)
+			if b.registry != nil {
+				if err := b.registry.RequireRuntime(payload.DataSourceType, payload.CredentialsJSON); err != nil {
+					response, succeeded = unavailableConnectorResponse(err), false
+					break
+				}
+			}
+			response.SchemaJSON, err = datasourcessvc.ExecuteSchemaIntrospection(execCtx, b.factory, payload, b.registry)
 			if err != nil {
 				response.ErrorCode, succeeded = "schema_failed", false
 			}

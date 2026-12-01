@@ -399,10 +399,39 @@ Enable **Connect with Stripe** by configuring all three settings for each mode y
 
 The corresponding TOML keys are under `[stripe]`, for example `test_install_url`, `test_developer_key` and `test_redirect_uri`. Use the install link for the intended app distribution and mode, the matching developer account secret and the exact redirect URI registered with Stripe. Keep the full path from Stripe’s Dashboard, including any external-test channel segment. Keep the developer key in protected deployment configuration. See [Stripe App setup and permissions](doc/data-sources/STRIPE.md#stripe-apps-oauth).
 
+### Connector Enablement
+
+Omit `connectors.enabled` to keep the default bundled set. Existing
+installations use the same set when they upgrade without this setting.
+The defaults are `postgres`, `mysql`, `bigquery`, `http`, `mongodb`,
+`hubspot`, `ftp`, `git`, `github`, `gitlab`, `s3`, `snowflake`,
+`google_workspace` and `stripe`. A connector can still need operator
+setup for one of its connection methods.
+
+An explicit allowlist replaces the default. Use an empty TOML array to
+disable all connectors. Use the same list in the API, worker and any
+isolated executor. Startup rejects duplicate or unknown IDs.
+
+```toml
+[connectors]
+enabled = ["postgres", "hubspot", "example-co/feed"]
+```
+
+Set `CONNECTORS_ENABLED` or `--connectors-enabled` to a comma-separated
+list if you configure the backend through its environment or flags.
+The custom ID must be compiled into the distribution and registered with
+the backend. See [connector registration](doc/CONNECTOR_REGISTRATION.md).
+
+A disabled connector's saved sources stay visible. Operators can use
+**Show unavailable** during setup to see which connectors and methods need
+configuration. Connection tests, schema refresh and pipeline dispatch
+reject unavailable connectors.
+
 ### HubSpot Connector Overrides
 
 | Variable | TOML | Environment | Flag | Default | Type | Description |
 |----------|------|-------------|------|---------|------|-------------|
+| Disable HubSpot Private App Tokens | `hubspot.disable_private_app_tokens` | `HUBSPOT_DISABLE_PRIVATE_APP_TOKENS` | `--hubspot-disable-private-app-tokens` | `false` | bool | Disables private app token setup and use. Configured OAuth is available independently. |
 | HubSpot Base URL | `hubspot.base_url` | `HUBSPOT_BASE_URL` | `--hubspot-base-url` | `` | string | Optional runtime override for the HubSpot API base URL. Intended for local mock testing and development. |
 | HubSpot Allow Private Hosts | `hubspot.allow_private_hosts` | `HUBSPOT_ALLOW_PRIVATE_HOSTS` | `--hubspot-allow-private-hosts` | `false` | bool | Allows the runtime HubSpot connector override to target private or loopback hosts for local mock testing. |
 | HubSpot OAuth Client ID | `hubspot.oauth_client_id` | `HUBSPOT_OAUTH_CLIENT_ID` | `--hubspot-oauth-client-id` | `` | string | HubSpot app client ID for this deployment. Configure with the client secret and redirect URI in backend configuration. |

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector"
+
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -100,6 +102,7 @@ type CustomerConfigPolicy struct {
 
 // ServiceConfig configures data source execution dependencies and limits.
 type ServiceConfig struct {
+	ConnectorRegistry           *connector.Registry
 	HTTPOAuthRedirectURI        string
 	GoogleWorkspacePicker       WorkspacePickerSettings
 	SnowflakeWIFIssuer          string
@@ -135,6 +138,7 @@ type UpdateParams struct {
 	Name               string `validate:"omitempty,min=1,max=100"`
 	ConfigJSON         json.RawMessage
 	ConfigFromCustomer bool
+	RegisteredConfig   bool
 	IsActive           *bool
 	ReadOnly           bool
 	ReadOnlySet        bool

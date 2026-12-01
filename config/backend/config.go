@@ -43,6 +43,7 @@ type Config struct {
 	MCPOAuth      MCPOAuthConfig          `toml:"mcp_oauth"`
 	AbuseControls AbuseControlsConfig     `toml:"abuse_controls"`
 
+	Connectors        ConnectorsConfig        `toml:"connectors"`
 	PrivatePostgres   PrivatePostgresConfig   `toml:"private_postgres"`
 	Proof             config.ProofConfig      `toml:"proof"`
 	ProofObservations ProofObservationsConfig `toml:"proof_observations"`
@@ -65,6 +66,11 @@ type Config struct {
 	Worker            WorkerConfig            `toml:"worker"`
 	FrontendURL       string                  `toml:"frontend_url"     env:"FRONTEND_URL"     flag:"frontend-url"     desc:"Canonical browser application URL used for links and authentication flows"`
 	DefaultLanguage   string                  `toml:"default_language" env:"DEFAULT_LANGUAGE" flag:"default-language" desc:"Default language for the application"`
+}
+
+// ConnectorsConfig selects the connectors enabled in every backend role.
+type ConnectorsConfig struct {
+	Enabled []string `toml:"enabled" env:"CONNECTORS_ENABLED" flag:"connectors-enabled" desc:"Comma-separated enabled connector IDs; omit for the bundled default"`
 }
 
 // PrivatePostgresConfig permits one operator-pinned endpoint for one organization.
@@ -196,12 +202,13 @@ func (c HTTPOAuthConfig) validate(profile string) error {
 
 // HubSpotConfig contains backend runtime overrides for the HubSpot connector.
 type HubSpotConfig struct {
-	BaseURL           string `toml:"base_url"            env:"HUBSPOT_BASE_URL"            flag:"hubspot-base-url"            desc:"Override the HubSpot API base URL for local development or mock testing"`
-	AllowPrivateHosts bool   `toml:"allow_private_hosts" env:"HUBSPOT_ALLOW_PRIVATE_HOSTS" flag:"hubspot-allow-private-hosts" desc:"Allow the HubSpot connector to call private hosts; intended for local mock testing"`
-	OAuthClientID     string `toml:"oauth_client_id"     env:"HUBSPOT_OAUTH_CLIENT_ID"     flag:"hubspot-oauth-client-id"     desc:"HubSpot developer app OAuth client ID"`
-	OAuthClientSecret string `toml:"oauth_client_secret" env:"HUBSPOT_OAUTH_CLIENT_SECRET" flag:"hubspot-oauth-client-secret" desc:"HubSpot developer app OAuth client secret"`
-	OAuthRedirectURI  string `toml:"oauth_redirect_uri"  env:"HUBSPOT_OAUTH_REDIRECT_URI"  flag:"hubspot-oauth-redirect-uri"  desc:"HubSpot developer app OAuth callback URI"`
-	OAuthBaseURL      string `toml:"oauth_base_url"      env:"HUBSPOT_OAUTH_BASE_URL"      flag:"hubspot-oauth-base-url"      desc:"Override the HubSpot OAuth base URL for local mock testing"`
+	DisablePrivateAppTokens bool   `toml:"disable_private_app_tokens" env:"HUBSPOT_DISABLE_PRIVATE_APP_TOKENS" flag:"hubspot-disable-private-app-tokens" desc:"Disable HubSpot private app token credentials"`
+	BaseURL                 string `toml:"base_url"            env:"HUBSPOT_BASE_URL"            flag:"hubspot-base-url"            desc:"Override the HubSpot API base URL for local development or mock testing"`
+	AllowPrivateHosts       bool   `toml:"allow_private_hosts" env:"HUBSPOT_ALLOW_PRIVATE_HOSTS" flag:"hubspot-allow-private-hosts" desc:"Allow the HubSpot connector to call private hosts; intended for local mock testing"`
+	OAuthClientID           string `toml:"oauth_client_id"     env:"HUBSPOT_OAUTH_CLIENT_ID"     flag:"hubspot-oauth-client-id"     desc:"HubSpot developer app OAuth client ID"`
+	OAuthClientSecret       string `toml:"oauth_client_secret" env:"HUBSPOT_OAUTH_CLIENT_SECRET" flag:"hubspot-oauth-client-secret" desc:"HubSpot developer app OAuth client secret"`
+	OAuthRedirectURI        string `toml:"oauth_redirect_uri"  env:"HUBSPOT_OAUTH_REDIRECT_URI"  flag:"hubspot-oauth-redirect-uri"  desc:"HubSpot developer app OAuth callback URI"`
+	OAuthBaseURL            string `toml:"oauth_base_url"      env:"HUBSPOT_OAUTH_BASE_URL"      flag:"hubspot-oauth-base-url"      desc:"Override the HubSpot OAuth base URL for local mock testing"`
 }
 
 // SlackConfig contains deployment-owned settings for Slack notification installation.

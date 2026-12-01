@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector"
+
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
@@ -15,6 +17,7 @@ import (
 )
 
 type PipelineInput struct {
+	registry   *connector.Registry
 	Spec       *pipelinespec.Pipeline
 	Refs       []model.DataSourceRef
 	Bindings   []model.DataSourceBinding
@@ -163,12 +166,12 @@ func evaluate(pipelines []PipelineInput, environments []EnvironmentInput, scope 
 						problem("missing_ref", "create_ref")
 						continue
 					}
-					checkBinding(ref, binding, bound, req.Capability, operations[usage.StepSlug], problem)
+					checkBinding(ref, binding, bound, req.Capability, operations[usage.StepSlug], problem, pipeline.registry)
 				}
 				if includeRequirements {
 					row := Requirement{Kind: "data_source_ref", Key: req.Ref.String(), Capability: req.Capability}
 					if bound {
-						row.Target = readinessTarget(binding, req.Capability)
+						row.Target = readinessTarget(binding, req.Capability, pipeline.registry)
 					}
 					result.addRequirement(row, req.Usages, before)
 				}
@@ -218,7 +221,7 @@ func (pipeline PipelineInput) checkSavedOperations(requirements []runtime.SavedO
 			case op.Query == nil:
 				problem("missing_operation", "configure_saved_operation")
 			default:
-				checkOperation(step, binding, op.Query, operationGraph{steps, consumers}, problem)
+				checkOperation(step, binding, op.Query, operationGraph{steps, consumers}, problem, pipeline.registry)
 			}
 			if includeRequirements {
 				capability := model.DataSourceRefCapabilityPipelineSource
@@ -227,7 +230,7 @@ func (pipeline PipelineInput) checkSavedOperations(requirements []runtime.SavedO
 				}
 				row := Requirement{Kind: "saved_operation", Key: req.Ref.String(), Capability: capability}
 				if bound {
-					row.Target = readinessTarget(binding, capability)
+					row.Target = readinessTarget(binding, capability, pipeline.registry)
 				}
 				result.addRequirement(row, []runtime.RequirementUsage{usage}, before)
 			}
@@ -253,8 +256,8 @@ func (p PipelineInput) operationSteps(bindings map[bindingKey]model.DataSourceBi
 	return steps
 }
 
-func readinessTarget(b model.DataSourceBinding, capability model.DataSourceRefCapability) *Target {
-	descriptor, _ := catalog.DescriptorFor(b.DataSourceType)
+func readinessTarget(b model.DataSourceBinding, capability model.DataSourceRefCapability, registry *connector.Registry) *Target {
+	descriptor, _ := registry.Capability(b.DataSourceType)
 	return &Target{
 		Slug: b.DataSourceSlug, Name: b.DataSourceName, Type: b.DataSourceType,
 		Active: b.DataSourceActive, ReadOnly: b.DataSourceReadOnly, SupportsCapability: supportsCapability(descriptor, capability),
@@ -280,11 +283,15 @@ func supportsCapability(d catalog.Descriptor, capability model.DataSourceRefCapa
 	return d.SupportsPipelineSource
 }
 
-func checkBinding(ref model.DataSourceRef, binding model.DataSourceBinding, bound bool, capability model.DataSourceRefCapability, operationType string, problem func(code, action string)) {
+func checkBinding(ref model.DataSourceRef, binding model.DataSourceBinding, bound bool, capability model.DataSourceRefCapability, operationType string, problem func(code, action string), registries ...*connector.Registry) {
+	var registry *connector.Registry
+	if len(registries) > 0 {
+		registry = registries[0]
+	}
 	if !slices.Contains(ref.RequiredCapabilities, capability) {
 		problem("missing_capability", "update_ref_capabilities")
 	}
-	refType, knownRef := catalog.DescriptorFor(ref.DataSourceType)
+	refType, knownRef := registry.Capability(ref.DataSourceType)
 	incompatibleRef := ref.DataSourceType != model.DataSourceTypeUnknown && (!knownRef || refType.QueryOperationType != operationType)
 	if incompatibleRef {
 		problem("invalid_ref_type", "update_ref_type")
@@ -293,6 +300,9 @@ func checkBinding(ref model.DataSourceRef, binding model.DataSourceBinding, boun
 		problem("missing_binding", "configure_binding")
 		return
 	}
+	if registry.Require(binding.DataSourceType, "") != nil && registry != nil {
+		problem("connector_unavailable", "enable_connector")
+	}
 	if !binding.DataSourceActive {
 		problem("inactive_target", "activate_target")
 	}
@@ -300,7 +310,7 @@ func checkBinding(ref model.DataSourceRef, binding model.DataSourceBinding, boun
 	if sink && binding.DataSourceReadOnly {
 		problem("read_only_sink", "bind_writable_target")
 	}
-	descriptor, known := catalog.DescriptorFor(binding.DataSourceType)
+	descriptor, known := registry.Capability(binding.DataSourceType)
 	if !known || (ref.DataSourceType != model.DataSourceTypeUnknown && binding.DataSourceType != ref.DataSourceType) || (!incompatibleRef && descriptor.QueryOperationType != operationType) {
 		problem("invalid_target_type", "bind_compatible_target")
 	}
