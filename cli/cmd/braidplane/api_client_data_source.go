@@ -48,7 +48,11 @@ func (c *cliAPIClient) createDataSource(
 	ctx context.Context,
 	body api.CreateDataSourceRequest,
 ) (*api.DataSource, error) {
-	resp, err := c.openapi.CreateDataSourceWithResponse(ctx, c.organization, body)
+	var request api.CreateDataSourceBody
+	if err := request.FromCreateDataSourceRequest(body); err != nil {
+		return nil, xerror.Wrapf("encode data source request: %w", err)
+	}
+	resp, err := c.openapi.CreateDataSourceWithResponse(ctx, c.organization, request)
 	if err != nil {
 		return nil, xerror.Wrapf("create data source: %w", err)
 	}
@@ -113,7 +117,11 @@ func (c *cliAPIClient) testDataSourceConnection(
 	ctx context.Context,
 	body api.TestDataSourceConnectionRequest,
 ) error {
-	resp, err := c.openapi.TestDataSourceConnectionWithResponse(ctx, c.organization, body)
+	var request api.TestDataSourceConnectionBody
+	if err := request.FromTestDataSourceConnectionRequest(body); err != nil {
+		return xerror.Wrapf("encode data source connection test: %w", err)
+	}
+	resp, err := c.openapi.TestDataSourceConnectionWithResponse(ctx, c.organization, request)
 	if err != nil {
 		return xerror.Wrapf("test data source connection: %w", err)
 	}

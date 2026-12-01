@@ -79,10 +79,12 @@ dispatch. A worker that lacks the registration rejects a queued request.
    saved query. Bind it to the saved source in the target environment.
 4. Run the pipeline. Independently check the expected rows at the destination.
 
-The generic source API uses `type: registered` and `connector_id`. Create and
-draft test accept public values under `config.registered_fields` and write-only
-values under `credentials.registered_secrets`. Use the same config envelope on
-settings updates and the same credential envelope when rotating the token.
+For generic create and draft test requests, select the adapter with
+`connector_id`. Put public values under `config.registered_fields` and
+write-only values under `credentials.registered_secrets`. Use the same config
+envelope on settings updates and the same credential envelope when rotating
+the token. Typed source requests continue to use `type`. For a generic
+pipeline data source ref, use `connector_id` as its selector.
 A query statement uses `type: registered`, an `operation` key, and a `fields`
 object. The running backend validates the values against the registration.
 

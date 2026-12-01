@@ -52,16 +52,17 @@ func (s *server) CreateDataSource(c fiber.Ctx, slugParam api.SlugParam) error {
 	}
 
 	// Parse request body
-	if !isJSONObjectPayload(c.BodyRaw()) {
-		return apierror.InvalidRequestBody()
+	registered, err := registeredDataSourceRequest(c.BodyRaw())
+	if err != nil {
+		return err
 	}
 
-	var req api.CreateDataSourceRequest
+	var req api.CreateDataSourceBody
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
 
-	payload, err := createDataSourcePayloadFromRequest(req)
+	payload, err := createDataSourcePayloadFromBody(req, registered)
 	if err != nil {
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid data source request: %v", err))
 	}
@@ -124,16 +125,17 @@ func (s *server) TestDataSourceConnection(c fiber.Ctx, slugParam api.SlugParam) 
 		return err
 	}
 
-	if !isJSONObjectPayload(c.BodyRaw()) {
-		return apierror.InvalidRequestBody()
+	registered, err := registeredDataSourceRequest(c.BodyRaw())
+	if err != nil {
+		return err
 	}
 
-	var req api.TestDataSourceConnectionRequest
+	var req api.TestDataSourceConnectionBody
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
 
-	payload, err := testDataSourceConnectionPayloadFromRequest(req)
+	payload, err := testDataSourceConnectionPayloadFromBody(req, registered)
 	if err != nil {
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid data source request: %v", err))
 	}
@@ -700,6 +702,28 @@ func (s *server) RefreshDataSourceSchema(
 	return c.Status(fiber.StatusAccepted).JSON(schemaImportResultToHTTP(result))
 }
 
+func createDataSourcePayloadFromBody(body api.CreateDataSourceBody, registered bool) (createDataSourcePayload, error) {
+	if !registered {
+		request, err := body.AsCreateDataSourceRequest()
+		if err != nil {
+			return createDataSourcePayload{}, err
+		}
+		return createDataSourcePayloadFromRequest(request)
+	}
+	request, err := body.AsCreateRegisteredDataSourceRequest()
+	if err != nil {
+		return createDataSourcePayload{}, err
+	}
+	connection, err := registeredConnectionPayload(request.ConnectorId, request.Config, request.Credentials)
+	if err != nil {
+		return createDataSourcePayload{}, err
+	}
+	return createDataSourcePayload{
+		Name: request.Name, Slug: apiSlugPtrToStringPtr(request.Slug), Type: connection.Type,
+		Config: connection.Config, Credentials: connection.Credentials, ReadOnly: true,
+	}, nil
+}
+
 func createDataSourcePayloadFromRequest(
 	req api.CreateDataSourceRequest,
 ) (createDataSourcePayload, error) {
@@ -709,18 +733,6 @@ func createDataSourcePayloadFromRequest(
 	}
 
 	switch v := value.(type) {
-	case api.CreateRegisteredDataSourceRequest:
-		id, err := decodeRegisteredConnectorID(v.ConnectorId)
-		if err != nil {
-			return createDataSourcePayload{}, err
-		}
-		if v.Config.RegisteredFields == nil || v.Credentials.RegisteredSecrets == nil {
-			return createDataSourcePayload{}, xerror.ValidationFailed().Detail("registered configuration and credentials are required")
-		}
-		return createDataSourcePayload{
-			Name: v.Name, Slug: apiSlugPtrToStringPtr(v.Slug), Type: id, ReadOnly: true,
-			Config: v.Config.RegisteredFields, Credentials: *v.Credentials.RegisteredSecrets,
-		}, nil
 	case api.CreatePostgresDataSourceRequest:
 		return createDataSourcePayload{
 			Name:        v.Name,
@@ -851,6 +863,34 @@ func createDataSourcePayloadFromRequest(
 	}
 }
 
+func testDataSourceConnectionPayloadFromBody(body api.TestDataSourceConnectionBody, registered bool) (testDataSourceConnectionPayload, error) {
+	if !registered {
+		request, err := body.AsTestDataSourceConnectionRequest()
+		if err != nil {
+			return testDataSourceConnectionPayload{}, err
+		}
+		return testDataSourceConnectionPayloadFromRequest(request)
+	}
+	request, err := body.AsTestRegisteredDataSourceConnectionRequest()
+	if err != nil {
+		return testDataSourceConnectionPayload{}, err
+	}
+	return registeredConnectionPayload(request.ConnectorId, request.Config, request.Credentials)
+}
+
+func registeredConnectionPayload(id string, config api.RegisteredConnectorConfig, credentials api.RegisteredConnectorCredentials) (testDataSourceConnectionPayload, error) {
+	kind, err := decodeRegisteredConnectorID(id)
+	if err != nil {
+		return testDataSourceConnectionPayload{}, err
+	}
+	if config.RegisteredFields == nil || credentials.RegisteredSecrets == nil {
+		return testDataSourceConnectionPayload{}, xerror.ValidationFailed().Detail("registered configuration and credentials are required")
+	}
+	return testDataSourceConnectionPayload{
+		Type: kind, Config: config.RegisteredFields, Credentials: *credentials.RegisteredSecrets,
+	}, nil
+}
+
 func testDataSourceConnectionPayloadFromRequest(
 	req api.TestDataSourceConnectionRequest,
 ) (testDataSourceConnectionPayload, error) {
@@ -860,17 +900,6 @@ func testDataSourceConnectionPayloadFromRequest(
 	}
 
 	switch v := value.(type) {
-	case api.TestRegisteredDataSourceConnectionRequest:
-		id, err := decodeRegisteredConnectorID(v.ConnectorId)
-		if err != nil {
-			return testDataSourceConnectionPayload{}, err
-		}
-		if v.Config.RegisteredFields == nil || v.Credentials.RegisteredSecrets == nil {
-			return testDataSourceConnectionPayload{}, xerror.ValidationFailed().Detail("registered configuration and credentials are required")
-		}
-		return testDataSourceConnectionPayload{
-			Type: id, Config: v.Config.RegisteredFields, Credentials: *v.Credentials.RegisteredSecrets,
-		}, nil
 	case api.TestPostgresDataSourceConnectionRequest:
 		return testDataSourceConnectionPayload{
 			Type:        model.DataSourceTypePostgres,

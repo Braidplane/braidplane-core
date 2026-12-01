@@ -746,7 +746,7 @@ func (r *Router) handleTestDataSourceConnectionSubmit(c fiber.Ctx) error {
 		return r.renderDataSourcesPageWithError(c, orgSlug, http.StatusBadRequest, "", "", formData)
 	}
 
-	testPayload, err := toTestDataSourceConnectionPayload(createPayload)
+	testPayload, err := toTestDataSourceConnectionBody(createPayload)
 	if err != nil {
 		formData.TestMessage = "Validation: failed to prepare test connection request."
 		formData.TestSuccess = false
@@ -1954,16 +1954,16 @@ func compactJSONString(raw any) string {
 func buildCreateDataSourcePayloadWithPrivateHosts(
 	c fiber.Ctx,
 	allowPrivateDataSourceHosts bool,
-) (api.CreateDataSourceJSONRequestBody, string) {
+) (api.CreateDataSourceRequest, string) {
 	typeInput := strings.TrimSpace(c.FormValue("type"))
 	if typeInput == "" {
-		return api.CreateDataSourceJSONRequestBody{}, "Validation: type is required."
+		return api.CreateDataSourceRequest{}, "Validation: type is required."
 	}
 	dsType := api.DataSourceType(typeInput)
 
 	name := strings.TrimSpace(c.FormValue("name"))
 	if name == "" {
-		return api.CreateDataSourceJSONRequestBody{}, validationNameRequiredMessage
+		return api.CreateDataSourceRequest{}, validationNameRequiredMessage
 	}
 
 	var apiSlugValue *api.Slug
@@ -1971,7 +1971,7 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 	if slugInput != "" {
 		slugValue, err := slug.New(slugInput)
 		if err != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: slug is invalid."
+			return api.CreateDataSourceRequest{}, "Validation: slug is invalid."
 		}
 		value := api.Slug(slugValue)
 		apiSlugValue = &value
@@ -1981,9 +1981,9 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 	case api.DataSourceTypePostgres:
 		config, credentials, err := parseSQLFormWithPrivateHosts(c, 5432, allowPrivateDataSourceHosts)
 		if err != "" {
-			return api.CreateDataSourceJSONRequestBody{}, err
+			return api.CreateDataSourceRequest{}, err
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreatePostgresDataSourceRequest(api.CreatePostgresDataSourceRequest{
 			Name:        name,
 			Slug:        apiSlugValue,
@@ -1991,15 +1991,15 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			Credentials: credentials,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid postgres data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid postgres data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeMysql:
 		config, credentials, err := parseMySQLFormWithPrivateHosts(c, 3306, allowPrivateDataSourceHosts)
 		if err != "" {
-			return api.CreateDataSourceJSONRequestBody{}, err
+			return api.CreateDataSourceRequest{}, err
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreateMySQLDataSourceRequest(api.CreateMySQLDataSourceRequest{
 			Name:        name,
 			Slug:        apiSlugValue,
@@ -2007,43 +2007,43 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			Credentials: credentials,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid mysql data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid mysql data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeS3:
 		config, errMsg := parseS3ConfigFormWithPrivateHosts(c, allowPrivateDataSourceHosts)
 		if errMsg != "" {
-			return api.CreateDataSourceJSONRequestBody{}, errMsg
+			return api.CreateDataSourceRequest{}, errMsg
 		}
 		credentials, errMsg := parseS3CredentialsForm(c)
 		if errMsg != "" {
-			return api.CreateDataSourceJSONRequestBody{}, errMsg
+			return api.CreateDataSourceRequest{}, errMsg
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		if err := payload.FromCreateS3DataSourceRequest(api.CreateS3DataSourceRequest{Name: name, Slug: apiSlugValue, Config: config, Credentials: credentials}); err != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid S3 data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid S3 data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeBigquery:
-		return api.CreateDataSourceJSONRequestBody{}, "BigQuery data sources must use Google OAuth."
+		return api.CreateDataSourceRequest{}, "BigQuery data sources must use Google OAuth."
 	case api.DataSourceTypeSnowflake:
 		config, credentials, errMsg := parseSnowflakeForm(c)
 		if errMsg != "" {
-			return api.CreateDataSourceJSONRequestBody{}, errMsg
+			return api.CreateDataSourceRequest{}, errMsg
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		if err := payload.FromCreateSnowflakeDataSourceRequest(api.CreateSnowflakeDataSourceRequest{
 			Name: name, Slug: apiSlugValue, Config: config, Credentials: credentials, ReadOnly: snowflakeReadOnly(config),
 		}); err != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid snowflake data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid snowflake data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeMongodb:
 		config, credentials, err := parseMongoFormWithPrivateHosts(c, 27017, allowPrivateDataSourceHosts)
 		if err != "" {
-			return api.CreateDataSourceJSONRequestBody{}, err
+			return api.CreateDataSourceRequest{}, err
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreateMongoDBDataSourceRequest(api.CreateMongoDBDataSourceRequest{
 			Name:        name,
 			Slug:        apiSlugValue,
@@ -2051,15 +2051,15 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			Credentials: credentials,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid mongodb data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid mongodb data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeHttp:
 		config, credentials, err := parseHTTPFormWithPrivateHosts(c, allowPrivateDataSourceHosts)
 		if err != "" {
-			return api.CreateDataSourceJSONRequestBody{}, err
+			return api.CreateDataSourceRequest{}, err
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreateHTTPDataSourceRequest(api.CreateHTTPDataSourceRequest{
 			Name:        name,
 			Slug:        apiSlugValue,
@@ -2067,32 +2067,32 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			Credentials: credentials,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid http data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid http data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeStripe:
 		config, message := parseStripeConfigForm(c)
 		if message != "" {
-			return api.CreateDataSourceJSONRequestBody{}, message
+			return api.CreateDataSourceRequest{}, message
 		}
 		creds, message := parseStripeCredentialsForm(c)
 		if message != "" {
-			return api.CreateDataSourceJSONRequestBody{}, message
+			return api.CreateDataSourceRequest{}, message
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		if err := payload.FromCreateStripeDataSourceRequest(api.CreateStripeDataSourceRequest{
 			Name: name, Slug: apiSlugValue, Config: config, Credentials: creds,
 		}); err != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid Stripe data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid Stripe data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeHubspot:
 		config, credentials, err := parseHubSpotForm(c)
 		if err != "" {
-			return api.CreateDataSourceJSONRequestBody{}, err
+			return api.CreateDataSourceRequest{}, err
 		}
 		readOnly := dataSourceCreateFormDataFromRequest(c).HubSpotReadOnly
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreateHubSpotDataSourceRequest(api.CreateHubSpotDataSourceRequest{
 			Name:        name,
 			Slug:        apiSlugValue,
@@ -2101,15 +2101,15 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			Credentials: credentials,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid hubspot data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid hubspot data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeGit:
 		config, credentials, err := parseGitFormWithPrivateHosts(c, allowPrivateDataSourceHosts)
 		if err != "" {
-			return api.CreateDataSourceJSONRequestBody{}, err
+			return api.CreateDataSourceRequest{}, err
 		}
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreateGitDataSourceRequest(api.CreateGitDataSourceRequest{
 			Name:        name,
 			Slug:        apiSlugValue,
@@ -2117,38 +2117,38 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			Credentials: credentials,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid git data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid git data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeGithub:
 		repositoryID := strings.TrimSpace(c.FormValue("github_repository_id"))
 		if repositoryID == "" {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: select a GitHub repository."
+			return api.CreateDataSourceRequest{}, "Validation: select a GitHub repository."
 		}
 		config := api.GitHubRepositoryConfig{RepositoryId: repositoryID}
 		if basePath := strings.TrimSpace(c.FormValue("git_base_path")); basePath != "" {
 			config.BasePath = &basePath
 		}
 		readOnly := strings.TrimSpace(c.FormValue("github_access_mode")) != "write"
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreateGitHubDataSourceRequest(api.CreateGitHubDataSourceRequest{
 			Name: name, Slug: apiSlugValue, Config: config, ReadOnly: &readOnly,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid github data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid github data source payload."
 		}
 		return payload, ""
 	case api.DataSourceTypeGitlab:
 		projectID := strings.TrimSpace(c.FormValue("gitlab_project_id"))
 		if projectID == "" {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: GitLab project ID is required."
+			return api.CreateDataSourceRequest{}, "Validation: GitLab project ID is required."
 		}
 		config := api.GitLabRepositoryConfig{ProjectId: projectID}
 		if basePath := strings.TrimSpace(c.FormValue("git_base_path")); basePath != "" {
 			config.BasePath = &basePath
 		}
 		readOnly := dataSourceCreateFormDataFromRequest(c).GitLabReadOnly
-		var payload api.CreateDataSourceJSONRequestBody
+		var payload api.CreateDataSourceRequest
 		setErr := payload.FromCreateGitLabDataSourceRequest(api.CreateGitLabDataSourceRequest{
 			Name:     name,
 			Slug:     apiSlugValue,
@@ -2156,29 +2156,25 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			ReadOnly: &readOnly,
 		})
 		if setErr != nil {
-			return api.CreateDataSourceJSONRequestBody{}, "Validation: invalid gitlab data source payload."
+			return api.CreateDataSourceRequest{}, "Validation: invalid gitlab data source payload."
 		}
 		return payload, ""
 	default:
-		return api.CreateDataSourceJSONRequestBody{}, validationUnsupportedTypeMessage
+		return api.CreateDataSourceRequest{}, validationUnsupportedTypeMessage
 	}
 }
 
 func toTestDataSourceConnectionPayload(
-	createPayload api.CreateDataSourceJSONRequestBody,
-) (api.TestDataSourceConnectionJSONRequestBody, error) {
+	createPayload api.CreateDataSourceRequest,
+) (api.TestDataSourceConnectionRequest, error) {
 	value, err := createPayload.ValueByDiscriminator()
 	if err != nil {
-		return api.TestDataSourceConnectionJSONRequestBody{}, err
+		return api.TestDataSourceConnectionRequest{}, err
 	}
 
-	var payload api.TestDataSourceConnectionJSONRequestBody
+	var payload api.TestDataSourceConnectionRequest
 
 	switch v := value.(type) {
-	case api.CreateRegisteredDataSourceRequest:
-		err = payload.FromTestRegisteredDataSourceConnectionRequest(api.TestRegisteredDataSourceConnectionRequest{
-			ConnectorId: v.ConnectorId, Config: v.Config, Credentials: v.Credentials,
-		})
 	case api.CreateS3DataSourceRequest:
 		err = payload.FromTestS3DataSourceConnectionRequest(api.TestS3DataSourceConnectionRequest{Config: v.Config, Credentials: v.Credentials})
 	case api.CreatePostgresDataSourceRequest:
@@ -2226,14 +2222,14 @@ func toTestDataSourceConnectionPayload(
 	case api.CreateGitHubDataSourceRequest:
 		err = payload.FromTestGitHubDataSourceConnectionRequest(api.TestGitHubDataSourceConnectionRequest{Config: v.Config})
 	case api.CreateGitLabDataSourceRequest:
-		return api.TestDataSourceConnectionJSONRequestBody{}, xerror.InvalidInput(xerror.DataSource).
+		return api.TestDataSourceConnectionRequest{}, xerror.InvalidInput(xerror.DataSource).
 			Detail("GitLab project access tokens are validated when the data source is created")
 	default:
-		return api.TestDataSourceConnectionJSONRequestBody{}, xerror.Unexpected().
+		return api.TestDataSourceConnectionRequest{}, xerror.Unexpected().
 			Detailf("unsupported data source request variant %T", value)
 	}
 	if err != nil {
-		return api.TestDataSourceConnectionJSONRequestBody{}, err
+		return api.TestDataSourceConnectionRequest{}, err
 	}
 
 	return payload, nil

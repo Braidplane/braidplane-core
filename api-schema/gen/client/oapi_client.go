@@ -523,21 +523,6 @@ func (e CreateProjectRepositoryRequestProvider) Valid() bool {
 	}
 }
 
-// Defines values for CreateRegisteredDataSourceRequestType.
-const (
-	CreateRegisteredDataSourceRequestTypeRegistered CreateRegisteredDataSourceRequestType = "registered"
-)
-
-// Valid indicates whether the value is a known member of the CreateRegisteredDataSourceRequestType enum.
-func (e CreateRegisteredDataSourceRequestType) Valid() bool {
-	switch e {
-	case CreateRegisteredDataSourceRequestTypeRegistered:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for CreateS3DataSourceRequestType.
 const (
 	CreateS3DataSourceRequestTypeS3 CreateS3DataSourceRequestType = "s3"
@@ -6544,21 +6529,6 @@ func (e TestPostgresDataSourceConnectionRequestType) Valid() bool {
 	}
 }
 
-// Defines values for TestRegisteredDataSourceConnectionRequestType.
-const (
-	TestRegisteredDataSourceConnectionRequestTypeRegistered TestRegisteredDataSourceConnectionRequestType = "registered"
-)
-
-// Valid indicates whether the value is a known member of the TestRegisteredDataSourceConnectionRequestType enum.
-func (e TestRegisteredDataSourceConnectionRequestType) Valid() bool {
-	switch e {
-	case TestRegisteredDataSourceConnectionRequestTypeRegistered:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for TestS3DataSourceConnectionRequestType.
 const (
 	TestS3DataSourceConnectionRequestTypeS3 TestS3DataSourceConnectionRequestType = "s3"
@@ -9298,7 +9268,12 @@ type CreateBigQueryDataSourceRequest struct {
 // CreateBigQueryDataSourceRequestType defines model for CreateBigQueryDataSourceRequest.Type.
 type CreateBigQueryDataSourceRequestType string
 
-// CreateDataSourceRequest Request to create a new data source
+// CreateDataSourceBody Create a data source using a typed request or a distribution connector identified by connector_id.
+type CreateDataSourceBody struct {
+	union json.RawMessage
+}
+
+// CreateDataSourceRequest Typed request to create a new data source.
 type CreateDataSourceRequest struct {
 	union json.RawMessage
 }
@@ -9548,12 +9523,8 @@ type CreateRegisteredDataSourceRequest struct {
 	// Slug URL-friendly identifier
 	//
 	// Example: acme-corp
-	Slug *Slug                                 `json:"slug,omitempty"`
-	Type CreateRegisteredDataSourceRequestType `json:"type"`
+	Slug *Slug `json:"slug,omitempty"`
 }
-
-// CreateRegisteredDataSourceRequestType defines model for CreateRegisteredDataSourceRequest.Type.
-type CreateRegisteredDataSourceRequestType string
 
 // CreateS3DataSourceRequest defines model for CreateS3DataSourceRequest.
 type CreateS3DataSourceRequest struct {
@@ -12320,15 +12291,11 @@ type NewAlertPolicy struct {
 	SourceRef *AlertPolicySourceRef `json:"source_ref,omitempty"`
 }
 
-// NewDataSourceRef Request to create a pipeline-scoped logical data source reference.
+// NewDataSourceRef Request to create a pipeline-scoped logical data source reference. Select a bundled connector with data_source_type or a distribution connector with connector_id.
 type NewDataSourceRef struct {
 	// ConnectorId Example: example-co/token-feed
-	ConnectorId *RegisteredConnectorID `json:"connector_id,omitempty"`
-
-	// DataSourceType Type of the data source
-	//
-	// Example: postgres
-	DataSourceType DataSourceType `json:"data_source_type"`
+	ConnectorId    *RegisteredConnectorID `json:"connector_id,omitempty"`
+	DataSourceType *DataSourceType        `json:"data_source_type,omitempty"`
 
 	// Name Human-readable display name
 	//
@@ -12337,8 +12304,15 @@ type NewDataSourceRef struct {
 	RequiredCapabilities []DataSourceRefCapability `json:"required_capabilities"`
 
 	// Slug Optional slug (auto-generated from name if not provided)
-	Slug *Slug `json:"slug,omitempty"`
+	Slug  *Slug `json:"slug,omitempty"`
+	union json.RawMessage
 }
+
+// NewDataSourceRef0 defines model for NewDataSourceRef.0.
+type NewDataSourceRef0 = interface{}
+
+// NewDataSourceRef1 defines model for NewDataSourceRef.1.
+type NewDataSourceRef1 = interface{}
 
 // NewEnvironment Request to create a new runtime environment catalog entry.
 type NewEnvironment struct {
@@ -19431,7 +19405,12 @@ type TestBigQueryDataSourceConnectionRequest struct {
 // TestBigQueryDataSourceConnectionRequestType defines model for TestBigQueryDataSourceConnectionRequest.Type.
 type TestBigQueryDataSourceConnectionRequestType string
 
-// TestDataSourceConnectionRequest Request to test data source connection without creating a data source
+// TestDataSourceConnectionBody Test a draft connection using a typed request or a distribution connector identified by connector_id.
+type TestDataSourceConnectionBody struct {
+	union json.RawMessage
+}
+
+// TestDataSourceConnectionRequest Typed request to test a connection without creating a data source.
 type TestDataSourceConnectionRequest struct {
 	union json.RawMessage
 }
@@ -19552,13 +19531,9 @@ type TestRegisteredDataSourceConnectionRequest struct {
 	Config RegisteredConnectorConfig `json:"config"`
 
 	// ConnectorId Example: example-co/token-feed
-	ConnectorId RegisteredConnectorID                         `json:"connector_id"`
-	Credentials RegisteredConnectorCredentials                `json:"credentials"`
-	Type        TestRegisteredDataSourceConnectionRequestType `json:"type"`
+	ConnectorId RegisteredConnectorID          `json:"connector_id"`
+	Credentials RegisteredConnectorCredentials `json:"credentials"`
 }
-
-// TestRegisteredDataSourceConnectionRequestType defines model for TestRegisteredDataSourceConnectionRequest.Type.
-type TestRegisteredDataSourceConnectionRequestType string
 
 // TestS3DataSourceConnectionRequest defines model for TestS3DataSourceConnectionRequest.
 type TestS3DataSourceConnectionRequest struct {
@@ -19699,15 +19674,11 @@ type UpdateDataSourceCredentialsRequest struct {
 	Credentials DataSourceCredentials `json:"credentials"`
 }
 
-// UpdateDataSourceRef Request to update a pipeline-scoped logical data source reference.
+// UpdateDataSourceRef Request to update a pipeline-scoped logical data source reference. Select a bundled connector with data_source_type or a distribution connector with connector_id.
 type UpdateDataSourceRef struct {
 	// ConnectorId Example: example-co/token-feed
-	ConnectorId *RegisteredConnectorID `json:"connector_id,omitempty"`
-
-	// DataSourceType Type of the data source
-	//
-	// Example: postgres
-	DataSourceType DataSourceType `json:"data_source_type"`
+	ConnectorId    *RegisteredConnectorID `json:"connector_id,omitempty"`
+	DataSourceType *DataSourceType        `json:"data_source_type,omitempty"`
 
 	// Name Human-readable display name
 	//
@@ -19717,7 +19688,14 @@ type UpdateDataSourceRef struct {
 	// ProtectedEnvironmentConfirmation Exact protected environment slug required when the ref is bound in a protected environment.
 	ProtectedEnvironmentConfirmation *NullableSlug             `json:"protected_environment_confirmation,omitempty"`
 	RequiredCapabilities             []DataSourceRefCapability `json:"required_capabilities"`
+	union                            json.RawMessage
 }
+
+// UpdateDataSourceRef0 defines model for UpdateDataSourceRef.0.
+type UpdateDataSourceRef0 = interface{}
+
+// UpdateDataSourceRef1 defines model for UpdateDataSourceRef.1.
+type UpdateDataSourceRef1 = interface{}
 
 // UpdateDataSourceRequest Request to partially update mutable data source fields
 type UpdateDataSourceRequest struct {
@@ -21675,10 +21653,10 @@ type UpdateAPIKeyJSONRequestBody = UpdateAPIKey
 type CreateRoleGrantJSONRequestBody = NewRoleGrant
 
 // CreateDataSourceJSONRequestBody defines body for CreateDataSource for application/json ContentType.
-type CreateDataSourceJSONRequestBody = CreateDataSourceRequest
+type CreateDataSourceJSONRequestBody = CreateDataSourceBody
 
 // TestDataSourceConnectionJSONRequestBody defines body for TestDataSourceConnection for application/json ContentType.
-type TestDataSourceConnectionJSONRequestBody = TestDataSourceConnectionRequest
+type TestDataSourceConnectionJSONRequestBody = TestDataSourceConnectionBody
 
 // UpdateDataSourceJSONRequestBody defines body for UpdateDataSource for application/json ContentType.
 type UpdateDataSourceJSONRequestBody = UpdateDataSourceRequest
@@ -22258,6 +22236,68 @@ func (t *BigQueryStatement_Rows) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCreateDataSourceRequest returns the union data inside the CreateDataSourceBody as a CreateDataSourceRequest
+func (t CreateDataSourceBody) AsCreateDataSourceRequest() (CreateDataSourceRequest, error) {
+	var body CreateDataSourceRequest
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateDataSourceRequest overwrites any union data inside the CreateDataSourceBody as the provided CreateDataSourceRequest
+func (t *CreateDataSourceBody) FromCreateDataSourceRequest(v CreateDataSourceRequest) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateDataSourceRequest performs a merge with any union data inside the CreateDataSourceBody, using the provided CreateDataSourceRequest
+func (t *CreateDataSourceBody) MergeCreateDataSourceRequest(v CreateDataSourceRequest) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateRegisteredDataSourceRequest returns the union data inside the CreateDataSourceBody as a CreateRegisteredDataSourceRequest
+func (t CreateDataSourceBody) AsCreateRegisteredDataSourceRequest() (CreateRegisteredDataSourceRequest, error) {
+	var body CreateRegisteredDataSourceRequest
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateRegisteredDataSourceRequest overwrites any union data inside the CreateDataSourceBody as the provided CreateRegisteredDataSourceRequest
+func (t *CreateDataSourceBody) FromCreateRegisteredDataSourceRequest(v CreateRegisteredDataSourceRequest) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateRegisteredDataSourceRequest performs a merge with any union data inside the CreateDataSourceBody, using the provided CreateRegisteredDataSourceRequest
+func (t *CreateDataSourceBody) MergeCreateRegisteredDataSourceRequest(v CreateRegisteredDataSourceRequest) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateDataSourceBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateDataSourceBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreatePostgresDataSourceRequest returns the union data inside the CreateDataSourceRequest as a CreatePostgresDataSourceRequest
 func (t CreateDataSourceRequest) AsCreatePostgresDataSourceRequest() (CreatePostgresDataSourceRequest, error) {
 	var body CreatePostgresDataSourceRequest
@@ -22700,40 +22740,6 @@ func (t *CreateDataSourceRequest) MergeCreateStripeDataSourceRequest(v CreateStr
 	return err
 }
 
-// AsCreateRegisteredDataSourceRequest returns the union data inside the CreateDataSourceRequest as a CreateRegisteredDataSourceRequest
-func (t CreateDataSourceRequest) AsCreateRegisteredDataSourceRequest() (CreateRegisteredDataSourceRequest, error) {
-	var body CreateRegisteredDataSourceRequest
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateRegisteredDataSourceRequest overwrites any union data inside the CreateDataSourceRequest as the provided CreateRegisteredDataSourceRequest
-func (t *CreateDataSourceRequest) FromCreateRegisteredDataSourceRequest(v CreateRegisteredDataSourceRequest) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"registered"}`))
-	t.union = b
-	return err
-}
-
-// MergeCreateRegisteredDataSourceRequest performs a merge with any union data inside the CreateDataSourceRequest, using the provided CreateRegisteredDataSourceRequest
-func (t *CreateDataSourceRequest) MergeCreateRegisteredDataSourceRequest(v CreateRegisteredDataSourceRequest) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"registered"}`))
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
 func (t CreateDataSourceRequest) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -22768,8 +22774,6 @@ func (t CreateDataSourceRequest) ValueByDiscriminator() (interface{}, error) {
 		return t.AsCreateMySQLDataSourceRequest()
 	case "postgres":
 		return t.AsCreatePostgresDataSourceRequest()
-	case "registered":
-		return t.AsCreateRegisteredDataSourceRequest()
 	case "s3":
 		return t.AsCreateS3DataSourceRequest()
 	case "snowflake":
@@ -25965,6 +25969,156 @@ func (t *IntrospectSchemaResponse) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsNewDataSourceRef0 returns the union data inside the NewDataSourceRef as a NewDataSourceRef0
+func (t NewDataSourceRef) AsNewDataSourceRef0() (NewDataSourceRef0, error) {
+	var body NewDataSourceRef0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromNewDataSourceRef0 overwrites any union data inside the NewDataSourceRef as the provided NewDataSourceRef0
+func (t *NewDataSourceRef) FromNewDataSourceRef0(v NewDataSourceRef0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeNewDataSourceRef0 performs a merge with any union data inside the NewDataSourceRef, using the provided NewDataSourceRef0
+func (t *NewDataSourceRef) MergeNewDataSourceRef0(v NewDataSourceRef0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsNewDataSourceRef1 returns the union data inside the NewDataSourceRef as a NewDataSourceRef1
+func (t NewDataSourceRef) AsNewDataSourceRef1() (NewDataSourceRef1, error) {
+	var body NewDataSourceRef1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromNewDataSourceRef1 overwrites any union data inside the NewDataSourceRef as the provided NewDataSourceRef1
+func (t *NewDataSourceRef) FromNewDataSourceRef1(v NewDataSourceRef1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeNewDataSourceRef1 performs a merge with any union data inside the NewDataSourceRef, using the provided NewDataSourceRef1
+func (t *NewDataSourceRef) MergeNewDataSourceRef1(v NewDataSourceRef1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t NewDataSourceRef) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.ConnectorId != nil {
+		object["connector_id"], err = json.Marshal(t.ConnectorId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'connector_id': %w", err)
+		}
+	}
+
+	if t.DataSourceType != nil {
+		object["data_source_type"], err = json.Marshal(t.DataSourceType)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'data_source_type': %w", err)
+		}
+	}
+
+	object["name"], err = json.Marshal(t.Name)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'name': %w", err)
+	}
+
+	if t.RequiredCapabilities != nil {
+		object["required_capabilities"], err = json.Marshal(t.RequiredCapabilities)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'required_capabilities': %w", err)
+		}
+	}
+
+	if t.Slug != nil {
+		object["slug"], err = json.Marshal(t.Slug)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'slug': %w", err)
+		}
+	}
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *NewDataSourceRef) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["connector_id"]; found {
+		err = json.Unmarshal(raw, &t.ConnectorId)
+		if err != nil {
+			return fmt.Errorf("error reading 'connector_id': %w", err)
+		}
+	}
+
+	if raw, found := object["data_source_type"]; found {
+		err = json.Unmarshal(raw, &t.DataSourceType)
+		if err != nil {
+			return fmt.Errorf("error reading 'data_source_type': %w", err)
+		}
+	}
+
+	if raw, found := object["name"]; found {
+		err = json.Unmarshal(raw, &t.Name)
+		if err != nil {
+			return fmt.Errorf("error reading 'name': %w", err)
+		}
+	}
+
+	if raw, found := object["required_capabilities"]; found {
+		err = json.Unmarshal(raw, &t.RequiredCapabilities)
+		if err != nil {
+			return fmt.Errorf("error reading 'required_capabilities': %w", err)
+		}
+	}
+
+	if raw, found := object["slug"]; found {
+		err = json.Unmarshal(raw, &t.Slug)
+		if err != nil {
+			return fmt.Errorf("error reading 'slug': %w", err)
+		}
+	}
+
+	return err
+}
+
 // AsSlackNotificationConnectionMetadata returns the union data inside the NotificationConnectionMetadata as a SlackNotificationConnectionMetadata
 func (t NotificationConnectionMetadata) AsSlackNotificationConnectionMetadata() (SlackNotificationConnectionMetadata, error) {
 	var body SlackNotificationConnectionMetadata
@@ -28895,6 +29049,68 @@ func (t *StartProviderDataSourceInstallRequest_Config) UnmarshalJSON(b []byte) e
 	return err
 }
 
+// AsTestDataSourceConnectionRequest returns the union data inside the TestDataSourceConnectionBody as a TestDataSourceConnectionRequest
+func (t TestDataSourceConnectionBody) AsTestDataSourceConnectionRequest() (TestDataSourceConnectionRequest, error) {
+	var body TestDataSourceConnectionRequest
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTestDataSourceConnectionRequest overwrites any union data inside the TestDataSourceConnectionBody as the provided TestDataSourceConnectionRequest
+func (t *TestDataSourceConnectionBody) FromTestDataSourceConnectionRequest(v TestDataSourceConnectionRequest) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTestDataSourceConnectionRequest performs a merge with any union data inside the TestDataSourceConnectionBody, using the provided TestDataSourceConnectionRequest
+func (t *TestDataSourceConnectionBody) MergeTestDataSourceConnectionRequest(v TestDataSourceConnectionRequest) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTestRegisteredDataSourceConnectionRequest returns the union data inside the TestDataSourceConnectionBody as a TestRegisteredDataSourceConnectionRequest
+func (t TestDataSourceConnectionBody) AsTestRegisteredDataSourceConnectionRequest() (TestRegisteredDataSourceConnectionRequest, error) {
+	var body TestRegisteredDataSourceConnectionRequest
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTestRegisteredDataSourceConnectionRequest overwrites any union data inside the TestDataSourceConnectionBody as the provided TestRegisteredDataSourceConnectionRequest
+func (t *TestDataSourceConnectionBody) FromTestRegisteredDataSourceConnectionRequest(v TestRegisteredDataSourceConnectionRequest) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTestRegisteredDataSourceConnectionRequest performs a merge with any union data inside the TestDataSourceConnectionBody, using the provided TestRegisteredDataSourceConnectionRequest
+func (t *TestDataSourceConnectionBody) MergeTestRegisteredDataSourceConnectionRequest(v TestRegisteredDataSourceConnectionRequest) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TestDataSourceConnectionBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TestDataSourceConnectionBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsTestPostgresDataSourceConnectionRequest returns the union data inside the TestDataSourceConnectionRequest as a TestPostgresDataSourceConnectionRequest
 func (t TestDataSourceConnectionRequest) AsTestPostgresDataSourceConnectionRequest() (TestPostgresDataSourceConnectionRequest, error) {
 	var body TestPostgresDataSourceConnectionRequest
@@ -29337,40 +29553,6 @@ func (t *TestDataSourceConnectionRequest) MergeTestStripeDataSourceConnectionReq
 	return err
 }
 
-// AsTestRegisteredDataSourceConnectionRequest returns the union data inside the TestDataSourceConnectionRequest as a TestRegisteredDataSourceConnectionRequest
-func (t TestDataSourceConnectionRequest) AsTestRegisteredDataSourceConnectionRequest() (TestRegisteredDataSourceConnectionRequest, error) {
-	var body TestRegisteredDataSourceConnectionRequest
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromTestRegisteredDataSourceConnectionRequest overwrites any union data inside the TestDataSourceConnectionRequest as the provided TestRegisteredDataSourceConnectionRequest
-func (t *TestDataSourceConnectionRequest) FromTestRegisteredDataSourceConnectionRequest(v TestRegisteredDataSourceConnectionRequest) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"registered"}`))
-	t.union = b
-	return err
-}
-
-// MergeTestRegisteredDataSourceConnectionRequest performs a merge with any union data inside the TestDataSourceConnectionRequest, using the provided TestRegisteredDataSourceConnectionRequest
-func (t *TestDataSourceConnectionRequest) MergeTestRegisteredDataSourceConnectionRequest(v TestRegisteredDataSourceConnectionRequest) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"registered"}`))
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
 func (t TestDataSourceConnectionRequest) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -29405,8 +29587,6 @@ func (t TestDataSourceConnectionRequest) ValueByDiscriminator() (interface{}, er
 		return t.AsTestMySQLDataSourceConnectionRequest()
 	case "postgres":
 		return t.AsTestPostgresDataSourceConnectionRequest()
-	case "registered":
-		return t.AsTestRegisteredDataSourceConnectionRequest()
 	case "s3":
 		return t.AsTestS3DataSourceConnectionRequest()
 	case "snowflake":
@@ -29425,6 +29605,156 @@ func (t TestDataSourceConnectionRequest) MarshalJSON() ([]byte, error) {
 
 func (t *TestDataSourceConnectionRequest) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsUpdateDataSourceRef0 returns the union data inside the UpdateDataSourceRef as a UpdateDataSourceRef0
+func (t UpdateDataSourceRef) AsUpdateDataSourceRef0() (UpdateDataSourceRef0, error) {
+	var body UpdateDataSourceRef0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUpdateDataSourceRef0 overwrites any union data inside the UpdateDataSourceRef as the provided UpdateDataSourceRef0
+func (t *UpdateDataSourceRef) FromUpdateDataSourceRef0(v UpdateDataSourceRef0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUpdateDataSourceRef0 performs a merge with any union data inside the UpdateDataSourceRef, using the provided UpdateDataSourceRef0
+func (t *UpdateDataSourceRef) MergeUpdateDataSourceRef0(v UpdateDataSourceRef0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsUpdateDataSourceRef1 returns the union data inside the UpdateDataSourceRef as a UpdateDataSourceRef1
+func (t UpdateDataSourceRef) AsUpdateDataSourceRef1() (UpdateDataSourceRef1, error) {
+	var body UpdateDataSourceRef1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUpdateDataSourceRef1 overwrites any union data inside the UpdateDataSourceRef as the provided UpdateDataSourceRef1
+func (t *UpdateDataSourceRef) FromUpdateDataSourceRef1(v UpdateDataSourceRef1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUpdateDataSourceRef1 performs a merge with any union data inside the UpdateDataSourceRef, using the provided UpdateDataSourceRef1
+func (t *UpdateDataSourceRef) MergeUpdateDataSourceRef1(v UpdateDataSourceRef1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t UpdateDataSourceRef) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.ConnectorId != nil {
+		object["connector_id"], err = json.Marshal(t.ConnectorId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'connector_id': %w", err)
+		}
+	}
+
+	if t.DataSourceType != nil {
+		object["data_source_type"], err = json.Marshal(t.DataSourceType)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'data_source_type': %w", err)
+		}
+	}
+
+	object["name"], err = json.Marshal(t.Name)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'name': %w", err)
+	}
+
+	if t.ProtectedEnvironmentConfirmation != nil {
+		object["protected_environment_confirmation"], err = json.Marshal(t.ProtectedEnvironmentConfirmation)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'protected_environment_confirmation': %w", err)
+		}
+	}
+
+	if t.RequiredCapabilities != nil {
+		object["required_capabilities"], err = json.Marshal(t.RequiredCapabilities)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'required_capabilities': %w", err)
+		}
+	}
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *UpdateDataSourceRef) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["connector_id"]; found {
+		err = json.Unmarshal(raw, &t.ConnectorId)
+		if err != nil {
+			return fmt.Errorf("error reading 'connector_id': %w", err)
+		}
+	}
+
+	if raw, found := object["data_source_type"]; found {
+		err = json.Unmarshal(raw, &t.DataSourceType)
+		if err != nil {
+			return fmt.Errorf("error reading 'data_source_type': %w", err)
+		}
+	}
+
+	if raw, found := object["name"]; found {
+		err = json.Unmarshal(raw, &t.Name)
+		if err != nil {
+			return fmt.Errorf("error reading 'name': %w", err)
+		}
+	}
+
+	if raw, found := object["protected_environment_confirmation"]; found {
+		err = json.Unmarshal(raw, &t.ProtectedEnvironmentConfirmation)
+		if err != nil {
+			return fmt.Errorf("error reading 'protected_environment_confirmation': %w", err)
+		}
+	}
+
+	if raw, found := object["required_capabilities"]; found {
+		err = json.Unmarshal(raw, &t.RequiredCapabilities)
+		if err != nil {
+			return fmt.Errorf("error reading 'required_capabilities': %w", err)
+		}
+	}
+
 	return err
 }
 

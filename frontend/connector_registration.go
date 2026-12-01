@@ -119,13 +119,20 @@ func registeredTokenFields(descriptor *api.ConnectorDescriptor) *[]api.Connector
 	return nil
 }
 
-func (r *Router) createDataSourceFormPayload(c fiber.Ctx, org string, form *views.DataSourceCreateFormData) (api.CreateDataSourceRequest, string) {
+func (r *Router) createDataSourceFormPayload(c fiber.Ctx, org string, form *views.DataSourceCreateFormData) (api.CreateDataSourceBody, string) {
+	var payload api.CreateDataSourceBody
 	if !strings.Contains(form.Type, "/") {
-		return buildCreateDataSourcePayloadWithPrivateHosts(c, r.allowPrivateDataSourceHosts)
+		typed, message := buildCreateDataSourcePayloadWithPrivateHosts(c, r.allowPrivateDataSourceHosts)
+		if message != "" {
+			return payload, message
+		}
+		if err := payload.FromCreateDataSourceRequest(typed); err != nil {
+			return payload, "Could not prepare the data source."
+		}
+		return payload, ""
 	}
 	r.loadConnectorChoices(c, org, form)
 	descriptor := form.Connector(form.Type)
-	payload := api.CreateDataSourceRequest{}
 	if descriptor == nil || descriptor.Availability.Code != api.ConnectorAvailabilityCodeAvailable {
 		return payload, "This connector is unavailable. Check the connector settings with your operator."
 	}
@@ -152,6 +159,30 @@ func (r *Router) createDataSourceFormPayload(c fiber.Ctx, org string, form *view
 		return payload, "Could not prepare the registered data source."
 	}
 	return payload, ""
+}
+
+func toTestDataSourceConnectionBody(create api.CreateDataSourceBody) (api.TestDataSourceConnectionBody, error) {
+	var payload api.TestDataSourceConnectionBody
+	registered, err := create.AsCreateRegisteredDataSourceRequest()
+	if err != nil {
+		return payload, err
+	}
+	if registered.ConnectorId != "" {
+		err = payload.FromTestRegisteredDataSourceConnectionRequest(api.TestRegisteredDataSourceConnectionRequest{
+			ConnectorId: registered.ConnectorId, Config: registered.Config, Credentials: registered.Credentials,
+		})
+		return payload, err
+	}
+	typed, err := create.AsCreateDataSourceRequest()
+	if err != nil {
+		return payload, err
+	}
+	draft, err := toTestDataSourceConnectionPayload(typed)
+	if err != nil {
+		return payload, err
+	}
+	err = payload.FromTestDataSourceConnectionRequest(draft)
+	return payload, err
 }
 
 func (r *Router) loadSourceConnectorContext(c fiber.Ctx, org string, ds *api.DataSource, form *views.DataSourceUpdateFormData) {

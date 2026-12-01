@@ -90,6 +90,18 @@ func decodeRegisteredConnectorID(value string) (model.DataSourceType, error) {
 	return id, nil
 }
 
+func registeredDataSourceRequest(body []byte) (bool, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || fields == nil {
+		return false, apierror.InvalidRequestBody()
+	}
+	_, generic := fields["connector_id"]
+	if _, typed := fields["type"]; generic && typed {
+		return false, apierror.ValidationFailed("Select a data source with either connector_id or type.")
+	}
+	return generic, nil
+}
+
 func registeredFieldObject(raw []byte, key string) (json.RawMessage, error) {
 	var envelope map[string]json.RawMessage
 	if json.Unmarshal(raw, &envelope) != nil || len(envelope) != 1 {

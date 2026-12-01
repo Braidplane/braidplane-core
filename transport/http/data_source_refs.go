@@ -395,14 +395,17 @@ func dataSourceRefToAPI(ref *model.DataSourceRef) api.DataSourceRef {
 	}
 }
 
-func dataSourceRefTypeFromAPI(value api.DataSourceType, id *api.RegisteredConnectorID) (model.DataSourceType, error) {
-	if value == api.DataSourceTypeRegistered && id != nil {
+func dataSourceRefTypeFromAPI(value *api.DataSourceType, id *api.RegisteredConnectorID) (model.DataSourceType, error) {
+	if id != nil {
+		if value != nil {
+			return "", xerror.ValidationFailed().Detail("select a data source with either connector_id or data_source_type")
+		}
 		return decodeRegisteredConnectorID(*id)
 	}
-	if id != nil {
-		return "", xerror.ValidationFailed().Detail("connector_id requires a registered data source type")
+	if value == nil {
+		return "", xerror.ValidationFailed().Detail("select a data source with connector_id or data_source_type")
 	}
-	return model.DataSourceTypeString(string(value))
+	return model.DataSourceTypeString(string(*value))
 }
 
 func dataSourceTypeToAPI(dsType model.DataSourceType) api.DataSourceType {

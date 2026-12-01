@@ -513,7 +513,7 @@ func (c *createDataSourceRefCommand) Run(output *cliOutput, runtime *cliRuntime)
 	ref, err := client.createDataSourceRef(context.Background(), projectSlug, c.Pipeline, api.NewDataSourceRef{
 		Name:                 c.Name,
 		Slug:                 optionalAPISlug(c.Slug),
-		DataSourceType:       dataSourceType,
+		DataSourceType:       &dataSourceType,
 		RequiredCapabilities: capabilities,
 	})
 	if err != nil {
@@ -546,7 +546,7 @@ func (c *updateDataSourceRefCommand) Run(output *cliOutput, runtime *cliRuntime)
 
 	ref, err := client.updateDataSourceRef(context.Background(), projectSlug, c.Pipeline, c.RefSlug, api.UpdateDataSourceRef{
 		Name:                             c.Name,
-		DataSourceType:                   dataSourceType,
+		DataSourceType:                   &dataSourceType,
 		RequiredCapabilities:             capabilities,
 		ProtectedEnvironmentConfirmation: optionalAPISlug(c.Confirm),
 	})
