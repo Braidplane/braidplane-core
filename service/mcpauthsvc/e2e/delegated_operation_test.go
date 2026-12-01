@@ -29,18 +29,25 @@ import (
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
+	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/postgres/permissions"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/postgres/retention"
+	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/retentionsvc"
+	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
@@ -172,9 +179,12 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
 	environmentService := environmentssvc.New(txm, environments.NewRepository(), nil)
+	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
+	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
+	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		nil, nil, contracts, nil, artifacts, environmentService, nil, nil, nil, nil, nil, dataSources,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
+		nil, nil, nil, nil, nil, retentionService, nil, nil, nil, nil, nil, nil, nil,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -688,4 +698,72 @@ FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT name FROM projects WHERE id=11`).Scan(&projectName))
 	require.Equal(t, "Renamed by machine", projectName)
 	require.Len(t, audit.actors, 2)
+	admission.afterWriteCheck = nil
+
+	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {
+		const (
+			rolePath = "/roles/editor"
+			archived = "/roles?include_deleted=true"
+		)
+		exec := func(sql string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql)
+			require.NoError(t, err)
+		}
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			request(t, http.MethodGet, first+"/members", token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+rolePath, token, "", http.StatusForbidden)
+			require.Contains(t, request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK), "query_execution_retention_days")
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES
+    (58,10,'Archived fixture','archived-fixture'),(59,10,'Administration reader','administration-reader');
+UPDATE roles SET deleted_at=now() WHERE id=58;
+INSERT INTO permissions (resource,action) VALUES ('roles','read'),('roles','restore'),('members','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 59,id FROM permissions WHERE (resource,action) IN (('roles','read'),('members','read'));
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,59,'resource','roles',14),(10,NULL,15,59,'resource','roles',14);
+INSERT INTO organization_retention_runs (organization_id,slug,source_job_id,attempt,status,failure_code,started_at,completed_at) VALUES
+    (10,'first-run',78501,1,'failed','maintenance_failed',now(),now()),
+    (20,'foreign-run',78502,1,'failed','maintenance_failed',now(),now());
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+rolePath, token, "", http.StatusOK), "Project editor")
+			for _, path := range []string{"/roles/visitor", "/roles", "/authorization/permission-catalog", "/authorization/grants", "/members"} {
+				request(t, http.MethodGet, first+path, token, "", http.StatusForbidden)
+			}
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organization','organizations',10);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+"/members", token, "", http.StatusOK), "member@example.test")
+			require.Contains(t, request(t, http.MethodGet, first+"/authorization/permission-catalog", token, "", http.StatusOK), `"permissions"`)
+			require.Contains(t, request(t, http.MethodGet, first+"/authorization/grants", token, "", http.StatusOK), `"role_slug":"administration-reader"`)
+			require.NotContains(t, request(t, http.MethodGet, first+"/roles", token, "", http.StatusOK), "Archived fixture")
+			request(t, http.MethodGet, first+archived, token, "", http.StatusForbidden)
+			runs := request(t, http.MethodGet, first+"/retention/runs", token, "", http.StatusOK)
+			require.Contains(t, runs, "first-run")
+			require.NotContains(t, runs, "foreign-run")
+			require.NotContains(t, runs, "78501")
+		}
+		exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 59,id FROM permissions WHERE (resource,action)=('roles','restore')`)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			require.Contains(t, request(t, http.MethodGet, first+archived, token, "", http.StatusOK), "Archived fixture")
+			request(t, http.MethodGet, second+rolePath, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, second+"/retention/runs", token, "", http.StatusUnauthorized)
+			request(t, http.MethodPost, first+"/authorization/grants", token, `{}`, http.StatusForbidden)
+			request(t, http.MethodGet, first+"/member-invitations", token, "", http.StatusForbidden)
+		}
+		exec(`
+DELETE FROM organization_members WHERE id=19;
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (197,10,18,59);
+`)
+		request(t, http.MethodGet, first+"/members", readOnly.AccessToken, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, first+"/members", issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken, "", http.StatusOK)
+		request(t, http.MethodGet, first+"/members", machineToken, "", http.StatusOK)
+	})
 }

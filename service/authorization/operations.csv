@@ -109,7 +109,7 @@ createMemberInvitation,POST,/organizations/:slug/member-invitations,tenant,"sess
 getMemberInvitation,GET,/organizations/:slug/member-invitations/:invitation_slug,tenant,"session, PAT, API key",members:read,,members:read=member_invitations
 resendMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/resend,tenant,"session, PAT, API key",members:update,,members:update=member_invitations
 revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key",members:delete,,members:delete=member_invitations
-listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key",members:read,,members:read=organization
+listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,,members:read=organization
 createMember,POST,/organizations/:slug/members,tenant,"session, PAT, API key",members:create,,members:create=organization
 removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:delete,,members:delete=members
 updateMember,PUT,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:update,,members:update=members
@@ -223,17 +223,17 @@ listProofConfigurations,GET,/organizations/:slug/proof-configurations,tenant,"se
 startProviderDataSourceInstall,POST,/organizations/:slug/provider-connectors/:provider/data-source-installs,tenant,"session, PAT, API key",datasources:create,,datasources:create=organization
 startProviderConnectorInstall,POST,/organizations/:slug/provider-connectors/:provider/installs,tenant,"session, PAT, API key",datasources:create datasources:update,datasources:create/update,datasources:create=datasources datasources:update=datasources
 getQueryExecutionSummary,GET,/organizations/:slug/query-execution-summary,tenant,"session, PAT, API key",queries:read,,queries:read=organization
-getOrganizationRetentionPolicy,GET,/organizations/:slug/retention,tenant,"session, PAT, API key",organizations:read,,organizations:read=organization
+getOrganizationRetentionPolicy,GET,/organizations/:slug/retention,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
 updateOrganizationRetentionPolicy,PUT,/organizations/:slug/retention,tenant,"session, PAT, API key",organizations:update,,organizations:update=organization
-listOrganizationRetentionRuns,GET,/organizations/:slug/retention/runs,tenant,"session, PAT, API key",organizations:read,,organizations:read=organization
-listRolePermissionCatalog,GET,/organizations/:slug/authorization/permission-catalog,tenant,"session, PAT, API key",roles:read,,roles:read=organization
-listRoleGrants,GET,/organizations/:slug/authorization/grants,tenant,"session, PAT, API key",roles:read,,roles:read=organization
+listOrganizationRetentionRuns,GET,/organizations/:slug/retention/runs,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
+listRolePermissionCatalog,GET,/organizations/:slug/authorization/permission-catalog,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read,,roles:read=organization
+listRoleGrants,GET,/organizations/:slug/authorization/grants,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read,,roles:read=organization
 createRoleGrant,POST,/organizations/:slug/authorization/grants,tenant,"session, PAT",roles:update,,roles:update=organization
 revokeRoleGrant,DELETE,/organizations/:slug/authorization/grants/:grant_slug,tenant,"session, PAT",roles:update,,roles:update=organization
-listRoles,GET,/organizations/:slug/roles,tenant,"session, PAT, API key",roles:read roles:restore,,roles:read=organization roles:restore=organization
+listRoles,GET,/organizations/:slug/roles,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read roles:restore,,roles:read=organization roles:restore=organization
 createRole,POST,/organizations/:slug/roles,tenant,"session, PAT, API key",roles:create,,roles:create=organization
 deleteRole,DELETE,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key",roles:delete,,roles:delete=roles
-getRole,GET,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key",roles:read,,roles:read=roles
+getRole,GET,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read,,roles:read=roles
 updateRole,PUT,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key",roles:update,,roles:update=roles
 restoreRole,POST,/organizations/:slug/roles/:role_slug/restore,tenant,"session, PAT, API key",roles:restore,,roles:restore=deleted_roles
 compareRuntimeVariables,GET,/organizations/:slug/runtime-variable-comparison,tenant,"session, PAT, API key",environments:read,,environments:read=organization

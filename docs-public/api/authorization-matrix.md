@@ -43,6 +43,15 @@ catalog requires organization-wide `environments:read`. The three operations
 are included in new read-only user approvals and machine client registrations.
 Existing grants retain their approved operations when refreshed.
 
+## Delegated organization administration reads
+
+Delegated users and organization machines need organization-wide
+`organizations:read` to view retention settings and maintenance history.
+Listing members, including their email addresses, requires organization-wide
+`members:read`. The permission catalog, role lists and grant lists require
+organization-wide `roles:read`. Reading one role uses the selected role. Listing
+archived roles additionally requires organization-wide `roles:restore`.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.

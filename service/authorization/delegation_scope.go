@@ -47,13 +47,16 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
 		"getODCSArtifact",
 		"listEnvironments", "getEnvironment", "listProjectEnvironments",
+		"listMembers", "getOrganizationRetentionPolicy", "listOrganizationRetentionRuns",
+		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
 		if key != "" && strings.HasPrefix(op.route, "GET ") && len(op.selectors) > 0 &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(op.selectors)), func(check string) bool {
 				permission, _, _ := strings.Cut(check, "@")
-				return !strings.HasSuffix(permission, ":read")
+				// The archived role filter requires restore permission even though it only reads.
+				return !strings.HasSuffix(permission, ":read") && (operationID != "listRoles" || permission != "roles:restore")
 			}) {
 			keys = append(keys, key)
 		}
@@ -103,6 +106,20 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View an environment"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
+		case "listMembers":
+			operation = "List organization members, including their email addresses"
+		case "getOrganizationRetentionPolicy":
+			operation = "View the organization's retention policy"
+		case "listOrganizationRetentionRuns":
+			operation = "List the organization's retention maintenance runs"
+		case "listRolePermissionCatalog":
+			operation = "View the permission catalog"
+		case "listRoleGrants":
+			operation = "List organization role grants"
+		case "listRoles":
+			operation = "List organization roles, including archived roles when authorized"
+		case "getRole":
+			operation = "View an organization role and its permissions"
 		}
 		descriptions = append(descriptions, operation)
 	}
