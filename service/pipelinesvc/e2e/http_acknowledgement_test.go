@@ -11,11 +11,11 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
 	"github.com/stretchr/testify/require"
 )
 

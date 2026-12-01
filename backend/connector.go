@@ -7,11 +7,11 @@ import (
 	"net/netip"
 
 	backendconfig "github.com/Braidplane/braidplane-core/config/backend"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/snowflakewif"
 	"github.com/Braidplane/braidplane-core/postgres"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 	"github.com/Braidplane/braidplane-core/service/snowflakewifsvc"
 )
 

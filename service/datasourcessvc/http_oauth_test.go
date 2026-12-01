@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 	"github.com/stretchr/testify/require"
 )
 

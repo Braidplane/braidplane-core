@@ -19,6 +19,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector/bigquery"
+	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -31,8 +33,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofobservations"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/bigquery"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"

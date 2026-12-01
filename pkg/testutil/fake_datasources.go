@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/sql"
+	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -12,9 +15,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 )
 
 var errFakeDataSourceRepoFnNotSet = xerror.Unexpected().Detail(

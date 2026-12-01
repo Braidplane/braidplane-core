@@ -10,6 +10,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -18,7 +19,6 @@ import (
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

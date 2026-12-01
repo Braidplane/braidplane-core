@@ -3,16 +3,16 @@ package datasourcessvc
 import (
 	"context"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	bigqueryconnector "github.com/Braidplane/braidplane-core/connector/bigquery"
+	"github.com/Braidplane/braidplane-core/connector/filedata"
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
+	hubspotconnector "github.com/Braidplane/braidplane-core/connector/hubspot"
+	mongoconnector "github.com/Braidplane/braidplane-core/connector/mongo"
+	s3connector "github.com/Braidplane/braidplane-core/connector/s3"
+	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
+	stripeconnector "github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	bigqueryconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/bigquery"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
-	hubspotconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/hubspot"
-	mongoconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/mongo"
-	s3connector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/s3"
-	sqlconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql"
-	stripeconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/stripe"
 )
 
 // schemaAdapter asserts the connector to the appropriate introspector interface,

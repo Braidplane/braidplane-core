@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	s3connector "github.com/Braidplane/braidplane-core/connector/s3"
+	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
@@ -21,8 +23,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/resourcescope"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
-	s3connector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/s3"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 )
 
 func TestResourceScopeRejectionPersistsWithoutProviderOrSinkEffects(t *testing.T) {

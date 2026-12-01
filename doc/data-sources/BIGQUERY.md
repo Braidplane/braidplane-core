@@ -302,11 +302,11 @@ The reusable connector ownership rule is documented in
 
 The BigQuery implementation is split into two layers:
 
-- `service/datasourcessvc/connector/bigquery/client` owns provider-facing
+- `connector/bigquery/client` owns provider-facing
   protocol and provider-shaped primitives: service-account token exchange,
   auth headers, BigQuery REST requests, response decoding, provider pagination
   primitives where needed, and provider error mapping.
-- `service/datasourcessvc/connector/bigquery` is the Braidplane adapter layer. It
+- `connector/bigquery` is the Braidplane adapter layer. It
   owns connection testing, schema mapping, `BigQueryStatement` decoding,
   `{{param_name}}` to named-parameter substitution, runtime-limit coordination,
   result normalization, and source/sink enforcement.

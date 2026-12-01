@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
@@ -19,7 +20,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/gitlabproofwebhooks"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
 )
 
 const routePrefix = "/api/webhooks/gitlab/merge-requests/"

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	bigquery "github.com/Braidplane/braidplane-core/connector/bigquery/client"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
@@ -26,7 +27,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
-	bigquery "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/bigquery/client"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"

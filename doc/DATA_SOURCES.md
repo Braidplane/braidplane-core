@@ -359,7 +359,7 @@ and new connector PRs should not need to touch unrelated layers to add one
 provider.
 
 The reusable connector contract lives at the Braidplane adapter boundary:
-`service/datasourcessvc/connector` exposes connection testing, schema
+`connector` exposes connection testing, schema
 introspection, query execution, pipeline source behavior, and pipeline sink
 behavior through Braidplane-owned interfaces and result shapes.
 `pkg/connector/catalog` is the discoverable domain catalog for connector
@@ -370,7 +370,7 @@ packages do not import persistence repositories, HTTP transport, frontend
 rendering, or generated API DTOs.
 
 Connector construction is kept in an explicit service-layer registry under
-`service/datasourcessvc/connector`. That registry owns construction-time
+`connector`. That registry owns construction-time
 details: config JSON decoding, credential JSON decoding, connector constructors,
 and any connector-local preparation such as merging credentials into SQL config
 or applying construction-time defaults. It complements, but does not replace,
@@ -379,7 +379,7 @@ capability and pipeline-routing facts. New connector types should update both
 the catalog descriptor and the construction registry in the same reviewed slice.
 
 Relational SQL connectors share only the adapter mechanics that are genuinely
-common. `service/datasourcessvc/connector/sql` owns username/password merge
+common. `connector/sql` owns username/password merge
 helpers, connection timeout and pool defaults, `database/sql` startup
 lifecycle, shared `TestConnection`/`Close` error mapping, row scanning, affected
 row and insert-ID normalization, row-limit enforcement, and wrapping normalized
@@ -442,7 +442,7 @@ New connector work should add or update:
 - the capability and payload matrices in this document when behavior changes;
 - `pkg/connector/catalog` whenever connector family, operation type,
   source/sink support, sink backend, or forced read-only behavior changes;
-- `service/datasourcessvc/connector` construction registry whenever a supported
+- `connector` construction registry whenever a supported
   data source type needs config decoding, credential decoding, connector
   construction, construction-time preparation, or customer-private-host policy
   detection through connector-specific construction-time validation hooks;
@@ -462,7 +462,7 @@ New connector work should add or update:
 The HubSpot implementation is the first concrete application of a shared
 provider boundary for the `object_api` schema and `object_rows` execution-result
 family: `internal/hubspot/crm` is the portal-token CRM provider client and
-`service/datasourcessvc/connector/hubspot` is the Braidplane adapter.
+`connector/hubspot` is the Braidplane adapter.
 `internal/hubspot/oauth` owns HubSpot's app-owned OAuth protocol, while
 `service/credentialssvc/provider/hubspot` is its thin credential-lifecycle
 bridge. Adapter-owned fields such as HubSpot's `hs_object_id` record identifier

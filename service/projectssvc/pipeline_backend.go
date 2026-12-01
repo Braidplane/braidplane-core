@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -20,7 +21,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	gitconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/git"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )

@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	runtimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/param"
 	"github.com/stretchr/testify/require"
 )
 

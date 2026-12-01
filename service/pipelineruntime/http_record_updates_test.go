@@ -9,13 +9,13 @@ import (
 	"sync"
 	"testing"
 
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
 	"github.com/stretchr/testify/require"
 )
 

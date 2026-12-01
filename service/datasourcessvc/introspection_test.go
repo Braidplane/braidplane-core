@@ -7,16 +7,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
+	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
+	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/snowflakewif"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
-	sqlconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 )
 
 // minimalConnector implements connector.Connector without any introspection interface.

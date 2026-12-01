@@ -7,13 +7,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 )
 
 func TestWorkspaceRequiresProviderOnboarding(t *testing.T) {

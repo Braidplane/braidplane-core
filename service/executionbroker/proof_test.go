@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
@@ -18,7 +19,6 @@ import (
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/stretchr/testify/require"

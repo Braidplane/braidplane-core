@@ -6,12 +6,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/ftp"
+	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 

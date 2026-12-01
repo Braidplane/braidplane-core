@@ -4,18 +4,18 @@ import (
 	"encoding/json"
 	"testing"
 
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector/filedata"
+	hubspotconnector "github.com/Braidplane/braidplane-core/connector/hubspot"
+	mongoconnector "github.com/Braidplane/braidplane-core/connector/mongo"
+	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/nativetype"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
-	hubspotconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/hubspot"
-	mongoconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/mongo"
-	sqlconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql"
 )
 
 func TestSchemaTypeForDataSource(t *testing.T) {

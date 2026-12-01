@@ -12,6 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/filedata"
+	"github.com/Braidplane/braidplane-core/connector/ftp"
+	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
@@ -21,10 +25,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/service/authorization"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 

@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
 )
 
 // HTTP app input is distinct from the connector's token-only runtime payload.

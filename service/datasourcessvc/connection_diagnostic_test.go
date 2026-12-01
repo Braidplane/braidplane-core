@@ -8,9 +8,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
 	"github.com/stretchr/testify/require"
 )
 

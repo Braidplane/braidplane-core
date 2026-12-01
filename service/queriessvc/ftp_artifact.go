@@ -5,15 +5,15 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/filedata"
+	"github.com/Braidplane/braidplane-core/connector/ftp"
+	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/filedata"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/ftp"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/remotefile"
 )
 
 // ResolveFTPArtifactWrite loads the same scoped configuration, credentials and

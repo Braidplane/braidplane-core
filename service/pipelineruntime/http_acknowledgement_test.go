@@ -10,13 +10,13 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
-	httpconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/http"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/stretchr/testify/require"
 )

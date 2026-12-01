@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector/param"
+	"github.com/Braidplane/braidplane-core/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	"github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -14,8 +16,6 @@ import (
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/param"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 

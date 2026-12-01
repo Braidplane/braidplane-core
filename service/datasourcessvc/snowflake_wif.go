@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	snowflakeconnector "github.com/Braidplane/braidplane-core/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/snowflakewif"
@@ -12,7 +13,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	repowif "github.com/Braidplane/braidplane-core/postgres/snowflakewif"
-	snowflakeconnector "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/service/snowflakewifsvc"
 )
 

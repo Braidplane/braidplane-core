@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
@@ -13,7 +14,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
-	connectortypes "github.com/Braidplane/braidplane-core/service/datasourcessvc/connector/types"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/stretchr/testify/require"
 )
