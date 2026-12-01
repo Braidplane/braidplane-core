@@ -50,6 +50,9 @@ requires `queries:create` on its data source. User grants need change consent
 to create or update. Archival and restoration require `queries:delete` and
 `queries:restore` on the selected definition and change consent for a user.
 Query execution and permanent deletion have separate operation authority.
+The execution summary requires organization-wide `queries:read` and returns
+the identity and time of the latest successful execution on an active query.
+Retained result rows and diagnostics use separate operation authority.
 
 ## Delegated environment catalog reads
 

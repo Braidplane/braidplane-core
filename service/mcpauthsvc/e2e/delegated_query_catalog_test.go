@@ -39,6 +39,7 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
 		query   = "/orders"
 		stored  = `{"type":"postgres","sql":"SELECT 1"}`
 		update  = `{"name":"Updated definition","query_statement":{"type":"postgres","sql":"SELECT 2"}}`
+		summary = "/organizations/first/query-execution-summary"
 	)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -50,6 +51,11 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
     (102,41,'archived','Archived definition',jsonb_build_object('statement',$1::text),now()),
     (103,43,'orders','Foreign definition',jsonb_build_object('statement',$1::text),NULL)`, stored)
 	exec(`
+INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
+    (101,'local-success','success','{"privateValue":"synthetic-private-result"}','2026-01-01 00:00:00Z'),
+    (101,'local-error','failed','{"privateValue":"synthetic-private-error"}','2026-01-02 00:00:00Z'),
+    (102,'archived-success','success','{}','2026-01-03 00:00:00Z'),
+    (103,'foreign-success','success','{}','2026-01-04 00:00:00Z');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (92,10,'Query author','query-author');
 INSERT INTO permissions (resource,action) VALUES ('queries','read'),('queries','create'),('queries','update'),('queries','delete'),('queries','restore'),('queries','purge') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE resource='queries' AND action IN ('read','create','update','delete','purge');
@@ -61,6 +67,7 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		require.Contains(t, definition, "SELECT 1")
 		require.Contains(t, definition, "Local definition")
 		request(t, http.MethodGet, catalog, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, summary, token, "", http.StatusForbidden)
 	}
 	create := func(identity string) string {
 		return fmt.Sprintf(`{"name":%q,"slug":%q,"query_statement":%s}`, identity, identity, stored)
@@ -89,7 +96,23 @@ VALUES (10,19,NULL,92,'resource','datasources',41),(10,NULL,15,92,'resource','da
 	exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE (resource,action)=('queries','restore')`)
 	for _, token := range []string{readUser, machine} {
 		require.Contains(t, request(t, http.MethodGet, catalog+"?include_deleted=true", token, "", http.StatusOK), "Archived definition")
+		request(t, http.MethodGet, summary, token, "", http.StatusForbidden)
 	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organization','organizations',10);
+`)
+	for _, token := range []string{readUser, machine} {
+		result := request(t, http.MethodGet, summary, token, "", http.StatusOK)
+		require.Contains(t, result, "local-success")
+		require.NotContains(t, result, "local-error")
+		require.NotContains(t, result, "archived-success")
+		require.NotContains(t, result, "foreign-success")
+		require.NotContains(t, result, "synthetic-private-")
+		request(t, http.MethodGet, "/organizations/second/query-execution-summary", token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, catalog+query+"/executions/local-success", token, "", http.StatusForbidden)
+	}
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92 AND scope='organization'`)
 	request(t, http.MethodDelete, catalog+query, readUser, "", http.StatusForbidden)
 	request(t, http.MethodPost, catalog+"/archived/restore", readUser, "", http.StatusForbidden)
 	for _, token := range []string{writeUser, machine} {

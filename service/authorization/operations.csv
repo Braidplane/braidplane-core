@@ -222,7 +222,7 @@ getProjectRepositorySetupAttempt,GET,/organizations/:slug/projects/:project_slug
 listProofConfigurations,GET,/organizations/:slug/proof-configurations,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read pipelines:read,,datasources:read=organization pipelines:read=organization
 startProviderDataSourceInstall,POST,/organizations/:slug/provider-connectors/:provider/data-source-installs,tenant,"session, PAT, API key",datasources:create,,datasources:create=organization
 startProviderConnectorInstall,POST,/organizations/:slug/provider-connectors/:provider/installs,tenant,"session, PAT, API key",datasources:create datasources:update,datasources:create/update,datasources:create=datasources datasources:update=datasources
-getQueryExecutionSummary,GET,/organizations/:slug/query-execution-summary,tenant,"session, PAT, API key",queries:read,,queries:read=organization
+getQueryExecutionSummary,GET,/organizations/:slug/query-execution-summary,tenant,"session, PAT, API key, delegated user, delegated machine",queries:read,,queries:read=organization
 getOrganizationRetentionPolicy,GET,/organizations/:slug/retention,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
 updateOrganizationRetentionPolicy,PUT,/organizations/:slug/retention,tenant,"session, PAT, API key",organizations:update,,organizations:update=organization
 listOrganizationRetentionRuns,GET,/organizations/:slug/retention/runs,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
