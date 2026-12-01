@@ -72,7 +72,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "getPipeline", "getPipelineDraft", "listPipelineVersions", "getPipelineVersion",
 		"getPipelineCompiledPlan",
 		"listPipelineCreationProposals", "getPipelineCreationProposal",
-		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
+		"listPipelineDeployments", "getPipelineDeployment", "comparePipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 		"listPipelineRuns", "getPipelineRun", "getPipelineRunProgress",
 		"getPipelineRunCompletion", "getPipelineRunConnected", "listPipelineRunTriggerRetryAttempts",
 		"getProjectReadiness", "getPipelineReadiness",
@@ -90,7 +90,8 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
 		readRoute := strings.HasPrefix(op.route, "GET ") ||
 			(operationID == "formatPipelineSpec" && op.route == `POST /organizations/:slug/pipeline-spec\:format`) ||
-			(operationID == "previewODCSRevisionImpact" && op.route == "POST /organizations/:slug/projects/:project_slug/contracts/:contract_slug/impact")
+			(operationID == "previewODCSRevisionImpact" && op.route == "POST /organizations/:slug/projects/:project_slug/contracts/:contract_slug/impact") ||
+			(operationID == "comparePipelineDeployment" && op.route == `POST /organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment\:compare`)
 		if key != "" && readRoute &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(op.selectors)), func(check string) bool {
 				permission, _, _ := strings.Cut(check, "@")
@@ -233,6 +234,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List deployments in a project environment"
 		case "getPipelineDeployment":
 			operation = "View a pipeline deployment and its active version"
+		case "comparePipelineDeployment":
+			operation = "Compare a submitted specification with a deployed pipeline version"
 		case "getPipelineExecutionControl":
 			operation = "View pipeline pause and execution attempt status"
 		case "getSuccessfulRunRecency":

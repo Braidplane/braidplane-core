@@ -1037,6 +1037,12 @@ func (s *server) ComparePipelineDeployment(
 	if err := s.authorizeOrg(c, org, model.Read, model.ResourcePipelines, false); err != nil {
 		return err
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		baseline := model.AuthorizationTarget{Kind: "pipelines", Slug: pipeline, ProjectSlug: project}
+		if err := s.authorizeOrgTargetFor(c, org, model.Read, model.ResourcePipelines, baseline, false, "authored_baseline"); err != nil {
+			return err
+		}
+	}
 	result, err := s.pipelinesService.CompareDeployment(c.Context(), org, project, environment, pipeline, c.Body())
 	if err != nil {
 		return mapServiceError(err)

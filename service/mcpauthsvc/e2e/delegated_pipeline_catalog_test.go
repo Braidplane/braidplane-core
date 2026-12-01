@@ -157,6 +157,32 @@ VALUES (11,'catalog',$1,$2,$3,$4),(12,'catalog',$1,$2,$3,$4),(21,'catalog',$1,$2
 	})
 	formatRequest, err := json.Marshal(map[string]string{"format": "json", "data": spec})
 	require.NoError(t, err)
+	comparisonPath := deploymentTarget + "/deployment:compare"
+	candidate := strings.Replace(spec, "Synthetic catalog spec", "synthetic-private-candidate", 1)
+	exec(`
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
+`)
+	for _, token := range []string{user, machine} {
+		request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
+		request(t, http.MethodPost, comparisonPath, token, candidate, http.StatusForbidden)
+	}
+	request(t, http.MethodPost, comparisonPath, native, candidate, http.StatusOK)
+	exec(`
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	for _, token := range []string{user, machine} {
+		result := request(t, http.MethodPost, comparisonPath, token, candidate, http.StatusOK)
+		require.Contains(t, result, `"deployment_revision":2`)
+		require.Contains(t, result, `"baseline_spec_hash":"`+strings.Repeat("a", 64)+`"`)
+		require.Contains(t, result, "metadata.name")
+		require.NotContains(t, result, "synthetic-private-candidate")
+		request(t, http.MethodPost, strings.Replace(comparisonPath, "catalog-qa", "catalog-staging", 1), token, candidate, http.StatusForbidden)
+		request(t, http.MethodPost, strings.Replace(comparisonPath, "/first/", "/second/", 1), token, candidate, http.StatusUnauthorized)
+	}
 	for _, token := range []string{user, machine, native} {
 		require.Contains(t, request(t, http.MethodGet, visible+versions, token, "", http.StatusOK), strings.Repeat("a", 64))
 		require.Contains(t, request(t, http.MethodGet, visible+version, token, "", http.StatusOK), "Synthetic catalog spec")

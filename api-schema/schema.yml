@@ -7996,6 +7996,7 @@ paths:
         Read-only semantic comparison against the immutable authored spec selected
         by the deployment at lookup time. Values are omitted from findings.
         The response does not assess environment bindings or runtime compatibility.
+        Delegated callers also need read permission on the authored pipeline.
       tags:
         - pipelines
       operationId: comparePipelineDeployment

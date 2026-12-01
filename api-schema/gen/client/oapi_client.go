@@ -31020,7 +31020,7 @@ type ClientInterface interface {
 
 	// ComparePipelineDeploymentWithBody Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31029,7 +31029,7 @@ type ClientInterface interface {
 
 	// ComparePipelineDeployment Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35955,7 +35955,7 @@ func (c *Client) GetPipelineDeployment(ctx context.Context, slug SlugParam, proj
 
 // ComparePipelineDeploymentWithBody Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35974,7 +35974,7 @@ func (c *Client) ComparePipelineDeploymentWithBody(ctx context.Context, slug Slu
 
 // ComparePipelineDeployment Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56148,7 +56148,7 @@ type ClientWithResponsesInterface interface {
 
 	// ComparePipelineDeploymentWithBodyWithResponse Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56157,7 +56157,7 @@ type ClientWithResponsesInterface interface {
 
 	// ComparePipelineDeploymentWithResponse Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -75346,7 +75346,7 @@ func (c *ClientWithResponses) GetPipelineDeploymentWithResponse(ctx context.Cont
 
 // ComparePipelineDeploymentWithBodyWithResponse Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75361,7 +75361,7 @@ func (c *ClientWithResponses) ComparePipelineDeploymentWithBodyWithResponse(ctx 
 
 // ComparePipelineDeploymentWithResponse Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
