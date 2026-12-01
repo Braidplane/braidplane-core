@@ -1,0 +1,134 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
+	"github.com/Braidplane/braidplane-core/postgres/driftimpact"
+	"github.com/Braidplane/braidplane-core/postgres/incrementalcheckpoints"
+	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
+	"github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
+	"github.com/Braidplane/braidplane-core/service/admissionsvc"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
+)
+
+// Catalog paths must not call execution dependencies or fetch anything from Git.
+type unavailablePipelineExecution struct {
+	pipelinegit.SourceResolver
+	workerproducer.PipelineRunProducer
+	workerproducer.PipelineGitProducer
+	datasourcerefssvc.Service
+	pipelineruntime.EnvironmentSecretResolver
+	pipelinerun.SinkEffectLedger
+}
+
+type unavailableQueries struct{ queriessvc.Service }
+
+func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, projects pipelinegit.ProjectBackendService, audit workerproducer.EventProducer) pipelinesvc.Service {
+	t.Helper()
+	store, err := pipelinesvc.NewPipelineStore(db, txm, pipelines.New(), odcscontracts.NewRepository())
+	require.NoError(t, err)
+	deps := unavailablePipelineExecution{}
+	runs := pipelineruns.New()
+	notifier := testutil.FakeRunSucceededNotifier{}
+	runStore := pipelineruntime.NewRunStore(txm, db, nil, notifier, runs)
+	service, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
+		store, db, txm, runs, incrementalcheckpoints.New(), runStore, driftimpact.New(), unavailableQueries{}, policy, admission,
+		dataSources, projects, deps, nil, deps, deps, audit, deps, deps, proofreceipts.New(), notifier)
+	require.NoError(t, err)
+	return service
+}
+
+func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const (
+		org          = "/organizations/first"
+		foreign      = "/organizations/second/projects/visible/pipelines"
+		visible      = org + "/projects/visible/pipelines"
+		hidden       = org + "/projects/hidden/pipelines"
+		pipeline     = "/catalog"
+		versions     = pipeline + "/versions"
+		capabilities = org + "/pipeline-operational-capabilities"
+		format       = org + "/pipeline-spec:format"
+		spec         = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+	)
+	version := versions + "/" + strings.Repeat("a", 64)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO pipeline_specs (id,project_id,slug,name,spec_jsonb,spec_hash,source_path,source_ref,last_applied_commit) VALUES
+    (71,11,'catalog','Visible local pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40)),
+    (72,12,'catalog','Hidden local pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40)),
+    (73,21,'catalog','Foreign pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40));`, spec)
+	exec(`
+INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash) VALUES
+    (71,11,'catalog',$1,repeat('a',64)),(72,12,'catalog',$1,repeat('a',64)),(73,21,'catalog',$1,repeat('a',64));`, spec)
+	exec(`
+UPDATE pipeline_specs SET current_version_id=id WHERE id IN (71,72,73);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions WHERE (resource,action)=('pipelines','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=72`)
+		require.NoError(t, err)
+	})
+	formatRequest, err := json.Marshal(map[string]string{"format": "json", "data": spec})
+	require.NoError(t, err)
+	for _, token := range []string{user, machine, native} {
+		require.Contains(t, request(t, http.MethodGet, visible+versions, token, "", http.StatusOK), strings.Repeat("a", 64))
+		require.Contains(t, request(t, http.MethodGet, visible+version, token, "", http.StatusOK), "Synthetic catalog spec")
+		request(t, http.MethodGet, visible, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, hidden+version, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
+		request(t, http.MethodPost, format, token, string(formatRequest), http.StatusForbidden)
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','projects',11);
+`)
+	for _, token := range []string{user, machine, native} {
+		list := request(t, http.MethodGet, visible, token, "", http.StatusOK)
+		require.Contains(t, list, "Visible local pipeline")
+		require.NotContains(t, list, "Hidden local pipeline")
+		require.NotContains(t, list, "Foreign pipeline")
+		request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organization','organizations',10);
+`)
+	for _, token := range []string{user, machine, native} {
+		require.Contains(t, request(t, http.MethodGet, capabilities, token, "", http.StatusOK), "successful_run_recency")
+		require.Contains(t, request(t, http.MethodPost, format, token, string(formatRequest), http.StatusOK), "Synthetic catalog spec")
+	}
+	for _, token := range []string{user, machine} {
+		request(t, http.MethodGet, foreign+version, token, "", http.StatusUnauthorized)
+		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
+	}
+}

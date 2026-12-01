@@ -66,6 +66,14 @@ the same default environment assignment as a native request. User grants need
 change consent. Machine grants need the registered operation scope. Audit
 events record the initiating member or organization key.
 
+## Delegated pipeline catalog reads
+
+Listing pipelines requires `pipelines:read` on the selected project. Listing
+versions and reading a retained version's authored specification require
+`pipelines:read` on the logical pipeline. Reading operational capabilities and
+formatting a submitted specification use organization-wide `pipelines:read`.
+Formatting operates on the submitted text and does not save it.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.

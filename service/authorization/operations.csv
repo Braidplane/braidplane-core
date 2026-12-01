@@ -122,8 +122,8 @@ getNotification,GET,/organizations/:slug/notifications/:notification_slug,tenant
 acknowledgeNotification,POST,/organizations/:slug/notifications/:notification_slug/acknowledge,tenant,"session, PAT, API key",notifications:update,,notifications:update=notifications
 listNotificationDeliveryAttempts,GET,/organizations/:slug/notifications/:notification_slug/delivery-attempts,tenant,"session, PAT, API key",notifications:read,,notifications:read=notifications
 resolveNotification,POST,/organizations/:slug/notifications/:notification_slug/resolve,tenant,"session, PAT, API key",notifications:update,,notifications:update=notifications
-getPipelineOperationalCapabilities,GET,/organizations/:slug/pipeline-operational-capabilities,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=organization
-formatPipelineSpec,POST,/organizations/:slug/pipeline-spec\:format,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=organization
+getPipelineOperationalCapabilities,GET,/organizations/:slug/pipeline-operational-capabilities,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=organization
+formatPipelineSpec,POST,/organizations/:slug/pipeline-spec\:format,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=organization
 listProjects,GET,/organizations/:slug/projects,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=organization
 createProject,POST,/organizations/:slug/projects,tenant,"session, PAT, API key, delegated user, delegated machine",projects:create,,projects:create=organization
 deleteProject,DELETE,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key",projects:delete,,projects:delete=projects
@@ -192,7 +192,7 @@ setProjectPipelineBackend,PUT,/organizations/:slug/projects/:project_slug/pipeli
 listPipelineCreationProposals,GET,/organizations/:slug/projects/:project_slug/pipeline-creations,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=projects
 createPipelineProposal,POST,/organizations/:slug/projects/:project_slug/pipeline-creations,tenant,"session, PAT",pipelines:create,,pipelines:create=projects
 getPipelineCreationProposal,GET,/organizations/:slug/projects/:project_slug/pipeline-creations/:creation_slug,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=pipeline_creations
-listPipelines,GET,/organizations/:slug/projects/:project_slug/pipelines,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=projects
+listPipelines,GET,/organizations/:slug/projects/:project_slug/pipelines,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=projects
 getPipeline,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=pipelines
 updatePipeline,PUT,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug,tenant,"session, PAT",pipelines:update,,pipelines:update=pipelines
 getPipelineCompiledPlan,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/compiled-plans/:digest,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=pipelines
@@ -209,8 +209,8 @@ deleteDataSourceBinding,DELETE,/organizations/:slug/projects/:project_slug/pipel
 getDataSourceBinding,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/environments/:environment_slug/data-source-bindings/:data_source_ref_slug,tenant,"session, PAT, API key",datasources:read,,datasources:read=binding.data_source_bindings
 upsertDataSourceBinding,PUT,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/environments/:environment_slug/data-source-bindings/:data_source_ref_slug,tenant,"session, PAT, API key",datasources:update datasources:read,,datasources:update=binding.data_source_bindings_upsert datasources:read=datasources
 getPipelineReadiness,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/readiness,tenant,"session, PAT, API key",pipelines:read environments:read datasources:read queries:read,,pipelines:read=pipelines environments:read=projects datasources:read=organization queries:read=queries
-listPipelineVersions,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/versions,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=pipelines
-getPipelineVersion,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/versions/:spec_hash,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=pipelines
+listPipelineVersions,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/versions,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=pipelines
+getPipelineVersion,GET,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/versions/:spec_hash,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=pipelines
 compilePipelineVersion,POST,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/versions/:spec_hash/compiled-plans,tenant,"session, PAT, API key",pipelines:update,,pipelines:update=pipelines
 reconcilePipelines,POST,/organizations/:slug/projects/:project_slug/pipelines\:reconcile,tenant,"session, PAT, API key",pipelines:update pipelines:read environments:read datasources:read queries:read,,pipelines:update=projects pipelines:read=projects environments:read=projects datasources:read=organization queries:read=queries
 getProjectReadiness,GET,/organizations/:slug/projects/:project_slug/readiness,tenant,"session, PAT, API key",pipelines:read environments:read datasources:read queries:read,,pipelines:read=projects environments:read=projects datasources:read=organization queries:read=queries

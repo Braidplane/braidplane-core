@@ -58,10 +58,13 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listEnvironmentSecrets", "getEnvironmentSecret",
 		"listMembers", "getOrganizationRetentionPolicy", "listOrganizationRetentionRuns",
 		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
+		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "listPipelineVersions", "getPipelineVersion",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
-		if key != "" && strings.HasPrefix(op.route, "GET ") && len(op.selectors) > 0 &&
+		readRoute := strings.HasPrefix(op.route, "GET ") ||
+			(operationID == "formatPipelineSpec" && op.route == `POST /organizations/:slug/pipeline-spec\:format`)
+		if key != "" && readRoute &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(op.selectors)), func(check string) bool {
 				permission, _, _ := strings.Cut(check, "@")
 				// The archived role filter requires restore permission even though it only reads.
@@ -145,6 +148,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization roles, including archived roles when authorized"
 		case "getRole":
 			operation = "View an organization role and its permissions"
+		case "getPipelineOperationalCapabilities":
+			operation = "View pipeline operational capabilities"
+		case "formatPipelineSpec":
+			operation = "Format a submitted pipeline specification"
+		case "listPipelines":
+			operation = "List pipelines in a project"
+		case "listPipelineVersions":
+			operation = "List retained versions of a pipeline"
+		case "getPipelineVersion":
+			operation = "Read the authored specification of a retained pipeline version"
 		}
 		descriptions = append(descriptions, operation)
 	}

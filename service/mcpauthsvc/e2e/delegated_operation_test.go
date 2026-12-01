@@ -183,9 +183,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
 	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
+	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, audit)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
-		nil, nil, nil, nil, nil, retentionService, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, retentionService, pipelineService, nil, nil, nil, nil, nil, nil,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -241,6 +242,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkPipelineCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request)
+	})
 	t.Run("environment catalog reads use the selected scope", func(t *testing.T) {
 		const catalog = "/environments"
 		const environment = catalog + "/qa"
