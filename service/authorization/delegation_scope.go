@@ -51,6 +51,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "introspectDataSourceSchema",
+		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
 		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
 		"getODCSArtifact", "previewODCSRevisionImpact",
@@ -214,6 +215,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View progress and step status for one retained run"
 		case "getProjectReadiness":
 			operation = "Check readiness of the pipelines in one project"
+		case "getProjectRepositorySetup":
+			operation = "View the current repository setup for a project"
+		case "getProjectRepositorySetupAttempt":
+			operation = "View a retained repository setup attempt"
 		case "getPipelineReadiness":
 			operation = "Check the selected pipeline's readiness across project environments"
 		case "listQueries":

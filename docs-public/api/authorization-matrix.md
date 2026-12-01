@@ -96,6 +96,11 @@ the same default environment assignment as a native request. User grants need
 change consent. Machine grants need the registered operation scope. Audit
 events record the initiating member or organization key.
 
+Repository setup status uses `projects:read` on the selected project, or on
+the stored attempt when requested by name. Delegated responses omit
+authorization links and remove credentials and query strings from repository
+URLs. Provider setup and consent use separate authority.
+
 ## Delegated pipeline catalog reads
 
 Listing pipelines requires `pipelines:read` on the selected project. Listing
