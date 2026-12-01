@@ -280,8 +280,10 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			document = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"read-orders","version":"1","schema":[{"name":"Orders","id":"order","properties":[{"name":"amount","logicalType":"integer"}]}]}`
 		)
 		for _, fixture := range []struct{ org, project, contract slug.Slug }{
-			{"first", "visible", "read-orders"}, {"first", "visible", "read-sibling"},
-			{"first", "hidden", "read-orders"}, {"first", "hidden", "read-sibling"},
+			{"first", "visible", "read-orders"},
+			{"first", "visible", "read-sibling"},
+			{"first", "hidden", "read-orders"},
+			{"first", "hidden", "read-sibling"},
 			{"second", "visible", "read-orders"},
 		} {
 			identity := fixture.contract.String()
