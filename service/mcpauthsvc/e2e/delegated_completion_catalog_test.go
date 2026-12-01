@@ -161,4 +161,84 @@ VALUES (10,19,NULL,133,'resource','datasources',152),(10,NULL,15,133,'resource',
 	for _, token := range []string{user, machine} {
 		require.NotContains(t, request(t, http.MethodGet, runs+"/retained/completion", token, "", http.StatusOK), receipt)
 	}
+	t.Run("retry history separates recorded trigger and run authority", func(t *testing.T) {
+		checkDelegatedRetryHistory(t, db, runs, user, machine, request)
+	})
+}
+
+func checkDelegatedRetryHistory(t *testing.T, db *pgxpool.Pool, runs, user, machine string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const retryPath = "/retry-root/trigger-retry-attempts"
+	exec := func(sql string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), sql)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO pipeline_triggers (id,project_id,project_environment_id,pipeline_id,pipeline_slug,slug,name,trigger_type,enabled,revision,
+    version_policy,schedule_cron,schedule_timezone,schedule_misfire_policy,created_by_actor_type,updated_by_actor_type)
+VALUES (134,11,71,71,'catalog','retry-schedule','Synthetic retry schedule','schedule',true,2,
+    'latest_deployed','0 0 * * *','UTC','skip','system','system');
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,source_root_run_slug,source_attempt_number,status,duration_ms,step_count,step_slug,started_at,timeline)
+VALUES (11,71,71,repeat('a',64),'v1','catalog','retry-root','catalog-qa','retry-root',1,'running',0,1,'read-orders',now(),'{}'),
+       (11,71,71,repeat('a',64),'v1','catalog','persisted-retry','catalog-qa','retry-root',3,'running',0,1,'read-orders',now(),'{}'),
+       (11,71,78,repeat('c',64),'v1','completion-target','completion-retry-root','catalog-qa','completion-retry-root',1,'running',0,1,'read-orders',now(),'{}');
+INSERT INTO pipeline_completion_snapshots (organization_id,project_environment_id,closure_id,trigger_id,trigger_revision,trigger_slug,
+    root_run_slug,final_attempt_run_slug,downstream_pipeline_slug,trigger_configuration,causal_depth,state,child_run_slug,completed_at)
+SELECT 10,71,id,132,2,'recreated-trigger','retained','retained','completion-target',
+       '{"pipeline_id":78,"completion_config":{"condition":"final_failure"}}',1,'accepted','completion-retry-root',now()
+FROM pipeline_run_logical_closures WHERE project_environment_id=71 AND root_run_slug='retained';
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,a.member_id,a.api_key_id,131,'resource','runs',r.id
+FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) a(member_id,api_key_id)
+WHERE r.project_environment_id=71 AND r.run_slug='retry-root';
+INSERT INTO pipeline_trigger_retry_attempts (project_environment_id,pipeline_trigger_id,attempt_slug,status,trigger_revision,pipeline_slug,
+    version_policy,pipeline_version_spec_hash,source_type,source_summary,source_entrypoint,source_actor_type,source_event_slug,
+    root_run_slug,retry_of_run_slug,run_slug,attempt_number,scheduled_at,decision_reason,error_summary,completion_trigger_slug)
+VALUES (71,134,'pending-schedule-retry','queued',2,'catalog','latest_deployed',repeat('a',64),'schedule','Fixture','scheduler','system',
+        'private-source-event','retry-root','retry-root','reserved-retry-run',2,now(),'private-retry-reason','private-retry-error',NULL),
+       (71,134,'historical-schedule-retry','running',1,'catalog','latest_deployed',repeat('a',64),'schedule','Fixture','scheduler','system',
+        NULL,'retry-root','retry-root','persisted-retry',3,now(),NULL,NULL,NULL),
+       (71,NULL,'pending-completion-retry','queued',2,'completion-target','latest_deployed',repeat('c',64),'completion','Fixture','scheduler','system',
+        NULL,'completion-retry-root','completion-retry-root','reserved-completion-retry',2,now(),NULL,NULL,'recreated-trigger');
+`)
+	for _, token := range []string{user, machine} {
+		require.JSONEq(t, `{"retry_attempts":[]}`, request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK))
+		completion := request(t, http.MethodGet, runs+"/completion-retry-root/trigger-retry-attempts", token, "", http.StatusOK)
+		require.Contains(t, completion, "pending-completion-retry")
+		require.NotContains(t, completion, "reserved-completion-retry")
+		request(t, http.MethodGet, strings.Replace(runs, "/first/", "/second/", 1)+"/foreign-run/trigger-retry-attempts", token, "", http.StatusUnauthorized)
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,132,'resource','pipelines',71),(10,NULL,15,132,'resource','pipelines',71);
+`)
+	for _, token := range []string{user, machine} {
+		retries := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
+		require.Contains(t, retries, "pending-schedule-retry")
+		require.NotContains(t, retries, "reserved-retry-run")
+		require.NotContains(t, retries, "private-")
+		require.NotContains(t, retries, "historical-schedule-retry")
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,132,'resource','pipeline_triggers',134),(10,NULL,15,132,'resource','pipeline_triggers',134);
+`)
+	for _, token := range []string{user, machine} {
+		retries := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
+		require.NotContains(t, retries, "historical-schedule-retry")
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,a.member_id,a.api_key_id,131,'resource','runs',r.id
+FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) a(member_id,api_key_id)
+WHERE r.project_environment_id=71 AND r.run_slug='persisted-retry';
+`)
+	for _, token := range []string{user, machine} {
+		retries := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
+		require.Contains(t, retries, "historical-schedule-retry")
+		require.Contains(t, retries, `"run_slug":"persisted-retry"`)
+		request(t, http.MethodPost, runs+"/retry-root:recover", token, "{}", http.StatusForbidden)
+	}
 }

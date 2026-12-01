@@ -68,7 +68,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "getPipeline", "getPipelineDraft", "listPipelineVersions", "getPipelineVersion",
 		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 		"listPipelineRuns", "getPipelineRunProgress",
-		"getPipelineRunCompletion", "getPipelineRunConnected",
+		"getPipelineRunCompletion", "getPipelineRunConnected", "listPipelineRunTriggerRetryAttempts",
 		"getProjectReadiness", "getPipelineReadiness",
 		"listDriftImpactReports", "getDriftImpactReport",
 		"listPipelineValidationResults", "getPipelineValidationResult",
@@ -229,6 +229,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the retained run group outcome and authorized completion decisions"
 		case "getPipelineRunConnected":
 			operation = "View authorized run relationships and completion decisions"
+		case "listPipelineRunTriggerRetryAttempts":
+			operation = "View retained retry status and authorized run identities"
 		case "getProjectReadiness":
 			operation = "Check readiness of the pipelines in one project"
 		case "getProjectRepositorySetup":

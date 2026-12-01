@@ -10551,6 +10551,7 @@ LIMIT 1;
 WITH target_run AS (
     SELECT
         pr.project_environment_id,
+        p.organization_id,
         COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) AS root_run_slug
     FROM
         pipeline_runs pr
@@ -10572,11 +10573,15 @@ SELECT
     ptra.status,
     ptra.decision_reason,
     COALESCE(pt.slug, ptra.completion_trigger_slug)::text AS trigger_slug,
+    COALESCE(pt.id, snapshot.trigger_id, 0)::bigint AS trigger_id,
     ptra.trigger_revision,
     ptra.pipeline_slug,
     ptra.root_run_slug,
+    COALESCE(root_run.id, 0)::bigint AS root_run_id,
     ptra.retry_of_run_slug,
+    COALESCE(previous_run.id, 0)::bigint AS retry_of_run_id,
     ptra.run_slug,
+    COALESCE(retry_run.id, 0)::bigint AS run_id,
     ptra.attempt_number,
     ptra.failure_kind,
     ptra.source_event_slug,
@@ -10593,6 +10598,19 @@ FROM
         AND target_run.root_run_slug = ptra.root_run_slug
     LEFT JOIN pipeline_triggers pt ON pt.id = ptra.pipeline_trigger_id
         AND pt.project_environment_id = ptra.project_environment_id
+    LEFT JOIN pipeline_completion_snapshots snapshot ON ptra.source_type = 'completion'
+        AND snapshot.organization_id = target_run.organization_id
+        AND snapshot.project_environment_id = ptra.project_environment_id
+        AND snapshot.child_run_slug = ptra.root_run_slug
+        AND snapshot.trigger_slug = ptra.completion_trigger_slug AND snapshot.trigger_revision = ptra.trigger_revision
+    LEFT JOIN pipeline_runs root_run ON root_run.project_environment_id = ptra.project_environment_id
+        AND root_run.run_slug = ptra.root_run_slug AND root_run.pipeline_slug = ptra.pipeline_slug
+    LEFT JOIN pipeline_runs previous_run ON previous_run.project_environment_id = ptra.project_environment_id
+        AND previous_run.run_slug = ptra.retry_of_run_slug AND previous_run.pipeline_slug = ptra.pipeline_slug
+        AND COALESCE(NULLIF(previous_run.source_root_run_slug, ''), previous_run.run_slug) = ptra.root_run_slug
+    LEFT JOIN pipeline_runs retry_run ON retry_run.project_environment_id = ptra.project_environment_id
+        AND retry_run.run_slug = ptra.run_slug AND retry_run.pipeline_slug = ptra.pipeline_slug
+        AND retry_run.source_root_run_slug = ptra.root_run_slug
 ORDER BY
     ptra.attempt_number ASC,
     ptra.created_at ASC,

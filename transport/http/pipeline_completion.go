@@ -102,7 +102,7 @@ func toAPICompletion(evidence *model.PipelineRunCompletion) *api.PipelineRunComp
 }
 
 func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environment slug.Slug, decision model.PipelineCompletionDecision) (bool, error) {
-	if readable, err := s.completionTriggerReadable(c, org, project, environment, decision); err != nil || !readable {
+	if readable, err := s.retainedTriggerReadable(c, org, project, environment, decision.TriggerSlug, decision.TriggerID, decision.TriggerRevision); err != nil || !readable {
 		return readable, err
 	}
 	for _, run := range []slug.Slug{decision.RootRunSlug, decision.FinalAttemptRunSlug} {
@@ -144,24 +144,24 @@ func (s *server) completionDecisionReadable(c fiber.Ctx, org, project, environme
 	return optionalAuthorizationResult(err)
 }
 
-func (s *server) completionTriggerReadable(c fiber.Ctx, org, project, environment slug.Slug, decision model.PipelineCompletionDecision) (bool, error) {
-	target := model.AuthorizationTarget{Kind: "pipeline_triggers", Slug: decision.TriggerSlug, ProjectSlug: project, EnvironmentSlug: environment}
+func (s *server) retainedTriggerReadable(c fiber.Ctx, org, project, environment, triggerSlug slug.Slug, triggerID, revision int64) (bool, error) {
+	target := model.AuthorizationTarget{Kind: "pipeline_triggers", Slug: triggerSlug, ProjectSlug: project, EnvironmentSlug: environment}
 	if authorization.DelegatedSource(c.Context()) == "" {
-		return optionalAuthorizationResult(s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "", decision.TriggerID))
+		return optionalAuthorizationResult(s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "", triggerID))
 	}
 	// Authority on the trigger itself covers its retained revisions without a revision lookup.
-	readable, err := optionalAuthorizationResult(s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "completion_history", decision.TriggerID))
+	readable, err := optionalAuthorizationResult(s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "trigger_history", triggerID))
 	if err != nil || readable {
 		return readable, err
 	}
-	if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "", decision.TriggerID); err != nil {
+	if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelineTriggers, target, "", triggerID); err != nil {
 		return optionalAuthorizationResult(err)
 	}
-	trigger, err := s.pipelineTriggersService.GetPipelineTrigger(c.Context(), org, project, environment, decision.TriggerSlug)
+	trigger, err := s.pipelineTriggersService.GetPipelineTrigger(c.Context(), org, project, environment, triggerSlug)
 	if err != nil {
 		return optionalAuthorizationResult(err)
 	}
-	return trigger != nil && trigger.Revision == decision.TriggerRevision, nil
+	return trigger != nil && trigger.Revision == revision, nil
 }
 
 func (s *server) authorizeRetainedTarget(c fiber.Ctx, org slug.Slug, resource model.Resource, target model.AuthorizationTarget, purpose string, id int64) error {

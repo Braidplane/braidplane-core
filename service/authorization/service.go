@@ -147,7 +147,7 @@ func evaluateTenant(ctx context.Context, input Input, facts model.AuthorizationF
 	// Older records may predate the current pipeline's ownership of this trigger.
 	if (input.Operation == "listPipelineWebhookDeliveries" && input.CheckPurpose == "delivery_history") ||
 		(input.Operation == "listPipelineScheduleFires" && input.CheckPurpose == "schedule_history") ||
-		(input.Resource == model.ResourcePipelineTriggers && input.CheckPurpose == "completion_history") {
+		(input.Resource == model.ResourcePipelineTriggers && input.CheckPurpose == "trigger_history") {
 		facts.AncestorIDs = nil
 	}
 	return evaluate(ctx, query, opaAuthorizationInput{

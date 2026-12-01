@@ -143,6 +143,12 @@ needs permission on the trigger or a containing scope. Artifact evidence
 also requires `datasources:read` on the recorded source. Core omits decisions
 whose retained target cannot be verified.
 
+Retry history also checks the recorded trigger, retry root and previous
+attempt. Once the new run exists, Core includes an attempt only if the caller
+can also read that run. Pending attempts can appear without a run slug.
+Delegated retry responses omit provider error details and source event
+identities.
+
 Readiness requires `pipelines:read` on the selected project or pipeline,
 `environments:read` on the project, and organization-wide `datasources:read`.
 When an enabled binding selects a saved operation, Core also checks

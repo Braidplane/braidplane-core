@@ -1353,16 +1353,59 @@ func (s *server) ListPipelineRunTriggerRetryAttempts(
 		return mapServiceError(err)
 	}
 
-	var related []slug.Slug
-	for _, attempt := range attempts {
-		related = append(related, attempt.RootRunSlug, attempt.RetryOfRunSlug, attempt.RunSlug)
-	}
-	if err := s.canReadRelatedRuns(c, orgSlug, projectSlug, environmentSlug, runSlug, related); err != nil {
-		return err
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	if delegated {
+		visible := make([]model.PipelineTriggerRetryAttempt, 0, len(attempts))
+		for _, attempt := range attempts {
+			allowed, err := s.retainedTriggerReadable(c, orgSlug, projectSlug, environmentSlug, attempt.TriggerSlug, attempt.TriggerID, attempt.TriggerRevision)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				continue
+			}
+			allowed, err = s.retainedRetryRunsReadable(c, orgSlug, projectSlug, environmentSlug, attempt)
+			if err != nil {
+				return err
+			}
+			if allowed {
+				visible = append(visible, attempt)
+			}
+		}
+		attempts = visible
+	} else {
+		var related []slug.Slug
+		for _, attempt := range attempts {
+			related = append(related, attempt.RootRunSlug, attempt.RetryOfRunSlug, attempt.RunSlug)
+		}
+		if err := s.canReadRelatedRuns(c, orgSlug, projectSlug, environmentSlug, runSlug, related); err != nil {
+			return err
+		}
 	}
 	return c.JSON(api.PipelineRunTriggerRetryAttemptListResponse{
-		RetryAttempts: toAPIPipelineRunTriggerRetryAttempts(attempts),
+		RetryAttempts: toAPIPipelineRunTriggerRetryAttempts(attempts, delegated),
 	})
+}
+
+func (s *server) retainedRetryRunsReadable(c fiber.Ctx, org, project, environment slug.Slug, attempt model.PipelineTriggerRetryAttempt) (bool, error) {
+	type runTarget struct {
+		slug slug.Slug
+		id   int64
+	}
+	runs := []runTarget{{attempt.RootRunSlug, attempt.RootRunID}}
+	if attempt.RetryOfRunSlug != attempt.RootRunSlug {
+		runs = append(runs, runTarget{attempt.RetryOfRunSlug, attempt.RetryOfRunID})
+	}
+	if attempt.RunID > 0 {
+		runs = append(runs, runTarget{attempt.RunSlug, attempt.RunID})
+	}
+	for _, run := range runs {
+		target := model.AuthorizationTarget{Kind: "runs", ProjectSlug: project, EnvironmentSlug: environment, Slug: run.slug}
+		if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelines, target, "", run.id); err != nil {
+			return optionalAuthorizationResult(err)
+		}
+	}
+	return true, nil
 }
 
 // ExecutePipeline accepts a pipeline run and returns the queued run record.
@@ -1885,6 +1928,7 @@ func toAPIProofLifecycleLink(link *pipelinesvc.ProofLifecycleLink) *api.ProofLif
 // toAPIPipelineRunTriggerRetryAttempts maps safe retry diagnostics into API payloads.
 func toAPIPipelineRunTriggerRetryAttempts(
 	attempts []model.PipelineTriggerRetryAttempt,
+	delegated bool,
 ) []api.PipelineRunTriggerRetryAttempt {
 	result := make([]api.PipelineRunTriggerRetryAttempt, len(attempts))
 	for i, attempt := range attempts {
@@ -1909,6 +1953,12 @@ func toAPIPipelineRunTriggerRetryAttempts(
 			ErrorSummary:    attempt.ErrorSummary,
 			CreatedAt:       attempt.CreatedAt,
 			UpdatedAt:       attempt.UpdatedAt,
+		}
+		if delegated {
+			result[i].DecisionReason, result[i].ErrorSummary, result[i].SourceEventSlug = nil, nil, nil
+			if attempt.RunID == 0 {
+				result[i].RunSlug = nil
+			}
 		}
 	}
 	return result
