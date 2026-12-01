@@ -795,6 +795,12 @@ can precede completion by minutes, so `finished_at` cannot replace a checkpoint.
 
 On the first run there is no lower bound. Do not put an initial checkpoint in
 the specification; checkpoint seeds and backfill ranges are runtime settings.
+
+To move one scheduled sync while keeping your scheduler and dbt project, follow
+the [scheduled sync migration recipe](https://github.com/Braidplane/examples/blob/d1ed4b7a9366f9f65003d6537d05847c5f9bdc2b/recipes/scheduled-sync-dbt/README.md).
+It compares a bounded PostgreSQL backfill with the old sync, then rehearses
+checkpoint bootstrap, the first incremental run, and rollback.
+
 Only add `incremental` to a query step when its connector guide documents the
 checkpoint kind. PostgreSQL, MySQL, BigQuery, Snowflake, and MongoDB support
 watermarks; HTTP and HubSpot support cursors. FTP, Git, and S3 currently perform
