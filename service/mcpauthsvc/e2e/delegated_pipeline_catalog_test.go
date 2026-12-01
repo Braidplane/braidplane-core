@@ -74,6 +74,8 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 		deploymentEnv    = org + "/projects/visible/environments/catalog-qa"
 		deploymentTarget = deploymentEnv + "/pipelines/catalog"
 		deploymentList   = deploymentEnv + "/pipeline-deployments"
+		runList          = deploymentEnv + "/runs"
+		runProgress      = runList + "/retained/progress"
 		spec             = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
 	)
 	version := versions + "/" + strings.Repeat("a", 64)
@@ -102,6 +104,12 @@ INSERT INTO project_environments (id,organization_id,project_id,environment_id) 
     (71,10,11,71),(72,10,11,72),(73,20,21,73);
 INSERT INTO pipeline_deployments (id,project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,deployed_by_actor_slug,revision) VALUES
     (71,11,71,'catalog',71,'user','member',2),(73,21,73,'catalog',73,'user','member',5);
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,error_summary,request_id,started_at,ended_at,timeline) VALUES
+    (11,71,71,repeat('a',64),'v1','catalog','retained','catalog-qa','failed',50,1,'read-orders',
+     'synthetic-provider-diagnostic','synthetic-request-id',now(),now(),
+     '{"events":[{"at":"2026-01-01T00:00:00Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}]}'),
+    (21,73,73,repeat('a',64),'v1','catalog','foreign-run','catalog-qa','succeeded',50,1,'read-orders',NULL,NULL,now(),now(),'{}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
 INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipelines','update') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions WHERE resource='pipelines' AND action IN ('read','update');
@@ -125,6 +133,17 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		require.Contains(t, request(t, http.MethodGet, deploymentTarget+"/successful-run-recency", token, "", http.StatusOK), `"enabled":false`)
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "catalog-qa", "catalog-staging", 1)+"/successful-run-recency", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, deploymentList, token, "", http.StatusForbidden)
+		progress := request(t, http.MethodGet, runProgress, token, "", http.StatusOK)
+		require.Contains(t, progress, `"type":"step_failed"`)
+		require.NotContains(t, progress, "synthetic-timeline-diagnostic")
+		if token == native {
+			require.Contains(t, progress, "synthetic-provider-diagnostic")
+		} else {
+			require.NotContains(t, progress, "synthetic-provider-diagnostic")
+			require.NotContains(t, progress, "synthetic-request-id")
+		}
+		request(t, http.MethodGet, runList, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, runList+"/missing/progress", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, visible, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, hidden+version, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
@@ -172,6 +191,13 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 		deployments := request(t, http.MethodGet, deploymentList, token, "", http.StatusOK)
 		require.Contains(t, deployments, `"revision":2`)
 		require.NotContains(t, deployments, `"revision":5`)
+		runs := request(t, http.MethodGet, runList+"?pipeline_slug=catalog", token, "", http.StatusOK)
+		require.Contains(t, runs, `"run_slug":"retained"`)
+		require.NotContains(t, runs, "foreign-run")
+		if token != native {
+			require.NotContains(t, runs, "synthetic-provider-diagnostic")
+			require.NotContains(t, runs, "synthetic-request-id")
+		}
 		request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
 	}
 	exec(`
@@ -185,6 +211,8 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+version, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "/first/", "/second/", 1)+"/deployment", token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run/progress", token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, runList+"/retained", token, "", http.StatusForbidden)
 		request(t, http.MethodPut, deploymentTarget+"/execution-control", token, `{"paused":true,"expected_revision":0}`, http.StatusForbidden)
 		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
 	}

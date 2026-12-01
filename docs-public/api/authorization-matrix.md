@@ -109,6 +109,11 @@ Listing deployments uses `pipelines:read` on the selected project environment.
 Deployment detail and execution control use the pipeline in that environment.
 Successful run recency requires a current deployment there.
 
+Listing run status uses `pipelines:read` on the selected project environment.
+Reading progress uses the retained run. These delegated responses contain
+status and timing. They omit initiator details, request IDs and free-text
+diagnostics.
+
 Trigger lists use `pipeline_triggers:read` on the selected project environment.
 Details use the stored trigger, and completion triggers also require read
 authority on their upstream and downstream pipelines. A grant inherited

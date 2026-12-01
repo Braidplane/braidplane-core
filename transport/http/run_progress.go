@@ -40,7 +40,7 @@ func (s *server) GetPipelineRunProgress(c fiber.Ctx, orgParam api.SlugParam, pro
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.JSON(api.PipelineRunProgress{
 		CompiledPlanDigest: progress.CompiledPlanDigest, DeploymentResolutionDigest: progress.DeploymentResolutionDigest, CompletedSteps: progress.CompletedSteps, FailedSteps: progress.FailedSteps, PendingSteps: progress.PendingSteps, InterruptedSteps: progress.InterruptedSteps, CurrentStep: progress.CurrentStep,
-		Metadata: toAPIPipelineRunMetadata(&progress.Metadata), Revision: progress.Revision,
+		Metadata: pipelineRunStatus(c, &progress.Metadata), Revision: progress.Revision,
 		Events: events, AfterEvent: progress.AfterEvent, NextAfterEvent: progress.NextAfterEvent,
 		EventCount: progress.EventCount, HasMore: progress.HasMore,
 		WorkerObservedAt: progress.WorkerObservedAt, WorkerLiveness: api.PipelineRunProgressWorkerLiveness(progress.WorkerLiveness.String()),

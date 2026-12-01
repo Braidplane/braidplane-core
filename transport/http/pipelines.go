@@ -1223,7 +1223,7 @@ func (s *server) ListPipelineRuns(
 
 	runs := make([]api.PipelineRunMetadata, len(response.Items))
 	for i, item := range response.Items {
-		runs[i] = toAPIPipelineRunMetadata(item)
+		runs[i] = pipelineRunStatus(c, item)
 	}
 
 	return c.JSON(api.PipelineRunListResponse{
@@ -1662,6 +1662,15 @@ func toAPIPipelineRunMetadata(item *pipelinesvc.PipelineRunMetadata) api.Pipelin
 		Incremental:             toAPIIncrementalSummary(item.Incremental),
 		CreatedAt:               item.CreatedAt,
 	}
+}
+
+func pipelineRunStatus(c fiber.Ctx, item *pipelinesvc.PipelineRunMetadata) api.PipelineRunMetadata {
+	status := toAPIPipelineRunMetadata(item)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.Source, status.RequestId, status.ErrorSummary = nil, nil, nil
+		status.Incremental.BlockedReason, status.Incremental.ReplayBlockedReason = "", ""
+	}
+	return status
 }
 
 func toAPIPipelineRunSourceSummary(source pipelinerun.RunSourceSummary) *api.PipelineRunSourceSummary {
