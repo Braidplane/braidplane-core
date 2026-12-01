@@ -983,10 +983,13 @@ VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','project
 `)
 		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		const retentionPath = "/retention"
+		const retentionPolicy = `{"query_execution_retention_days":26,"replay_checkpoint_retention_days":27,"run_history_retention_days":28,"event_log_retention_days":29}`
 		for _, token := range []string{writeUser, machineToken} {
 			request(t, http.MethodPut, first, token, `{"name":"Unapproved name"}`, http.StatusForbidden)
 			request(t, http.MethodPost, first+"/projects", token, `{"name":"Unapproved project"}`, http.StatusForbidden)
 			request(t, http.MethodPost, first+"/environments", token, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
+			request(t, http.MethodPut, first+retentionPath, token, retentionPolicy, http.StatusForbidden)
 		}
 		require.Len(t, audit.actors, 2)
 		exec(`
@@ -1018,7 +1021,25 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"),
 			model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker"),
 		}, audit.actors[2:])
+		request(t, http.MethodPut, first+retentionPath, readOnly, retentionPolicy, http.StatusForbidden)
+		for _, subject := range []struct {
+			token string
+			actor model.EventActor
+		}{
+			{writeUser, model.UserEventActor("member")},
+			{machineToken, model.APIKeyEventActor("worker")},
+		} {
+			priorAuditCount := len(audit.actors)
+			request(t, http.MethodPut, second+retentionPath, subject.token, retentionPolicy, http.StatusUnauthorized)
+			request(t, http.MethodPut, first+retentionPath, subject.token, strings.Replace(retentionPolicy, ":26", ":0", 1), http.StatusBadRequest)
+			require.Len(t, audit.actors, priorAuditCount)
+			updated := request(t, http.MethodPut, first+retentionPath, subject.token, retentionPolicy, http.StatusOK)
+			require.JSONEq(t, retentionPolicy, updated)
+			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[priorAuditCount:])
+		}
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=57`)
+		request(t, http.MethodPut, first+retentionPath, writeUser, strings.Replace(retentionPolicy, ":26", ":25", 1), http.StatusForbidden)
+		require.JSONEq(t, retentionPolicy, request(t, http.MethodGet, first+retentionPath, readOnly, "", http.StatusOK))
 	})
 
 	t.Run("non-secret runtime settings preserve protected confirmations and resource identity", func(t *testing.T) {
