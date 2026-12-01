@@ -103,7 +103,7 @@ func TestValidateDataSourceTypeTag(t *testing.T) {
 		},
 		{
 			name:            "RejectsUnknownDataSourceType",
-			input:           sourceInput{Type: model.DataSourceType(99)},
+			input:           sourceInput{Type: model.DataSourceType("unknown-connector")},
 			wantErrContains: "datasourcetype",
 		},
 	}
