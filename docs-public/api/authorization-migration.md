@@ -65,6 +65,12 @@ The resolver uses database foreign keys to find each owner. A grant on a stored 
 
 Pipeline references and their environment-specific bindings can inherit from the pipeline that defines them. A binding can also inherit from its data source reference. The shared data source selected by the binding keeps its own independent authority. Stored contract revisions, compiled plans and pipeline versions use their logical resource as the target.
 
+Creating a data contract requires `projects:create` on its project. Updating or
+archiving an existing contract requires `projects:update` on the contract.
+Adding an immutable revision requires `projects:create` on that contract and an
+active contract. Delegated users need change consent, and delegated machines
+need the corresponding operation scope and project or contract grant.
+
 For an upsert, an existing key resolves to its stored row ID. A new secret or variable value requires authority at its verified environment, and a new definition requires organization authority. A new data source binding requires the referenced pipeline definition and the project/environment association. After deletion, an old individual grant cannot authorize a retry against a replacement with the same key.
 
 ## Rollout

@@ -130,13 +130,13 @@ deleteProject,DELETE,/organizations/:slug/projects/:project_slug,tenant,"session
 getProject,GET,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=projects
 updateProject,PUT,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:update,,projects:update=projects
 listODCSContracts,GET,/organizations/:slug/projects/:project_slug/contracts,tenant,"session, PAT, API key",projects:read,,projects:read=projects
-createODCSContract,POST,/organizations/:slug/projects/:project_slug/contracts,tenant,"session, PAT, API key",projects:create,,projects:create=projects
+createODCSContract,POST,/organizations/:slug/projects/:project_slug/contracts,tenant,"session, PAT, API key, delegated user, delegated machine",projects:create,,projects:create=projects
 importODCSArtifacts,POST,/organizations/:slug/projects/:project_slug/contracts/import,tenant,"session, PAT, API key",projects:create,,projects:create=projects
 getODCSContract,GET,/organizations/:slug/projects/:project_slug/contracts/:contract_slug,tenant,"session, PAT, API key",projects:read,,projects:read=contracts
-updateODCSContract,PUT,/organizations/:slug/projects/:project_slug/contracts/:contract_slug,tenant,"session, PAT, API key",projects:update,,projects:update=contracts
+updateODCSContract,PUT,/organizations/:slug/projects/:project_slug/contracts/:contract_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:update,,projects:update=contracts
 previewODCSRevisionImpact,POST,/organizations/:slug/projects/:project_slug/contracts/:contract_slug/impact,tenant,"session, PAT, API key",projects:read pipelines:read,,projects:read=contracts pipelines:read=pipelines
 listODCSRevisions,GET,/organizations/:slug/projects/:project_slug/contracts/:contract_slug/revisions,tenant,"session, PAT, API key",projects:read,,projects:read=contracts
-createODCSRevision,POST,/organizations/:slug/projects/:project_slug/contracts/:contract_slug/revisions,tenant,"session, PAT, API key",projects:create,,projects:create=contracts
+createODCSRevision,POST,/organizations/:slug/projects/:project_slug/contracts/:contract_slug/revisions,tenant,"session, PAT, API key, delegated user, delegated machine",projects:create,,projects:create=contracts
 getODCSRevision,GET,/organizations/:slug/projects/:project_slug/contracts/:contract_slug/revisions/:revision_slug,tenant,"session, PAT, API key",projects:read,,projects:read=contracts
 getODCSArtifact,GET,/organizations/:slug/projects/:project_slug/contracts/:contract_slug/revisions/:revision_slug/artifact,tenant,"session, PAT, API key",projects:read,,projects:read=contracts
 inspectODCSRevision,GET,/organizations/:slug/projects/:project_slug/contracts/:contract_slug/revisions/:revision_slug/inspection,tenant,"session, PAT, API key",projects:read,,projects:read=contracts
