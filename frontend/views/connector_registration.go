@@ -1,11 +1,30 @@
 package views
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/a-h/templ"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 )
+
+func registeredSecretDraftAttributes(connectorID, key string) templ.Attributes {
+	if connectorID == "" {
+		return nil
+	}
+	id := "registered-create-" + strings.ReplaceAll(connectorID, "/", "--") + "-token-" + key
+	return templ.Attributes{"id": id, "hx-preserve": true}
+}
+
+func RegisteredFieldValue(value any) string {
+	if number, ok := value.(float64); ok {
+		return strconv.FormatFloat(number, 'f', -1, 64)
+	}
+	return fmt.Sprint(value)
+}
 
 type ConnectorChoice struct {
 	ID   string

@@ -19,6 +19,17 @@ func TestQuerySourceNameUsesSlugForUnnamedSource(t *testing.T) {
 	require.Equal(t, "warehouse", QuerySourceName(sources, "warehouse"))
 }
 
+func TestRegisteredQueryDefinitionPreservesFields(t *testing.T) {
+	t.Parallel()
+
+	var query api.Query
+	require.NoError(t, json.Unmarshal([]byte(`{"query_statement":{"type":"registered","operation":"list","fields":{"limit":1000000}}}`), &query))
+	form := QueryEditorFormDataFromQuery(query)
+	require.JSONEq(t, `{"type":"registered","operation":"list","fields":{"limit":1000000}}`, form.Statement)
+	require.Equal(t, "list", form.RegisteredOperation)
+	require.Equal(t, "1000000", form.RegisteredValues["limit"])
+}
+
 func TestSQLFileFormatSurvivesEditing(t *testing.T) {
 	t.Parallel()
 	for _, vendor := range []string{"postgres", "mysql", "bigquery", "snowflake"} {

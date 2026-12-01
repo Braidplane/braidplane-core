@@ -8,7 +8,7 @@ templ RegisteredConnectorFields(prefix string, fields *[]api.ConnectorField, val
 			<label class="form-control w-full">
 				<span class="label-text text-xs">{ field.Label }</span>
 				if secret {
-					<input class="input input-bordered input-sm w-full" type="password" name={ prefix + field.Key } required?={ forType == "" && field.Required } data-required-for={ registeredRequiredType(forType, field.Required) } autocomplete="off"/>
+					<input class="input input-bordered input-sm w-full" type="password" name={ prefix + field.Key } required?={ forType == "" && field.Required } data-required-for={ registeredRequiredType(forType, field.Required) } autocomplete="off" { registeredSecretDraftAttributes(forType, field.Key)... }/>
 				} else if field.Type == api.ConnectorFieldTypeBoolean {
 					<select class="select select-bordered select-sm w-full" name={ prefix + field.Key } required?={ forType == "" && field.Required } data-required-for={ registeredRequiredType(forType, field.Required) }>
 						<option value="" selected?={ values[field.Key] == "" }>Select</option>

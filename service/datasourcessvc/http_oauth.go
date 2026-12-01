@@ -117,7 +117,10 @@ func (s *service) ConnectHTTPOAuth(ctx context.Context, org, source slug.Slug, a
 	if ds.Credential.Status == credentialssvc.CredentialStatusPending {
 		intent = credentialssvc.OAuthInstallIntentCreate
 	}
-	install, err := s.credentials.ConnectHTTPOAuth(ctx, credentialssvc.StartOAuthInstallParams{Owner: dataSourceCredentialOwner(org, source), Provider: "http", Intent: intent, Actor: actor, MoreTime: moreTime})
+	install, err := s.credentials.ConnectHTTPOAuth(ctx, credentialssvc.StartOAuthInstallParams{
+		Owner: dataSourceCredentialOwner(org, source), Provider: "http", Intent: intent, Actor: actor, MoreTime: moreTime,
+		HTTPAuthorizationCodeError: s.connectorRegistry.Require(ds.Type, connector.MethodOAuth),
+	})
 	if err != nil {
 		return nil, err
 	}

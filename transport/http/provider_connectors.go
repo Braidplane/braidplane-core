@@ -128,7 +128,11 @@ func (s *server) StartProviderConnectorInstall(
 	if provider != dataSource.Type.String() {
 		return apierror.ValidationFailed("Provider must match the data source type")
 	}
-	if err := s.connectorRegistry.Require(dataSource.Type, connector.StoredMethod(dataSource.Type, provider)); err != nil {
+	method := connector.StoredMethod(dataSource.Type, provider)
+	if dataSource.Type == model.DataSourceTypeHTTP {
+		method = connector.MethodOAuth
+	}
+	if err := s.connectorRegistry.Require(dataSource.Type, method); err != nil {
 		return mapServiceError(err)
 	}
 	if dataSource.Type == model.DataSourceTypeStripe {

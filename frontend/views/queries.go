@@ -427,11 +427,14 @@ func QueryEditorFormDataFromQuery(query api.Query) QueryEditorFormData {
 		result.StatementType = discriminator
 		switch discriminator {
 		case "registered":
+			if raw, err := json.MarshalIndent(query.QueryStatement, "", "  "); err == nil {
+				result.Statement = string(raw)
+			}
 			if statement, err := query.QueryStatement.AsRegisteredStatement(); err == nil {
 				result.RegisteredOperation = statement.Operation
 				result.RegisteredValues = make(map[string]string, len(statement.Fields))
 				for key, value := range statement.Fields {
-					result.RegisteredValues[key] = fmt.Sprint(value)
+					result.RegisteredValues[key] = RegisteredFieldValue(value)
 				}
 			}
 		case "google_workspace":

@@ -216,6 +216,7 @@ func (r *Registry) Require(id model.DataSourceType, method string) error {
 }
 
 // StoredMethod derives connection availability from public credential metadata.
+// HTTP callback configuration applies to interactive consent. Stored grants can make requests without it.
 func StoredMethod(id model.DataSourceType, provider string) string {
 	switch {
 	case id.IsCustom():

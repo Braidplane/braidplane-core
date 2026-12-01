@@ -53,6 +53,10 @@ func TestHTTPOAuthCallbackPinsAppAndKeepsRuntimeSecretFree(t *testing.T) {
 	}, "authorization_code")
 	owner := testOwner()
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
+	unavailable := xerror.Unavailable(xerror.DataSource).Detail("HTTP authorization-code fixture disabled")
+	_, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http", HTTPAuthorizationCodeError: unavailable})
+	require.ErrorIs(t, err, unavailable)
+	require.Empty(t, repo.installs)
 	install, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
 	require.NoError(t, err)
 	require.NotContains(t, install.AuthorizationURL, "app-secret")
@@ -120,7 +124,9 @@ func TestHTTPOAuthMachineGrantRenewalAndPolicy(t *testing.T) {
 	}, "client_credentials")
 	owner := testOwner()
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
-	install, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
+	install, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{
+		Owner: owner, Provider: "http", HTTPAuthorizationCodeError: xerror.Unavailable(xerror.DataSource),
+	})
 	require.NoError(t, err)
 	require.Nil(t, install)
 	require.NotEmpty(t, repo.grant.EncryptedTokenSet)

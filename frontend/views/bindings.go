@@ -2,6 +2,7 @@ package views
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -469,7 +470,11 @@ func dataSourceBindingCell(
 		cell.HasBinding = true
 		cell.Binding = binding
 		cell.Options = dataSourceBindingOptions(row, dataSources, binding.DataSourceSlug)
-		cell.InvalidReasons = dataSourceBindingInvalidReasons(row, binding)
+		var availability *api.ConnectorAvailability
+		if index := slices.IndexFunc(dataSources, func(source api.DataSource) bool { return source.Slug == binding.DataSourceSlug }); index >= 0 {
+			availability = dataSources[index].Availability
+		}
+		cell.InvalidReasons = dataSourceBindingInvalidReasons(row, binding, availability)
 		if len(cell.InvalidReasons) > 0 {
 			cell.State = bindingCellStateInvalid
 			cell.StateLabel = "invalid"
@@ -569,9 +574,11 @@ func dataSourceBindingOptionCompatibility(row DataSourceBindingRow, dataSource a
 }
 
 // dataSourceBindingInvalidReasons explains why a stored binding no longer satisfies its ref.
-func dataSourceBindingInvalidReasons(row DataSourceBindingRow, binding api.DataSourceBinding) []string {
+func dataSourceBindingInvalidReasons(row DataSourceBindingRow, binding api.DataSourceBinding, availability *api.ConnectorAvailability) []string {
 	reasons := []string{}
-	if (strings.TrimSpace(row.DataSourceType) == "" || connectorTypeName(binding.DataSourceType, binding.ConnectorId) == row.DataSourceType) && binding.DataSourceActive &&
+	if availability != nil && !ConnectorAvailable(*availability) {
+		reasons = append(reasons, "bound data source connector is unavailable")
+	} else if (strings.TrimSpace(row.DataSourceType) == "" || connectorTypeName(binding.DataSourceType, binding.ConnectorId) == row.DataSourceType) && binding.DataSourceActive &&
 		(!binding.DataSourceReadOnly || !dataSourceBindingRequiresSink(row.RequiredCapabilities)) {
 		if compatible, _ := dataSourceBindingOptionCompatibility(row, api.DataSource{
 			Type: binding.DataSourceType, ConnectorId: binding.ConnectorId, IsActive: binding.DataSourceActive, ReadOnly: binding.DataSourceReadOnly,

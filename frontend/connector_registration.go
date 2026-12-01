@@ -173,7 +173,7 @@ func (r *Router) loadSourceConnectorContext(c fiber.Ctx, org string, ds *api.Dat
 	}
 	form.RegisteredValues = make(map[string]string, len(config.RegisteredFields))
 	for key, value := range config.RegisteredFields {
-		form.RegisteredValues[key] = fmt.Sprint(value)
+		form.RegisteredValues[key] = views.RegisteredFieldValue(value)
 	}
 	form.RegisteredSecrets = registeredTokenFields(descriptor)
 }

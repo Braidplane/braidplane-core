@@ -51,7 +51,7 @@ func checkOperation(step pipelinespec.Step, binding model.DataSourceBinding, que
 		return
 	}
 	if target.IsCustom() {
-		if sink || incremental || len(query.Parameters) > 0 || registry.ValidateStatement(target, raw) != nil {
+		if sink || incremental || len(parameters) > 0 || len(query.Parameters) > 0 || registry.ValidateStatement(target, raw) != nil {
 			problem("missing_operation_capability", "select_compatible_operation")
 		}
 	} else if !operationSupportsRole(descriptor, raw, statement.Operation, statement.SQL, sink) ||

@@ -595,6 +595,13 @@ func (s *ServerConfig) Address() string {
 }
 
 func (c *Config) validate() error {
+	selected := c.Connectors.Enabled[:0]
+	for _, id := range c.Connectors.Enabled {
+		if id = strings.TrimSpace(id); id != "" {
+			selected = append(selected, id)
+		}
+	}
+	c.Connectors.Enabled = selected
 	if err := c.SMTP.ValidateCredentials(); err != nil {
 		return err
 	}
