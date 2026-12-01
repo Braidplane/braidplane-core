@@ -306,15 +306,14 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		const target = discovery + "?target_kind=projects&target_slug="
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		for _, token := range []string{readOnly, userToken, machineToken} {
-			permissions := request(t, http.MethodGet, first+target+"visible", token, "", http.StatusOK)
-			require.Contains(t, permissions, `"action":"read"`)
-			require.Contains(t, permissions, `"resource":"projects"`)
-			require.NotContains(t, permissions, `"action":"delete"`)
-			if token == readOnly {
-				require.NotContains(t, permissions, `"action":"update"`)
-			} else {
-				require.Contains(t, permissions, `"action":"update"`)
+			raw := request(t, http.MethodGet, first+target+"visible", token, "", http.StatusOK)
+			var permissions api.GetEffectivePermissions200JSONResponse
+			require.NoError(t, json.Unmarshal([]byte(raw), &permissions))
+			expected := []api.Permission{{Resource: "projects", Action: "read"}}
+			if token != readOnly {
+				expected = append(expected, api.Permission{Resource: "projects", Action: "update"})
 			}
+			require.ElementsMatch(t, expected, permissions.Permissions)
 			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"hidden", token, "", http.StatusOK))
 			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"missing", token, "", http.StatusOK))
 			require.JSONEq(t, `{"permissions":[{"resource":"organizations","action":"read"}]}`,
@@ -817,8 +816,12 @@ VALUES (10,19,NULL,81,'project','projects',11),(10,NULL,15,81,'project','project
 			missingPlanTarget := strings.Replace(missingPlan, `"to_plan":{"pipeline_slug":"impact-candidate"`, `"to_plan":{"pipeline_slug":"missing"`, 1)
 			request(t, http.MethodPost, first+impactPath, token, missingPlanTarget, http.StatusForbidden)
 		}
-		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=81 OR (role_id=14 AND target_kind='contracts')`)
-		request(t, http.MethodPost, first+impactPath, readOnly.AccessToken, requestBody, http.StatusForbidden)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=14 AND target_kind='contracts'
+AND target_id=(SELECT id FROM odcs_contracts WHERE organization_id=10 AND project_id=11 AND slug='impact-orders')`)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodPost, first+impactPath, token, requestBody, http.StatusForbidden)
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=81`)
 	})
 	t.Run("delegated ODCS writes preserve catalog scope and immutability", func(t *testing.T) {
 		const (

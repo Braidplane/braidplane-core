@@ -45,9 +45,15 @@ func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) 
 	var fields []string
 	switch envelope.Kind {
 	case "sql":
-		fields = []string{"column_names", "row_count", "rows", "file"}
+		fields = []string{"column_names", "row_count"}
+		if envelope.Success {
+			fields = append(fields, "rows", "file")
+		}
 	case "mongodb":
-		fields = []string{"operation_type", "documents", "document_count", "deleted_count", "inserted_id", "matched_count", "modified_count", "upserted_count", "upserted_id"}
+		fields = []string{"operation_type", "document_count", "deleted_count", "matched_count", "modified_count", "upserted_count"}
+		if envelope.Success {
+			fields = append(fields, "documents", "inserted_id", "upserted_id")
+		}
 	case "http":
 		var response struct {
 			StatusCode int `json:"status_code"`
@@ -60,9 +66,15 @@ func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) 
 			fields = append(fields, "body", "file")
 		}
 	case "object_rows":
-		fields = []string{"column_names", "has_more", "object_type", "operation", "row_count", "rows", "next_cursor"}
+		fields = []string{"column_names", "has_more", "object_type", "operation", "row_count", "next_cursor"}
+		if envelope.Success {
+			fields = append(fields, "rows")
+		}
 	case "ftp", "git", "s3", "workspace_file":
-		fields = []string{"column_names", "format", "is_headless_csv", "is_headless_spreadsheet", "operation", "range", "row_count", "rows", "sheet", "written_bytes", "written_rows", "file", "mime_type"}
+		fields = []string{"column_names", "format", "is_headless_csv", "is_headless_spreadsheet", "operation", "range", "row_count", "sheet", "written_bytes", "written_rows", "mime_type"}
+		if envelope.Success {
+			fields = append(fields, "rows", "file")
+		}
 	default:
 		return xerror.Unexpected().Detail("unknown retained query result type")
 	}

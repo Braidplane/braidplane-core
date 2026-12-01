@@ -174,6 +174,7 @@ VALUES (10,15,203,'resource','datasources',107)`)
 	request(t, http.MethodPost, path, writer, "", http.StatusForbidden)
 	request(t, http.MethodPost, path, machine, "", http.StatusForbidden)
 	planCount(1)
+	// This SQL validation uses cached schema and never loads the saved statement.
 	t.Run("validation separates read consent from saved results", func(t *testing.T) {
 		checkDelegatedValidation(t, db, authored, readOnly, writer, machine, request)
 	})

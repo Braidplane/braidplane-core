@@ -62,6 +62,8 @@ INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
        "sql":{"rows":[{"value":"synthetic-authorized-row"}],"column_names":["value"],"row_count":1}}','2026-01-01 00:00:00Z'),
     (101,'local-error','failed','{"result_type":"http","type":"http","duration_ms":12,"success":false,"error":"synthetic-private-error",
        "payload":{"status_code":401,"headers":{"Set-Cookie":"synthetic-private-cookie"},"body":{"error":"synthetic-private-body"}}}','2026-01-02 00:00:00Z'),
+    (101,'local-sql-limit','failed','{"result_type":"sql","type":"postgres","duration_ms":7,"success":false,
+       "error":"synthetic-private-limit-diagnostic","payload":{"column_names":["value"],"rows":[{"value":"synthetic-private-limit-row"}],"row_count":2}}','2026-01-02 12:00:00Z'),
     (102,'archived-success','success','{}','2026-01-03 00:00:00Z'),
     (103,'foreign-success','success','{}','2026-01-04 00:00:00Z'),
     (105,'sibling-error','failed','{}','2026-01-04 00:00:00Z');
@@ -96,6 +98,14 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		require.Contains(t, executions, "synthetic-authorized-http")
 		require.Contains(t, executions, "local-error")
 		require.Contains(t, executions, "local-http-rejected")
+		require.Contains(t, executions, "local-sql-limit")
+		failedSQL := request(t, http.MethodGet, history+"/local-sql-limit", token, "", http.StatusOK)
+		if token == native {
+			require.Contains(t, failedSQL, "synthetic-private-limit-row")
+		} else {
+			require.Contains(t, failedSQL, `"row_count":2`)
+			require.NotContains(t, failedSQL, "synthetic-private-limit")
+		}
 		require.NotContains(t, executions, "foreign-success")
 		require.NotContains(t, executions, "sibling-error")
 		if token == native {

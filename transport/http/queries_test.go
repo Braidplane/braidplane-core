@@ -2119,6 +2119,32 @@ func TestStoredExecutionResultToHTTP_ObjectRowsNilPayloadOnError(t *testing.T) {
 	assert.False(t, objectRowsResp.Payload.HasMore)
 }
 
+func TestDelegatedFailedQueryResultWithholdsReturnedData(t *testing.T) {
+	for _, tc := range []struct{ kind, vendor, metadata, data string }{
+		{"sql", "postgres", `"row_count":2`, `"rows":[{"id":"synthetic-private"}]`},
+		{"mongodb", "mongodb", `"document_count":2`, `"documents":[{"id":"synthetic-private"}]`},
+		{"object_rows", "stripe", `"row_count":2`, `"rows":[{"id":"synthetic-private"}]`},
+		{"ftp", "ftp", `"row_count":2`, `"file":{"filename":"synthetic-private"}`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			saved := fmt.Sprintf(`{"result_type":%q,"type":%q,"success":true,"payload":{%s,%s}}`, tc.kind, tc.vendor, tc.metadata, tc.data)
+			for _, status := range []string{"failed", "success"} {
+				var response api.QueryExecutionResult
+				require.NoError(t, json.Unmarshal([]byte(saved), &response))
+				require.NoError(t, redactRetainedQueryResult(&response, status))
+				raw, err := json.Marshal(response)
+				require.NoError(t, err)
+				require.Contains(t, string(raw), tc.metadata)
+				if status == "failed" {
+					require.NotContains(t, string(raw), "synthetic-private")
+				} else {
+					require.Contains(t, string(raw), "synthetic-private")
+				}
+			}
+		})
+	}
+}
+
 func TestQueryExecutionToHTTP_ConvertsStoredInternalFTPEnvelope(t *testing.T) {
 	t.Parallel()
 

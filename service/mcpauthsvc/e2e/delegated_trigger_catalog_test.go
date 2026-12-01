@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -46,6 +47,10 @@ func checkTriggerCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native s
 		_, err := db.Exec(t.Context(), sql)
 		require.NoError(t, err)
 	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (121,122)`)
+		require.NoError(t, err)
+	})
 	exec(`
 DELETE FROM authorization_scoped_grants WHERE role_id=72;
 INSERT INTO pipeline_triggers (id,project_id,project_environment_id,pipeline_id,pipeline_slug,slug,name,trigger_type,enabled,revision,
@@ -133,5 +138,4 @@ VALUES (10,19,NULL,122,'resource','pipelines',74),(10,NULL,15,122,'resource','pi
 		require.Contains(t, list, "Local completion")
 		require.NotContains(t, list, "Foreign webhook")
 	}
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id IN (121,122)`)
 }

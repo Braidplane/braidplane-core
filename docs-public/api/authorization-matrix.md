@@ -54,7 +54,8 @@ The execution summary requires organization-wide `queries:read` and returns
 the identity and time of the latest successful execution on an active query.
 Reading retained execution data requires `queries:read` on the saved query
 for a list, or on the exact execution for a detail request. Delegated results
-keep the returned data and omit provider error details, response headers,
+include returned data for successful executions. Failed executions expose
+status and result metadata. Responses omit provider error details, headers,
 opaque provider cursors and storage paths. HTTP response bodies are included
 for successful 2xx responses.
 
