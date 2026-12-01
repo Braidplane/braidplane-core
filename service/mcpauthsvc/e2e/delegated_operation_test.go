@@ -176,11 +176,19 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	machineTokens, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
 	require.NoError(t, err)
 	machineToken := machineTokens.AccessToken
+	var beforeResolve func(context.Context, model.AuthorizationTarget) error
 	policy, err := authorization.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
 		if target.Slug == "policy-unavailable" {
 			return model.AuthorizationFacts{}, xerror.Unexpected().Detail("synthetic policy facts error")
 		}
-		return authstore.Resolve(ctx, db, org, user, key, target)
+		if beforeResolve != nil {
+			if err := beforeResolve(ctx, target); err != nil {
+				return model.AuthorizationFacts{}, err
+			}
+		}
+		return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
+			return authstore.Resolve(ctx, db, org, user, key, target)
+		})
 	})
 	require.NoError(t, err)
 	orgRepo, projectRepo := organizations.NewRepository(), projects.NewRepository()
@@ -270,6 +278,40 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
+		const discovery = "/authorization/permissions"
+		const target = discovery + "?target_kind=projects&target_slug="
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		for _, token := range []string{readOnly, userToken, machineToken} {
+			permissions := request(t, http.MethodGet, first+target+"visible", token, "", http.StatusOK)
+			require.Contains(t, permissions, `"action":"read"`)
+			require.Contains(t, permissions, `"resource":"projects"`)
+			require.NotContains(t, permissions, `"action":"delete"`)
+			if token == readOnly {
+				require.NotContains(t, permissions, `"action":"update"`)
+			} else {
+				require.Contains(t, permissions, `"action":"update"`)
+			}
+			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"hidden", token, "", http.StatusOK))
+			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"missing", token, "", http.StatusOK))
+			require.JSONEq(t, `{"permissions":[{"resource":"organizations","action":"read"}]}`,
+				request(t, http.MethodGet, first+discovery, token, "", http.StatusOK))
+			request(t, http.MethodGet, second+target+"visible", token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, first+target+"policy-unavailable", token, "", http.StatusInternalServerError)
+		}
+		request(t, http.MethodGet, first+discovery, accountToken, "", http.StatusUnauthorized)
+		beforeResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
+			require.Equal(t, slug.Slug("visible"), target.Slug)
+			_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEffectivePermissions:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly))
+			return err
+		}
+		t.Cleanup(func() { beforeResolve = nil })
+		require.Contains(t, request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden), "MCP_DELEGATION_CHANGED")
+		beforeResolve = nil
+		request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden)
+	})
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request)

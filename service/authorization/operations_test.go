@@ -142,7 +142,7 @@ func TestDelegationRequiresRegisteredTenantRouteAndSelector(t *testing.T) {
 			require.True(t, op.hasDelegatedTarget(), id)
 			require.NotEqual(t, []string{id}, DelegationScopeDescriptions([]string{key}), "missing consent description for %s", id)
 		}
-		for _, id := range []string{OperationRegisterMCPMachineClient, OperationDisconnectMCPMachineClient, "getEffectivePermissions", "listOrganizations", "getUsersProfile"} {
+		for _, id := range []string{OperationRegisterMCPMachineClient, OperationDisconnectMCPMachineClient, "listOrganizations", "getUsersProfile"} {
 			require.Empty(t, delegatedScopeKeys[source][id], id)
 		}
 		for id, op := range operationRules {

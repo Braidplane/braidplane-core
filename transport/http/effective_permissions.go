@@ -25,7 +25,7 @@ func (s *server) GetEffectivePermissions(c fiber.Ctx, orgParam api.SlugParam, pa
 	if err != nil {
 		return apierror.ValidationFailed("Invalid organization slug")
 	}
-	input := authorization.Input{OrgSlug: &org, Source: s.authenticatedSource(c)}
+	input := authorization.Input{OrgSlug: &org, Source: s.authenticatedSource(c), Operation: routeOperation(c)}
 	if key, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		if key.OrgSlug != org {
 			return c.JSON(fiber.Map{"permissions": []api.Permission{}})

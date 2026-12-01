@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/userssvc"
 )
 
@@ -92,7 +93,7 @@ func (s *service) Can(ctx context.Context, input Input) (bool, error) {
 		if s.resolve == nil || *input.OrgSlug == "" || input.ResourceOwnerSlug != nil {
 			return false, nil
 		}
-		facts, err := s.resolve(ctx, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+		facts, err := s.resolve(postgres.WithoutTransactionChecks(ctx), *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
 		if err != nil {
 			return false, xerror.Wrapf("resolve authorization facts: %w", err)
 		}

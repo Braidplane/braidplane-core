@@ -24,13 +24,17 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 func (op operation) hasDelegatedTarget() bool {
 	const tenantRoute = "/organizations/:slug"
 	_, route, found := strings.Cut(op.route, " ")
-	return op.class == "tenant" && len(op.selectors) != 0 && found &&
+	return op.class == "tenant" && (len(op.selectors) != 0 || op.inspectOwnPermissions) && found &&
 		(route == tenantRoute || strings.HasPrefix(route, tenantRoute+"/"))
 }
 
 func delegationScopeKey(source Source, id string, op operation) string {
 	var value strings.Builder
 	value.WriteString(strings.Join([]string{string(source), id, op.class, op.route}, "\n"))
+	if op.inspectOwnPermissions {
+		value.WriteByte('\n')
+		value.WriteString(ownPermissionsSelector)
+	}
 	for _, permission := range slices.Sorted(maps.Keys(op.selectors)) {
 		value.WriteByte('\n')
 		value.WriteString(permission)
@@ -50,6 +54,7 @@ func DelegationScopeKeys(source Source) []string {
 func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
+		OperationGetEffectivePermissions,
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "introspectDataSourceSchema",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
@@ -99,6 +104,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 	for _, key := range keys {
 		operation, _, _ := strings.Cut(key, ":")
 		switch operation {
+		case OperationGetEffectivePermissions:
+			operation = "Inspect the current permissions available to this grant"
 		case "getOrganization":
 			operation = "View the organization"
 		case "updateOrganization":

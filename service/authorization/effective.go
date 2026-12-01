@@ -18,14 +18,18 @@ var effectivePolicy = sync.OnceValues(func() (rego.PreparedEvalQuery, error) {
 // EffectivePermissions enumerates the same Core rules used by Can in a single database snapshot.
 func (s *service) EffectivePermissions(ctx context.Context, input Input) ([]model.RolePermission, error) {
 	permissions := []model.RolePermission{}
-	if !input.Source.matchesPrincipal(input) || input.Source.delegated() || DelegatedSource(ctx) != "" || input.Source == SourceQueuedMember || s.resolve == nil || input.OrgSlug == nil || *input.OrgSlug == "" || (input.UserSlug == "") == (input.APIKeySlug == "") {
+	if !input.Source.matchesPrincipal(input) || input.Source == SourceQueuedMember || s.resolve == nil || input.OrgSlug == nil || *input.OrgSlug == "" || input.ResourceOwnerSlug != nil {
+		return permissions, nil
+	}
+	delegation, matches := delegationMatchesInput(ctx, input)
+	if !matches || (input.Source.delegated() && !operationRules[input.Operation].inspectOwnPermissions) {
 		return permissions, nil
 	}
 	facts, err := s.resolve(ctx, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
 	if err != nil {
 		return nil, xerror.Wrapf("resolve authorization facts: %w", err)
 	}
-	if !facts.Valid {
+	if !facts.Valid || (input.Source.delegated() && facts.PrincipalID != delegation.PrincipalID) {
 		return permissions, nil
 	}
 	query, err := effectivePolicy()
@@ -42,7 +46,11 @@ func (s *service) EffectivePermissions(ctx context.Context, input Input) ([]mode
 		if !okResource || !okAction {
 			return nil, xerror.Unexpected().Detail("invalid permission result")
 		}
-		if sourceCanUsePermission(input, resource+":"+action, facts) {
+		usable, err := sourceCanUsePermission(ctx, input, resource+":"+action, facts)
+		if err != nil {
+			return nil, err
+		}
+		if usable {
 			permissions = append(permissions, model.RolePermission{Resource: resource, Action: action})
 		}
 	}
