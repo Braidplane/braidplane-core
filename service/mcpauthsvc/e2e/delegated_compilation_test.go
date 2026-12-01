@@ -45,7 +45,7 @@ DELETE FROM runtime_variable_definitions WHERE organization_id=10 AND key='COMPI
 DELETE FROM data_source_bindings WHERE id=201;
 DELETE FROM data_source_refs WHERE id=201;
 DELETE FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash=(SELECT spec_hash FROM pipeline_versions WHERE id=201);
-DELETE FROM pipeline_versions WHERE id=201;
+DELETE FROM pipeline_versions WHERE id IN (201,202);
 DELETE FROM odcs_contracts WHERE project_id=11 AND slug='compile-contract';
 `)
 		require.NoError(t, err)
@@ -58,6 +58,12 @@ DELETE FROM odcs_contracts WHERE project_id=11 AND slug='compile-contract';
 	require.NoError(t, err)
 	exec(`INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash,git_commit_sha,source_path)
 VALUES (201,11,'catalog',$1,$2,repeat('b',40),'pipelines/compile.json')`, canonical, hash)
+	pipeline.Steps[0].Query.OutputContractRef = nil
+	flat, err := json.Marshal(pipeline)
+	require.NoError(t, err)
+	flatHash := fmt.Sprintf("%x", sha256.Sum256(flat))
+	exec(`INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
+VALUES (202,11,'catalog',$1,$2)`, flat, flatHash)
 	exec(`
 INSERT INTO data_source_refs (id,pipeline_spec_id,slug,name,data_source_type,required_capabilities)
 VALUES (201,71,'compile-ref','Compile source','postgres',ARRAY['pipeline_source']);
@@ -124,6 +130,44 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		require.Equal(t, digest, summary.Digest)
 	}
 	planCount(1)
+	t.Run("deployment preview checks every resolved input without deploying", func(t *testing.T) {
+		const path = "/organizations/first/projects/visible/environments/catalog-qa/pipelines/catalog/deployment:preview"
+		flatRequest := fmt.Sprintf(`{"spec_hash":%q}`, flatHash)
+		compiledRequest := fmt.Sprintf(`{"spec_hash":%q,"compiled_plan_digest":%q}`, hash, digest)
+		rollbackRequest := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q}`, hash, digest)
+		for _, token := range []string{readOnly, machine} {
+			for _, body := range []string{flatRequest, compiledRequest} {
+				raw := request(t, http.MethodPost, path, token, body, http.StatusOK)
+				var preview api.PipelineDeploymentPreview
+				require.NoError(t, json.Unmarshal([]byte(raw), &preview))
+				require.NotEmpty(t, preview.PreviewDigest)
+				require.Len(t, preview.CandidateTargets, 1)
+				require.Equal(t, "binding-base", preview.CandidateTargets[0].DataSourceSlug)
+				require.NotContains(t, raw, "first.example.test")
+				require.NotContains(t, raw, "synthetic-private-runtime")
+			}
+			request(t, http.MethodPost, path, token, rollbackRequest, http.StatusForbidden)
+			request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), token, flatRequest, http.StatusUnauthorized)
+			request(t, http.MethodPost, strings.Replace(path, "catalog-qa", "catalog-staging", 1), token, flatRequest, http.StatusForbidden)
+		}
+		var revision int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))
+		require.Equal(t, 2, revision)
+		exec(`UPDATE queries SET data=jsonb_set(data,'{statement}','"synthetic-replacement"') WHERE id=104`)
+		for _, token := range []string{readOnly, machine} {
+			request(t, http.MethodPost, path, token, flatRequest, http.StatusOK)
+			request(t, http.MethodPost, path, token, compiledRequest, http.StatusForbidden)
+		}
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,15,203,'resource','datasources',107)`)
+		request(t, http.MethodPost, path, native, compiledRequest, http.StatusOK)
+		exec(`UPDATE queries SET data=$1 WHERE id=104`, `{"statement":"{\"type\":\"postgres\",\"sql\":\"SELECT 12345\"}"}`)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=203`)
+		for _, token := range []string{readOnly, machine} {
+			request(t, http.MethodPost, path, token, flatRequest, http.StatusForbidden)
+			request(t, http.MethodPost, path, token, compiledRequest, http.StatusForbidden)
+		}
+	})
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=203`)
 	request(t, http.MethodPost, path, writer, "", http.StatusForbidden)
 	request(t, http.MethodPost, path, machine, "", http.StatusForbidden)

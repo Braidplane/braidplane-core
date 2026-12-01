@@ -8090,7 +8090,12 @@ paths:
         Resolve the selected version in the target environment without executing or
         deploying it. Send the preview digest and observed revision with deploy
         to require the same target at confirmation. Flat deployments continue to
-        resolve their bindings when they run.
+        resolve their bindings when they run. Delegated callers can preview
+        current bindings and compiled inputs they can read. The preview omits
+        retained resolution details and does not project capability expansions
+        across environments. Preview of a saved operation requires its current
+        definition to match the compiled snapshot. For rollback, artifact
+        handoff, or compiled provider scopes, use a native preview.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:

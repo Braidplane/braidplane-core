@@ -31919,7 +31919,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31928,7 +31928,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeployment Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -36909,7 +36909,7 @@ func (c *Client) ComparePipelineDeployment(ctx context.Context, slug SlugParam, 
 
 // PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36928,7 +36928,7 @@ func (c *Client) PreviewPipelineDeploymentWithBody(ctx context.Context, slug Slu
 
 // PreviewPipelineDeployment Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57231,7 +57231,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57240,7 +57240,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -76595,7 +76595,7 @@ func (c *ClientWithResponses) ComparePipelineDeploymentWithResponse(ctx context.
 
 // PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76610,7 +76610,7 @@ func (c *ClientWithResponses) PreviewPipelineDeploymentWithBodyWithResponse(ctx 
 
 // PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

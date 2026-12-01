@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 	pipelinevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
@@ -22,6 +24,8 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 )
 
@@ -73,7 +77,8 @@ type deploymentPreviewComparison struct {
 }
 
 func (s *service) PreviewDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug, req DeployPipelineRequest) (*PipelineDeploymentPreview, error) {
-	if req.PreviewAccess == nil {
+	// A stored resolution carries old runtime values without stable value identities.
+	if req.PreviewAccess == nil || (authorization.DelegatedSource(ctx) != "" && req.ResolutionDigest != nil) {
 		return nil, ErrDeploymentPreviewDenied
 	}
 	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, db postgres.DBTX) (*PipelineDeploymentPreview, error) {
@@ -266,9 +271,19 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 	if pinned {
 		operation.operation = pin.Slug
 	}
+	delegatedPin := pinned && authorization.DelegatedSource(ctx) != ""
 	if operation.operation != "" {
-		if err := req.PreviewAccess(ctx, binding.DataSource, operation.operation, pinned); err != nil {
+		if err := req.PreviewAccess(ctx, binding.DataSource, operation.operation, pinned && !delegatedPin); err != nil {
 			return deploymentPreviewState{}, err
+		}
+	}
+	if delegatedPin {
+		saved, err := queries.New().FindSnapshot(ctx, db, org, binding.DataSource, operation.operation)
+		if err != nil {
+			return deploymentPreviewState{}, err
+		}
+		if !previewOperationMatchesSnapshot(pin, saved) {
+			return deploymentPreviewState{}, ErrDeploymentPreviewDenied
 		}
 	}
 	if req.PreviewDigest != nil {
@@ -332,6 +347,39 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 	}, nil
 }
 
+// A pin contains a logical reference and no saved query row identity.
+func previewOperationMatchesSnapshot(pin contractplan.Operation, saved *queries.OperationSnapshot) bool {
+	if saved.DataSourceType != pin.DataSourceType || saved.UpdatedAt.UTC().Format(time.RFC3339Nano) != pin.Revision {
+		return false
+	}
+	var snapshot struct {
+		Data                  json.RawMessage `json:"data"`
+		Parameters            json.RawMessage `json:"parameters"`
+		ExpectedInputContract json.RawMessage `json:"expected_input_contract"`
+		ExpectedInputRef      json.RawMessage `json:"expected_input_contract_ref"`
+		OutputContract        json.RawMessage `json:"output_contract"`
+		OutputRef             json.RawMessage `json:"output_contract_ref"`
+	}
+	if err := json.Unmarshal(pin.Content, &snapshot); err != nil {
+		return false
+	}
+	for _, values := range [][2]json.RawMessage{
+		{snapshot.Data, saved.Data},
+		{snapshot.Parameters, saved.Parameters},
+		{snapshot.ExpectedInputContract, saved.ExpectedInputContract},
+		{snapshot.ExpectedInputRef, saved.ExpectedInputContractRef},
+		{snapshot.OutputContract, saved.OutputContract},
+		{snapshot.OutputRef, saved.OutputContractRef},
+	} {
+		var retained, live any
+		if (len(values[0]) > 0 && jsonvalue.Unmarshal(values[0], &retained) != nil) ||
+			(len(values[1]) > 0 && jsonvalue.Unmarshal(values[1], &live) != nil) || !reflect.DeepEqual(retained, live) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *service) deploymentPreviewBaseline(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, current *pipelinesrepo.PipelineDeployment, review DeployPipelineRequest) (deploymentPreviewComparison, error) {
 	if current == nil {
 		return deploymentPreviewComparison{Status: "no_deployment"}, nil
@@ -354,6 +402,9 @@ func (s *service) deploymentPreviewBaseline(ctx context.Context, db postgres.DBT
 func (s *service) resolveDeploymentPreviewBaseline(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, current *pipelinesrepo.PipelineDeployment, review DeployPipelineRequest) (deploymentPreviewComparison, error) {
 	req := DeployPipelineRequest{PreviewAccess: review.PreviewAccess}
 	if digest := current.CurrentResolutionDigest; digest != nil {
+		if authorization.DelegatedSource(ctx) != "" {
+			return deploymentPreviewComparison{Status: "unavailable"}, nil
+		}
 		raw, err := s.resolutions.Find(ctx, db, org, project, environment, pipeline, *digest)
 		if err != nil {
 			return deploymentPreviewComparison{}, err
@@ -447,7 +498,7 @@ func previewResolutionError(err error) error {
 		return err
 	}
 	var failure *xerror.Error
-	if xerror.As(err, &failure) && failure.Kind() == xerror.KindInternal {
+	if xerror.As(err, &failure) && (failure.Kind() == xerror.KindInternal || failure.Kind() == xerror.KindForbidden) {
 		return err
 	}
 	if diagnostic, ok := datasourcerefssvc.AsResolutionDiagnostic(err); ok {

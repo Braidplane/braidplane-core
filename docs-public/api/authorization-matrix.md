@@ -103,6 +103,12 @@ the same default environment assignment as a native request. User grants need
 change consent. Machine grants need the registered operation scope. Audit
 events record the initiating member or organization key.
 
+Updating environment metadata requires `environments:update` on the selected
+environment. Delegated callers must preserve its protection flag. A protected
+environment still requires confirmation. Updating retention settings requires
+organization-wide `organizations:update` and an audit record. The maintenance
+schedule continues to run under system authority.
+
 Repository setup status uses `projects:read` on the selected project, or on
 the stored attempt when requested by name. Delegated responses omit
 authorization links and remove credentials and query strings from repository
@@ -129,6 +135,22 @@ links in delegated draft responses. Publication has separate authority.
 Listing deployments uses `pipelines:read` on the selected project environment.
 Deployment detail and execution control use the pipeline in that environment.
 Successful run recency requires a current deployment there.
+
+Deployment comparison and preview also require read access to the authored
+pipeline. Preview checks the selected environment, runtime variables, logical
+bindings, physical sources, saved operations, and compiled contract inputs.
+A compiled operation must match the live saved definition. Delegated preview
+omits retained resolution details. Rollback, artifact handoff, and compiled
+provider-scope previews use the native path.
+
+Delegated callers can pause execution with read and update authority on the
+deployment target. Resuming held attempts uses the existing native authority.
+Compiling a saved version requires change consent for a delegate acting for a
+user and update authority on the authored pipeline. Compilation verifies the
+selected stored inputs before saving a plan. Validation can return diagnostics
+under read-only consent. Saving failed validation history or a contract impact
+report requires the separate `recordPipelineValidation` scope and current
+update authority on the relevant target.
 
 Listing run status uses `pipelines:read` on the selected project environment.
 Reading progress uses the retained run. These delegated responses contain

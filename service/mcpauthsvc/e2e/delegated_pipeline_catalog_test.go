@@ -169,6 +169,7 @@ VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environme
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
 		request(t, http.MethodPost, comparisonPath, token, candidate, http.StatusForbidden)
+		request(t, http.MethodPost, deploymentTarget+"/deployment:preview", token, `{"spec_hash":"`+strings.Repeat("a", 64)+`"}`, http.StatusForbidden)
 	}
 	request(t, http.MethodPost, comparisonPath, native, candidate, http.StatusOK)
 	exec(`
