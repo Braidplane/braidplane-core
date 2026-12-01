@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -91,69 +92,53 @@ func (r *Router) buildShellData(
 	cookieHeader string,
 ) views.AuthenticatedShellData {
 	activeOrganizationSlug := strings.TrimSpace(organizationSlug)
-	activeOrganizationName := ""
-	activeOrganizationRole := ""
-
-	organizations := []views.ShellOrganizationOption{}
-
+	ctx := c.Context()
+	var organizations *api.OrganizationListResponse
+	var organizationLookup sync.WaitGroup
 	if activeOrganizationSlug != "" {
-		params := &api.ListOrganizationsParams{}
-		limit := api.LimitParam(100)
-		params.Limit = &limit
-
-		organizationList, _, _, err := r.listOrganizationsViaAPI(
-			c.Context(),
-			cookieHeader,
-			params,
-		)
-		if err == nil {
-			for _, org := range organizationList.Organizations {
-				if org.Slug == activeOrganizationSlug {
-					activeOrganizationName = org.Name
-					activeOrganizationRole = org.MemberRole
-				}
-				organizations = append(organizations, views.ShellOrganizationOption{
-					Slug:     org.Slug,
-					Name:     org.Name,
-					IsActive: org.Slug == activeOrganizationSlug,
-				})
-			}
-		}
-
-		if activeOrganizationName == "" {
-			activeOrganizationName = activeOrganizationSlug
-		}
-
-		if len(organizations) == 0 {
-			organizations = append(organizations, views.ShellOrganizationOption{
-				Slug:     activeOrganizationSlug,
-				Name:     activeOrganizationName,
-				IsActive: true,
-			})
-		}
+		organizationLookup.Go(func() {
+			limit := api.LimitParam(100)
+			organizations, _, _, _ = r.listOrganizationsViaAPI(ctx, cookieHeader, &api.ListOrganizationsParams{Limit: &limit})
+		})
 	}
 
 	shellData := views.AuthenticatedShellData{
 		Title:                  title,
 		NotificationReturnHref: notificationReturnTo(c.Query("notification_return"), activeOrganizationSlug),
-		ActiveOrganizationName: activeOrganizationName,
 		CurrentPath:            c.Path(),
 		ActiveOrganizationSlug: activeOrganizationSlug,
-		Organizations:          organizations,
 		User: views.ShellUserSummary{
 			DisplayName: reqctx.GetUserSlug(c, r.sessionStore).String(),
 		},
-		NavItems: buildShellNav(c.Path(), activeOrganizationSlug, ""),
-		Breadcrumbs: buildOrganizationBreadcrumbs(
-			c.Path(),
-			activeOrganizationSlug,
-			activeOrganizationName,
-		),
+		NavItems:         buildShellNav(c.Path(), activeOrganizationSlug, ""),
 		PageError:        pageError,
 		PageErrorDetails: pageErrorDetails,
 	}
 
 	shellData = r.withProjectShellData(c, r.withExternalAccessShellData(shellData), cookieHeader, activeProjectSlug)
+	organizationLookup.Wait()
+	activeOrganizationRole := ""
+	shellData.ActiveOrganizationName = activeOrganizationSlug
+	if organizations != nil {
+		for _, org := range organizations.Organizations {
+			active := org.Slug == activeOrganizationSlug
+			if active {
+				if org.Name != "" {
+					shellData.ActiveOrganizationName = org.Name
+				}
+				activeOrganizationRole = org.MemberRole
+			}
+			shellData.Organizations = append(shellData.Organizations, views.ShellOrganizationOption{
+				Slug: org.Slug, Name: org.Name, IsActive: active,
+			})
+		}
+	}
+	if len(shellData.Organizations) == 0 && activeOrganizationSlug != "" {
+		shellData.Organizations = []views.ShellOrganizationOption{{
+			Slug: activeOrganizationSlug, Name: shellData.ActiveOrganizationName, IsActive: true,
+		}}
+	}
+	shellData.Breadcrumbs = buildOrganizationBreadcrumbs(c.Path(), activeOrganizationSlug, shellData.ActiveOrganizationName)
 	r.filterOrganizationAdmin(c, &shellData, activeOrganizationRole)
 	if !r.canReadEventsForRole(
 		c.Context(),
@@ -540,12 +525,36 @@ func (r *Router) listProjectsViaAPI(
 	}
 }
 
+type projectEnvironmentReadsKey struct{}
+
+type projectEnvironmentScope struct {
+	organization string
+	project      string
+	cookie       string
+}
+
+type projectEnvironmentReads struct {
+	mu      sync.Mutex
+	results map[projectEnvironmentScope]*api.ProjectEnvironmentListResponse
+}
+
 func (r *Router) listProjectEnvironmentsViaAPI(
 	ctx context.Context,
 	cookieHeader string,
 	organizationSlug string,
 	projectSlug string,
 ) (*api.ProjectEnvironmentListResponse, int, *api.ErrorResponse, error) {
+	projectSlug = projectSlugForAPI(projectSlug)
+	scope := projectEnvironmentScope{organizationSlug, projectSlug, cookieHeader}
+	reads, _ := ctx.Value(projectEnvironmentReadsKey{}).(*projectEnvironmentReads)
+	if reads != nil {
+		reads.mu.Lock()
+		defer reads.mu.Unlock()
+		if result := reads.results[scope]; result != nil {
+			return result, http.StatusOK, nil, nil
+		}
+	}
+
 	params := &api.ListProjectEnvironmentsParams{}
 	limit := api.LimitParam(100)
 	params.Limit = &limit
@@ -560,7 +569,7 @@ func (r *Router) listProjectEnvironmentsViaAPI(
 		resp, err := r.apiClient.ListProjectEnvironmentsWithResponse(
 			ctx,
 			organizationSlug,
-			projectSlugForAPI(projectSlug),
+			projectSlug,
 			params,
 			frontendRequestEditor(ctx, cookieHeader),
 		)
@@ -578,12 +587,11 @@ func (r *Router) listProjectEnvironmentsViaAPI(
 
 		projectEnvironments = append(projectEnvironments, resp.JSON200.ProjectEnvironments...)
 		if !resp.JSON200.HasMore {
-			return &api.ProjectEnvironmentListResponse{
-				ProjectEnvironments: projectEnvironments,
-				HasMore:             false,
-				NextCursor:          nil,
-				PrevCursor:          nil,
-			}, http.StatusOK, nil, nil
+			result := &api.ProjectEnvironmentListResponse{ProjectEnvironments: projectEnvironments}
+			if reads != nil {
+				reads.results[scope] = result
+			}
+			return result, http.StatusOK, nil, nil
 		}
 
 		if resp.JSON200.NextCursor == nil || *resp.JSON200.NextCursor == "" || seen[*resp.JSON200.NextCursor] {

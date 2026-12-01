@@ -38,6 +38,7 @@ templ DataSourcesPageContent(dataSources []api.DataSource, summaryDataSources []
 			<button
 				class="btn btn-primary btn-sm w-full sm:w-auto"
 				type="button"
+				id="add-data-source"
 				aria-controls="create-data-source"
 				aria-expanded={ func() string { if formData.HasInput() { return "true" }; return "false" }() }
 				data-toggle-target="create-data-source"
@@ -62,537 +63,24 @@ templ DataSourcesPageContent(dataSources []api.DataSource, summaryDataSources []
 		</a>
 	</div>
 	if permissions.Can("datasources", "create") {
-		<form
-			class={ "mt-6 rounded-xl border border-base-300 bg-base-100 p-5 scroll-mt-6" + func() string {
-	if formData.HasInput() {
-		return ""
-	}
-	return " hidden"
-}() }
-			id="create-data-source"
-			method="post"
-			action={ templ.URL(DataSourceCreateHref(orgSlug, activeEnvironmentSlug)) }
-			data-form-feedback
-			data-data-source-create-form
-			data-git-auth-form
-			data-provider-auth-form
-			data-gitlab-connection-available={ fmt.Sprint(formData.GitLabConnectionAvailable) }
-			data-github-connection-available={ fmt.Sprintf("%t", formData.GitHubConnectionAvailable) }
-			data-snowflake-auth-form
-			data-parse-uri-url={ templ.URL("/orgs/" + orgSlug + "/data-sources/parse-uri") }
-			hx-post={ DataSourceCreateHref(orgSlug, activeEnvironmentSlug) }
-			hx-target="#create-data-source"
-			hx-select="#create-data-source"
-			hx-swap="outerHTML"
-		>
-			<input type="hidden" name="environment_slug" value={ activeEnvironmentSlug }/>
-			<p class="text-sm font-semibold text-base-content">Create data source</p>
-			<p class="mt-1 text-xs text-base-content/70">Choose the connector type first, then provide the matching connection fields.</p>
-			<button class="link link-primary mt-2 text-xs" type="button" id="data-source-uri-toggle-btn">Got a URI? Click here</button>
-			<div class="mt-3 rounded-lg border border-base-300 bg-base-200/40 p-3 hidden" id="data-source-uri-panel">
-				<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Parse Connection URI</p>
-				<p class="mt-1 text-xs text-base-content/70">Paste a URI to auto-fill host, port, database and credentials.</p>
-				<div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-					<input class="input input-bordered input-sm w-full font-mono" type="text" name="uri" id="data-source-uri" placeholder="postgres://user:pass@host:5432/db" autocomplete="off"/>
-					<button class="btn btn-outline btn-sm" type="button" id="data-source-uri-parse-btn">Parse URI</button>
-				</div>
-				<p class="mt-2 text-xs text-base-content/70 hidden" id="data-source-uri-parse-message"></p>
-			</div>
-			<div class="mt-4 rounded-lg border border-base-300 bg-base-200/40 p-4">
-				<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Identity</p>
-				<div class="mt-2 grid gap-3 md:grid-cols-3">
-					<label class="form-control w-full">
-						<div class="label py-1">
-							<span class="label-text text-xs">Type</span>
-						</div>
-						<select class="select select-bordered select-sm w-full" id="data-source-type" name="type" required data-ds-type-select { FormFieldError(formData.InvalidField == "type", "data-source-create-feedback")... }>
-							<option value="" selected?={ formData.Type == "" }>Select a type</option>
-							<option value="postgres" selected?={ formData.Type == "postgres" }>Postgres</option>
-							<option value="mysql" selected?={ formData.Type == "mysql" }>MySQL</option>
-							<option value="google_workspace" selected?={ formData.Type == "google_workspace" }>Google Workspace</option>
-							<option value="bigquery" selected?={ formData.Type == "bigquery" }>BigQuery</option>
-							<option value="snowflake" selected?={ formData.Type == "snowflake" }>Snowflake</option>
-							<option value="mongodb" selected?={ formData.Type == "mongodb" }>MongoDB</option>
-							<option value="s3" selected?={ formData.Type == "s3" }>S3-compatible storage</option>
-							<option value="http" selected?={ formData.Type == "http" }>HTTP</option>
-							<option value="stripe" selected?={ formData.Type == "stripe" }>Stripe</option>
-							<option value="hubspot" selected?={ formData.Type == "hubspot" }>HubSpot</option>
-							<option value="git" selected?={ formData.Type == "git" }>Git</option>
-							<option value="github" selected?={ formData.Type == "github" }>GitHub</option>
-							<option value="gitlab" selected?={ formData.Type == "gitlab" }>GitLab</option>
-						</select>
-					</label>
-					<label class="form-control w-full">
-						<div class="label py-1">
-							<span class="label-text text-xs">Name</span>
-						</div>
-						<input
-							class="input input-bordered input-sm w-full"
-							type="text"
-							name="name"
-							value={ formData.Name }
-							required
-							{ FormFieldError(formData.InvalidField == "name", "data-source-create-feedback")... }
-						/>
-					</label>
-					@CustomizeIdentifierWithError(formData.Slug, formData.InvalidField == "slug", "data-source-create-feedback")
-				</div>
-			</div>
-			<div
-				class={ "mt-4 rounded-lg border border-base-300 bg-base-200/40 p-4" + func() string {
-	if formData.Type == "" {
-		return " hidden"
-	}
-	return ""
-}() }
-				data-ds-requires-type
+		if formData.HasInput() {
+			@DataSourceCreateForm(orgSlug, activeEnvironmentSlug, formData)
+		} else {
+			<form
+				id="create-data-source"
+				class="mt-6 hidden"
+				data-data-source-create-loader
+				hx-get={ DataSourcesListHref(orgSlug, activeEnvironmentSlug, "") }
+				hx-vals={ `{"create":"true"}` }
+				hx-trigger="submit, braidplane:section-open"
+				hx-swap="outerHTML"
+				hx-disabled-elt="find button, #add-data-source"
 			>
-				<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Connection Parameters</p>
-				<div class="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-					<div class="min-w-0 space-y-3 md:col-span-2 xl:col-span-3" data-ds-fields="google_workspace">
-						@WorkspaceDataDisclosure(formData.WorkspacePrivacyURL)
-						<div class="flex flex-col items-start gap-3">
-							<label class="label items-start justify-start gap-2 whitespace-normal"><input class="checkbox checkbox-sm" type="checkbox" name="workspace_write" value="true" checked?={ !formData.WorkspaceReadOnly }/><span>Allow file writes and exact-range spreadsheet updates</span></label>
-							@OAuthCallbackTimeOption(formData.MoreTime)
-							<button class="btn btn-primary btn-sm" type="submit" formaction={ templ.URL("/orgs/" + orgSlug + "/data-sources/google_workspace/oauth") } formmethod="post" formnovalidate hx-post={ "/orgs/" + orgSlug + "/data-sources/google_workspace/oauth" } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect Google</button>
-						</div>
-					</div>
-					<label class="form-control w-full" data-ds-fields="stripe">
-						<span class="label-text text-xs">Stripe mode</span>
-						<select class="select select-bordered select-sm w-full" name="stripe_mode">
-							<option value="test" selected?={ formData.StripeMode != "live" }>Test</option>
-							<option value="live" selected?={ formData.StripeMode == "live" }>Live</option>
-						</select>
-					</label>
-					<label class="form-control w-full" data-ds-fields="stripe">
-						<span class="label-text text-xs">Authentication</span>
-						<select class="select select-bordered select-sm w-full" name="stripe_auth_type" data-provider-auth-select="stripe">
-							<option value="restricted_key" selected?={ formData.StripeAuthType != "oauth2" }>Restricted API key</option>
-							<option value="oauth2" selected?={ formData.StripeAuthType == "oauth2" }>Connect with Stripe (OAuth)</option>
-						</select>
-					</label>
-					<div class="space-y-2 md:col-span-2 xl:col-span-3" data-ds-fields="stripe" data-provider="stripe" data-provider-auth-fields="oauth2">
-						<p class="text-xs text-base-content/70">Choose your Stripe account and approve read-only access.</p>
-						@OAuthCallbackTimeOption(formData.MoreTime)
-						<button class="btn btn-primary btn-sm" type="submit" formnovalidate formaction={ templ.URL(dataSourceMutationHref(orgSlug, activeEnvironmentSlug, "", "stripe/oauth")) } hx-post={ dataSourceMutationHref(orgSlug, activeEnvironmentSlug, "", "stripe/oauth") } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect with Stripe</button>
-					</div>
-					<label class="form-control w-full" data-ds-fields="stripe" data-provider="stripe" data-provider-auth-fields="restricted_key">
-						<span class="label-text text-xs">Restricted API key</span>
-						<input class="input input-bordered input-sm w-full" type="password" name="stripe_api_key" id="data-source-create-stripe-key" data-required-for="stripe" autocomplete="off" hx-preserve/>
-						<span class="label-text-alt">Grant read access to customers, subscriptions, invoices and PaymentIntents in the selected mode.</span>
-					</label>
-					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="hubspot">
-						<div class="label py-1">
-							<span class="label-text text-xs">Authentication</span>
-						</div>
-						<select class="select select-bordered select-sm w-full" name="hubspot_auth_type" data-provider-auth-select="hubspot">
-							<option value="oauth2" selected?={ formData.HubSpotAuthType != "private_app" }>OAuth 2.0 (recommended)</option>
-							<option value="private_app" selected?={ formData.HubSpotAuthType == "private_app" }>Private app token</option>
-						</select>
-					</label>
-					<div class="min-w-0 w-full md:col-span-2 xl:col-span-3" data-ds-fields="hubspot">
-						@hubSpotAccessModeField("hubspot-create-access-mode", formData.HubSpotReadOnly, "Write mode still requires the matching HubSpot object read and write scopes.")
-					</div>
-					<div class="rounded-lg border border-primary/30 bg-primary/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="hubspot" data-provider="hubspot" data-provider-auth-fields="oauth2">
-						<p class="text-xs font-semibold uppercase tracking-wide text-primary">OAuth 2.0</p>
-						<p class="mt-1 text-xs text-base-content/70">Connect your HubSpot account securely. You will review Braidplane's requested CRM permissions in HubSpot before the data source becomes active.</p>
-					</div>
-					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="snowflake">
-						<div class="label py-1"><span class="label-text text-xs">Authentication</span></div>
-						<select class="select select-bordered select-sm w-full" name="snowflake_auth_type" data-snowflake-auth-select>
-							<option value="workload_identity" selected?={ formData.SnowflakeAuthType != "password" }>Workload identity (requires onboarding)</option>
-							<option value="password" selected?={ formData.SnowflakeAuthType == "password" }>Username and password</option>
-						</select>
-					</label>
-					<div class="rounded-lg border border-primary/30 bg-primary/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="snowflake" data-snowflake-auth-fields="workload_identity">
-						<p class="text-xs font-semibold uppercase tracking-wide text-primary">Connection workload identity</p>
-						<p class="mt-1 text-xs text-base-content/70">Save the connection, run the generated SQL script in Snowflake, then select Verify. Braidplane provisions the identity automatically. No administrator password or token is requested.</p>
-					</div>
-					<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb">
-						<div class="label py-1">
-							<span class="label-text text-xs">Host</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="host" value={ formData.Host } data-required-for="postgres,mysql,mongodb"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb">
-						<div class="label py-1">
-							<span class="label-text text-xs">Port</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="number" name="port" value={ formData.Port }/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake">
-						<div class="label py-1">
-							<span class="label-text text-xs">Database</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="database" value={ formData.Database } data-required-for="postgres,mysql,mongodb,snowflake"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake" data-snowflake-auth-fields="password">
-						<div class="label py-1">
-							<span class="label-text text-xs">Username</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="username" value={ formData.Username } data-required-for="postgres,mysql,mongodb,snowflake"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake" data-snowflake-auth-fields="password">
-						<div class="label py-1">
-							<span class="label-text text-xs" id="data-source-create-database-password-label">Password</span>
-						</div>
-						<input
-							class="input input-bordered input-sm w-full"
-							type="password"
-							name="password"
-							id="data-source-create-database-password"
-							aria-labelledby="data-source-create-database-password-label"
-							if formData.Type == "mysql" {
-								aria-describedby="data-source-create-mysql-password-help"
-							}
-							hx-preserve
-							data-required-for="postgres,mongodb,snowflake"
-						/>
-						<span class="label-text-alt mt-1" id="data-source-create-mysql-password-help" data-ds-fields="mysql">Leave blank only for an account configured without a password.</span>
-					</label>
-					<div data-ds-fields="postgres">
-						@postgresSSLModeField("data-source-create-sslmode", formData.SSLMode)
-					</div>
-					<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake">
-						<div class="label py-1">
-							<span class="label-text text-xs">Connect timeout (sec)</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="number" name="connect_timeout" value={ formData.ConnectTimeout } min="1"/>
-					</label>
-					if formData.AllowPrivateDataSourceHosts {
-						<label class="label cursor-pointer justify-start gap-2" data-ds-fields="postgres,mysql,mongodb">
-							<input class="checkbox checkbox-sm" type="checkbox" name="database_allow_private_hosts" checked?={ formData.DatabaseAllowPrivateHosts }/>
-							<span class="label-text text-xs">Allow private hosts</span>
-						</label>
-					}
-					<label class="form-control w-full" data-ds-fields="mongodb">
-						<div class="label py-1">
-							<span class="label-text text-xs">Mongo auth database</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="auth_database" value={ formData.AuthDatabase }/>
-					</label>
-					<div class="sm:col-span-2" data-ds-fields="snowflake" data-snowflake-auth-fields="workload_identity">
-						@SnowflakeObjectFields(formData.SnowflakeSelectTables, formData.SnowflakeInsertTables)
-					</div>
-					<label class="form-control w-full" data-ds-fields="bigquery">
-						<div class="label py-1"><span class="label-text text-xs">Access mode</span></div>
-						<select class="select select-bordered select-sm w-full" name="bigquery_access_mode">
-							<option value="read" selected?={ formData.BigQueryReadOnly }>Read-only source</option>
-							<option value="write" selected?={ !formData.BigQueryReadOnly }>Write-enabled destination</option>
-						</select>
-					</label>
-					<p class="text-xs text-base-content/70 md:col-span-2 xl:col-span-3" data-ds-fields="bigquery">Choose the project and dataset below. Google IAM permissions for the account you connect determine access. Read-only mode blocks writes in Braidplane; it does not change Google IAM.</p>
-					<label class="form-control w-full" data-ds-fields="bigquery">
-						<div class="label py-1">
-							<span class="label-text text-xs">BigQuery project ID</span>
-						</div>
-						<input class="input input-bordered input-sm w-full font-mono" type="text" name="project_id" value={ formData.ProjectID } data-required-for="bigquery" placeholder="analytics-prod"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="snowflake">
-						<div class="label py-1"><span class="label-text text-xs">Account</span></div>
-						<input class="input input-bordered input-sm w-full font-mono" type="text" name="account" value={ formData.Account } data-required-for="snowflake"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="snowflake">
-						<div class="label py-1"><span class="label-text text-xs">Warehouse</span></div>
-						<input class="input input-bordered input-sm w-full font-mono" type="text" name="warehouse" value={ formData.Warehouse } data-required-for="snowflake"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="snowflake">
-						<div class="label py-1"><span class="label-text text-xs">Schema</span></div>
-						<input class="input input-bordered input-sm w-full font-mono" type="text" name="schema" value={ formData.Schema } data-required-for="snowflake"/>
-					</label>
-					<div class="form-control w-full" data-ds-fields="snowflake">
-						<label class="label py-1" for="data-source-create-snowflake-role"><span class="label-text text-xs">Role</span></label>
-						<input class="input input-bordered input-sm w-full font-mono" type="text" name="role" id="data-source-create-snowflake-role" value={ formData.Role } aria-describedby="data-source-create-snowflake-role-help"/>
-						<p class="label-text-alt mt-1" id="data-source-create-snowflake-role-help">Optional for password authentication. Workload identity requires a dedicated role.</p>
-					</div>
-					<label class="form-control w-full" data-ds-fields="bigquery">
-						<div class="label py-1">
-							<span class="label-text text-xs">Location</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="location" value={ formData.Location } placeholder="US"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="bigquery">
-						<div class="label py-1">
-							<span class="label-text text-xs">Default dataset</span>
-						</div>
-						<input class="input input-bordered input-sm w-full font-mono" type="text" name="default_dataset" value={ formData.DefaultDataset } placeholder="analytics" data-required-for="bigquery" { FormFieldError(formData.InvalidField == "default_dataset", "data-source-create-feedback")... }/>
-					</label>
-					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="http">
-						<div class="label py-1">
-							<span class="label-text text-xs">HTTP base URL</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="base_url" value={ formData.BaseURL } data-required-for="http" placeholder="https://api.example.com"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="http">
-						<div class="label py-1">
-							<span class="label-text text-xs">HTTP health path</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="health_path" value={ formData.HealthPath } placeholder="/health"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="http,hubspot,bigquery">
-						<div class="label py-1">
-							<span class="label-text text-xs">Timeout (sec)</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="number" name="timeout_seconds" value={ formData.TimeoutSeconds } min="1" max="300" { FormFieldError(formData.InvalidField == "timeout_seconds" && formData.Type == "hubspot", "data-source-create-feedback")... }/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="bigquery">
-						<div class="label py-1">
-							<span class="label-text text-xs">Maximum bytes billed</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="number" name="maximum_bytes_billed" value={ formData.MaximumBytesBilled } min="1" placeholder="1000000000"/>
-					</label>
-					<div class="md:col-span-2 xl:col-span-3" data-ds-fields="http">
-						@HTTPAuthenticationFields(formData.HTTPAuth, "data-source-create-http")
-					</div>
-					if formData.AllowPrivateDataSourceHosts {
-						<label class="label cursor-pointer justify-start gap-2" data-ds-fields="http">
-							<input class="checkbox checkbox-sm" type="checkbox" name="http_allow_private_hosts" checked?={ formData.HTTPAllowPrivateHosts }/>
-							<span class="label-text text-xs">Allow private hosts</span>
-						</label>
-					}
-					<div class="rounded-lg border border-base-300 bg-base-200/40 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="http">
-						<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">OpenAPI import</p>
-						<p class="mt-1 text-xs text-base-content/70">Import operations from an OpenAPI document for schema browsing and query authoring.</p>
-						<div class="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem]">
-							<label class="form-control w-full">
-								<div class="label py-1">
-									<span class="label-text text-xs">OpenAPI spec URL</span>
-								</div>
-								<input class="input input-bordered input-sm w-full" type="text" name="openapi_url" value={ formData.OpenAPIURL } placeholder="https://api.example.com/openapi.yaml"/>
-							</label>
-							<label class="form-control w-full">
-								<div class="label py-1">
-									<span class="label-text text-xs">OpenAPI fetch timeout</span>
-								</div>
-								<input class="input input-bordered input-sm w-full" type="number" min="1" max="60" name="openapi_fetch_timeout_seconds" value={ formData.OpenAPIFetchTimeout } placeholder="10"/>
-							</label>
-						</div>
-					</div>
-					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="hubspot" data-provider="hubspot" data-provider-auth-fields="private_app">
-						<div class="label py-1">
-							<span class="label-text text-xs">HubSpot private app token</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="password" name="private_app_token" id="data-source-create-hubspot-token" hx-preserve data-required-for="hubspot" autocomplete="off"/>
-					</label>
-					<div class="rounded-lg border border-base-300 bg-base-200/40 p-3 md:col-span-2 xl:col-span-3 hidden" data-ds-fields="hubspot" data-provider="hubspot" data-provider-auth-fields="private_app">
-						<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Private app token</p>
-						<p class="mt-1 text-xs text-base-content/70">Use an existing HubSpot private app token with the read or write permissions required by the selected access mode.</p>
-					</div>
-					<div class="contents" data-ds-fields="s3">
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Endpoint (optional)</span></div>
-							<input class="input input-bordered input-sm w-full" type="url" name="endpoint" value={ formData.S3Endpoint }/>
-						</label>
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Region</span></div>
-							<input class="input input-bordered input-sm w-full" type="text" name="region" value={ formData.S3Region } data-required-for="s3"/>
-						</label>
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Bucket</span></div>
-							<input class="input input-bordered input-sm w-full" type="text" name="bucket" value={ formData.S3Bucket } data-required-for="s3"/>
-						</label>
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Key prefix (optional)</span></div>
-							<input class="input input-bordered input-sm w-full" type="text" name="prefix" value={ formData.S3Prefix }/>
-						</label>
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Timeout (seconds)</span></div>
-							<input class="input input-bordered input-sm w-full" type="number" name="timeout_seconds" value={ formData.TimeoutSeconds } min="1" max="300"/>
-						</label>
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Access key ID</span></div>
-							<input class="input input-bordered input-sm w-full" type="text" name="access_key_id" id="data-source-create-s3-access-key-id" hx-preserve autocomplete="off" data-required-for="s3"/>
-						</label>
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Secret access key</span></div>
-							<input class="input input-bordered input-sm w-full" type="password" name="secret_access_key" id="data-source-create-s3-secret-access-key" hx-preserve autocomplete="off" data-required-for="s3"/>
-						</label>
-						<label class="form-control w-full">
-							<div class="label py-1"><span class="label-text text-xs">Session token (optional)</span></div>
-							<input class="input input-bordered input-sm w-full" type="password" name="session_token" id="data-source-create-s3-session-token" hx-preserve autocomplete="off"/>
-						</label>
-						<label class="label cursor-pointer justify-start gap-2"><input class="checkbox checkbox-sm" type="checkbox" name="force_path_style" checked?={ formData.S3ForcePathStyle }/><span class="label-text text-xs">Force path-style addressing</span></label>
-						if formData.AllowPrivateDataSourceHosts {
-							<label class="label cursor-pointer justify-start gap-2"><input class="checkbox checkbox-sm" type="checkbox" name="allow_private_hosts" checked?={ formData.S3AllowPrivateHosts }/><span class="label-text text-xs">Allow private endpoint</span></label>
-						}
-					</div>
-					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="git">
-						<div class="label py-1">
-							<span class="label-text text-xs">Git repository URL (HTTPS or SSH)</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="git_repo_url" value={ formData.GitRepoURL } data-required-for="git" placeholder="https://git.example.com/org/repo.git"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="git">
-						<div class="label py-1">
-							<span class="label-text text-xs">Default branch</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="git_default_branch" value={ formData.GitBranch } placeholder="main"/>
-					</label>
-					<label class="form-control w-full" data-ds-fields="git,github,gitlab">
-						<div class="label py-1">
-							<span class="label-text text-xs">Base path</span>
-						</div>
-						<input class="input input-bordered input-sm w-full" type="text" name="git_base_path" value={ formData.GitBasePath } placeholder="fixtures"/>
-					</label>
-					if formData.GitHubConnectionAvailable {
-						<label class="form-control w-full md:col-span-2" data-ds-fields="github">
-							<div class="label py-1"><span class="label-text text-xs">GitHub repository</span></div>
-							<select class="select select-bordered select-sm w-full" name="github_repository_id" data-required-for="github">
-								<option value="" disabled selected?={ formData.GitHubRepositoryID == "" }>Select a repository</option>
-								for _, repository := range formData.GitHubRepositories {
-									<option value={ fmt.Sprintf("%d", repository.Id) } selected?={ formData.GitHubRepositoryID == fmt.Sprintf("%d", repository.Id) }>{ repository.FullName }</option>
-								}
-							</select>
-							<div class="label py-1"><span class="label-text-alt text-base-content/60">Repositories come from the organization GitHub App connection.</span></div>
-						</label>
-						<label class="form-control w-full" data-ds-fields="github">
-							<div class="label py-1"><span class="label-text text-xs">Access mode</span></div>
-							<select class="select select-bordered select-sm w-full" name="github_access_mode">
-								<option value="read" selected?={ formData.GitHubReadOnly }>Read-only source</option>
-								<option value="write" selected?={ !formData.GitHubReadOnly }>Write-enabled repository</option>
-							</select>
-						</label>
-					} else {
-						<div class="rounded-lg border border-warning/30 bg-warning/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="github">
-							<p class="text-xs font-semibold uppercase tracking-wide text-warning">GitHub connection required</p>
-							<p class="mt-1 text-xs text-base-content/70">Connect the organization GitHub App before creating a managed GitHub data source.</p>
-							<a class="btn btn-outline btn-sm mt-3" href={ templ.URL("/organizations/" + orgSlug + "/github") }>Manage GitHub connection</a>
-						</div>
-					}
-					if formData.GitLabConnectionAvailable {
-						<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="gitlab">
-							<div class="label py-1"><span class="label-text text-xs">GitLab repository</span></div>
-							<select class="select select-bordered select-sm w-full" name="gitlab_project_id" data-required-for="gitlab">
-								<option value="" disabled selected?={ formData.GitLabProjectID == "" }>Select a repository</option>
-								for _, repository := range formData.GitLabRepositories {
-									<option value={ repository.Id } selected?={ formData.GitLabProjectID == repository.Id }>{ repository.FullName }</option>
-								}
-							</select>
-						</label>
-						<label class="form-control w-full" data-ds-fields="gitlab">
-							<div class="label py-1"><span class="label-text text-xs">Access mode</span></div>
-							<select class="select select-bordered select-sm w-full" name="gitlab_access_mode">
-								<option value="read" selected?={ formData.GitLabReadOnly }>Read-only source</option>
-								<option value="write" selected?={ !formData.GitLabReadOnly }>Write-enabled repository</option>
-							</select>
-						</label>
-					} else {
-						<div class="rounded-lg border border-warning/30 bg-warning/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="gitlab">
-							if formData.GitLabRepositoryError != "" {
-								<p class="text-sm" role="alert">{ formData.GitLabRepositoryError }</p>
-							} else {
-								<p class="text-xs font-semibold uppercase tracking-wide text-warning">GitLab connection required</p>
-								<p class="mt-1 text-xs text-base-content/70">Connect GitLab in organization settings before selecting a managed repository. Use Generic Git for manual credentials.</p>
-							}
-							<a class="btn btn-outline btn-sm mt-3" href={ templ.URL("/organizations/" + orgSlug + "/connections") }>Manage provider connections</a>
-						</div>
-					}
-					<div class="contents" data-ds-fields="git">
-						<label class="form-control w-full">
-							<div class="label py-1">
-								<span class="label-text text-xs">Auth type</span>
-							</div>
-							<select class="select select-bordered select-sm w-full" name="git_auth_type" data-git-auth-select>
-								if formData.GitAuthType == "ssh" {
-									<option value="https">HTTPS</option>
-									<option value="ssh" selected>SSH</option>
-								} else {
-									<option value="https" selected>HTTPS</option>
-									<option value="ssh">SSH</option>
-								}
-							</select>
-						</label>
-						<label class="form-control w-full" data-git-auth-fields="https">
-							<div class="label py-1">
-								<span class="label-text text-xs">HTTPS username</span>
-							</div>
-							<input class="input input-bordered input-sm w-full" type="text" name="git_username" value={ formData.GitUsername } placeholder="x-access-token or git"/>
-						</label>
-						<label class="form-control w-full md:col-span-2 xl:col-span-3" data-git-auth-fields="https">
-							<div class="label py-1">
-								<span class="label-text text-xs">HTTPS token or personal access token</span>
-							</div>
-							<input class="input input-bordered input-sm w-full" id="data-source-create-git-token" type="password" name="git_token" hx-preserve/>
-						</label>
-						<label class="form-control w-full md:col-span-2 xl:col-span-3" data-git-auth-fields="ssh">
-							<div class="label py-1">
-								<span class="label-text text-xs">SSH private key (required)</span>
-							</div>
-							<textarea class="textarea textarea-bordered textarea-sm w-full min-h-24" id="data-source-create-git-private-key" name="git_ssh_private_key" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" aria-required="true" hx-preserve></textarea>
-						</label>
-						<div class="form-control w-full md:col-span-2 xl:col-span-3" data-git-auth-fields="ssh">
-							<label class="label py-1" for="data-source-create-git-known-hosts">
-								<span class="label-text text-xs">SSH known_hosts (required)</span>
-							</label>
-							<textarea class="textarea textarea-bordered textarea-sm w-full min-h-20 font-mono" id="data-source-create-git-known-hosts" name="git_ssh_known_hosts" aria-required="true" aria-describedby="data-source-create-git-known-hosts-help">{ formData.GitKnownHosts }</textarea>
-							<p class="label-text-alt mt-1" id="data-source-create-git-known-hosts-help">Paste the trusted known_hosts entry for the repository host.</p>
-						</div>
-						<label class="form-control w-full" data-git-auth-fields="ssh">
-							<div class="label py-1">
-								<span class="label-text text-xs">SSH passphrase</span>
-							</div>
-							<input class="input input-bordered input-sm w-full" id="data-source-create-git-passphrase" type="password" name="git_ssh_passphrase" hx-preserve/>
-						</label>
-						if formData.AllowPrivateDataSourceHosts {
-							<label class="label cursor-pointer justify-start gap-2">
-								<input class="checkbox checkbox-sm" type="checkbox" name="git_allow_private_hosts" checked?={ formData.GitAllowPrivateHosts }/>
-								<span class="label-text text-xs">Allow private hosts</span>
-							</label>
-						}
-					</div>
-				</div>
-			</div>
-			if formData.TestSuccess && formData.TestMessage != "" {
-				<div class="alert alert-success mt-3 py-2 text-sm" role="status" tabindex="-1" autofocus data-form-feedback-focus>
-					<span>{ formData.TestMessage }</span>
-				</div>
-			}
-			<div
-				class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
-				if formData.Type == "" || formData.Type == "bigquery" || (formData.Type == "stripe" && formData.StripeAuthType == "oauth2") || (formData.Type == "github" && !formData.GitHubConnectionAvailable) || (formData.Type == "hubspot" && formData.HubSpotAuthType != "private_app") || (formData.Type == "gitlab" && !formData.GitLabConnectionAvailable) {
-		return " hidden"
-	}
-	return ""
-}() }
-				data-ds-requires-type
-				data-static-data-source-actions
-			>
-				<button class="btn btn-outline btn-sm" type="submit" data-ds-fields="postgres,mysql,snowflake,mongodb,http,hubspot,stripe,ftp,git,s3" formaction={ templ.URL(DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Test connection</button>
-				<button class="btn btn-primary btn-sm" type="submit" hx-post={ DataSourceCreateHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Create data source</button>
-				<span class="text-xs text-base-content/70">Creation saves the source; OAuth apps must then be connected from Settings.</span>
-			</div>
-			<div
-				class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
-	if formData.Type != "hubspot" || formData.HubSpotAuthType == "private_app" {
-		return " hidden"
-	}
-	return ""
-}() }
-				data-ds-fields="hubspot"
-				data-provider="hubspot"
-				data-provider-auth-fields="oauth2"
-			>
-				@OAuthCallbackTimeOption(formData.MoreTime)
-				<button class="btn btn-primary btn-sm w-full sm:w-auto" type="submit" formnovalidate formaction={ templ.URL(DataSourceHubSpotOAuthHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceHubSpotOAuthHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect HubSpot</button>
-				<span class="text-xs text-base-content/70">You will continue in HubSpot to approve access.</span>
-			</div>
-			<div
-				class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
-				if formData.Type != "bigquery" { return " hidden" }
-                return ""
-            }() }
-				data-ds-fields="bigquery"
-				data-provider="bigquery"
-			>
-				@OAuthCallbackTimeOption(formData.MoreTime)
-				<button class="btn btn-primary btn-sm w-full sm:w-auto" type="submit" formnovalidate formaction={ templ.URL(DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect with Google</button>
-				<span class="text-xs text-base-content/70">Review access in Google. No client secret or JSON key is needed.</span>
-			</div>
-			if !formData.TestSuccess {
-				@FormError("data-source-create-feedback", formData.TestMessage, formData.InvalidField == "")
-			}
-			@FormRequestError()
-		</form>
+				<p class="htmx-indicator text-sm" role="status">Loading data source form…</p>
+				<button class="btn btn-outline btn-sm" type="submit">Retry loading form</button>
+				@FormRequestError()
+			</form>
+		}
 	}
 	if len(summaryDataSources) == 0 {
 		@EntityState("No data sources found for this organization.", "Add a data source to connect your systems.")
@@ -710,6 +198,535 @@ templ DataSourcesPageContent(dataSources []api.DataSource, summaryDataSources []
 	}
 }
 
+
+templ DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formData DataSourceCreateFormData) {
+	<form
+		class="mt-6 rounded-xl border border-base-300 bg-base-100 p-5 scroll-mt-6"
+		id="create-data-source"
+		method="post"
+		action={ templ.URL(DataSourceCreateHref(orgSlug, activeEnvironmentSlug)) }
+		data-form-feedback
+		data-data-source-create-form
+		data-git-auth-form
+		data-provider-auth-form
+		data-gitlab-connection-available={ fmt.Sprint(formData.GitLabConnectionAvailable) }
+		data-github-connection-available={ fmt.Sprintf("%t", formData.GitHubConnectionAvailable) }
+		data-snowflake-auth-form
+		data-parse-uri-url={ templ.URL("/orgs/" + orgSlug + "/data-sources/parse-uri") }
+		hx-post={ DataSourceCreateHref(orgSlug, activeEnvironmentSlug) }
+		hx-target="#create-data-source"
+		hx-select="#create-data-source"
+		hx-swap="outerHTML"
+	>
+		<input type="hidden" name="environment_slug" value={ activeEnvironmentSlug }/>
+		<p class="text-sm font-semibold text-base-content">Create data source</p>
+		<p class="mt-1 text-xs text-base-content/70">Choose the connector type first, then provide the matching connection fields.</p>
+		<button class="link link-primary mt-2 text-xs" type="button" id="data-source-uri-toggle-btn">Got a URI? Click here</button>
+		<div class="mt-3 rounded-lg border border-base-300 bg-base-200/40 p-3 hidden" id="data-source-uri-panel">
+			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Parse Connection URI</p>
+			<p class="mt-1 text-xs text-base-content/70">Paste a URI to auto-fill host, port, database and credentials.</p>
+			<div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+				<input class="input input-bordered input-sm w-full font-mono" type="text" name="uri" id="data-source-uri" placeholder="postgres://user:pass@host:5432/db" autocomplete="off"/>
+				<button class="btn btn-outline btn-sm" type="button" id="data-source-uri-parse-btn">Parse URI</button>
+			</div>
+			<p class="mt-2 text-xs text-base-content/70 hidden" id="data-source-uri-parse-message"></p>
+		</div>
+		<div class="mt-4 rounded-lg border border-base-300 bg-base-200/40 p-4">
+			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Identity</p>
+			<div class="mt-2 grid gap-3 md:grid-cols-3">
+				<label class="form-control w-full">
+					<div class="label py-1">
+						<span class="label-text text-xs">Type</span>
+					</div>
+					<select class="select select-bordered select-sm w-full" id="data-source-type" name="type" required data-ds-type-select { FormFieldError(formData.InvalidField == "type", "data-source-create-feedback")... }>
+						<option value="" selected?={ formData.Type == "" }>Select a type</option>
+						<option value="postgres" selected?={ formData.Type == "postgres" }>Postgres</option>
+						<option value="mysql" selected?={ formData.Type == "mysql" }>MySQL</option>
+						<option value="google_workspace" selected?={ formData.Type == "google_workspace" }>Google Workspace</option>
+						<option value="bigquery" selected?={ formData.Type == "bigquery" }>BigQuery</option>
+						<option value="snowflake" selected?={ formData.Type == "snowflake" }>Snowflake</option>
+						<option value="mongodb" selected?={ formData.Type == "mongodb" }>MongoDB</option>
+						<option value="s3" selected?={ formData.Type == "s3" }>S3-compatible storage</option>
+						<option value="http" selected?={ formData.Type == "http" }>HTTP</option>
+						<option value="stripe" selected?={ formData.Type == "stripe" }>Stripe</option>
+						<option value="hubspot" selected?={ formData.Type == "hubspot" }>HubSpot</option>
+						<option value="git" selected?={ formData.Type == "git" }>Git</option>
+						<option value="github" selected?={ formData.Type == "github" }>GitHub</option>
+						<option value="gitlab" selected?={ formData.Type == "gitlab" }>GitLab</option>
+					</select>
+				</label>
+				<label class="form-control w-full">
+					<div class="label py-1">
+						<span class="label-text text-xs">Name</span>
+					</div>
+					<input
+						class="input input-bordered input-sm w-full"
+						type="text"
+						name="name"
+						value={ formData.Name }
+						required
+						{ FormFieldError(formData.InvalidField == "name", "data-source-create-feedback")... }
+					/>
+				</label>
+				@CustomizeIdentifierWithError(formData.Slug, formData.InvalidField == "slug", "data-source-create-feedback")
+			</div>
+		</div>
+		<div
+			class={ "mt-4 rounded-lg border border-base-300 bg-base-200/40 p-4" + func() string {
+if formData.Type == "" {
+	return " hidden"
+}
+return ""
+}() }
+			data-ds-requires-type
+		>
+			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Connection Parameters</p>
+			<div class="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+				<div class="min-w-0 space-y-3 md:col-span-2 xl:col-span-3" data-ds-fields="google_workspace">
+					@WorkspaceDataDisclosure(formData.WorkspacePrivacyURL)
+					<div class="flex flex-col items-start gap-3">
+						<label class="label items-start justify-start gap-2 whitespace-normal"><input class="checkbox checkbox-sm" type="checkbox" name="workspace_write" value="true" checked?={ !formData.WorkspaceReadOnly }/><span>Allow file writes and exact-range spreadsheet updates</span></label>
+						@OAuthCallbackTimeOption(formData.MoreTime)
+						<button class="btn btn-primary btn-sm" type="submit" formaction={ templ.URL("/orgs/" + orgSlug + "/data-sources/google_workspace/oauth") } formmethod="post" formnovalidate hx-post={ "/orgs/" + orgSlug + "/data-sources/google_workspace/oauth" } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect Google</button>
+					</div>
+				</div>
+				<label class="form-control w-full" data-ds-fields="stripe">
+					<span class="label-text text-xs">Stripe mode</span>
+					<select class="select select-bordered select-sm w-full" name="stripe_mode">
+						<option value="test" selected?={ formData.StripeMode != "live" }>Test</option>
+						<option value="live" selected?={ formData.StripeMode == "live" }>Live</option>
+					</select>
+				</label>
+				<label class="form-control w-full" data-ds-fields="stripe">
+					<span class="label-text text-xs">Authentication</span>
+					<select class="select select-bordered select-sm w-full" name="stripe_auth_type" data-provider-auth-select="stripe">
+						<option value="restricted_key" selected?={ formData.StripeAuthType != "oauth2" }>Restricted API key</option>
+						<option value="oauth2" selected?={ formData.StripeAuthType == "oauth2" }>Connect with Stripe (OAuth)</option>
+					</select>
+				</label>
+				<div class="space-y-2 md:col-span-2 xl:col-span-3" data-ds-fields="stripe" data-provider="stripe" data-provider-auth-fields="oauth2">
+					<p class="text-xs text-base-content/70">Choose your Stripe account and approve read-only access.</p>
+					@OAuthCallbackTimeOption(formData.MoreTime)
+					<button class="btn btn-primary btn-sm" type="submit" formnovalidate formaction={ templ.URL(dataSourceMutationHref(orgSlug, activeEnvironmentSlug, "", "stripe/oauth")) } hx-post={ dataSourceMutationHref(orgSlug, activeEnvironmentSlug, "", "stripe/oauth") } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect with Stripe</button>
+				</div>
+				<label class="form-control w-full" data-ds-fields="stripe" data-provider="stripe" data-provider-auth-fields="restricted_key">
+					<span class="label-text text-xs">Restricted API key</span>
+					<input class="input input-bordered input-sm w-full" type="password" name="stripe_api_key" id="data-source-create-stripe-key" data-required-for="stripe" autocomplete="off" hx-preserve/>
+					<span class="label-text-alt">Grant read access to customers, subscriptions, invoices and PaymentIntents in the selected mode.</span>
+				</label>
+				<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="hubspot">
+					<div class="label py-1">
+						<span class="label-text text-xs">Authentication</span>
+					</div>
+					<select class="select select-bordered select-sm w-full" name="hubspot_auth_type" data-provider-auth-select="hubspot">
+						<option value="oauth2" selected?={ formData.HubSpotAuthType != "private_app" }>OAuth 2.0 (recommended)</option>
+						<option value="private_app" selected?={ formData.HubSpotAuthType == "private_app" }>Private app token</option>
+					</select>
+				</label>
+				<div class="min-w-0 w-full md:col-span-2 xl:col-span-3" data-ds-fields="hubspot">
+					@hubSpotAccessModeField("hubspot-create-access-mode", formData.HubSpotReadOnly, "Write mode still requires the matching HubSpot object read and write scopes.")
+				</div>
+				<div class="rounded-lg border border-primary/30 bg-primary/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="hubspot" data-provider="hubspot" data-provider-auth-fields="oauth2">
+					<p class="text-xs font-semibold uppercase tracking-wide text-primary">OAuth 2.0</p>
+					<p class="mt-1 text-xs text-base-content/70">Connect your HubSpot account securely. You will review Braidplane's requested CRM permissions in HubSpot before the data source becomes active.</p>
+				</div>
+				<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="snowflake">
+					<div class="label py-1"><span class="label-text text-xs">Authentication</span></div>
+					<select class="select select-bordered select-sm w-full" name="snowflake_auth_type" data-snowflake-auth-select>
+						<option value="workload_identity" selected?={ formData.SnowflakeAuthType != "password" }>Workload identity (requires onboarding)</option>
+						<option value="password" selected?={ formData.SnowflakeAuthType == "password" }>Username and password</option>
+					</select>
+				</label>
+				<div class="rounded-lg border border-primary/30 bg-primary/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="snowflake" data-snowflake-auth-fields="workload_identity">
+					<p class="text-xs font-semibold uppercase tracking-wide text-primary">Connection workload identity</p>
+					<p class="mt-1 text-xs text-base-content/70">Save the connection, run the generated SQL script in Snowflake, then select Verify. Braidplane provisions the identity automatically. No administrator password or token is requested.</p>
+				</div>
+				<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb">
+					<div class="label py-1">
+						<span class="label-text text-xs">Host</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="host" value={ formData.Host } data-required-for="postgres,mysql,mongodb"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb">
+					<div class="label py-1">
+						<span class="label-text text-xs">Port</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="number" name="port" value={ formData.Port }/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake">
+					<div class="label py-1">
+						<span class="label-text text-xs">Database</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="database" value={ formData.Database } data-required-for="postgres,mysql,mongodb,snowflake"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake" data-snowflake-auth-fields="password">
+					<div class="label py-1">
+						<span class="label-text text-xs">Username</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="username" value={ formData.Username } data-required-for="postgres,mysql,mongodb,snowflake"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake" data-snowflake-auth-fields="password">
+					<div class="label py-1">
+						<span class="label-text text-xs" id="data-source-create-database-password-label">Password</span>
+					</div>
+					<input
+						class="input input-bordered input-sm w-full"
+						type="password"
+						name="password"
+						id="data-source-create-database-password"
+						aria-labelledby="data-source-create-database-password-label"
+						if formData.Type == "mysql" {
+							aria-describedby="data-source-create-mysql-password-help"
+						}
+						hx-preserve
+						data-required-for="postgres,mongodb,snowflake"
+					/>
+					<span class="label-text-alt mt-1" id="data-source-create-mysql-password-help" data-ds-fields="mysql">Leave blank only for an account configured without a password.</span>
+				</label>
+				<div data-ds-fields="postgres">
+					@postgresSSLModeField("data-source-create-sslmode", formData.SSLMode)
+				</div>
+				<label class="form-control w-full" data-ds-fields="postgres,mysql,mongodb,snowflake">
+					<div class="label py-1">
+						<span class="label-text text-xs">Connect timeout (sec)</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="number" name="connect_timeout" value={ formData.ConnectTimeout } min="1"/>
+				</label>
+				if formData.AllowPrivateDataSourceHosts {
+					<label class="label cursor-pointer justify-start gap-2" data-ds-fields="postgres,mysql,mongodb">
+						<input class="checkbox checkbox-sm" type="checkbox" name="database_allow_private_hosts" checked?={ formData.DatabaseAllowPrivateHosts }/>
+						<span class="label-text text-xs">Allow private hosts</span>
+					</label>
+				}
+				<label class="form-control w-full" data-ds-fields="mongodb">
+					<div class="label py-1">
+						<span class="label-text text-xs">Mongo auth database</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="auth_database" value={ formData.AuthDatabase }/>
+				</label>
+				<div class="sm:col-span-2" data-ds-fields="snowflake" data-snowflake-auth-fields="workload_identity">
+					@SnowflakeObjectFields(formData.SnowflakeSelectTables, formData.SnowflakeInsertTables)
+				</div>
+				<label class="form-control w-full" data-ds-fields="bigquery">
+					<div class="label py-1"><span class="label-text text-xs">Access mode</span></div>
+					<select class="select select-bordered select-sm w-full" name="bigquery_access_mode">
+						<option value="read" selected?={ formData.BigQueryReadOnly }>Read-only source</option>
+						<option value="write" selected?={ !formData.BigQueryReadOnly }>Write-enabled destination</option>
+					</select>
+				</label>
+				<p class="text-xs text-base-content/70 md:col-span-2 xl:col-span-3" data-ds-fields="bigquery">Choose the project and dataset below. Google IAM permissions for the account you connect determine access. Read-only mode blocks writes in Braidplane; it does not change Google IAM.</p>
+				<label class="form-control w-full" data-ds-fields="bigquery">
+					<div class="label py-1">
+						<span class="label-text text-xs">BigQuery project ID</span>
+					</div>
+					<input class="input input-bordered input-sm w-full font-mono" type="text" name="project_id" value={ formData.ProjectID } data-required-for="bigquery" placeholder="analytics-prod"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="snowflake">
+					<div class="label py-1"><span class="label-text text-xs">Account</span></div>
+					<input class="input input-bordered input-sm w-full font-mono" type="text" name="account" value={ formData.Account } data-required-for="snowflake"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="snowflake">
+					<div class="label py-1"><span class="label-text text-xs">Warehouse</span></div>
+					<input class="input input-bordered input-sm w-full font-mono" type="text" name="warehouse" value={ formData.Warehouse } data-required-for="snowflake"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="snowflake">
+					<div class="label py-1"><span class="label-text text-xs">Schema</span></div>
+					<input class="input input-bordered input-sm w-full font-mono" type="text" name="schema" value={ formData.Schema } data-required-for="snowflake"/>
+				</label>
+				<div class="form-control w-full" data-ds-fields="snowflake">
+					<label class="label py-1" for="data-source-create-snowflake-role"><span class="label-text text-xs">Role</span></label>
+					<input class="input input-bordered input-sm w-full font-mono" type="text" name="role" id="data-source-create-snowflake-role" value={ formData.Role } aria-describedby="data-source-create-snowflake-role-help"/>
+					<p class="label-text-alt mt-1" id="data-source-create-snowflake-role-help">Optional for password authentication. Workload identity requires a dedicated role.</p>
+				</div>
+				<label class="form-control w-full" data-ds-fields="bigquery">
+					<div class="label py-1">
+						<span class="label-text text-xs">Location</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="location" value={ formData.Location } placeholder="US"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="bigquery">
+					<div class="label py-1">
+						<span class="label-text text-xs">Default dataset</span>
+					</div>
+					<input class="input input-bordered input-sm w-full font-mono" type="text" name="default_dataset" value={ formData.DefaultDataset } placeholder="analytics" data-required-for="bigquery" { FormFieldError(formData.InvalidField == "default_dataset", "data-source-create-feedback")... }/>
+				</label>
+				<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="http">
+					<div class="label py-1">
+						<span class="label-text text-xs">HTTP base URL</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="base_url" value={ formData.BaseURL } data-required-for="http" placeholder="https://api.example.com"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="http">
+					<div class="label py-1">
+						<span class="label-text text-xs">HTTP health path</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="health_path" value={ formData.HealthPath } placeholder="/health"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="http,hubspot,bigquery">
+					<div class="label py-1">
+						<span class="label-text text-xs">Timeout (sec)</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="number" name="timeout_seconds" value={ formData.TimeoutSeconds } min="1" max="300" { FormFieldError(formData.InvalidField == "timeout_seconds" && formData.Type == "hubspot", "data-source-create-feedback")... }/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="bigquery">
+					<div class="label py-1">
+						<span class="label-text text-xs">Maximum bytes billed</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="number" name="maximum_bytes_billed" value={ formData.MaximumBytesBilled } min="1" placeholder="1000000000"/>
+				</label>
+				<div class="md:col-span-2 xl:col-span-3" data-ds-fields="http">
+					@HTTPAuthenticationFields(formData.HTTPAuth, "data-source-create-http")
+				</div>
+				if formData.AllowPrivateDataSourceHosts {
+					<label class="label cursor-pointer justify-start gap-2" data-ds-fields="http">
+						<input class="checkbox checkbox-sm" type="checkbox" name="http_allow_private_hosts" checked?={ formData.HTTPAllowPrivateHosts }/>
+						<span class="label-text text-xs">Allow private hosts</span>
+					</label>
+				}
+				<div class="rounded-lg border border-base-300 bg-base-200/40 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="http">
+					<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">OpenAPI import</p>
+					<p class="mt-1 text-xs text-base-content/70">Import operations from an OpenAPI document for schema browsing and query authoring.</p>
+					<div class="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem]">
+						<label class="form-control w-full">
+							<div class="label py-1">
+								<span class="label-text text-xs">OpenAPI spec URL</span>
+							</div>
+							<input class="input input-bordered input-sm w-full" type="text" name="openapi_url" value={ formData.OpenAPIURL } placeholder="https://api.example.com/openapi.yaml"/>
+						</label>
+						<label class="form-control w-full">
+							<div class="label py-1">
+								<span class="label-text text-xs">OpenAPI fetch timeout</span>
+							</div>
+							<input class="input input-bordered input-sm w-full" type="number" min="1" max="60" name="openapi_fetch_timeout_seconds" value={ formData.OpenAPIFetchTimeout } placeholder="10"/>
+						</label>
+					</div>
+				</div>
+				<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="hubspot" data-provider="hubspot" data-provider-auth-fields="private_app">
+					<div class="label py-1">
+						<span class="label-text text-xs">HubSpot private app token</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="password" name="private_app_token" id="data-source-create-hubspot-token" hx-preserve data-required-for="hubspot" autocomplete="off"/>
+				</label>
+				<div class="rounded-lg border border-base-300 bg-base-200/40 p-3 md:col-span-2 xl:col-span-3 hidden" data-ds-fields="hubspot" data-provider="hubspot" data-provider-auth-fields="private_app">
+					<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Private app token</p>
+					<p class="mt-1 text-xs text-base-content/70">Use an existing HubSpot private app token with the read or write permissions required by the selected access mode.</p>
+				</div>
+				<div class="contents" data-ds-fields="s3">
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Endpoint (optional)</span></div>
+						<input class="input input-bordered input-sm w-full" type="url" name="endpoint" value={ formData.S3Endpoint }/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Region</span></div>
+						<input class="input input-bordered input-sm w-full" type="text" name="region" value={ formData.S3Region } data-required-for="s3"/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Bucket</span></div>
+						<input class="input input-bordered input-sm w-full" type="text" name="bucket" value={ formData.S3Bucket } data-required-for="s3"/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Key prefix (optional)</span></div>
+						<input class="input input-bordered input-sm w-full" type="text" name="prefix" value={ formData.S3Prefix }/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Timeout (seconds)</span></div>
+						<input class="input input-bordered input-sm w-full" type="number" name="timeout_seconds" value={ formData.TimeoutSeconds } min="1" max="300"/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Access key ID</span></div>
+						<input class="input input-bordered input-sm w-full" type="text" name="access_key_id" id="data-source-create-s3-access-key-id" hx-preserve autocomplete="off" data-required-for="s3"/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Secret access key</span></div>
+						<input class="input input-bordered input-sm w-full" type="password" name="secret_access_key" id="data-source-create-s3-secret-access-key" hx-preserve autocomplete="off" data-required-for="s3"/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Session token (optional)</span></div>
+						<input class="input input-bordered input-sm w-full" type="password" name="session_token" id="data-source-create-s3-session-token" hx-preserve autocomplete="off"/>
+					</label>
+					<label class="label cursor-pointer justify-start gap-2"><input class="checkbox checkbox-sm" type="checkbox" name="force_path_style" checked?={ formData.S3ForcePathStyle }/><span class="label-text text-xs">Force path-style addressing</span></label>
+					if formData.AllowPrivateDataSourceHosts {
+						<label class="label cursor-pointer justify-start gap-2"><input class="checkbox checkbox-sm" type="checkbox" name="allow_private_hosts" checked?={ formData.S3AllowPrivateHosts }/><span class="label-text text-xs">Allow private endpoint</span></label>
+					}
+				</div>
+				<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="git">
+					<div class="label py-1">
+						<span class="label-text text-xs">Git repository URL (HTTPS or SSH)</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="git_repo_url" value={ formData.GitRepoURL } data-required-for="git" placeholder="https://git.example.com/org/repo.git"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="git">
+					<div class="label py-1">
+						<span class="label-text text-xs">Default branch</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="git_default_branch" value={ formData.GitBranch } placeholder="main"/>
+				</label>
+				<label class="form-control w-full" data-ds-fields="git,github,gitlab">
+					<div class="label py-1">
+						<span class="label-text text-xs">Base path</span>
+					</div>
+					<input class="input input-bordered input-sm w-full" type="text" name="git_base_path" value={ formData.GitBasePath } placeholder="fixtures"/>
+				</label>
+				if formData.GitHubConnectionAvailable {
+					<label class="form-control w-full md:col-span-2" data-ds-fields="github">
+						<div class="label py-1"><span class="label-text text-xs">GitHub repository</span></div>
+						<select class="select select-bordered select-sm w-full" name="github_repository_id" data-required-for="github">
+							<option value="" disabled selected?={ formData.GitHubRepositoryID == "" }>Select a repository</option>
+							for _, repository := range formData.GitHubRepositories {
+								<option value={ fmt.Sprintf("%d", repository.Id) } selected?={ formData.GitHubRepositoryID == fmt.Sprintf("%d", repository.Id) }>{ repository.FullName }</option>
+							}
+						</select>
+						<div class="label py-1"><span class="label-text-alt text-base-content/60">Repositories come from the organization GitHub App connection.</span></div>
+					</label>
+					<label class="form-control w-full" data-ds-fields="github">
+						<div class="label py-1"><span class="label-text text-xs">Access mode</span></div>
+						<select class="select select-bordered select-sm w-full" name="github_access_mode">
+							<option value="read" selected?={ formData.GitHubReadOnly }>Read-only source</option>
+							<option value="write" selected?={ !formData.GitHubReadOnly }>Write-enabled repository</option>
+						</select>
+					</label>
+				} else {
+					<div class="rounded-lg border border-warning/30 bg-warning/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="github">
+						<p class="text-xs font-semibold uppercase tracking-wide text-warning">GitHub connection required</p>
+						<p class="mt-1 text-xs text-base-content/70">Connect the organization GitHub App before creating a managed GitHub data source.</p>
+						<a class="btn btn-outline btn-sm mt-3" href={ templ.URL("/organizations/" + orgSlug + "/github") }>Manage GitHub connection</a>
+					</div>
+				}
+				if formData.GitLabConnectionAvailable {
+					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="gitlab">
+						<div class="label py-1"><span class="label-text text-xs">GitLab repository</span></div>
+						<select class="select select-bordered select-sm w-full" name="gitlab_project_id" data-required-for="gitlab">
+							<option value="" disabled selected?={ formData.GitLabProjectID == "" }>Select a repository</option>
+							for _, repository := range formData.GitLabRepositories {
+								<option value={ repository.Id } selected?={ formData.GitLabProjectID == repository.Id }>{ repository.FullName }</option>
+							}
+						</select>
+					</label>
+					<label class="form-control w-full" data-ds-fields="gitlab">
+						<div class="label py-1"><span class="label-text text-xs">Access mode</span></div>
+						<select class="select select-bordered select-sm w-full" name="gitlab_access_mode">
+							<option value="read" selected?={ formData.GitLabReadOnly }>Read-only source</option>
+							<option value="write" selected?={ !formData.GitLabReadOnly }>Write-enabled repository</option>
+						</select>
+					</label>
+				} else {
+					<div class="rounded-lg border border-warning/30 bg-warning/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="gitlab">
+						if formData.GitLabRepositoryError != "" {
+							<p class="text-sm" role="alert">{ formData.GitLabRepositoryError }</p>
+						} else {
+							<p class="text-xs font-semibold uppercase tracking-wide text-warning">GitLab connection required</p>
+							<p class="mt-1 text-xs text-base-content/70">Connect GitLab in organization settings before selecting a managed repository. Use Generic Git for manual credentials.</p>
+						}
+						<a class="btn btn-outline btn-sm mt-3" href={ templ.URL("/organizations/" + orgSlug + "/connections") }>Manage provider connections</a>
+					</div>
+				}
+				<div class="contents" data-ds-fields="git">
+					<label class="form-control w-full">
+						<div class="label py-1">
+							<span class="label-text text-xs">Auth type</span>
+						</div>
+						<select class="select select-bordered select-sm w-full" name="git_auth_type" data-git-auth-select>
+							if formData.GitAuthType == "ssh" {
+								<option value="https">HTTPS</option>
+								<option value="ssh" selected>SSH</option>
+							} else {
+								<option value="https" selected>HTTPS</option>
+								<option value="ssh">SSH</option>
+							}
+						</select>
+					</label>
+					<label class="form-control w-full" data-git-auth-fields="https">
+						<div class="label py-1">
+							<span class="label-text text-xs">HTTPS username</span>
+						</div>
+						<input class="input input-bordered input-sm w-full" type="text" name="git_username" value={ formData.GitUsername } placeholder="x-access-token or git"/>
+					</label>
+					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-git-auth-fields="https">
+						<div class="label py-1">
+							<span class="label-text text-xs">HTTPS token or personal access token</span>
+						</div>
+						<input class="input input-bordered input-sm w-full" id="data-source-create-git-token" type="password" name="git_token" hx-preserve/>
+					</label>
+					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-git-auth-fields="ssh">
+						<div class="label py-1">
+							<span class="label-text text-xs">SSH private key (required)</span>
+						</div>
+						<textarea class="textarea textarea-bordered textarea-sm w-full min-h-24" id="data-source-create-git-private-key" name="git_ssh_private_key" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" aria-required="true" hx-preserve></textarea>
+					</label>
+					<div class="form-control w-full md:col-span-2 xl:col-span-3" data-git-auth-fields="ssh">
+						<label class="label py-1" for="data-source-create-git-known-hosts">
+							<span class="label-text text-xs">SSH known_hosts (required)</span>
+						</label>
+						<textarea class="textarea textarea-bordered textarea-sm w-full min-h-20 font-mono" id="data-source-create-git-known-hosts" name="git_ssh_known_hosts" aria-required="true" aria-describedby="data-source-create-git-known-hosts-help">{ formData.GitKnownHosts }</textarea>
+						<p class="label-text-alt mt-1" id="data-source-create-git-known-hosts-help">Paste the trusted known_hosts entry for the repository host.</p>
+					</div>
+					<label class="form-control w-full" data-git-auth-fields="ssh">
+						<div class="label py-1">
+							<span class="label-text text-xs">SSH passphrase</span>
+						</div>
+						<input class="input input-bordered input-sm w-full" id="data-source-create-git-passphrase" type="password" name="git_ssh_passphrase" hx-preserve/>
+					</label>
+					if formData.AllowPrivateDataSourceHosts {
+						<label class="label cursor-pointer justify-start gap-2">
+							<input class="checkbox checkbox-sm" type="checkbox" name="git_allow_private_hosts" checked?={ formData.GitAllowPrivateHosts }/>
+							<span class="label-text text-xs">Allow private hosts</span>
+						</label>
+					}
+				</div>
+			</div>
+		</div>
+		if formData.TestSuccess && formData.TestMessage != "" {
+			<div class="alert alert-success mt-3 py-2 text-sm" role="status" tabindex="-1" autofocus data-form-feedback-focus>
+				<span>{ formData.TestMessage }</span>
+			</div>
+		}
+		<div
+			class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
+			if formData.Type == "" || formData.Type == "bigquery" || (formData.Type == "stripe" && formData.StripeAuthType == "oauth2") || (formData.Type == "github" && !formData.GitHubConnectionAvailable) || (formData.Type == "hubspot" && formData.HubSpotAuthType != "private_app") || (formData.Type == "gitlab" && !formData.GitLabConnectionAvailable) {
+	return " hidden"
+}
+return ""
+}() }
+			data-ds-requires-type
+			data-static-data-source-actions
+		>
+			<button class="btn btn-outline btn-sm" type="submit" data-ds-fields="postgres,mysql,snowflake,mongodb,http,hubspot,stripe,ftp,git,s3" formaction={ templ.URL(DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Test connection</button>
+			<button class="btn btn-primary btn-sm" type="submit" hx-post={ DataSourceCreateHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Create data source</button>
+			<span class="text-xs text-base-content/70">Creation saves the source; OAuth apps must then be connected from Settings.</span>
+		</div>
+		<div
+			class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
+if formData.Type != "hubspot" || formData.HubSpotAuthType == "private_app" {
+	return " hidden"
+}
+return ""
+}() }
+			data-ds-fields="hubspot"
+			data-provider="hubspot"
+			data-provider-auth-fields="oauth2"
+		>
+			@OAuthCallbackTimeOption(formData.MoreTime)
+			<button class="btn btn-primary btn-sm w-full sm:w-auto" type="submit" formnovalidate formaction={ templ.URL(DataSourceHubSpotOAuthHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceHubSpotOAuthHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect HubSpot</button>
+			<span class="text-xs text-base-content/70">You will continue in HubSpot to approve access.</span>
+		</div>
+		<div
+			class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
+			if formData.Type != "bigquery" { return " hidden" }
+                return ""
+            }() }
+			data-ds-fields="bigquery"
+			data-provider="bigquery"
+		>
+			@OAuthCallbackTimeOption(formData.MoreTime)
+			<button class="btn btn-primary btn-sm w-full sm:w-auto" type="submit" formnovalidate formaction={ templ.URL(DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect with Google</button>
+			<span class="text-xs text-base-content/70">Review access in Google. No client secret or JSON key is needed.</span>
+		</div>
+		if !formData.TestSuccess {
+			@FormError("data-source-create-feedback", formData.TestMessage, formData.InvalidField == "")
+		}
+		@FormRequestError()
+	</form>
+}
 
 templ OAuthCallbackTimeOption(checked bool) {
 	<label class="label items-start justify-start gap-2 whitespace-normal text-sm text-base-content">

@@ -4,6 +4,7 @@ window.braidplaneToggleSection = (btn) => {
     if (!target) return;
     const nowHidden = target.classList.toggle("hidden");
     btn.setAttribute("aria-expanded", String(!nowHidden));
+    if (!nowHidden) target.dispatchEvent(new Event("braidplane:section-open"));
 };
 
 const braidplaneInteractiveFieldTypes = new Set([
@@ -1032,6 +1033,23 @@ document.addEventListener("submit", (event) => {
         window.braidplanePersistQueryDetailScroll();
     }
 });
+
+document.addEventListener("htmx:beforeRequest", ({ detail }) => {
+    const feedback =
+        detail?.elt?.matches?.("[data-data-source-create-loader]") && detail.elt.querySelector("[data-request-error]");
+    if (feedback) feedback.hidden = true;
+});
+
+for (const eventName of ["htmx:responseError", "htmx:sendError", "htmx:timeout"]) {
+    document.addEventListener(eventName, ({ detail }) => {
+        const feedback =
+            detail?.elt?.matches?.("[data-data-source-create-loader]") &&
+            detail.elt.querySelector("[data-request-error]");
+        if (!feedback) return;
+        feedback.textContent = "Could not load the data source form. Retry to open it.";
+        feedback.hidden = false;
+    });
+}
 
 document.addEventListener("htmx:beforeRequest", (event) => {
     const source = event.detail?.elt;
