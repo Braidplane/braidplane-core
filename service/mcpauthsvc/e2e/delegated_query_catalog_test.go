@@ -51,8 +51,8 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
     (103,43,'orders','Foreign definition',jsonb_build_object('statement',$1::text),NULL)`, stored)
 	exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (92,10,'Query author','query-author');
-INSERT INTO permissions (resource,action) VALUES ('queries','read'),('queries','create'),('queries','update'),('queries','restore') ON CONFLICT DO NOTHING;
-INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE resource='queries' AND action IN ('read','create','update');
+INSERT INTO permissions (resource,action) VALUES ('queries','read'),('queries','create'),('queries','update'),('queries','delete'),('queries','restore'),('queries','purge') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE resource='queries' AND action IN ('read','create','update','delete','purge');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queries',101);
 `)
@@ -89,6 +89,16 @@ VALUES (10,19,NULL,92,'resource','datasources',41),(10,NULL,15,92,'resource','da
 	exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE (resource,action)=('queries','restore')`)
 	for _, token := range []string{readUser, machine} {
 		require.Contains(t, request(t, http.MethodGet, catalog+"?include_deleted=true", token, "", http.StatusOK), "Archived definition")
+	}
+	request(t, http.MethodDelete, catalog+query, readUser, "", http.StatusForbidden)
+	request(t, http.MethodPost, catalog+"/archived/restore", readUser, "", http.StatusForbidden)
+	for _, token := range []string{writeUser, machine} {
+		request(t, http.MethodDelete, foreign+query, token, "", http.StatusUnauthorized)
+		request(t, http.MethodDelete, catalog+query, token, "", http.StatusNoContent)
+		request(t, http.MethodGet, catalog+query, readUser, "", http.StatusNotFound)
+		request(t, http.MethodDelete, catalog+query+"/purge", token, "", http.StatusForbidden)
+		request(t, http.MethodPost, catalog+query+"/restore", token, "", http.StatusNoContent)
+		require.Contains(t, request(t, http.MethodGet, catalog+query, readUser, "", http.StatusOK), "Updated definition")
 	}
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92`)
 	request(t, http.MethodGet, catalog+query, readUser, "", http.StatusForbidden)

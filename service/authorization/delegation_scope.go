@@ -206,6 +206,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create saved query definitions"
 		case "updateQuery":
 			operation = "Change saved query definitions"
+		case "deleteQuery":
+			operation = "Archive saved query definitions"
+		case "restoreQuery":
+			operation = "Restore archived query definitions"
 		case "listNotifications":
 			operation = "List organization notifications"
 		case "getNotification":

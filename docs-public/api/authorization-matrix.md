@@ -42,7 +42,9 @@ Listing saved definitions requires `queries:read` on the selected data source.
 Listing archived definitions also requires `queries:restore` there. Reading
 or updating one definition uses the selected query. Creating a definition
 requires `queries:create` on its data source. User grants need change consent
-to create or update. Query execution has its own operation authority.
+to create or update. Archival and restoration require `queries:delete` and
+`queries:restore` on the selected definition and change consent for a user.
+Query execution and permanent deletion have separate operation authority.
 
 ## Delegated environment catalog reads
 
