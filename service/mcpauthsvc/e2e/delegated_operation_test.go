@@ -1067,6 +1067,34 @@ VALUES (10,19,NULL,94,'resource','environment_runtime_variables',94),(10,NULL,15
 `)
 		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		readUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		t.Run("environment metadata changes preserve the protection setting", func(t *testing.T) {
+			const catalog = "/environments/config-qa"
+			const keep = `{"name":"Config QA","color":"blue","protected":true,"protected_environment_confirmation":"config-qa"}`
+			const noConfirmation = `{"name":"Config QA","color":"blue","protected":true}`
+			const removeProtection = `{"name":"Config QA","color":"blue","protected":false,"protected_environment_confirmation":"config-qa"}`
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, first+catalog, token, keep, http.StatusForbidden)
+			}
+			exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'resource','environments',94),(10,NULL,15,94,'resource','environments',94);
+`)
+			request(t, http.MethodPut, first+catalog, readUser, keep, http.StatusForbidden)
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, second+catalog, token, keep, http.StatusUnauthorized)
+				request(t, http.MethodPut, first+"/environments/sandbox", token, keep, http.StatusForbidden)
+				require.Contains(t, request(t, http.MethodPut, first+catalog, token, removeProtection, http.StatusForbidden), "ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN")
+				require.Contains(t, request(t, http.MethodPut, first+catalog, token, noConfirmation, http.StatusBadRequest), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+			}
+			updated := request(t, http.MethodPut, first+catalog, writeUser, strings.Replace(keep, "Config QA", "User configured QA", 1), http.StatusOK)
+			require.Contains(t, updated, "User configured QA")
+			updated = request(t, http.MethodPut, first+catalog, machineToken, keep, http.StatusOK)
+			require.Contains(t, updated, `"protected":true`)
+			require.Contains(t, request(t, http.MethodPut, first+catalog, nativeKey, removeProtection, http.StatusOK), `"protected":false`)
+			require.Contains(t, request(t, http.MethodPut, first+catalog, nativeKey, keep, http.StatusOK), `"protected":true`)
+			exec(`DELETE FROM authorization_scoped_grants WHERE role_id=94 AND target_kind='environments'`)
+			request(t, http.MethodPut, first+catalog, machineToken, keep, http.StatusForbidden)
+		})
 		request(t, http.MethodPut, first+value, readUser, change, http.StatusForbidden)
 		for _, token := range []string{writeUser, machineToken} {
 			request(t, http.MethodPut, second+value, token, change, http.StatusUnauthorized)

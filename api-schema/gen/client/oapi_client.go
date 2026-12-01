@@ -30278,7 +30278,7 @@ type ClientInterface interface {
 
 	// UpdateEnvironmentWithBody Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -30287,7 +30287,7 @@ type ClientInterface interface {
 
 	// UpdateEnvironment Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -34243,7 +34243,7 @@ func (c *Client) GetEnvironment(ctx context.Context, slug SlugParam, environment
 
 // UpdateEnvironmentWithBody Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34262,7 +34262,7 @@ func (c *Client) UpdateEnvironmentWithBody(ctx context.Context, slug SlugParam, 
 
 // UpdateEnvironment Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -55296,7 +55296,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateEnvironmentWithBodyWithResponse Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -55305,7 +55305,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateEnvironmentWithResponse Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -62093,6 +62093,8 @@ type UpdateEnvironmentResponse struct {
 	JSON200 *Environment
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -62105,6 +62107,11 @@ func (r UpdateEnvironmentResponse) GetJSON200() *Environment {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UpdateEnvironmentResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateEnvironmentResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -73912,7 +73919,7 @@ func (c *ClientWithResponses) GetEnvironmentWithResponse(ctx context.Context, sl
 
 // UpdateEnvironmentWithBodyWithResponse Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -73927,7 +73934,7 @@ func (c *ClientWithResponses) UpdateEnvironmentWithBodyWithResponse(ctx context.
 
 // UpdateEnvironmentWithResponse Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80802,6 +80809,13 @@ func ParseUpdateEnvironmentResponse(rsp *http.Response) (*UpdateEnvironmentRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

@@ -1999,7 +1999,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update an environment
-      description: Updates mutable environment catalog metadata. Full replacement of mutable fields.
+      description: Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
       tags:
         - environments
       operationId: updateEnvironment
@@ -2026,6 +2026,12 @@ paths:
                 $ref: '#/components/schemas/Environment'
         '400':
           description: Invalid update request or protected environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden, including a delegated request to change environment protection
           content:
             application/json:
               schema:

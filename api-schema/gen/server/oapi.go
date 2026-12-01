@@ -46022,6 +46022,15 @@ func (response UpdateEnvironment400JSONResponse) VisitUpdateEnvironmentResponse(
 	return ctx.JSON(&response)
 }
 
+type UpdateEnvironment403JSONResponse ErrorResponse
+
+func (response UpdateEnvironment403JSONResponse) VisitUpdateEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateEnvironment404JSONResponse ErrorResponse
 
 func (response UpdateEnvironment404JSONResponse) VisitUpdateEnvironmentResponse(ctx fiber.Ctx) error {

@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
@@ -194,12 +195,19 @@ func (s *service) UpdateEnvironment(
 	if err := validate.Default().Struct(update); err != nil {
 		return nil, xerror.ValidationFailed().With(err)
 	}
+	delegated := authorization.DelegatedSource(ctx) != ""
+	if delegated {
+		ctx = postgres.WithConsistentSnapshot(ctx)
+	}
 
 	var ret *model.Environment
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		existing, findErr := s.environments.FindBySlug(ctx, tx, orgSlug, environmentSlug)
 		if findErr != nil {
 			return xerror.Wrapf("find environment before update: %w", findErr)
+		}
+		if delegated && update.Protected != existing.Protected {
+			return xerror.New(xerror.KindForbidden, "ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN", "Delegated callers cannot change environment protection")
 		}
 		if existing.Protected {
 			if err := protectedenv.ConfirmEnvironment(toEnvironment(existing), update.ProtectedEnvironmentConfirmation); err != nil {
