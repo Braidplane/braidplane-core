@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
@@ -605,7 +606,7 @@ func (s *server) RestoreDataSource(
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-// IntrospectDataSourceSchema introspects database schema (not yet implemented).
+// IntrospectDataSourceSchema returns the cached connector schema.
 func (s *server) IntrospectDataSourceSchema(
 	c fiber.Ctx,
 	slugParam api.SlugParam,
@@ -627,6 +628,9 @@ func (s *server) IntrospectDataSourceSchema(
 	schema, err := s.datasourcesService.IntrospectSchema(c.Context(), orgSlug, dsSlug)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		schema = delegatedDataSourceSchema(schema)
 	}
 
 	resp, err := schemaResultToHTTP(schema)

@@ -33,6 +33,8 @@ Delegated users and organization machines can read a data source with
 permission at organization scope. Responses include public connection
 settings and schema metadata. Core strips legacy credential fields, URL
 credentials and query strings, and stored connection and import diagnostics.
+The schema endpoint uses the same source permission and diagnostics filtering.
+It reads the cache without connecting to the provider.
 
 ## Delegated environment catalog reads
 

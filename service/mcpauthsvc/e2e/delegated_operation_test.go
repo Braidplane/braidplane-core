@@ -347,6 +347,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		const sourceList = "/data-sources"
 		const warehouse = sourceList + "/warehouse"
 		const repository = sourceList + "/repository"
+		const cachedSchema = sourceList + "/http-cache/schema"
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -356,11 +357,18 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
     (31,10,'warehouse-key','static_secret','postgres','active','synthetic-warehouse-secret'::bytea),
     (32,10,'repository-key','static_secret','git','active','synthetic-repository-secret'::bytea),
-    (33,20,'warehouse-key','static_secret','postgres','active','synthetic-foreign-secret'::bytea);
+    (33,20,'warehouse-key','static_secret','postgres','active','synthetic-foreign-secret'::bytea),
+    (34,10,'http-cache-key','static_secret','http','active','synthetic-http-secret'::bytea),
+    (35,20,'http-cache-key','static_secret','http','active','synthetic-http-secret'::bytea);
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,test_error) VALUES
     (41,10,31,'warehouse','Local warehouse','postgres','{"host":"db.example.test","port":5432,"database":"orders","password":"legacy-fixture-secret"}',true,'legacy-fixture-diagnostic'),
     (42,10,32,'repository','Local repository','git','{"repo_url":"https://fixture:legacy-fixture-secret@git.example.test/local.git?secret=legacy-fixture-secret"}',true,NULL),
-    (43,20,33,'warehouse','Foreign warehouse','postgres','{"host":"other.example.test","port":5432,"database":"orders"}',true,NULL);
+    (43,20,33,'warehouse','Foreign warehouse','postgres','{"host":"other.example.test","port":5432,"database":"orders"}',true,NULL),
+    (44,10,34,'http-cache','Local HTTP cache','http','{"base_url":"https://api.example.test"}',true,NULL),
+    (45,20,35,'http-cache','Foreign HTTP cache','http','{"base_url":"https://other.example.test"}',true,NULL);
+INSERT INTO schema_metadata (slug,data_source_id,schema_data) VALUES
+    ('first-cache',44,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"local-orders","path":"/orders","method":"GET","diagnostics":["synthetic-private-diagnostic"]}]}}'),
+    ('second-cache',45,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"foreign-orders","path":"/orders","method":"GET"}]}}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (16,10,'Source reader','source-reader');
 INSERT INTO permissions (resource,action) VALUES ('datasources','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id)
@@ -371,10 +379,12 @@ SELECT 16,id FROM permissions WHERE (resource,action)=('datasources','read');
 		for _, token := range subjects {
 			request(t, http.MethodGet, first+warehouse, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusForbidden)
 		}
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
-VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','datasources',41);
+VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','datasources',41),
+       (10,19,NULL,16,'resource','datasources',44),(10,NULL,15,16,'resource','datasources',44);
 `)
 		for _, token := range subjects {
 			detail := request(t, http.MethodGet, first+warehouse, token, "", http.StatusOK)
@@ -385,7 +395,13 @@ VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','da
 			request(t, http.MethodGet, first+repository, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, second+warehouse, token, "", http.StatusUnauthorized)
+			schema := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
+			require.Contains(t, schema, "local-orders")
+			require.NotContains(t, schema, "synthetic-private-diagnostic")
+			request(t, http.MethodPost, first+cachedSchema, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+cachedSchema, token, "", http.StatusUnauthorized)
 		}
+		require.Contains(t, request(t, http.MethodGet, first+cachedSchema, nativeKey, "", http.StatusOK), "synthetic-private-diagnostic")
 		older := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
 ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getDataSource:%')

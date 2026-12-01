@@ -50,7 +50,7 @@ func DelegationScopeKeys(source Source) []string {
 func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
-		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources",
+		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "introspectDataSourceSchema",
 		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
 		"getODCSArtifact", "previewODCSRevisionImpact",
 		"listEnvironments", "getEnvironment", "listProjectEnvironments",
@@ -97,6 +97,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "introspectDataSourceSchema":
+			operation = "View a data source's cached schema"
 		case "listODCSContracts":
 			operation = "List data contracts in a project"
 		case "getODCSContract":

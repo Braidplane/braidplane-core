@@ -78,7 +78,7 @@ getQueryExecution,GET,/organizations/:slug/data-sources/:ds_slug/queries/:query_
 purgeQuery,DELETE,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/purge,tenant,"session, PAT, API key",queries:purge,,queries:purge=queries
 restoreQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/restore,tenant,"session, PAT, API key",queries:restore,,queries:restore=queries
 restoreDataSource,POST,/organizations/:slug/data-sources/:ds_slug/restore,tenant,"session, PAT, API key",datasources:restore,,datasources:restore=datasources
-introspectDataSourceSchema,GET,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key",datasources:read,,datasources:read=datasources
+introspectDataSourceSchema,GET,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=datasources
 refreshDataSourceSchema,POST,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
 getSnowflakeOnboarding,GET,/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding,tenant,"session, PAT, API key",datasources:read,,datasources:read=datasources
 testStoredDataSourceConnection,POST,/organizations/:slug/data-sources/:ds_slug/test-connection,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
