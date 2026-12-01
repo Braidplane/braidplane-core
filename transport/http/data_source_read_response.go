@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -17,9 +18,9 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
-func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSource) (api.DataSource, error) {
+func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSource, registries ...*connector.Registry) (api.DataSource, error) {
 	if authorization.DelegatedSource(ctx) == "" {
-		return dataSourceToHTTP(source), nil
+		return dataSourceToHTTP(source, registries...), nil
 	}
 	config, err := delegatedDataSourceConfig(source.Type, source.Config)
 	if err != nil {
@@ -42,7 +43,10 @@ func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSour
 	if safe.TestError != nil {
 		safe.TestError = new("Connection test failed.")
 	}
-	response := dataSourceToHTTP(&safe)
+	response := dataSourceToHTTP(&safe, registries...)
+	if safe.Type.IsCustom() {
+		_ = response.Config.FromRegisteredConnectorConfig(api.RegisteredConnectorConfig{RegisteredFields: map[string]any{}})
+	}
 	if response.Credential != nil && response.Credential.Oauth != nil {
 		response.Credential.Oauth.FailureMessage = nil
 	}
@@ -50,6 +54,10 @@ func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSour
 }
 
 func delegatedDataSourceConfig(kind model.DataSourceType, raw json.RawMessage) (json.RawMessage, error) {
+	if kind.IsCustom() {
+		return json.RawMessage(`{}`), nil
+	}
+
 	unavailable := xerror.Unexpected().Detail("data source read configuration is unavailable")
 	var config any
 	switch kind {

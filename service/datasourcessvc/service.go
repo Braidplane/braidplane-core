@@ -210,6 +210,10 @@ func (s *service) StartProviderDataSourceInstall(
 		return nil, ErrInvalidInput.Detail("provider and data source type must both be hubspot, gitlab, bigquery, google_workspace, or stripe")
 	}
 
+	if err := s.connectorRegistry.Require(params.Type, connector.MethodOAuth); err != nil {
+		return nil, err
+	}
+
 	slugWasGenerated := params.Slug == ""
 	var err error
 	params.Slug, err = params.Slug.ValidateOrGenerate(params.Name)
@@ -486,6 +490,7 @@ func dataSourceCredentialOwner(orgSlug, dsSlug slug.Slug) credentialssvc.Credent
 
 // service provides business logic for managing data sources.
 type service struct {
+	connectorRegistry     *connector.Registry
 	httpOAuthRedirectURI  string
 	googleWorkspacePicker WorkspacePickerSettings
 	snowflakeWIFIssuer    string
@@ -602,14 +607,15 @@ type localConnectionTestExecutor struct {
 }
 
 type localSchemaIntrospectionExecutor struct {
-	factory connector.NewConnectorFunc
+	registry *connector.Registry
+	factory  connector.NewConnectorFunc
 }
 
 func (e localSchemaIntrospectionExecutor) IntrospectSchema(
 	ctx context.Context,
 	request SchemaIntrospectionRequest,
 ) ([]byte, error) {
-	return ExecuteSchemaIntrospection(ctx, e.factory, request)
+	return ExecuteSchemaIntrospection(ctx, e.factory, request, e.registry)
 }
 
 func (e localConnectionTestExecutor) TestConnection(ctx context.Context, request ConnectionTestRequest) error {
@@ -663,19 +669,23 @@ func New(
 	if ncf == nil {
 		ncf = connector.NewConnectorWithTracing(connector.NewConnector)
 	}
+	if config.ConnectorRegistry != nil && config.ConnectionTestExecutor == nil {
+		ncf = config.ConnectorRegistry.Factory(ncf)
+	}
 	connectionTester := config.ConnectionTestExecutor
 	if connectionTester == nil {
 		connectionTester = localConnectionTestExecutor{factory: ncf}
 	}
 	schemaIntrospector := config.SchemaIntrospectionExecutor
 	if schemaIntrospector == nil {
-		schemaIntrospector = localSchemaIntrospectionExecutor{factory: ncf}
+		schemaIntrospector = localSchemaIntrospectionExecutor{factory: ncf, registry: config.ConnectorRegistry}
 	}
 	gitBranchLister := config.GitBranchExecutor
 	if gitBranchLister == nil {
 		gitBranchLister = localGitBranchExecutor{}
 	}
 	svc := &service{
+		connectorRegistry:     config.ConnectorRegistry,
 		googleWorkspacePicker: config.GoogleWorkspacePicker,
 		snowflakeWIFIssuer:    config.SnowflakeWIFIssuer,
 		httpOAuthRedirectURI:  config.HTTPOAuthRedirectURI,
@@ -721,6 +731,10 @@ func (s *service) TestConnection(
 	}
 	if err := validate.Default().Struct(params); err != nil {
 		return ErrInvalidInput.With(err)
+	}
+
+	if err := s.requireNewConnector(params.Type); err != nil {
+		return err
 	}
 
 	app, err := s.httpOAuthApp(params.Type, params.ConfigJSON, params.Credentials)
@@ -775,7 +789,7 @@ func (s *service) TestConnection(
 
 // TestExistingConnection verifies the persisted data source configuration and stored credentials.
 func (s *service) TestExistingConnection(ctx context.Context, orgSlug, dsSlug slug.Slug) error {
-	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug)
+	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug, true)
 	if err != nil {
 		return xerror.Wrapf("prepare data source connection test: %w", err)
 	}
@@ -802,6 +816,10 @@ func (s *service) create(
 	// Validate input using struct tags
 	if err := validate.Default().Struct(params); err != nil {
 		return nil, ErrInvalidInput.With(err)
+	}
+
+	if err := s.requireNewConnector(params.Type); err != nil {
+		return nil, err
 	}
 	validationConfigJSON := params.ConfigJSON
 	managedProviderCreate := false
@@ -1109,7 +1127,16 @@ func (s *service) Update(
 		return nil, ErrInvalidInput.Detail("provider repository settings must be changed through verified repository selection")
 	}
 
-	if len(params.ConfigJSON) > 0 && params.ConfigFromCustomer {
+	if len(params.ConfigJSON) > 0 && params.ConfigFromCustomer && params.RegisteredConfig != snapshot.Type.IsCustom() {
+		return nil, ErrInvalidInput.Detail("configuration does not match the stored connector")
+	}
+	if len(params.ConfigJSON) > 0 && snapshot.Type.IsCustom() {
+		if err := s.connectorRegistry.Require(snapshot.Type, connector.MethodToken); err != nil {
+			return nil, err
+		}
+	}
+
+	if len(params.ConfigJSON) > 0 && params.ConfigFromCustomer && !snapshot.Type.IsCustom() {
 		normalizedConfig, ok, err := connector.NormalizeCustomerConfig(snapshot.Type, repoParamsInput.ConfigJSON)
 		if err != nil {
 			return nil, ErrInvalidInput.With(err)
@@ -1229,8 +1256,12 @@ func (s *service) Update(
 	if repoDS.Type == model.DataSourceTypeSnowflake && params.IsActive != nil && !*params.IsActive {
 		return toDataSourceFromRepo(repoDS)
 	}
-	repoDS, err = s.testAfterSave(ctx, orgSlug, repoDS, credentialsJSON)
+	tested, err := s.testAfterSave(ctx, orgSlug, repoDS, credentialsJSON)
 	if err != nil {
+		if xerror.Is(err, connector.ErrConnectorUnavailable) && len(params.ConfigJSON) == 0 && params.IsActive == nil && !params.ReadOnlySet {
+			// A saved name change does not require an available connection.
+			return toDataSourceFromRepo(repoDS)
+		}
 		if xerror.Is(err, ErrConnectionTestConflict) {
 			return nil, err
 		}
@@ -1239,7 +1270,7 @@ func (s *service) Update(
 			err,
 		)
 	}
-	ret, err := toDataSourceFromRepo(repoDS)
+	ret, err := toDataSourceFromRepo(tested)
 	if err != nil {
 		return nil, xerror.Wrapf("convert updated data source: %w", err)
 	}
@@ -1361,6 +1392,10 @@ func (s *service) UpdateCredentials(
 			if err != nil {
 				return xerror.Wrapf("find locked Git data source for credentials update: %w", err)
 			}
+		}
+
+		if err := s.requireNewConnector(repoDS.Type); err != nil {
+			return err
 		}
 		if repoDS.Type == model.DataSourceTypeGoogleWorkspace {
 			return ErrInvalidInput.Detail("Google Workspace credentials must be changed through provider authorization")
@@ -2040,6 +2075,10 @@ func (s *service) RefreshSchema(
 			return xerror.Wrapf("find data source in repo: %w", err)
 		}
 
+		if err := s.connectorRegistry.Require(ds.Type, storedConnectorMethod(ds.Type, ds.Credential)); err != nil {
+			return err
+		}
+
 		state, err := s.schemaRepo.StartImportByDataSourceSlug(ctx, tx, orgSlug, dsSlug, attemptID, requestedAt)
 		if err != nil {
 			return xerror.Wrapf("start data source schema import: %w", err)
@@ -2537,6 +2576,10 @@ func (s *service) runConnectionTest(
 	configJSON []byte,
 	credentialsJSON []byte,
 ) error {
+	if err := s.connectorRegistry.RequireRuntime(dsType, credentialsJSON); err != nil {
+		return executiondelivery.MarkNotExecuted(err)
+	}
+
 	if dsSlug != "" && dsType == model.DataSourceTypeGit {
 		if _, _, err := connector.DecodeConnectorPayloads(dsType, configJSON, credentialsJSON); err != nil {
 			return err
@@ -2562,6 +2605,9 @@ func shouldForceReadOnlyFromCredentialsJSON(
 	dsType model.DataSourceType,
 	credentialsJSON []byte,
 ) (bool, error) {
+	if dsType.IsCustom() {
+		return true, nil
+	}
 	if !isGitDataSourceType(dsType) {
 		descriptor, ok := catalog.DescriptorFor(dsType)
 		return ok && descriptor.ForcedReadOnly, nil
@@ -2582,6 +2628,9 @@ func isGitDataSourceType(dsType model.DataSourceType) bool {
 }
 
 func staticCredentialTypeForDataSource(dsType model.DataSourceType) credentialssvc.StaticCredentialType {
+	if dsType.IsCustom() {
+		return credentialssvc.StaticCredentialTypeRegistered
+	}
 	switch dsType {
 	case model.DataSourceTypePostgres:
 		return credentialssvc.StaticCredentialTypePostgres
@@ -2650,6 +2699,10 @@ func (s *service) resolveRuntimeConnectorPayload(
 	orgSlug slug.Slug,
 	ds *repods.DataSource,
 ) ([]byte, []byte, string, *githubappsvc.InstallationToken, error) {
+	if err := s.connectorRegistry.Require(ds.Type, storedConnectorMethod(ds.Type, ds.Credential)); err != nil {
+		return nil, nil, "", nil, err
+	}
+
 	credentialsJSON, credentialReference, err := s.resolveCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, ds)
 	if err != nil {
 		return nil, nil, "", nil, xerror.Wrapf("resolve credentials: %w", err)
@@ -2673,6 +2726,7 @@ func (s *service) resolveRuntimeConnectorPayload(
 func (s *service) snapshotDataSourceAndCredentials(
 	ctx context.Context,
 	orgSlug, dsSlug slug.Slug,
+	requireAvailable ...bool,
 ) (*repods.DataSource, []byte, error) {
 	readDataSource := func() (*repods.DataSource, error) {
 		return postgres.InRead(
@@ -2689,6 +2743,12 @@ func (s *service) snapshotDataSourceAndCredentials(
 		if err != nil {
 			return nil, nil, err
 		}
+		if len(requireAvailable) != 0 && requireAvailable[0] {
+			if err := s.connectorRegistry.Require(before.Type, storedConnectorMethod(before.Type, before.Credential)); err != nil {
+				return nil, nil, err
+			}
+		}
+
 		if providerRepositorySelectionPending(before) || workspaceSelectionPending(before) {
 			detail := "Select a provider repository before using this data source."
 			if workspaceSelectionPending(before) {
@@ -2896,6 +2956,7 @@ func ExecuteSchemaIntrospection(
 	ctx context.Context,
 	factory connector.NewConnectorFunc,
 	request SchemaIntrospectionRequest,
+	registries ...*connector.Registry,
 ) ([]byte, error) {
 	if request.MaxResultBytes <= 0 {
 		return nil, xerror.ExecutionUnavailable().Detail("schema result exceeds configured byte limit")
@@ -2905,18 +2966,33 @@ func ExecuteSchemaIntrospection(
 	}
 	ctx = schemaquota.WithQuota(ctx, request.MaxResultItems, request.MaxResultBytes)
 	ctx = connector.WithDataSourceIdentity(ctx, request.OrganizationSlug, request.DataSourceSlug)
-	adapter, err := adapterForType(request.DataSourceType)
-	if err != nil {
-		return nil, err
-	}
-	conn, err := factory(ctx, request.DataSourceType, request.ConfigJSON, request.CredentialsJSON)
-	if err != nil {
-		return nil, ErrConnectionFailed.With(err)
-	}
-	defer func() { _ = conn.Close() }()
-	result, err := adapter.introspect(ctx, conn, request.DataSourceType)
-	if err != nil {
-		return nil, err
+	var result SchemaResult
+	if request.DataSourceType.IsCustom() {
+		if len(registries) == 0 {
+			return nil, ErrInvalidDataSourceType
+		}
+		registry := registries[0]
+		if err := registry.Require(request.DataSourceType, connector.MethodToken); err != nil {
+			return nil, err
+		}
+		if err := registry.ValidateConfig(request.DataSourceType, request.ConfigJSON); err != nil {
+			return nil, err
+		}
+		result = registeredSchema(request.DataSourceType, registry.Operations(request.DataSourceType))
+	} else {
+		adapter, err := adapterForType(request.DataSourceType)
+		if err != nil {
+			return nil, err
+		}
+		conn, err := factory(ctx, request.DataSourceType, request.ConfigJSON, request.CredentialsJSON)
+		if err != nil {
+			return nil, ErrConnectionFailed.With(err)
+		}
+		defer func() { _ = conn.Close() }()
+		result, err = adapter.introspect(ctx, conn, request.DataSourceType)
+		if err != nil {
+			return nil, err
+		}
 	}
 	encoded, err := json.Marshal(result)
 	if err != nil {
@@ -2966,6 +3042,13 @@ func (s *service) validateConfigAndCredentials(
 ) error {
 	if dsType == model.DataSourceTypeUnknown {
 		return ErrInvalidDataSourceType
+	}
+
+	if dsType.IsCustom() {
+		if err := s.connectorRegistry.ValidateConfig(dsType, configJSON); err != nil {
+			return err
+		}
+		return s.connectorRegistry.ValidateCredentials(dsType, credentialsJSON)
 	}
 
 	payloads, ok, err := connector.DecodeConnectorPayloads(dsType, configJSON, credentialsJSON)

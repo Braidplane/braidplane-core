@@ -62,6 +62,10 @@ func (r *ExecutionResult) CheckResponseSize(limit int64) error {
 		payload := *r.mongo
 		rows, payload.Documents = payload.Documents, nil
 		metadata.mongo = &payload
+	case r.objectRows != nil:
+		payload := *r.objectRows
+		rows, payload.Rows = payload.Rows, nil
+		metadata.objectRows = &payload
 	}
 	budget := NewResponseBudget(limit)
 	encoded, err := json.Marshal(&metadata)

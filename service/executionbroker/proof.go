@@ -18,6 +18,9 @@ type proofExecutionResponse struct {
 }
 
 func (b *Broker) ObserveProof(ctx context.Context, request proofevidencesvc.ExecutionRequest) (proofevidencesvc.Observation, error) {
+	if err := b.registry.RequireRuntime(request.Request.ConnectorType, request.Credential.PlaintextJSON); err != nil {
+		return proofevidencesvc.Observation{}, proofevidence.ErrAuthorizationDenied
+	}
 	grant, err := request.Grant()
 	if err != nil {
 		return proofevidencesvc.Observation{}, err
@@ -39,12 +42,18 @@ func (b *Broker) ObserveProof(ctx context.Context, request proofevidencesvc.Exec
 	return observation, nil
 }
 
-func processProofMetadata(ctx context.Context, organization string, plaintext []byte, authorityTime time.Time) (encryptedResponse, bool) {
+func processProofMetadata(ctx context.Context, organization string, plaintext []byte, authorityTime time.Time, registries ...*connector.Registry) (encryptedResponse, bool) {
 	var request proofevidencesvc.ExecutionRequest
 	defer func() { clear(request.Credential.PlaintextJSON) }()
 	if json.Unmarshal(plaintext, &request) != nil || request.Request.OrganizationSlug.String() != organization {
 		return encryptedResponse{ErrorCode: errorCodeInvalidRequest}, false
 	}
+	if len(registries) != 0 {
+		if err := registries[0].RequireRuntime(request.Request.ConnectorType, request.Credential.PlaintextJSON); err != nil {
+			return encryptedResponse{ErrorCode: errorCodeInvalidRequest}, false
+		}
+	}
+
 	if _, err := request.GrantAt(authorityTime); err != nil {
 		return encryptedResponse{ErrorCode: errorCodeInvalidRequest}, false
 	}

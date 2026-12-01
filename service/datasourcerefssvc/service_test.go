@@ -2,11 +2,13 @@ package datasourcerefssvc
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/must"
@@ -16,6 +18,46 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
+
+func TestService_PreviewResolvesRegisteredConnectorBinding(t *testing.T) {
+	t.Parallel()
+
+	const connectorID model.DataSourceType = "test-co/feed"
+	registry, err := connector.NewRegistry([]string{connectorID.String()}, nil, connector.Registration{
+		ID: connectorID, Name: "Fixture feed",
+		Token: []connector.Field{{Key: "token", Label: "Token", Type: connector.FieldString}},
+		Operations: []connector.ReadOperation{{
+			Key: "list", Label: "List",
+			Columns: []connector.Field{{Key: "id", Label: "ID", Type: connector.FieldInteger}},
+		}},
+		New: func(context.Context, json.RawMessage, json.RawMessage) (connector.ReadAdapter, error) {
+			return nil, xerror.Unexpected()
+		},
+	})
+	require.NoError(t, err)
+
+	capability := model.DataSourceRefCapabilityPipelineSource
+	svc := newTestService(t, testServiceConfig{
+		dataSourceRefs: map[string]*model.DataSourceRef{
+			"feed": newTestDataSourceRef("feed", connectorID, capability),
+		},
+		bindings: map[string]*model.DataSourceBinding{
+			"dev/feed": {
+				DataSourceRefSlug: "feed", EnvironmentSlug: "dev", DataSourceSlug: "fixture-feed",
+				DataSourceType: connectorID, DataSourceActive: true, DataSourceReadOnly: true,
+				RequiredCapabilities: []model.DataSourceRefCapability{capability},
+			},
+		},
+	}).(*service)
+	svc.registry = registry
+	pipeline := newPipelineWithLogicalRef("feed")
+	pipeline.Steps[0].Query.OperationType = "registered"
+	resolved, err := svc.PreviewPipelineDataSourceRefs(t.Context(), "acme", "operations", "dev", pipeline, pipeline)
+	require.NoError(t, err)
+	require.Len(t, resolved.Resolutions, 1)
+	require.Equal(t, connectorID, resolved.Resolutions[0].DataSourceType)
+	require.Equal(t, "fixture-feed", resolved.Resolutions[0].DataSourceSlug.String())
+}
 
 func TestService_CreateDataSourceRefAcceptsHubSpotSinkCapability(t *testing.T) {
 	t.Parallel()

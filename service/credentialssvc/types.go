@@ -59,6 +59,7 @@ const (
 	StaticCredentialTypeEnvironmentSecret                             // environment_secret
 	StaticCredentialTypeSnowflake                                     // snowflake
 	StaticCredentialTypeStripe                                        // stripe
+	StaticCredentialTypeRegistered                                    // registered
 )
 
 type OAuthInstallIntent int
@@ -242,6 +243,8 @@ type StartOAuthInstallParams struct {
 	MoreTime                   bool
 	Intent                     OAuthInstallIntent
 	Actor                      model.EventActor
+	// HTTPAuthorizationCodeError rejects interactive HTTP consent while allowing client credentials.
+	HTTPAuthorizationCodeError error
 }
 
 type ProviderConnectorInstall struct {

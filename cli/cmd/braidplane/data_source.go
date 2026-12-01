@@ -12,20 +12,21 @@ import (
 )
 
 type dataSourceCommand struct {
-	Capabilities        dataSourceCapabilitiesCommand `cmd:"" help:"Show this CLI build's connector support and capability facts without connecting to a server."`
-	SnowflakeOnboarding snowflakeOnboardingCommand    `cmd:"" name:"snowflake-onboarding" help:"Show Snowflake WIF identity state and the customer-run SQL script."`
-	List                listDataSourcesCommand        `cmd:"" help:"List concrete organization data sources."`
-	Get                 getDataSourceCommand          `cmd:"" help:"Get a concrete organization data source."`
-	Create              createDataSourceCommand       `cmd:"" help:"Create a concrete organization data source."`
-	Update              updateDataSourceCommand       `cmd:"" help:"Update a concrete organization data source."`
-	Delete              deleteDataSourceCommand       `cmd:"" help:"Delete a concrete organization data source."`
-	Restore             restoreDataSourceCommand      `cmd:"" help:"Restore a soft-deleted concrete organization data source."`
-	Test                testDataSourceCommand         `cmd:"" help:"Test draft data-source config and credentials."`
-	TestStored          testStoredDataSourceCommand   `cmd:"" name:"test-stored" help:"Test the persisted data-source connection."`
-	Branch              dataSourceBranchCommand       `cmd:"" help:"Inspect provider repository branches."`
-	Provider            dataSourceProviderCommand     `cmd:"" help:"Manage provider-backed onboarding and grants."`
-	Credentials         dataSourceCredentialsCommand  `cmd:"" help:"Manage write-only data-source credentials."`
-	Schema              dataSourceSchemaCommand       `cmd:"" help:"Inspect and refresh data-source schema metadata."`
+	Connectors          listConnectorDescriptorsCommand `cmd:"" help:"List the running server’s connectors and connection methods."`
+	Capabilities        dataSourceCapabilitiesCommand   `cmd:"" help:"Show this CLI build's connector support and capability facts without connecting to a server."`
+	SnowflakeOnboarding snowflakeOnboardingCommand      `cmd:"" name:"snowflake-onboarding" help:"Show Snowflake WIF identity state and the customer-run SQL script."`
+	List                listDataSourcesCommand          `cmd:"" help:"List concrete organization data sources."`
+	Get                 getDataSourceCommand            `cmd:"" help:"Get a concrete organization data source."`
+	Create              createDataSourceCommand         `cmd:"" help:"Create a concrete organization data source."`
+	Update              updateDataSourceCommand         `cmd:"" help:"Update a concrete organization data source."`
+	Delete              deleteDataSourceCommand         `cmd:"" help:"Delete a concrete organization data source."`
+	Restore             restoreDataSourceCommand        `cmd:"" help:"Restore a soft-deleted concrete organization data source."`
+	Test                testDataSourceCommand           `cmd:"" help:"Test draft data-source config and credentials."`
+	TestStored          testStoredDataSourceCommand     `cmd:"" name:"test-stored" help:"Test the persisted data-source connection."`
+	Branch              dataSourceBranchCommand         `cmd:"" help:"Inspect provider repository branches."`
+	Provider            dataSourceProviderCommand       `cmd:"" help:"Manage provider-backed onboarding and grants."`
+	Credentials         dataSourceCredentialsCommand    `cmd:"" help:"Manage write-only data-source credentials."`
+	Schema              dataSourceSchemaCommand         `cmd:"" help:"Inspect and refresh data-source schema metadata."`
 }
 
 type dataSourceCredentialsCommand struct {

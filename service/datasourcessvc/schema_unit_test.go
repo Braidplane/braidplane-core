@@ -39,7 +39,7 @@ func TestSchemaTypeForDataSource(t *testing.T) {
 		{name: "github", dsType: model.DataSourceTypeGithub, wantSchema: SchemaTypeFile, wantType: "github"},
 		{name: "gitlab", dsType: model.DataSourceTypeGitlab, wantSchema: SchemaTypeFile, wantType: "gitlab"},
 		{name: "unknown", dsType: model.DataSourceTypeUnknown, wantSchema: SchemaTypeUnknown, wantErr: ErrInvalidDataSourceType},
-		{name: "unsupported", dsType: model.DataSourceType(999), wantSchema: SchemaTypeUnknown, wantErr: ErrInvalidDataSourceType},
+		{name: "unsupported", dsType: model.DataSourceType("unknown-connector"), wantSchema: SchemaTypeUnknown, wantErr: ErrInvalidDataSourceType},
 	}
 
 	for _, tt := range tests {

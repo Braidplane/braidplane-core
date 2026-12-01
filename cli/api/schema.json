@@ -1756,6 +1756,167 @@
         ],
         "type": "object"
       },
+      "ConnectorAvailability": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "available",
+              "operator_disabled",
+              "missing_operator_setup",
+              "unsupported"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ConnectorDescriptor": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/ConnectorAvailability"
+          },
+          "config": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorField"
+            },
+            "type": "array"
+          },
+          "forced_read_only": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorMethod"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operation_type": {
+            "type": "string"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorReadOperation"
+            },
+            "type": "array"
+          },
+          "schema_family": {
+            "type": "string"
+          },
+          "supports_pipeline_sink": {
+            "type": "boolean"
+          },
+          "supports_pipeline_source": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "availability",
+          "methods",
+          "operation_type",
+          "schema_family",
+          "supports_pipeline_source",
+          "supports_pipeline_sink",
+          "forced_read_only"
+        ],
+        "type": "object"
+      },
+      "ConnectorField": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "boolean"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type",
+          "required"
+        ],
+        "type": "object"
+      },
+      "ConnectorMethod": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/ConnectorAvailability"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorField"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "availability"
+        ],
+        "type": "object"
+      },
+      "ConnectorReadOperation": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorField"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorField"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
       "CreateBigQueryDataSourceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1798,6 +1959,17 @@
           "credentials"
         ],
         "type": "object"
+      },
+      "CreateDataSourceBody": {
+        "description": "",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CreateDataSourceRequest"
+          },
+          {
+            "$ref": "#/components/schemas/CreateRegisteredDataSourceRequest"
+          }
+        ]
       },
       "CreateDataSourceRequest": {
         "description": "",
@@ -2289,6 +2461,33 @@
         ],
         "type": "object"
       },
+      "CreateRegisteredDataSourceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RegisteredConnectorConfig"
+          },
+          "connector_id": {
+            "$ref": "#/components/schemas/RegisteredConnectorID"
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/RegisteredConnectorCredentials"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/Slug"
+          }
+        },
+        "required": [
+          "connector_id",
+          "name",
+          "config",
+          "credentials"
+        ],
+        "type": "object"
+      },
       "CreateS3DataSourceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2509,6 +2708,9 @@
       "DataSource": {
         "description": "",
         "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/ConnectorAvailability"
+          },
           "config": {
             "anyOf": [
               {
@@ -2552,6 +2754,9 @@
               },
               {
                 "$ref": "#/components/schemas/StripeConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RegisteredConnectorConfig"
               }
             ]
           },
@@ -2559,6 +2764,9 @@
             "description": "",
             "format": "int64",
             "type": "integer"
+          },
+          "connector_id": {
+            "$ref": "#/components/schemas/RegisteredConnectorID"
           },
           "created_at": {
             "$ref": "#/components/schemas/Timestamp"
@@ -2631,6 +2839,9 @@
         "properties": {
           "bound_at": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "connector_id": {
+            "$ref": "#/components/schemas/RegisteredConnectorID"
           },
           "data_source_active": {
             "description": "",
@@ -2793,6 +3004,9 @@
           },
           {
             "$ref": "#/components/schemas/StripeConfig"
+          },
+          {
+            "$ref": "#/components/schemas/RegisteredConnectorConfig"
           }
         ]
       },
@@ -2830,6 +3044,9 @@
           },
           {
             "$ref": "#/components/schemas/StripeCredentials"
+          },
+          {
+            "$ref": "#/components/schemas/RegisteredConnectorCredentials"
           }
         ]
       },
@@ -2951,6 +3168,9 @@
       "DataSourceRef": {
         "description": "",
         "properties": {
+          "connector_id": {
+            "$ref": "#/components/schemas/RegisteredConnectorID"
+          },
           "created_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
@@ -3158,7 +3378,8 @@
           "github",
           "gitlab",
           "s3",
-          "stripe"
+          "stripe",
+          "registered"
         ],
         "type": "string"
       },
@@ -6789,9 +7010,33 @@
       "NewDataSourceRef": {
         "additionalProperties": false,
         "description": "",
+        "oneOf": [
+          {
+            "required": [
+              "data_source_type"
+            ]
+          },
+          {
+            "required": [
+              "connector_id"
+            ]
+          }
+        ],
         "properties": {
+          "connector_id": {
+            "$ref": "#/components/schemas/RegisteredConnectorID"
+          },
           "data_source_type": {
-            "$ref": "#/components/schemas/DataSourceType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DataSourceType"
+              }
+            ],
+            "not": {
+              "enum": [
+                "registered"
+              ]
+            }
           },
           "name": {
             "$ref": "#/components/schemas/Name"
@@ -6815,7 +7060,6 @@
         },
         "required": [
           "name",
-          "data_source_type",
           "required_capabilities"
         ],
         "type": "object"
@@ -11087,7 +11331,8 @@
               "mongodb",
               "git",
               "s3",
-              "stripe"
+              "stripe",
+              "registered"
             ],
             "type": "string"
           },
@@ -17543,6 +17788,7 @@
             "mongodb": "#/components/schemas/MongoDBStatement",
             "mysql": "#/components/schemas/MySQLStatement",
             "postgres": "#/components/schemas/PostgresStatement",
+            "registered": "#/components/schemas/RegisteredStatement",
             "s3": "#/components/schemas/S3Statement",
             "snowflake": "#/components/schemas/SnowflakeStatement",
             "stripe": "#/components/schemas/StripeStatement"
@@ -17585,6 +17831,9 @@
           },
           {
             "$ref": "#/components/schemas/S3Statement"
+          },
+          {
+            "$ref": "#/components/schemas/RegisteredStatement"
           }
         ]
       },
@@ -17828,6 +18077,67 @@
             "$ref": "#/components/schemas/NullableSlug"
           }
         },
+        "type": "object"
+      },
+      "RegisteredConnectorConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "registered_fields": {
+            "additionalProperties": true,
+            "description": "",
+            "type": "object"
+          }
+        },
+        "required": [
+          "registered_fields"
+        ],
+        "type": "object"
+      },
+      "RegisteredConnectorCredentials": {
+        "additionalProperties": false,
+        "properties": {
+          "registered_secrets": {
+            "additionalProperties": true,
+            "description": "",
+            "type": "object",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "registered_secrets"
+        ],
+        "type": "object"
+      },
+      "RegisteredConnectorID": {
+        "maxLength": 96,
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "RegisteredStatement": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "operation": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "registered"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "operation",
+          "fields"
+        ],
         "type": "object"
       },
       "Role": {
@@ -19381,6 +19691,17 @@
         ],
         "type": "object"
       },
+      "TestDataSourceConnectionBody": {
+        "description": "",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TestDataSourceConnectionRequest"
+          },
+          {
+            "$ref": "#/components/schemas/TestRegisteredDataSourceConnectionRequest"
+          }
+        ]
+      },
       "TestDataSourceConnectionRequest": {
         "description": "",
         "discriminator": {
@@ -19669,6 +19990,26 @@
         ],
         "type": "object"
       },
+      "TestRegisteredDataSourceConnectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RegisteredConnectorConfig"
+          },
+          "connector_id": {
+            "$ref": "#/components/schemas/RegisteredConnectorID"
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/RegisteredConnectorCredentials"
+          }
+        },
+        "required": [
+          "connector_id",
+          "config",
+          "credentials"
+        ],
+        "type": "object"
+      },
       "TestS3DataSourceConnectionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -19912,9 +20253,33 @@
       "UpdateDataSourceRef": {
         "additionalProperties": false,
         "description": "",
+        "oneOf": [
+          {
+            "required": [
+              "data_source_type"
+            ]
+          },
+          {
+            "required": [
+              "connector_id"
+            ]
+          }
+        ],
         "properties": {
+          "connector_id": {
+            "$ref": "#/components/schemas/RegisteredConnectorID"
+          },
           "data_source_type": {
-            "$ref": "#/components/schemas/DataSourceType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DataSourceType"
+              }
+            ],
+            "not": {
+              "enum": [
+                "registered"
+              ]
+            }
           },
           "name": {
             "$ref": "#/components/schemas/Name"
@@ -19938,7 +20303,6 @@
         },
         "required": [
           "name",
-          "data_source_type",
           "required_capabilities"
         ],
         "type": "object"
@@ -21908,6 +22272,50 @@
         }
       }
     },
+    "/organizations/{slug}/connector-descriptors": {
+      "get": {
+        "description": "",
+        "operationId": "listConnectorDescriptors",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SlugParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "connectors": {
+                      "items": {
+                        "$ref": "#/components/schemas/ConnectorDescriptor"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "connectors"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
     "/organizations/{slug}/data-sources": {
       "get": {
         "description": "",
@@ -21957,7 +22365,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateDataSourceRequest"
+                "$ref": "#/components/schemas/CreateDataSourceBody"
               }
             }
           },
@@ -22010,7 +22418,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TestDataSourceConnectionRequest"
+                "$ref": "#/components/schemas/TestDataSourceConnectionBody"
               }
             }
           },

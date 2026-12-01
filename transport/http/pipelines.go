@@ -226,7 +226,7 @@ func (s *server) ReconcilePipelines(
 		}
 		return c.JSON(response)
 	}
-	reports, err := readinesssvc.LoadSpecs(c.Context(), s.environmentsService, s.dataSourceRefsService, s.readinessOperations(c, orgSlug), orgSlug, projectSlug, result.Specs)
+	reports, err := readinesssvc.LoadSpecs(c.Context(), s.environmentsService, s.dataSourceRefsService, s.readinessOperations(c, orgSlug), orgSlug, projectSlug, result.Specs, s.connectorRegistry)
 	if err != nil {
 		response.ReadinessWarning = ptr.Ptr(unavailable)
 		var denied *apierror.Error

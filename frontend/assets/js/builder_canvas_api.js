@@ -175,9 +175,9 @@
         return sources.map((ds) => ({
             slug: ds.slug,
             name: ds.name || ds.slug,
-            type: ds.type,
+            type: ds.connector_id || ds.type,
             readOnly: Boolean(ds.read_only),
-            isActive: Boolean(ds.is_active),
+            isActive: Boolean(ds.is_active) && (!ds.availability || ds.availability.code === "available"),
         }));
     };
 
@@ -203,9 +203,19 @@
             read(() => listDataSourcesForOrg(organizationSlug)),
         ]);
         return {
-            refs: refs.items.filter((ref) => ref.pipeline_slug === pipelineSlug),
+            refs: refs.items
+                .filter((ref) => ref.pipeline_slug === pipelineSlug)
+                .map((ref) => ({
+                    ...ref,
+                    data_source_type: ref.connector_id || ref.data_source_type,
+                })),
             refsStatus: refs.status,
-            bindings: bindings.items.filter((binding) => binding.pipeline_slug === pipelineSlug),
+            bindings: bindings.items
+                .filter((binding) => binding.pipeline_slug === pipelineSlug)
+                .map((binding) => ({
+                    ...binding,
+                    data_source_type: binding.connector_id || binding.data_source_type,
+                })),
             bindingsStatus: bindings.status,
             sources: sources.items,
             sourcesStatus: sources.status,

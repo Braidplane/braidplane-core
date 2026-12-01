@@ -240,19 +240,9 @@ templ DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formDat
 					</div>
 					<select class="select select-bordered select-sm w-full" id="data-source-type" name="type" required data-ds-type-select { FormFieldError(formData.InvalidField == "type", "data-source-create-feedback")... }>
 						<option value="" selected?={ formData.Type == "" }>Select a type</option>
-						<option value="postgres" selected?={ formData.Type == "postgres" }>Postgres</option>
-						<option value="mysql" selected?={ formData.Type == "mysql" }>MySQL</option>
-						<option value="google_workspace" selected?={ formData.Type == "google_workspace" }>Google Workspace</option>
-						<option value="bigquery" selected?={ formData.Type == "bigquery" }>BigQuery</option>
-						<option value="snowflake" selected?={ formData.Type == "snowflake" }>Snowflake</option>
-						<option value="mongodb" selected?={ formData.Type == "mongodb" }>MongoDB</option>
-						<option value="s3" selected?={ formData.Type == "s3" }>S3-compatible storage</option>
-						<option value="http" selected?={ formData.Type == "http" }>HTTP</option>
-						<option value="stripe" selected?={ formData.Type == "stripe" }>Stripe</option>
-						<option value="hubspot" selected?={ formData.Type == "hubspot" }>HubSpot</option>
-						<option value="git" selected?={ formData.Type == "git" }>Git</option>
-						<option value="github" selected?={ formData.Type == "github" }>GitHub</option>
-						<option value="gitlab" selected?={ formData.Type == "gitlab" }>GitLab</option>
+						for _, choice := range formData.ConnectorChoices() {
+							<option value={ choice.ID } selected?={ formData.Type == choice.ID }>{ choice.Name }</option>
+						}
 					</select>
 				</label>
 				<label class="form-control w-full">
@@ -270,6 +260,10 @@ templ DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formDat
 				</label>
 				@CustomizeIdentifierWithError(formData.Slug, formData.InvalidField == "slug", "data-source-create-feedback")
 			</div>
+			if formData.ConnectorError != "" {
+				<p class="mt-2 text-sm text-error" role="status">{ formData.ConnectorError }</p>
+			}
+			@unavailableConnectorChoices(formData)
 		</div>
 		<div
 			class={ "mt-4 rounded-lg border border-base-300 bg-base-200/40 p-4" + func() string {
@@ -282,6 +276,18 @@ return ""
 		>
 			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Connection Parameters</p>
 			<div class="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+				for _, descriptor := range formData.Connectors {
+					if descriptor.Operations != nil && ConnectorAvailable(descriptor.Availability) {
+						<div class={ "contents", templ.KV("hidden", formData.Type != descriptor.Id) } data-ds-fields={ descriptor.Id }>
+							@RegisteredConnectorFields("registered_config_", descriptor.Config, formData.RegisteredValues, descriptor.Id, false)
+							for _, method := range descriptor.Methods {
+								if ConnectorAvailable(method.Availability) {
+									@RegisteredConnectorFields("registered_secret_", method.Secrets, nil, descriptor.Id, true)
+								}
+							}
+						</div>
+					}
+				}
 				<div class="min-w-0 space-y-3 md:col-span-2 xl:col-span-3" data-ds-fields="google_workspace">
 					@WorkspaceDataDisclosure(formData.WorkspacePrivacyURL)
 					<div class="flex flex-col items-start gap-3">
@@ -301,7 +307,9 @@ return ""
 					<span class="label-text text-xs">Authentication</span>
 					<select class="select select-bordered select-sm w-full" name="stripe_auth_type" data-provider-auth-select="stripe">
 						<option value="restricted_key" selected?={ formData.StripeAuthType != "oauth2" }>Restricted API key</option>
-						<option value="oauth2" selected?={ formData.StripeAuthType == "oauth2" }>Connect with Stripe (OAuth)</option>
+						if formData.MethodAvailable("stripe", "oauth") {
+							<option value="oauth2" selected?={ formData.StripeAuthType == "oauth2" }>Connect with Stripe (OAuth)</option>
+						}
 					</select>
 				</label>
 				<div class="space-y-2 md:col-span-2 xl:col-span-3" data-ds-fields="stripe" data-provider="stripe" data-provider-auth-fields="oauth2">
@@ -319,8 +327,12 @@ return ""
 						<span class="label-text text-xs">Authentication</span>
 					</div>
 					<select class="select select-bordered select-sm w-full" name="hubspot_auth_type" data-provider-auth-select="hubspot">
-						<option value="oauth2" selected?={ formData.HubSpotAuthType != "private_app" }>OAuth 2.0 (recommended)</option>
-						<option value="private_app" selected?={ formData.HubSpotAuthType == "private_app" }>Private app token</option>
+						if formData.MethodAvailable("hubspot", "oauth") {
+							<option value="oauth2" selected?={ formData.HubSpotAuthType != "private_app" }>OAuth 2.0 (recommended)</option>
+						}
+						if formData.MethodAvailable("hubspot", "token") {
+							<option value="private_app" selected?={ formData.HubSpotAuthType == "private_app" }>Private app token</option>
+						}
 					</select>
 				</label>
 				<div class="min-w-0 w-full md:col-span-2 xl:col-span-3" data-ds-fields="hubspot">
@@ -475,7 +487,7 @@ return ""
 					<input class="input input-bordered input-sm w-full" type="number" name="maximum_bytes_billed" value={ formData.MaximumBytesBilled } min="1" placeholder="1000000000"/>
 				</label>
 				<div class="md:col-span-2 xl:col-span-3" data-ds-fields="http">
-					@HTTPAuthenticationFields(formData.HTTPAuth, "data-source-create-http")
+					@HTTPAuthenticationFields(formData.HTTPAuth, "data-source-create-http", formData.MethodAvailable("http", "oauth"))
 				</div>
 				if formData.AllowPrivateDataSourceHosts {
 					<label class="label cursor-pointer justify-start gap-2" data-ds-fields="http">
@@ -690,7 +702,7 @@ return ""
 			data-ds-requires-type
 			data-static-data-source-actions
 		>
-			<button class="btn btn-outline btn-sm" type="submit" data-ds-fields="postgres,mysql,snowflake,mongodb,http,hubspot,stripe,ftp,git,s3" formaction={ templ.URL(DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Test connection</button>
+			<button class="btn btn-outline btn-sm" type="submit" data-ds-fields={ formData.TestConnectorTypes() } formaction={ templ.URL(DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Test connection</button>
 			<button class="btn btn-primary btn-sm" type="submit" hx-post={ DataSourceCreateHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Create data source</button>
 			<span class="text-xs text-base-content/70">Creation saves the source; OAuth apps must then be connected from Settings.</span>
 		</div>

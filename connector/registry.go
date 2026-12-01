@@ -23,10 +23,12 @@ import (
 	stripeconnector "github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	hubspotclient "github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 type connectorDefinition struct {
+	methods            []ConnectionMethod
 	dataSourceType     model.DataSourceType
 	operationType      string
 	configDecoder      connectorPayloadDecoder
@@ -47,6 +49,7 @@ type DecodedConnectorPayloads struct {
 type connectorDefinitionOption[Config any, Credentials any] func(*connectorDefinitionBuilder[Config, Credentials])
 
 type connectorDefinitionBuilder[Config any, Credentials any] struct {
+	methods          []ConnectionMethod
 	preparations     []connectorConfigPreparation[Config, Credentials]
 	privateHostCheck func(Config) bool
 }
@@ -174,6 +177,12 @@ var productionConnectorRegistry = mustConnectorRegistry(
 		model.DataSourceTypeHubSpot,
 		catalog.OperationTypeHubSpot,
 		hubspotconnector.New,
+		withConnectionMethods[hubspotclient.Config, hubspotconnector.Credentials](
+			ConnectionMethod{ID: MethodToken, Name: "Private app token", Secrets: []Field{
+				{Key: "private_app_token", Label: "Private app token", Type: FieldString, Required: true},
+			}},
+			ConnectionMethod{ID: MethodOAuth, Name: "Connect with OAuth"},
+		),
 	),
 	defineConnector(
 		model.DataSourceTypeFTP,
@@ -320,6 +329,7 @@ func defineConnector[Config, Credentials any, T Connector](
 	}
 
 	return connectorDefinition{
+		methods:        builder.methods,
 		dataSourceType: dsType,
 		operationType:  operationType,
 		configDecoder: func(raw []byte) (any, error) {
@@ -387,6 +397,10 @@ func defineConnector[Config, Credentials any, T Connector](
 			return conn, nil
 		},
 	}
+}
+
+func withConnectionMethods[Config, Credentials any](methods ...ConnectionMethod) connectorDefinitionOption[Config, Credentials] {
+	return func(builder *connectorDefinitionBuilder[Config, Credentials]) { builder.methods = methods }
 }
 
 // withPrivateHostCheck marks connector configs where customer payloads can

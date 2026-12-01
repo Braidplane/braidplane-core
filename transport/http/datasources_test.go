@@ -777,8 +777,12 @@ func TestTestDataSourceConnection(t *testing.T) {
 			wantErr:    apierror.InvalidRequestBody(),
 		},
 		{
-			name: "Returns403WhenAuthorizationDenied",
-			body: req,
+			name: "Returns403WhenRegisteredConnectionTestAuthorizationDenied",
+			body: map[string]any{
+				"connector_id": "test-co/feed",
+				"config":       map[string]any{"registered_fields": map[string]any{}},
+				"credentials":  map[string]any{"registered_secrets": map[string]any{"token": "fixture"}},
+			},
 			authFn: func(_ context.Context, input authorization.Input) (bool, error) {
 				if input.Action == model.ActionCreate &&
 					input.Resource == model.ResourceDataSources {
@@ -817,6 +821,52 @@ func TestTestDataSourceConnection(t *testing.T) {
 				assertErrorResponse(t, resp, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestRegisteredDataSourceRequestSelectsByConnectorID(t *testing.T) {
+	t.Parallel()
+
+	const connection = `"connector_id":"test-co/feed","config":{"registered_fields":{"dataset":"fixture"}},"credentials":{"registered_secrets":{"token":"fixture-only"}}`
+	for _, test := range []struct {
+		suffix  string
+		body    string
+		success int
+	}{
+		{"", `{"name":"Fixture feed",` + connection + `}`, http.StatusCreated},
+		{"/test-connection", `{` + connection + `}`, http.StatusNoContent},
+	} {
+		app, sessions := newTestApp(t, testServerConfig{
+			datasourcesService: &fakeDataSourcesService{
+				CreateFn: func(_ context.Context, _ slug.Slug, _ model.EventActor, params *datasourcessvc.CreateParams) (*datasourcessvc.DataSource, error) {
+					require.Equal(t, model.DataSourceType("test-co/feed"), params.Type)
+					require.True(t, params.ReadOnly)
+					require.JSONEq(t, `{"dataset":"fixture"}`, string(params.ConfigJSON))
+					require.Equal(t, "fixture-only", params.Credentials["token"])
+					return &datasourcessvc.DataSource{Slug: "fixture-feed", Name: params.Name, Type: params.Type}, nil
+				},
+				TestConnectionFn: func(_ context.Context, _ slug.Slug, params *datasourcessvc.TestConnectionParams) error {
+					require.Equal(t, model.DataSourceType("test-co/feed"), params.Type)
+					require.JSONEq(t, `{"dataset":"fixture"}`, string(params.ConfigJSON))
+					require.Equal(t, "fixture-only", params.Credentials["token"])
+					return nil
+				},
+			},
+		})
+		path := "/organizations/acme-corp/data-sources" + test.suffix
+		for _, scenario := range []struct {
+			body   string
+			status int
+		}{
+			{test.body, test.success},
+			{`{"type":"postgres",` + test.body[1:], http.StatusBadRequest},
+			{`{"type":"registered",` + test.body[1:], http.StatusBadRequest},
+		} {
+			request := jsonRequest(t, http.MethodPost, path, json.RawMessage(scenario.body))
+			response := authenticatedRequest(t, app, sessions, "test-user", request)
+			require.Equal(t, scenario.status, response.StatusCode)
+			require.NoError(t, response.Body.Close())
+		}
 	}
 }
 

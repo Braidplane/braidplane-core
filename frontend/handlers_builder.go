@@ -108,7 +108,7 @@ func builderPaletteEntries() []views.BuilderPaletteEntry {
 
 // builderConnectorDescriptorsJSON serializes catalog-backed connector facts for builder JavaScript.
 // Public API oneOf request/response shapes stay explicit; this payload only drives UI capability wiring.
-func builderConnectorDescriptorsJSON() string {
+func builderConnectorDescriptorsJSON(installations ...[]api.ConnectorDescriptor) string {
 	capabilities := pipelinespec.AllConnectorCapabilities()
 	descriptors := make([]builderConnectorDescriptor, 0, len(capabilities))
 	for _, capability := range capabilities {
@@ -131,6 +131,27 @@ func builderConnectorDescriptorsJSON() string {
 			IncrementalSourceCheckpointKinds: checkpointKinds,
 			ForcedReadOnly:                   capability.ForcedReadOnly,
 		})
+	}
+
+	if len(installations) > 0 && installations[0] != nil {
+		bundled := make(map[string]builderConnectorDescriptor, len(descriptors))
+		for _, descriptor := range descriptors {
+			bundled[descriptor.Type] = descriptor
+		}
+		descriptors = descriptors[:0]
+		for _, installed := range installations[0] {
+			if !views.ConnectorAvailable(installed.Availability) {
+				continue
+			}
+			descriptor := bundled[installed.Id]
+			descriptor.Type = installed.Id
+			descriptor.QueryOperationType = installed.OperationType
+			descriptor.SchemaFamily = installed.SchemaFamily
+			descriptor.SupportsPipelineSource = installed.SupportsPipelineSource
+			descriptor.SupportsPipelineSink = installed.SupportsPipelineSink
+			descriptor.ForcedReadOnly = installed.ForcedReadOnly
+			descriptors = append(descriptors, descriptor)
+		}
 	}
 
 	raw, err := json.Marshal(descriptors)
@@ -408,6 +429,13 @@ func (r *Router) handleBuilderBlueprintPage(c fiber.Ctx) error {
 	builderState.TargetEnvironmentColor = strings.TrimSpace(shellData.ActiveEnvironmentColor)
 	builderState.CanRun, builderState.RunReason = builderRunAvailability(builderState)
 	if saveOrganizationSlug != "" {
+		descriptors, err := r.connectorDescriptors(c, saveOrganizationSlug)
+		if err == nil {
+			builderState.ConnectorDescriptorsJSON = builderConnectorDescriptorsJSON(descriptors)
+		} else {
+			builderState.ConnectorDescriptorsJSON = "[]"
+		}
+
 		permissions := r.resolvePagePermissions(c, saveOrganizationSlug)
 		if saveProjectSlug != "" {
 			builderState.CanCreatePipeline = r.rowAllows(c, saveOrganizationSlug, "projects", saveProjectSlug, "pipelines", "create", permissions)

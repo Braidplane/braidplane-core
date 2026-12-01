@@ -133,7 +133,6 @@ pkg/model/connector_capabilities.go
 pkg/model/connector_payload_mode.go
 pkg/model/connector_payload_mode_enumer.go
 pkg/model/datasource_type.go
-pkg/model/datasource_type_string.go
 pkg/model/incremental_contract.go
 pkg/model/incremental_contract_enumer.go
 pkg/model/pipeline_format.go

@@ -2,6 +2,7 @@ package views
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -469,7 +470,11 @@ func dataSourceBindingCell(
 		cell.HasBinding = true
 		cell.Binding = binding
 		cell.Options = dataSourceBindingOptions(row, dataSources, binding.DataSourceSlug)
-		cell.InvalidReasons = dataSourceBindingInvalidReasons(row, binding)
+		var availability *api.ConnectorAvailability
+		if index := slices.IndexFunc(dataSources, func(source api.DataSource) bool { return source.Slug == binding.DataSourceSlug }); index >= 0 {
+			availability = dataSources[index].Availability
+		}
+		cell.InvalidReasons = dataSourceBindingInvalidReasons(row, binding, availability)
 		if len(cell.InvalidReasons) > 0 {
 			cell.State = bindingCellStateInvalid
 			cell.StateLabel = "invalid"
@@ -499,7 +504,7 @@ func dataSourceBindingOptions(row DataSourceBindingRow, dataSources []api.DataSo
 		option := DataSourceBindingOption{
 			Slug:       strings.TrimSpace(dataSource.Slug),
 			Name:       dataSource.Name,
-			Type:       string(dataSource.Type),
+			Type:       connectorTypeName(dataSource.Type, dataSource.ConnectorId),
 			IsActive:   dataSource.IsActive,
 			IsReadOnly: dataSource.ReadOnly,
 			Compatible: true,
@@ -513,7 +518,10 @@ func dataSourceBindingOptions(row DataSourceBindingRow, dataSources []api.DataSo
 
 // dataSourceBindingOptionCompatibility checks whether a concrete source can satisfy a logical ref.
 func dataSourceBindingOptionCompatibility(row DataSourceBindingRow, dataSource api.DataSource) (bool, string) {
-	if strings.TrimSpace(row.DataSourceType) != "" && dataSource.Type != api.DataSourceType(row.DataSourceType) {
+	if !DataSourceConnectorAvailable(dataSource) {
+		return false, "connector unavailable"
+	}
+	if strings.TrimSpace(row.DataSourceType) != "" && connectorTypeName(dataSource.Type, dataSource.ConnectorId) != row.DataSourceType {
 		return false, "type mismatch"
 	}
 	if strings.TrimSpace(row.DataSourceType) == "" || len(row.OperationTypes) > 0 {
@@ -521,11 +529,16 @@ func dataSourceBindingOptionCompatibility(row DataSourceBindingRow, dataSource a
 			return false, "ref unavailable"
 		}
 		var descriptor pipelinespec.ConnectorCapability
-		found := false
-		for _, candidate := range pipelinespec.AllConnectorCapabilities() {
-			if candidate.DataSourceType.String() == string(dataSource.Type) {
-				descriptor, found = candidate, true
-				break
+		found := dataSource.Type == api.DataSourceTypeRegistered && dataSource.ConnectorId != nil
+		if found {
+			descriptor.QueryOperationType = pipelinespec.OperationTypeRegistered
+			descriptor.SupportsPipelineSource = true
+		} else {
+			for _, candidate := range pipelinespec.AllConnectorCapabilities() {
+				if candidate.DataSourceType.String() == string(dataSource.Type) {
+					descriptor, found = candidate, true
+					break
+				}
 			}
 		}
 		if !found {
@@ -561,12 +574,14 @@ func dataSourceBindingOptionCompatibility(row DataSourceBindingRow, dataSource a
 }
 
 // dataSourceBindingInvalidReasons explains why a stored binding no longer satisfies its ref.
-func dataSourceBindingInvalidReasons(row DataSourceBindingRow, binding api.DataSourceBinding) []string {
+func dataSourceBindingInvalidReasons(row DataSourceBindingRow, binding api.DataSourceBinding, availability *api.ConnectorAvailability) []string {
 	reasons := []string{}
-	if (strings.TrimSpace(row.DataSourceType) == "" || binding.DataSourceType == api.DataSourceType(row.DataSourceType)) && binding.DataSourceActive &&
+	if availability != nil && !ConnectorAvailable(*availability) {
+		reasons = append(reasons, "bound data source connector is unavailable")
+	} else if (strings.TrimSpace(row.DataSourceType) == "" || connectorTypeName(binding.DataSourceType, binding.ConnectorId) == row.DataSourceType) && binding.DataSourceActive &&
 		(!binding.DataSourceReadOnly || !dataSourceBindingRequiresSink(row.RequiredCapabilities)) {
 		if compatible, _ := dataSourceBindingOptionCompatibility(row, api.DataSource{
-			Type: binding.DataSourceType, IsActive: binding.DataSourceActive, ReadOnly: binding.DataSourceReadOnly,
+			Type: binding.DataSourceType, ConnectorId: binding.ConnectorId, IsActive: binding.DataSourceActive, ReadOnly: binding.DataSourceReadOnly,
 		}); !compatible {
 			reasons = append(reasons, "bound data source does not support the pipeline operations")
 		}
@@ -574,7 +589,7 @@ func dataSourceBindingInvalidReasons(row DataSourceBindingRow, binding api.DataS
 	if !binding.DataSourceActive {
 		reasons = append(reasons, "bound data source is inactive")
 	}
-	if strings.TrimSpace(row.DataSourceType) != "" && binding.DataSourceType != api.DataSourceType(row.DataSourceType) {
+	if strings.TrimSpace(row.DataSourceType) != "" && connectorTypeName(binding.DataSourceType, binding.ConnectorId) != row.DataSourceType {
 		reasons = append(reasons, "bound data source type no longer matches the logical ref")
 	}
 	if binding.DataSourceReadOnly && dataSourceBindingRequiresSink(row.RequiredCapabilities) {
@@ -647,7 +662,7 @@ func appendPipelineBindingRequirement(
 		PipelineSlug:         requirement.ref.PipelineSlug,
 		RefSlug:              requirement.ref.Slug,
 		RefName:              requirement.ref.Name,
-		DataSourceType:       dataSourceRefTypeString(requirement.ref.DataSourceType),
+		DataSourceType:       dataSourceRefTypeString(requirement.ref.DataSourceType, requirement.ref.ConnectorId),
 		OperationTypes:       []string{strings.TrimSpace(operationType)},
 		Capabilities:         dataSourceRefCapabilities(requirement.requiredCapabilities),
 		RequiredCapabilities: requirement.requiredCapabilities,
@@ -658,11 +673,11 @@ func appendPipelineBindingRequirement(
 }
 
 // dataSourceRefTypeString returns the optional connector type for display and compatibility checks.
-func dataSourceRefTypeString(dsType *api.DataSourceType) string {
+func dataSourceRefTypeString(dsType *api.DataSourceType, connectorID *string) string {
 	if dsType == nil {
 		return ""
 	}
-	return string(*dsType)
+	return connectorTypeName(*dsType, connectorID)
 }
 
 // newDataSourceBindingRefKey scopes a logical ref slug by its owning pipeline.

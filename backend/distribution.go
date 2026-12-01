@@ -83,6 +83,11 @@ type Distribution interface {
 	NewExtension(context.Context, Services) (Extension, error)
 }
 
+// ConnectorDistribution is the optional registration hook for trusted compiled connectors.
+type ConnectorDistribution interface {
+	ConnectorRegistrations() []connector.Registration
+}
+
 // Extension registers distribution routes and runs only entrypoint-selected private commands.
 type Extension interface {
 	CheckMemberAdmission(context.Context, slug.Slug) error

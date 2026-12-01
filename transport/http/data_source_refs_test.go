@@ -62,7 +62,7 @@ func TestCreateDataSourceRef(t *testing.T) {
 		api.NewDataSourceRef{
 			Name:                 "Users Source",
 			Slug:                 ptrAPIString("users-source"),
-			DataSourceType:       api.DataSourceTypePostgres,
+			DataSourceType:       new(api.DataSourceTypePostgres),
 			RequiredCapabilities: []api.DataSourceRefCapability{api.DataSourceRefCapabilityPipelineSource},
 		},
 	))
@@ -97,7 +97,7 @@ func TestDataSourceRefHandlersRejectInvalidRequiredCapabilities(t *testing.T) {
 			body: api.NewDataSourceRef{
 				Name:                 "Users Source",
 				Slug:                 ptrAPIString("users-source"),
-				DataSourceType:       api.DataSourceTypePostgres,
+				DataSourceType:       new(api.DataSourceTypePostgres),
 				RequiredCapabilities: []api.DataSourceRefCapability{},
 			},
 			action: model.Create,
@@ -120,7 +120,7 @@ func TestDataSourceRefHandlersRejectInvalidRequiredCapabilities(t *testing.T) {
 			path:   "/organizations/acme/projects/operations/pipelines/acme-users-sync/data-source-refs/users-source",
 			body: api.UpdateDataSourceRef{
 				Name:                 "Users Source",
-				DataSourceType:       api.DataSourceTypePostgres,
+				DataSourceType:       new(api.DataSourceTypePostgres),
 				RequiredCapabilities: []api.DataSourceRefCapability{},
 			},
 			action: model.Update,
@@ -271,7 +271,7 @@ func TestDataSourceRefReadUpdateAndDeleteHandlers(t *testing.T) {
 		"/organizations/acme/projects/operations/pipelines/acme-users-sync/data-source-refs/users-source",
 		api.UpdateDataSourceRef{
 			Name:                 "Users Source Updated",
-			DataSourceType:       api.DataSourceTypePostgres,
+			DataSourceType:       new(api.DataSourceTypePostgres),
 			RequiredCapabilities: []api.DataSourceRefCapability{api.DataSourceRefCapabilityPipelineSource},
 		},
 	))

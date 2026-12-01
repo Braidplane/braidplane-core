@@ -99,6 +99,7 @@ listAlertDeliveryAttempts
 listAlertDestinations
 listAlertPolicies
 listAlertPolicySourceMetadata
+listConnectorDescriptors
 listDataSourceBindings
 listDataSourceBranches
 listDataSourceRefs

@@ -401,7 +401,7 @@ func EnvironmentBindingMatrixRows(
 			RefSlug:        ref.Slug,
 			RefName:        ref.Name,
 			PipelineSlug:   ref.PipelineSlug,
-			DataSourceType: dataSourceRefTypeString(ref.DataSourceType),
+			DataSourceType: dataSourceRefTypeString(ref.DataSourceType, ref.ConnectorId),
 			Capabilities:   dataSourceRefCapabilities(ref.RequiredCapabilities),
 			Cells:          cells,
 		})

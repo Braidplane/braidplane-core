@@ -131,6 +131,23 @@ func TestBackendConfigValidateAcceptsDefaultsWithNonDefaultEncryptionKey(t *test
 	require.Equal(t, 30*time.Second, cfg.Execution.RequestTimeout.TimeDuration())
 }
 
+func TestConnectorAllowlistNormalizesExplicitValues(t *testing.T) {
+	t.Parallel()
+
+	cfg := validBackendConfig()
+	require.NoError(t, cfg.validate())
+	require.Nil(t, cfg.Connectors.Enabled)
+
+	cfg.Connectors.Enabled = []string{" postgres ", "", "test-co/feed "}
+	require.NoError(t, cfg.validate())
+	require.Equal(t, []string{"postgres", "test-co/feed"}, cfg.Connectors.Enabled)
+
+	cfg.Connectors.Enabled = []string{" "}
+	require.NoError(t, cfg.validate())
+	require.NotNil(t, cfg.Connectors.Enabled)
+	require.Empty(t, cfg.Connectors.Enabled)
+}
+
 func TestBackendConfigAllowsOptionalCompleteGitHubApp(t *testing.T) {
 	t.Parallel()
 	cfg := validBackendConfig()

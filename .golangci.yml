@@ -241,6 +241,7 @@ linters:
             - pkg: github.com/Braidplane/braidplane-core/transport/http
               desc: postgres must not depend on HTTP transport handlers
         transport_http_boundary:
+          # HTTP uses connector metadata and payload validation when mapping its contracts.
           files:
             - "${base-path}/transport/http/*.go"
             - "${base-path}/transport/http/**/*.go"

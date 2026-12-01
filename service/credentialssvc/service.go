@@ -1100,6 +1100,9 @@ func (s *service) startOAuthInstall(
 	var app *httpOAuthProvider
 	var err error
 	if params.Provider == "http" {
+		if params.HTTPAuthorizationCodeError != nil {
+			return ProviderConnectorInstall{}, params.HTTPAuthorizationCodeError
+		}
 		// Hold the source revision stable while reading the app and persisting its install snapshot.
 		if _, err := s.repo.LockOAuthGrantIntent(ctx, tx, toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: params.Owner})); err != nil {
 			return ProviderConnectorInstall{}, err
