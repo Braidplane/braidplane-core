@@ -45,8 +45,10 @@ func delegatedRunRecord(run *pipelinesvc.PipelineRunDetail, status api.PipelineR
 			AttemptNumber: check.AttemptNumber, Evaluator: check.Evaluator, Policy: check.Policy,
 			Status: check.Status, ReasonCode: check.ReasonCode, StartedAt: check.StartedAt,
 			CompletedAt: check.CompletedAt, Evidence: check.Evidence, EvidenceDigest: check.EvidenceDigest,
-			Window: pipelinerun.CheckWindow{Kind: check.Window.Kind, SourceSteps: check.Window.SourceSteps,
-				HasLowerBound: check.Window.HasLowerBound, HasUpperBound: check.Window.HasUpperBound},
+			Window: pipelinerun.CheckWindow{
+				Kind: check.Window.Kind, SourceSteps: check.Window.SourceSteps,
+				HasLowerBound: check.Window.HasLowerBound, HasUpperBound: check.Window.HasUpperBound,
+			},
 		})
 	}
 	if failure := run.Timeline.Failure; failure != nil {

@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/proofobservations"
@@ -43,7 +43,7 @@ type proofReadAudit struct {
 
 func (a *proofReadAudit) Record(ctx context.Context, org slug.Slug, actor model.EventActor, event eventrecorder.Event) (*model.Event, error) {
 	if a.unavailable {
-		return nil, errors.New("synthetic audit outage")
+		return nil, xerror.Unexpected().Detail("synthetic audit outage")
 	}
 	return a.Recorder.Record(ctx, org, actor, event)
 }
