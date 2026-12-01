@@ -178,7 +178,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	audit := &projectAudit{}
 	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, audit, admission)
 	projectService := projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)
-	dataSources := datasourcee2e.NewStack(t, db).Service(t, nil)
+	sourceStack := datasourcee2e.NewStack(t, db)
+	dataSources := sourceStack.Service(t, nil)
+	queryService := newQueryCatalog(t, sourceStack, dataSources)
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
@@ -190,7 +192,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), unavailablePipelineExecution{})
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		nil, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
-		nil, nil, nil, nil, nil, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
+		nil, queryService, nil, nil, nil, retentionService, pipelineService, nil, nil, nil, nil, nil, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -424,6 +426,9 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.NotContains(t, list, "legacy-fixture-")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 		}
+		t.Run("saved query definitions use source and query scopes", func(t *testing.T) {
+			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		})
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {
 		const (

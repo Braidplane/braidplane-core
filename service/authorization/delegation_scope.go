@@ -60,6 +60,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
 		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "listPipelineVersions", "getPipelineVersion",
 		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
+		"listQueries", "getQuery",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
@@ -69,8 +70,10 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		if key != "" && readRoute &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(op.selectors)), func(check string) bool {
 				permission, _, _ := strings.Cut(check, "@")
-				// The archived role filter requires restore permission even though it only reads.
-				return !strings.HasSuffix(permission, ":read") && (operationID != "listRoles" || permission != "roles:restore")
+				// These filters read archived records using the separate restore permission.
+				return !strings.HasSuffix(permission, ":read") &&
+					(operationID != "listRoles" || permission != "roles:restore") &&
+					(operationID != "listQueries" || permission != "queries:restore")
 			}) {
 			keys = append(keys, key)
 		}
@@ -172,6 +175,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View pipeline pause and execution attempt status"
 		case "getSuccessfulRunRecency":
 			operation = "View successful run recency for a deployed pipeline"
+		case "listQueries":
+			operation = "List saved query definitions on a data source"
+		case "getQuery":
+			operation = "Read a saved query statement and its parameter definitions"
+		case "createQuery":
+			operation = "Create saved query definitions"
+		case "updateQuery":
+			operation = "Change saved query definitions"
 		}
 		descriptions = append(descriptions, operation)
 	}

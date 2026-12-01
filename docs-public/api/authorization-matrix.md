@@ -36,6 +36,14 @@ credentials and query strings, and stored connection and import diagnostics.
 The schema endpoint uses the same source permission and diagnostics filtering.
 It reads the cache without connecting to the provider.
 
+## Delegated saved query definitions
+
+Listing saved definitions requires `queries:read` on the selected data source.
+Listing archived definitions also requires `queries:restore` there. Reading
+or updating one definition uses the selected query. Creating a definition
+requires `queries:create` on its data source. User grants need change consent
+to create or update. Query execution has its own operation authority.
+
 ## Delegated environment catalog reads
 
 Delegated users and organization machines can view an environment with
