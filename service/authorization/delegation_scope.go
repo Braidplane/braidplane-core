@@ -64,6 +64,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listPipelineDeployments", "getPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
 		"listPipelineRuns", "getPipelineRunProgress",
 		"getProjectReadiness", "getPipelineReadiness",
+		"listDriftImpactReports", "getDriftImpactReport",
 		"listQueries", "getQuery",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
 		"listAlertDeliveryAttempts", "listNotificationDeliveryAttempts",
@@ -219,10 +220,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the current repository setup for a project"
 		case "getProjectRepositorySetupAttempt":
 			operation = "View a retained repository setup attempt"
-		case "getPipelineReadiness":
 		case "abandonProjectRepositorySetup":
 			operation = "Abandon an unfinished repository setup while preserving provider resources"
+		case "getPipelineReadiness":
 			operation = "Check the selected pipeline's readiness across project environments"
+		case "listDriftImpactReports":
+			operation = "List drift and impact report status for the selected project or pipeline"
+		case "getDriftImpactReport":
+			operation = "View status and severity for one retained drift or impact report"
 		case "listQueries":
 			operation = "List saved query definitions on a data source"
 		case "getQuery":

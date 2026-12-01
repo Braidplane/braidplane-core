@@ -24,7 +24,7 @@ Trusted adapters start an action with `authorization.WithDecisionScope`, pass th
 
 Project pipeline definitions, drafts and versions use the logical pipeline target. Deployment and execution select the project and environment explicitly. Reads of a saved operation use its data source and query identity. Managing a reference or environment binding uses the owning pipeline or binding. Attaching a shared data source also requires permission to read the selected source. A persistent reference grants no access to the shared source's credentials or queries.
 
-Listing a project's drift and impact reports requires `pipelines:read` at the project. When the caller supplies `pipeline_slug`, Core resolves the pipeline in that project and uses its `pipelines:read` decision. The same slug restricts the repository query. An unresolved pipeline returns HTTP 403. Both forms require organization-wide `datasources:read`.
+Listing a project's drift and impact reports without a pipeline filter requires `pipelines:read` at the project. When the caller supplies `pipeline_slug`, Core resolves the pipeline in that project and uses its `pipelines:read` decision. The same slug restricts the repository query. An unresolved pipeline returns HTTP 403. Detail requests use the stored report. Both list and detail require organization-wide `datasources:read`. Delegated responses include status, severity and timing. They omit the diagnostic summary and the before-and-after values and impact messages.
 
 ## Delegated data source reads
 

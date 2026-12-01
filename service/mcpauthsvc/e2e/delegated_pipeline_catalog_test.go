@@ -76,6 +76,8 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 		deploymentList   = deploymentEnv + "/pipeline-deployments"
 		runList          = deploymentEnv + "/runs"
 		runProgress      = runList + "/retained/progress"
+		reports          = org + "/projects/visible/drift-impact-reports"
+		report           = reports + "/local-drift"
 		spec             = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
 	)
 	version := versions + "/" + strings.Repeat("a", 64)
@@ -111,15 +113,22 @@ INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id
      '{"events":[{"at":"2026-01-01T00:00:00Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}]}'),
     (21,73,73,repeat('a',64),'v1','catalog','foreign-run','catalog-qa','succeeded',50,1,'read-orders',NULL,NULL,now(),now(),'{}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
-INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipelines','update') ON CONFLICT DO NOTHING;
+INSERT INTO roles (id,organization_id,name,slug) VALUES (129,10,'Drift source reader','drift-source-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipelines','update'),('datasources','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions WHERE resource='pipelines' AND action IN ('read','update');
+INSERT INTO role_permissions (role_id,permission_id) SELECT 129,id FROM permissions WHERE (resource,action)=('datasources','read');
+INSERT INTO drift_impact_reports (pipeline_spec_id,slug,report_type,status,severity,summary,changes,impacts) VALUES
+    (71,'local-drift','contract_impact','open','safe','synthetic-private-drift',
+     '[{"kind":"field_type","path":"/id","before":"synthetic-private-before","severity":"safe"}]','[]'),
+    (72,'hidden-drift','contract_impact','open','safe','Hidden drift','[]','[]'),
+    (73,'foreign-drift','contract_impact','open','safe','Foreign drift','[]','[]');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
 `)
 	exec(`INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (90,10,11,'catalog',90,$1)`,
 		strings.Replace(spec, "Synthetic catalog spec", "Other member draft", 1))
 	t.Cleanup(func() {
-		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=72`)
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (72,129)`)
 		require.NoError(t, err)
 	})
 	formatRequest, err := json.Marshal(map[string]string{"format": "json", "data": spec})
@@ -144,11 +153,34 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		}
 		request(t, http.MethodGet, runList, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, runList+"/missing/progress", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, reports+"?pipeline_slug=catalog", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, report, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, visible, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, hidden+version, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
 		request(t, http.MethodPost, format, token, string(formatRequest), http.StatusForbidden)
 	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
+`)
+	for _, token := range []string{user, machine, native} {
+		for _, path := range []string{reports + "?pipeline_slug=catalog", report} {
+			detail := request(t, http.MethodGet, path, token, "", http.StatusOK)
+			require.Contains(t, detail, "local-drift")
+			require.NotContains(t, detail, "foreign-drift")
+			if token == native {
+				require.Contains(t, detail, "synthetic-private-drift")
+			} else {
+				require.NotContains(t, detail, "synthetic-private-")
+			}
+		}
+		request(t, http.MethodGet, reports, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, reports+"?pipeline_slug=missing", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, strings.Replace(reports, "/visible/", "/hidden/", 1)+"/hidden-drift", token, "", http.StatusForbidden)
+	}
+	request(t, http.MethodGet, strings.Replace(reports, "/first/", "/second/", 1)+"/foreign-drift", machine, "", http.StatusUnauthorized)
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=129`)
 	for _, token := range []string{user, machine} {
 		pipelineDetail := request(t, http.MethodGet, visible+pipeline, token, "", http.StatusOK)
 		require.Contains(t, pipelineDetail, `"has_pending_spec":false`)

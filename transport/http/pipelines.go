@@ -575,7 +575,7 @@ func (s *server) ListDriftImpactReports(
 	}
 
 	return c.JSON(api.DriftImpactReportListResponse{
-		Reports: toAPIDriftImpactReports(reports),
+		Reports: toAPIDriftImpactReports(c, reports),
 	})
 }
 
@@ -607,7 +607,7 @@ func (s *server) GetDriftImpactReport(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPIDriftImpactReport(report))
+	return c.JSON(driftImpactReportStatus(c, report))
 }
 
 // FormatPipelineSpec returns a graph-aware canonical JSON representation of a pipeline spec.
@@ -2486,12 +2486,21 @@ func toAPIDriftImpactReportPreviewPtr(report *pipelinesvc.DriftImpactReport) *ap
 	return &out
 }
 
-func toAPIDriftImpactReports(reports []*pipelinesvc.DriftImpactReport) []api.DriftImpactReport {
+func toAPIDriftImpactReports(c fiber.Ctx, reports []*pipelinesvc.DriftImpactReport) []api.DriftImpactReport {
 	out := make([]api.DriftImpactReport, len(reports))
 	for i, report := range reports {
-		out[i] = toAPIDriftImpactReport(report)
+		out[i] = driftImpactReportStatus(c, report)
 	}
 	return out
+}
+
+func driftImpactReportStatus(c fiber.Ctx, report *pipelinesvc.DriftImpactReport) api.DriftImpactReport {
+	status := toAPIDriftImpactReport(report)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.Summary = ""
+		status.Changes, status.Impacts = []api.DriftImpactChange{}, []api.DriftImpactImpact{}
+	}
+	return status
 }
 
 func toAPIDriftImpactReport(report *pipelinesvc.DriftImpactReport) api.DriftImpactReport {
