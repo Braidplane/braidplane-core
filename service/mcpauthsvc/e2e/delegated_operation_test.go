@@ -170,15 +170,16 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	})
 	require.NoError(t, err)
 	orgRepo, projectRepo := organizations.NewRepository(), projects.NewRepository()
+	environmentRepo := environments.NewRepository()
 	admission := &observedAdmission{Service: admissionsvc.New(txm, orgRepo)}
 	audit := &projectAudit{}
-	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, nil, admission)
-	projectService := projectssvc.New(txm, projectRepo, nil, nil, nil, nil, nil, nil, audit)
+	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, audit, admission)
+	projectService := projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)
 	dataSources := datasourcee2e.NewStack(t, db).Service(t, nil)
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
-	environmentService := environmentssvc.New(txm, environments.NewRepository(), nil)
+	environmentService := environmentssvc.New(txm, environmentRepo, audit)
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
 	memberService := memberssvc.New(txm, members.NewRepository(), nil, orgRepo, roleService, nil, nil, nil, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
@@ -740,6 +741,60 @@ FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$
 	require.Equal(t, "Renamed by machine", projectName)
 	require.Len(t, audit.actors, 2)
 	admission.afterWriteCheck = nil
+
+	t.Run("catalog writes require change consent and organization authority", func(t *testing.T) {
+		exec := func(sql string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql)
+			require.NoError(t, err)
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (57,10,'Catalog writer','catalog-writer');
+INSERT INTO permissions (resource,action) VALUES ('projects','create'),('environments','create'),('organizations','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 57,id FROM permissions WHERE (resource,action) IN (('projects','create'),('environments','create'),('organizations','update'));
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','projects',11);
+`)
+		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		for _, token := range []string{writeUser, machineToken} {
+			request(t, http.MethodPut, first, token, `{"name":"Unapproved name"}`, http.StatusForbidden)
+			request(t, http.MethodPost, first+"/projects", token, `{"name":"Unapproved project"}`, http.StatusForbidden)
+			request(t, http.MethodPost, first+"/environments", token, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
+		}
+		require.Len(t, audit.actors, 2)
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,57,'organization','organizations',10),(10,NULL,15,57,'organization','organizations',10);
+`)
+		request(t, http.MethodPut, first, readOnly, `{"name":"Unapproved name"}`, http.StatusForbidden)
+		request(t, http.MethodPost, first+"/projects", readOnly, `{"name":"Unapproved project"}`, http.StatusForbidden)
+		request(t, http.MethodPost, first+"/environments", readOnly, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
+		for _, subject := range []struct{ token, project, environment string }{
+			{writeUser, "created-by-user", "dev"}, {machineToken, "created-by-machine", "sandbox"},
+		} {
+			name := fmt.Sprintf(`{"name":%q}`, subject.project)
+			environment := fmt.Sprintf(`{"slug":%q,"name":%q,"color":"blue"}`, subject.environment, subject.environment)
+			request(t, http.MethodPut, second, subject.token, name, http.StatusUnauthorized)
+			request(t, http.MethodPost, second+"/environments", subject.token, environment, http.StatusUnauthorized)
+			request(t, http.MethodPost, second+"/projects", subject.token, name, http.StatusUnauthorized)
+			request(t, http.MethodPut, first, subject.token, name, http.StatusNoContent)
+			require.Contains(t, request(t, http.MethodGet, first, subject.token, "", http.StatusOK), subject.project)
+			request(t, http.MethodPost, first+"/environments", subject.token, environment, http.StatusCreated)
+			require.Contains(t, request(t, http.MethodPost, first+"/projects", subject.token, name, http.StatusCreated), subject.project)
+		}
+		var defaultCount int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM project_environments pe
+JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id
+WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','created-by-machine') AND e.slug='dev'`).Scan(&defaultCount))
+		require.Equal(t, 2, defaultCount)
+		require.Equal(t, []model.EventActor{
+			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"),
+			model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker"),
+		}, audit.actors[2:])
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=57`)
+	})
 
 	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {
 		const (

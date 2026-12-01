@@ -23,7 +23,7 @@ listOrganizations,GET,/organizations,pre-tenant,"session, PAT",organizations:rea
 createOrganization,POST,/organizations,pre-tenant,"session, PAT",organizations:create,,organizations:create=none
 deleteOrganization,DELETE,/organizations/:slug,tenant,"session, PAT, API key",organizations:delete,,organizations:delete=organization
 getOrganization,GET,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
-updateOrganization,PUT,/organizations/:slug,tenant,"session, PAT, API key",organizations:update,,organizations:update=organization
+updateOrganization,PUT,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:update,,organizations:update=organization
 listAlertDeliveryAttempts,GET,/organizations/:slug/alert-delivery-attempts,tenant,"session, PAT, API key",notifications:read,,notifications:read=organization
 listAlertDestinations,GET,/organizations/:slug/alert-destinations,tenant,"session, PAT, API key",alert_destinations:read,,alert_destinations:read=organization
 createAlertDestination,POST,/organizations/:slug/alert-destinations,tenant,"session, PAT, API key",alert_destinations:create,,alert_destinations:create=organization
@@ -83,7 +83,7 @@ refreshDataSourceSchema,POST,/organizations/:slug/data-sources/:ds_slug/schema,t
 getSnowflakeOnboarding,GET,/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding,tenant,"session, PAT, API key",datasources:read,,datasources:read=datasources
 testStoredDataSourceConnection,POST,/organizations/:slug/data-sources/:ds_slug/test-connection,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
 listEnvironments,GET,/organizations/:slug/environments,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=organization
-createEnvironment,POST,/organizations/:slug/environments,tenant,"session, PAT, API key",environments:create,,environments:create=organization
+createEnvironment,POST,/organizations/:slug/environments,tenant,"session, PAT, API key, delegated user, delegated machine",environments:create,,environments:create=organization
 deleteEnvironment,DELETE,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:delete,,environments:delete=environments
 getEnvironment,GET,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environments
 updateEnvironment,PUT,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:update,,environments:update=environments
@@ -125,7 +125,7 @@ resolveNotification,POST,/organizations/:slug/notifications/:notification_slug/r
 getPipelineOperationalCapabilities,GET,/organizations/:slug/pipeline-operational-capabilities,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=organization
 formatPipelineSpec,POST,/organizations/:slug/pipeline-spec\:format,tenant,"session, PAT, API key",pipelines:read,,pipelines:read=organization
 listProjects,GET,/organizations/:slug/projects,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=organization
-createProject,POST,/organizations/:slug/projects,tenant,"session, PAT, API key",projects:create,,projects:create=organization
+createProject,POST,/organizations/:slug/projects,tenant,"session, PAT, API key, delegated user, delegated machine",projects:create,,projects:create=organization
 deleteProject,DELETE,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key",projects:delete,,projects:delete=projects
 getProject,GET,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=projects
 updateProject,PUT,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:update,,projects:update=projects

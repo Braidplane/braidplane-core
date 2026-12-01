@@ -81,12 +81,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 		switch operation {
 		case "getOrganization":
 			operation = "View the organization"
+		case "updateOrganization":
+			operation = "Rename the organization"
 		case "listProjects":
 			operation = "List projects"
 		case "getProject":
 			operation = "View projects"
 		case "updateProject":
 			operation = "Rename projects"
+		case "createProject":
+			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
 		case "listODCSContracts":
@@ -113,6 +117,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List environments in the organization"
 		case "getEnvironment":
 			operation = "View an environment"
+		case "createEnvironment":
+			operation = "Create environments"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
 		case "listEnvironmentRuntimeVariables":

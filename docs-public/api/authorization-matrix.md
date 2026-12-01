@@ -57,6 +57,15 @@ Listing members, including their email addresses, requires organization-wide
 organization-wide `roles:read`. Reading one role uses the selected role. Listing
 archived roles additionally requires organization-wide `roles:restore`.
 
+## Delegated catalog changes
+
+Renaming the organization, creating a project, and creating an environment
+require their respective organization-wide `organizations:update`,
+`projects:create`, and `environments:create` permissions. A new project uses
+the same default environment assignment as a native request. User grants need
+change consent. Machine grants need the registered operation scope. Audit
+events record the initiating member or organization key.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.
