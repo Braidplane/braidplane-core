@@ -66,15 +66,23 @@ class ImageUpgradeTest(unittest.TestCase):
         old = variant('old', old_prefix + '-backend:local', 'LABEL recovery.fixture.version="old"')
         new = variant('new', new_prefix + '-backend:local', 'LABEL recovery.fixture.version="new"')
         images = {name: publish(name, old_prefix + '-' + name + ':local') for name in ('frontend', 'migrate', 'cli')}
-        images.update(backend=publish('backend-old', old), edge=publish('edge', 'caddy:2'), postgres=publish('postgres', POSTGRES))
+        previous_postgres = os.environ.get('BRAIDPLANE_INSTALL_PREVIOUS_POSTGRES', POSTGRES)
+        patched_postgres = os.environ.get('BRAIDPLANE_INSTALL_PATCHED_POSTGRES')
+        patched_edge = os.environ.get('BRAIDPLANE_INSTALL_PATCHED_EDGE')
+        images.update(backend=publish('backend-old', old), edge=publish('edge', 'caddy:2'),
+                      postgres=publish('postgres', previous_postgres))
         revision = subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, capture_output=True, text=True).stdout.strip()
         old_revision = docker('image', 'inspect', old, '--format', '{{index .Config.Labels "org.opencontainers.image.revision"}}') or revision
         new_revision = docker('image', 'inspect', new, '--format', '{{index .Config.Labels "org.opencontainers.image.revision"}}') or revision
         release = {'version': 'v0.1.0-alpha.1', 'core_revision': old_revision,
-                   'platform': 'linux/arm64' if platform.machine() == 'arm64' else 'linux/amd64', 'images': images}
+                   'platform': 'linux/arm64' if platform.machine() in ('arm64', 'aarch64') else 'linux/amd64', 'images': images}
         first = root / 'first.json'
         first.write_text(json.dumps(release))
         second_images = dict(images, backend=publish('backend-new', new))
+        if patched_postgres:
+            second_images['postgres'] = publish('postgres-new', patched_postgres)
+        if patched_edge:
+            second_images['edge'] = publish('edge-new', patched_edge)
         if old_prefix != new_prefix:
             second_images.update({name: publish(name + '-new', new_prefix + '-' + name + ':local')
                                   for name in ('frontend', 'migrate', 'cli')})
@@ -84,6 +92,8 @@ class ImageUpgradeTest(unittest.TestCase):
         bundle = root / 'candidate-bundle'
         (bundle / 'scripts/installation').mkdir(parents=True)
         (bundle / 'release.json').write_text(json.dumps(second_release))
+        if patched_postgres:
+            (bundle / 'postgres-previous-images').write_text(images['postgres'] + '\n')
         source = Path(__file__).resolve().parent
         shutil.copyfile(source / 'self-hosted-runtime-grants.sql', bundle / 'scripts/self-hosted-runtime-grants.sql')
         shutil.copyfile(source / 'installation/execution-grants.sql', bundle / 'scripts/installation/execution-grants.sql')
@@ -118,6 +128,14 @@ class ImageUpgradeTest(unittest.TestCase):
         def state():
             return compose('exec', '-T', 'database', 'psql', '-U', 'braidplane_operator', '-d', 'braidplane',
                            '-At', '-c', "SELECT slug FROM public.users WHERE slug='recovery-owner'")
+        def database_image():
+            container = compose('ps', '-q', 'database')
+            return docker('inspect', container, '--format', '{{.Image}}')
+
+        def database_binary_checksum():
+            return compose('exec', '-T', 'database', 'sh', '-ec', 'sha256sum "$(command -v postgres)"')
+
+        previous_binary = database_binary_checksum() if patched_postgres else None
         old_image = docker('image', 'inspect', old, '--format', '{{.Id}}')
         new_image = docker('image', 'inspect', new, '--format', '{{.Id}}')
         self.assertNotEqual(old_image, new_image)
@@ -170,6 +188,9 @@ class ImageUpgradeTest(unittest.TestCase):
             except ValueError as error:
                 self.fail(failure_output(error))
         self.assertEqual(api_image(), new_image)
+        if patched_postgres:
+            self.assertEqual(database_image(), docker('image', 'inspect', patched_postgres, '--format', '{{.Id}}'))
+            self.assertEqual(database_binary_checksum(), previous_binary)
         self.assertEqual(state(), 'recovery-owner')
         self.assertEqual((installation / 'runtime.env').read_bytes(), keys)
         self.assertFalse((installation / '.upgrade-in-progress.json').exists())

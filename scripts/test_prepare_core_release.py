@@ -22,7 +22,10 @@ class PrepareCoreReleaseTest(unittest.TestCase):
         (self.root / 'ci').mkdir()
         (self.root / 'ci/core-release-start.json').write_text(json.dumps(dict(source='a' * 40)))
         self.config = dict(platform='linux/amd64', edge='example.test/edge@sha256:' + 'c' * 64, postgres='example.test/postgres@sha256:' + 'd' * 64)
-        (self.root / 'ci/core-release.json').write_text(json.dumps(dict(self.config, platforms=['linux/amd64', 'linux/arm64'])))
+        self.release_config = dict(self.config, platforms=['linux/amd64', 'linux/arm64'],
+                                   postgres_predecessors={'linux/amd64': [self.config['postgres']],
+                                                          'linux/arm64': [self.config['postgres']]})
+        (self.root / 'ci/core-release.json').write_text(json.dumps(self.release_config))
         (self.root / 'CHANGELOG.md').write_text('# Changelog\n\n## Unreleased\n')
         self.env = dict(GITHUB_REPOSITORY='Example/core', GITHUB_SHA='b' * 40, GITHUB_WORKFLOW_SHA='b' * 40,
                         GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_run', RUNNER_ENVIRONMENT='github-hosted',
@@ -160,7 +163,7 @@ class PrepareCoreReleaseTest(unittest.TestCase):
     def test_dispatch_uses_ci_source_when_main_advances(self):
         metadata = {'release-plan.json': json.dumps(dict(version='v0.0.1'))}
         env = dict(self.env, GITHUB_SHA='c' * 40, GITHUB_WORKFLOW_SHA='c' * 40)
-        config = dict(self.config, platforms=['linux/amd64', 'linux/arm64'])
+        config = self.release_config
         with patch('scripts.prepare_core_release.api') as api, \
              patch('scripts.prepare_core_release.admit') as admit, \
              patch('scripts.prepare_core_release.require_main') as reachability, \
@@ -180,7 +183,7 @@ class PrepareCoreReleaseTest(unittest.TestCase):
 
     def test_retry_dispatches_only_missing_platform(self):
         metadata = {'release-plan.json': json.dumps(dict(version='v0.0.1-rc.1'))}
-        config = dict(self.config, platforms=['linux/amd64', 'linux/arm64'])
+        config = self.release_config
         runs = [dict(workflow_runs=[dict(head_sha='c' * 40, event='workflow_dispatch', head_branch='main',
                      display_title=f"Core release candidate (linux/amd64, {'b' * 40})"),
                      dict(head_sha='d' * 40, event='workflow_dispatch', head_branch='other',

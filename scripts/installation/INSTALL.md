@@ -448,8 +448,13 @@ Run this command from that extracted bundle, with `--release` pointing to its
 `release.json`. The command checks that the bundle and candidate manifest match.
 It changes image identities using the installed Compose/configuration
 contract; it does not apply new topology or configuration formats. Confirm the
-release owner supports that transition. The platform and exact PostgreSQL image
-must stay unchanged. Downgrades and PostgreSQL upgrades are rejected.
+release owner supports that transition. The platform must stay the same. A PostgreSQL image change is allowed only
+when the verified tools bundle names the installed digest in
+`postgres-previous-images`. This authorizes the reviewed package-only update
+to the candidate manifest's PostgreSQL image. After a successful backup,
+the installer stops and recreates the database container on its existing
+volume, waits for health, and then runs migrations. Downgrades and other
+PostgreSQL image changes use separate recovery or migration procedures.
 
 The PostgreSQL 18.7 Alpine image is a different database environment from the
 earlier Debian image. Move an existing Debian-backed installation by rehearsing

@@ -115,6 +115,42 @@ class UpgradeTest(unittest.TestCase):
             self.assertEqual(archive.extractfile("execution-grants.sql").read(), b"retained original execution-grants.sql")
         self.assertIn("BRAIDPLANE_PROJECT_NAME=braidplane-123456abcdef", (self.install / "release.env").read_text())
 
+    def set_database_transition(self):
+        self.candidate["images"]["postgres"] = "registry.example.test/postgres@sha256:" + "c" * 64
+        self.release.write_text(json.dumps(self.candidate))
+        (self.bundle / "release.json").write_text(json.dumps(self.candidate))
+
+    def test_database_change_requires_the_exact_bundled_predecessor(self):
+        self.set_database_transition()
+        for predecessor in (None, "registry.example.test/other@sha256:" + "b" * 64):
+            if predecessor:
+                (self.bundle / "postgres-previous-images").write_text(predecessor + "\n")
+            with self.assertRaisesRegex(ValueError, "unqualified PostgreSQL"):
+                self.upgrade()
+        self.assertEqual(self.calls, [])
+        self.assertFalse(self.backup.exists())
+
+    def test_qualified_database_recreation_follows_backup_and_precedes_migration(self):
+        self.set_database_transition()
+        (self.bundle / "postgres-previous-images").write_text(
+            "registry.example.test/old-postgres@sha256:" + "d" * 64 + "\n" + self.current["images"]["postgres"] + "\n")
+        original_compose = self.compose
+
+        def compose(*args, **kwargs):
+            if args[0] == "up" and args[-1] == "database":
+                self.assertEqual(verify(self.backup)["release"], self.current)
+                self.assertIn(self.candidate["images"]["postgres"], kwargs["release_env"].read_text())
+                self.assertTrue((self.install / ".upgrade-in-progress.json").is_file())
+            original_compose(*args, **kwargs)
+
+        self.compose = compose
+        self.upgrade()
+        self.assertEqual(self.calls[3:6], [
+            ("stop", "--timeout", "45", "database"),
+            ("up", "--detach", "--no-deps", "--wait", "--wait-timeout", "90", "database"),
+            ("run", "--rm", "--no-deps", "-T", "migrate"),
+        ])
+
     def test_api_only_upgrade_never_targets_frontend(self):
         (self.install / "compose.json").write_text(json.dumps({"services": {name: {} for name in APPS if name != "frontend"}}))
         self.upgrade()

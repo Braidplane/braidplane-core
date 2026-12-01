@@ -633,7 +633,7 @@ func releaseBoundary(document map[string]any) error {
 	}
 	attestations := 0
 	attestationInputs := map[string]map[string]any{}
-	for _, component := range []string{"backend", "frontend", "migrate", "cli"} {
+	for _, component := range []string{"backend", "frontend", "migrate", "cli", "edge", "postgres"} {
 		commonName := fmt.Sprintf("${{ steps.images.outputs.%s_name }}", component)
 		commonDigest := fmt.Sprintf("${{ steps.images.outputs.%s_digest }}", component)
 		attestationInputs[component+"_provenance"] = map[string]any{
@@ -782,7 +782,7 @@ func releaseBoundary(document map[string]any) error {
 			return fmt.Errorf("preparation must admit main CI before building")
 		}
 	}
-	if attestations != 10 || len(attestationInputs) != 0 {
+	if attestations != 14 || len(attestationInputs) != 0 {
 		return fmt.Errorf("release attestation count changed")
 	}
 	return nil

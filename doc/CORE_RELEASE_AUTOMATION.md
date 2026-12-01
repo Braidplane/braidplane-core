@@ -60,10 +60,17 @@ selects the next minor target; its RC sequence starts independently. Only a comp
 stable release advances the cursor.
 
 The reviewed [release configuration](../ci/core-release.json) pins both supported
-platforms, `linux/amd64` and `linux/arm64`, and external image digests. Automatic
+platforms, `linux/amd64` and `linux/arm64`, and the upstream base digests for the installer images. Automatic
 preparation dispatches one native hosted-runner job per platform. Candidate builds
-verify that the pinned edge and PostgreSQL dependencies contain a native image.
-Change this configuration through normal review.
+verify that the pinned upstream digests contain a native image. The
+[installer image recipe](../docker/installer-images.Dockerfile) rebuilds Caddy
+with the selected Go dependencies and patches the Alpine packages in both
+installer images. The release manifest uses the digests of the built images.
+Change the recipe and base pins through normal review. Whenever the built
+PostgreSQL digest changes, rehearse the supported source-to-target upgrades on
+both platforms and list the exact previous image references under
+`postgres_predecessors` in the same patch. Use each installed Core image digest
+when qualifying updates from Core-built images.
 These pins do not independently qualify distribution or hardware support.
 
 The dispatcher submits the exact source SHA, source configuration and CI
@@ -71,6 +78,10 @@ run/attempt to `core-release.yml`. The workflow rechecks CI and reachability
 before build and after publication approval. It runs release tooling from the
 reviewed workflow checkout and builds from a separate checkout of the admitted
 source. The approval digest binds the CI admission receipt to the candidate.
+The publisher checks anonymous registry access for the built installer images
+before signing. New GHCR packages initially have private visibility. If this
+check fails on the first candidate, a package administrator must make both
+installer packages public and rerun the failed publication job.
 The signing certificate identifies the workflow revision, and the signed
 provenance identifies the candidate source revision. Its main-ref dependency
 records the workflow commit. When the candidate differs, the signed release
@@ -135,8 +146,10 @@ candidate under the [dependency update policy](../SECURITY.md#dependency-updates
 Repeat the advisory review against the same digests before promotion.
 
 After signing, verification requires the expected public repository, workflow,
-candidate source, signer revision, hosted runner and current run/attempt for all ten subjects:
-record and archive provenance, plus provenance and SBOM for each of four images.
+candidate source, signer revision, hosted runner and current run/attempt for all fourteen subjects:
+record and archive provenance, plus provenance and SBOM for each of six images.
+Historical candidates with the original official installer images retain their
+original attestation set.
 Only then is `core-published/v0.X.Y-rc.N/linux-amd64` created and the GitHub prerelease published. A candidate tag or an
 uploaded Actions artifact alone is not a completed release.
 
@@ -166,7 +179,7 @@ gh workflow run core-release-promote.yml --repo Braidplane/braidplane-core --ref
 ```
 
 The workflow selects the latest completed RC, checks its original successful run,
-and verifies all ten signatures again. It does not rebuild. It creates the stable
+and verifies the complete signature set again. It does not rebuild. It creates the stable
 version tag and GitHub Release with cumulative notes, then creates the stable
 `core-published` tag after the release assets. RC publication and promotion share
 a concurrency group with `queue: max`, so up to 100 pending runs wait without

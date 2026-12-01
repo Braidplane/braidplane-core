@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate SPDX inventories for the four immutable Core image references."""
+"""Generate SPDX inventories for the immutable Core image references."""
 import argparse
 import hashlib
 import json
@@ -8,8 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from scripts.installation.release import read_manifest
-from scripts.qualify_core_images import BINARIES
+from scripts.installation.release import IMAGES, read_manifest
 
 
 SYFT = "docker.io/anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a"
@@ -84,7 +83,7 @@ def generate(manifest, output, docker_config):
         raise ValueError("Docker configuration must be a directory")
     output.mkdir(parents=False, exist_ok=False)
     output = output.resolve()
-    for component in BINARIES:
+    for component in IMAGES:
         image = manifest["images"][component]
         require_image_manifest(image, config, manifest["platform"])
         target = output / f"{component}.spdx.json"
