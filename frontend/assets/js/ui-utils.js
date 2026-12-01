@@ -1051,6 +1051,21 @@ for (const eventName of ["htmx:responseError", "htmx:sendError", "htmx:timeout"]
     });
 }
 
+for (const eventName of ["htmx:beforeRequest", "htmx:responseError", "htmx:sendError", "htmx:timeout"]) {
+    document.addEventListener(eventName, ({ detail }) => {
+        const results = detail?.target;
+        if (results?.id !== "pipeline-catalog-results") return;
+        const failed = eventName !== "htmx:beforeRequest";
+        const error = document.getElementById("pipeline-catalog-transport-error");
+        if (error) error.hidden = !failed;
+        const retry = results.querySelector("#pipeline-catalog-retry");
+        if (retry) {
+            retry.classList.toggle("hidden", !failed || detail.elt !== results);
+            results.querySelector("[role=status]").hidden = failed;
+        }
+    });
+}
+
 document.addEventListener("htmx:beforeRequest", (event) => {
     const source = event.detail?.elt;
     if (source instanceof HTMLFormElement && source.id === "query-execute-form") {

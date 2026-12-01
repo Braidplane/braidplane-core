@@ -22,9 +22,9 @@ func TestEntityQuickLooksKeepLongLabelsAndStatesReadOnly(t *testing.T) {
 		component templ.Component
 		want      string
 	}{
-		{"pipeline populated", PipelineDetailPanelSlot("acme", "ops", "dev", PipelineSelectedDetail{Slug: "daily", Pipeline: pipeline, ValidationUnavailable: true, LatestRunUnavailable: true, DeploymentsUnavailable: true}, permissions), name},
-		{"pipeline unavailable", PipelineDetailPanelSlot("acme", "ops", "dev", PipelineSelectedDetail{ErrorSummary: "Pipeline unavailable", ErrorDetails: problem}, permissions), problem},
-		{"pipeline empty", PipelineDetailPanelSlot("acme", "ops", "dev", PipelineSelectedDetail{}, permissions), "Select a pipeline"},
+		{"pipeline populated", PipelineDetailPanelSlot("acme", "ops", "dev", PipelineSelectedDetail{Slug: "daily", Pipeline: pipeline, ValidationUnavailable: true, LatestRunUnavailable: true, DeploymentsUnavailable: true}), name},
+		{"pipeline unavailable", PipelineDetailPanelSlot("acme", "ops", "dev", PipelineSelectedDetail{ErrorSummary: "Pipeline unavailable", ErrorDetails: problem}), problem},
+		{"pipeline empty", PipelineDetailPanelSlot("acme", "ops", "dev", PipelineSelectedDetail{}), "Select a pipeline"},
 		{"source populated", DataSourceDetailPanelSlot("acme", "dev", source, DefaultDataSourceSchemaPanelData(), nil, DataSourceUpdateFormData{}, permissions, "", ""), name},
 		{"source restricted", DataSourceDetailPanelSlot("acme", "dev", nil, DefaultDataSourceSchemaPanelData(), nil, DataSourceUpdateFormData{}, OrganizationPermissions{}, "Permission required", "error"), "Permission required"},
 	} {

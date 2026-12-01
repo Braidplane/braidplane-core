@@ -171,6 +171,7 @@ func TestRouter_ListAllPipelinesViaAPI_ReturnsErrorOnRepeatedCursor(t *testing.T
 
 func TestRouter_HandlePipelinesPage_RendersList(t *testing.T) {
 	t.Parallel()
+	var pipelineReads, projectReads atomic.Int32
 
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -184,6 +185,7 @@ func TestRouter_HandlePipelinesPage_RendersList(t *testing.T) {
 				`{"organizations":[{"name":"Acme HQ","slug":"acme-hq","member_role":"admin","created_at":"2026-03-01T00:00:00Z","updated_at":"2026-03-01T00:00:00Z"}],"has_more":false,"next_cursor":null,"prev_cursor":null}`,
 			))
 		case "/api/organizations/acme-hq/projects/default/pipelines":
+			pipelineReads.Add(1)
 			assert.Equal(t, "20", r.URL.Query().Get("limit"))
 			assert.Equal(t, "page-2", r.URL.Query().Get("cursor"))
 			assert.Equal(t, "prev", r.URL.Query().Get("direction"))
@@ -193,6 +195,7 @@ func TestRouter_HandlePipelinesPage_RendersList(t *testing.T) {
 				),
 			)
 		case "/api/organizations/acme-hq/projects":
+			projectReads.Add(1)
 			_, _ = w.Write([]byte(
 				`{"projects":[{"name":"Default project","slug":"default","created_at":"2026-03-01T00:00:00Z","updated_at":"2026-03-01T00:00:00Z"}],"has_more":false,"next_cursor":null,"prev_cursor":null}`,
 			))
@@ -211,23 +214,36 @@ func TestRouter_HandlePipelinesPage_RendersList(t *testing.T) {
 	router.RegisterRoutes(app, CommunityPresentation{})
 
 	authCookie := getAuthenticatedSessionCookie(t, app)
-	req := httptest.NewRequestWithContext(context.Background(),
-		http.MethodGet,
-		"/orgs/acme-hq/projects/default/pipelines?cursor=page-2&direction=prev",
-		nil)
-
+	path := "/orgs/acme-hq/projects/default/pipelines?cursor=page-2&direction=prev"
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 	req.Header.Set("Cookie", authCookie)
 	addCSRFToken(t, app, req)
+	shellResponse, err := app.Test(req)
+	require.NoError(t, err)
+	defer func() { _ = shellResponse.Body.Close() }()
+	shell, err := io.ReadAll(shellResponse.Body)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, shellResponse.StatusCode)
+	require.Contains(t, string(shell), "Search pipelines")
+	require.Contains(t, string(shell), "Loading pipelines")
+	require.Contains(t, string(shell), `hx-get="/orgs/acme-hq/projects/default/pipelines?cursor=page-2&amp;direction=prev"`)
+	require.NotContains(t, string(shell), "Canonical pipeline catalog")
+	require.Zero(t, pipelineReads.Load())
+	require.EqualValues(t, 1, projectReads.Load())
 
-	resp, err := app.Test(req)
+	fragment := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+	fragment.Header.Set("Cookie", authCookie)
+	fragment.Header.Set("HX-Request", "true")
+	fragment.Header.Set("HX-Target", "pipeline-catalog-results")
+	resp, err := app.Test(fragment)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
-
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.Contains(t, string(body), "Pipelines")
+	require.NotContains(t, string(body), "shell-layout")
+	require.EqualValues(t, 1, pipelineReads.Load())
+	require.EqualValues(t, 1, projectReads.Load(), "the results fragment does not reload the project switcher")
 	require.Contains(t, string(body), "Customer Sync")
 	require.Contains(t, string(body), "nightly-export")
 	require.Contains(t, string(body), `href="/orgs/acme-hq/projects/default/pipelines?cursor=page-2&amp;direction=prev&amp;pipeline_slug=customer-sync"`)
@@ -290,7 +306,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesProjectContext(t *testing.T)
 	authCookie := getAuthenticatedSessionCookie(t, app)
 	req := httptest.NewRequestWithContext(context.Background(),
 		http.MethodGet,
-		"/orgs/acme-hq/projects/data-migration/pipelines?cursor=page-2&direction=prev",
+		"/orgs/acme-hq/projects/data-migration/pipelines?catalog=full&cursor=page-2&direction=prev",
 		nil)
 
 	req.Header.Set("Cookie", authCookie)
@@ -306,17 +322,17 @@ func TestRouter_HandleProjectPipelinesPage_PreservesProjectContext(t *testing.T)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Contains(t, string(body), "Data migration")
 	require.NotContains(t, string(body), `id="project-switcher"`)
-	require.Contains(t, string(body), `href="/orgs/acme-hq/projects/data-migration/pipelines?cursor=page-2&amp;direction=prev&amp;pipeline_slug=customer-sync"`)
+	require.Contains(t, string(body), `href="/orgs/acme-hq/projects/data-migration/pipelines?catalog=full&amp;cursor=page-2&amp;direction=prev&amp;pipeline_slug=customer-sync"`)
 	require.Contains(t, string(body), `href="/orgs/acme-hq/projects/data-migration/runs"`)
 	require.Contains(
 		t,
 		string(body),
-		`href="/orgs/acme-hq/projects/data-migration/pipelines?cursor=page-1&amp;direction=prev"`,
+		`href="/orgs/acme-hq/projects/data-migration/pipelines?catalog=full&amp;cursor=page-1&amp;direction=prev"`,
 	)
 	require.Contains(
 		t,
 		string(body),
-		`href="/orgs/acme-hq/projects/data-migration/pipelines?cursor=page-3&amp;direction=next"`,
+		`href="/orgs/acme-hq/projects/data-migration/pipelines?catalog=full&amp;cursor=page-3&amp;direction=next"`,
 	)
 }
 
@@ -381,7 +397,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShow
 	req := httptest.NewRequestWithContext(
 		context.Background(),
 		http.MethodGet,
-		"/orgs/acme-hq/projects/data-migration/pipelines?environment_slug=prod&pipeline_slug=customer-sync",
+		"/orgs/acme-hq/projects/data-migration/pipelines?catalog=full&environment_slug=prod&pipeline_slug=customer-sync",
 		nil,
 	)
 
@@ -415,7 +431,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShow
 	require.Contains(t, html, `href="/orgs/acme-hq/projects/data-migration/runs?environment_slug=prod"`)
 	require.Contains(t, html, `href="/organizations/acme-hq/environments?environment_slug=prod"`)
 	require.Contains(t, html, `href="/orgs/acme-hq/projects/data-migration/runs/run-prod-001?environment_slug=prod"`)
-	require.Contains(t, html, `href="/orgs/acme-hq/projects/data-migration/pipelines?cursor=pipeline-page-2&amp;direction=next&amp;environment_slug=prod"`)
+	require.Contains(t, html, `href="/orgs/acme-hq/projects/data-migration/pipelines?catalog=full&amp;cursor=pipeline-page-2&amp;direction=next&amp;environment_slug=prod"`)
 	require.Contains(t, html, `id="pipeline-detail-panel-slot"`)
 	require.Contains(t, html, `hx-target="#pipeline-detail-panel-slot"`)
 	require.Contains(t, html, `hx-select="#pipeline-detail-panel-slot"`)
@@ -474,7 +490,7 @@ func TestRouter_HandlePipelinesPage_UnauthorizedRedirectsToLogin(t *testing.T) {
 	router.RegisterRoutes(app, CommunityPresentation{})
 
 	authCookie := getAuthenticatedSessionCookie(t, app)
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/projects/default/pipelines", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/projects/default/pipelines?catalog=full", nil)
 	req.Header.Set("Cookie", authCookie)
 	addCSRFToken(t, app, req)
 
@@ -484,6 +500,15 @@ func TestRouter_HandlePipelinesPage_UnauthorizedRedirectsToLogin(t *testing.T) {
 
 	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
 	require.Contains(t, resp.Header.Get("Location"), "/auth/login")
+	fragment := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/orgs/acme-hq/projects/default/pipelines", nil)
+	fragment.Header.Set("Cookie", authCookie)
+	fragment.Header.Set("HX-Request", "true")
+	fragment.Header.Set("HX-Target", "pipeline-catalog-results")
+	fragmentResponse, err := app.Test(fragment)
+	require.NoError(t, err)
+	defer func() { _ = fragmentResponse.Body.Close() }()
+	require.Equal(t, http.StatusOK, fragmentResponse.StatusCode)
+	require.Contains(t, fragmentResponse.Header.Get("HX-Redirect"), "/auth/login")
 }
 
 func TestRouter_HandlePipelineDetailPage_RendersMetadata(t *testing.T) {
