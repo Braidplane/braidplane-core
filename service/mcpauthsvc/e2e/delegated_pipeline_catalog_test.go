@@ -78,6 +78,8 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 		runProgress      = runList + "/retained/progress"
 		reports          = org + "/projects/visible/drift-impact-reports"
 		report           = reports + "/local-drift"
+		validations      = deploymentEnv + "/pipeline-validation-results"
+		validation       = validations + "/local-validation"
 		spec             = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
 	)
 	version := versions + "/" + strings.Repeat("a", 64)
@@ -122,6 +124,10 @@ INSERT INTO drift_impact_reports (pipeline_spec_id,slug,report_type,status,sever
      '[{"kind":"field_type","path":"/id","before":"synthetic-private-before","severity":"safe"}]','[]'),
     (72,'hidden-drift','contract_impact','open','safe','Hidden drift','[]','[]'),
     (73,'foreign-drift','contract_impact','open','safe','Foreign drift','[]','[]');
+INSERT INTO pipeline_validation_results (project_id,project_environment_id,pipeline_id,pipeline_version_id,validation_slug,pipeline_slug,source,valid,spec_hash,diagnostics) VALUES
+    (11,71,71,71,'local-validation','catalog','revalidate',false,repeat('a',64),
+     '[{"severity":"error","code":"SOURCE_FAILED","message":"synthetic-private-validation"}]'),
+    (21,73,73,73,'foreign-validation','catalog','revalidate',true,repeat('a',64),'[]');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
 `)
@@ -155,6 +161,7 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		request(t, http.MethodGet, runList+"/missing/progress", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, reports+"?pipeline_slug=catalog", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, report, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, validation, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, visible, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, hidden+version, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
@@ -178,8 +185,17 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 		request(t, http.MethodGet, reports, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, reports+"?pipeline_slug=missing", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, strings.Replace(reports, "/visible/", "/hidden/", 1)+"/hidden-drift", token, "", http.StatusForbidden)
+		status := request(t, http.MethodGet, validation, token, "", http.StatusOK)
+		require.Contains(t, status, `"valid":false`)
+		if token == native {
+			require.Contains(t, status, "synthetic-private-validation")
+		} else {
+			require.NotContains(t, status, "synthetic-private-validation")
+		}
+		request(t, http.MethodGet, validations, token, "", http.StatusForbidden)
 	}
 	request(t, http.MethodGet, strings.Replace(reports, "/first/", "/second/", 1)+"/foreign-drift", machine, "", http.StatusUnauthorized)
+	request(t, http.MethodGet, strings.Replace(validations, "/first/", "/second/", 1)+"/foreign-validation", machine, "", http.StatusUnauthorized)
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=129`)
 	for _, token := range []string{user, machine} {
 		pipelineDetail := request(t, http.MethodGet, visible+pipeline, token, "", http.StatusOK)
@@ -213,7 +229,8 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 	require.Equal(t, 1, otherDrafts)
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
-VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','projects',11);
+VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','projects',11),
+       (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
 `)
 	for _, token := range []string{user, machine, native} {
 		list := request(t, http.MethodGet, visible, token, "", http.StatusOK)
@@ -231,7 +248,14 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 			require.NotContains(t, runs, "synthetic-request-id")
 		}
 		request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
+		history := request(t, http.MethodGet, validations, token, "", http.StatusOK)
+		require.Contains(t, history, "local-validation")
+		require.NotContains(t, history, "foreign-validation")
+		if token != native {
+			require.NotContains(t, history, "synthetic-private-validation")
+		}
 	}
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=129`)
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organization','organizations',10);

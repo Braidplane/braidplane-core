@@ -394,7 +394,7 @@ func (s *server) canRecordPipelineValidationHistory(c fiber.Ctx, orgSlug slug.Sl
 func (s *server) pipelineValidationHistoryPrincipal(c fiber.Ctx) pipelinesvc.ValidationHistoryPrincipal {
 	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		return pipelinesvc.ValidationHistoryPrincipal{
-			Source:         authorization.SourceAPIKey,
+			Source:         s.authenticatedSource(c),
 			APIKeySlug:     principal.Slug,
 			APIKeyOrgSlug:  principal.OrgSlug,
 			APIKeyRoleSlug: principal.Role,
@@ -454,7 +454,7 @@ func (s *server) ListPipelineValidationResults(
 
 	results := make([]api.PipelineValidationResultRecord, len(response.Items))
 	for i, item := range response.Items {
-		results[i] = toAPIPipelineValidationResultRecord(item)
+		results[i] = pipelineValidationStatus(c, item)
 	}
 	return c.JSON(api.PipelineValidationResultListResponse{
 		ValidationResults: results,
@@ -501,7 +501,7 @@ func (s *server) GetPipelineValidationResult(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPIPipelineValidationResultRecord(record))
+	return c.JSON(pipelineValidationStatus(c, record))
 }
 
 // ListDriftImpactReports returns persisted drift and contract impact reports for a project.
@@ -2471,6 +2471,15 @@ func toAPIPipelineValidationDiagnostics(
 	}
 
 	return diagnostics
+}
+
+func pipelineValidationStatus(c fiber.Ctx, record *pipelinesvc.PipelineValidationResultRecord) api.PipelineValidationResultRecord {
+	status := toAPIPipelineValidationResultRecord(record)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.Diagnostics = []api.PipelineValidationDiagnostic{}
+		status.ImpactReportSlug = nil
+	}
+	return status
 }
 
 func toAPIDriftImpactReportPreviewPtr(report *pipelinesvc.DriftImpactReport) *api.DriftImpactReportPreview {

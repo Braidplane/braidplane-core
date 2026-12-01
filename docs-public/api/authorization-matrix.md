@@ -134,6 +134,11 @@ When an enabled binding selects a saved operation, Core also checks
 `queries:read` on that operation. Readiness evaluates persisted configuration
 without running connectors or returning runtime variable values.
 
+Validation history requires `pipelines:read` on the project environment for a
+list or on the retained validation for a detail request. Both require
+organization-wide `datasources:read`. Delegated responses return the result
+status and omit diagnostic details and links to impact reports.
+
 Trigger lists use `pipeline_triggers:read` on the selected project environment.
 Details use the stored trigger, and completion triggers also require read
 authority on their upstream and downstream pipelines. A grant inherited

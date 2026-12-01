@@ -219,7 +219,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	api.RegisterHandlersWithOptions(app, server, api.FiberServerOptions{
 		HandlerMiddlewares: []api.HandlerMiddlewareFunc{transport.RequireMappedOperation, func(c fiber.Ctx, next fiber.Handler) error {
 			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeKey {
-				reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "worker", OrgSlug: "first"})
+				reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "worker", OrgSlug: "first", Role: "visitor"})
 				return next(c)
 			}
 			return authenticate(c, next)

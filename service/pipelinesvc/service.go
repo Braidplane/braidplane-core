@@ -3458,7 +3458,7 @@ func (s *service) requireValidationHistoryPermissions(
 func validateValidationHistoryPrincipal(orgSlug slug.Slug, principal ValidationHistoryPrincipal) error {
 	switch {
 	case principal.APIKeySlug != "":
-		if principal.APIKeyOrgSlug == "" || principal.APIKeyRoleSlug == "" {
+		if principal.APIKeyOrgSlug == "" || (principal.APIKeyRoleSlug == "" && principal.Source != authorization.SourceDelegatedMachine) {
 			return ErrPipelineValidationPrincipalRequired
 		}
 		if principal.APIKeyOrgSlug != orgSlug {
