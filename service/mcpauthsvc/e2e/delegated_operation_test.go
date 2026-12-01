@@ -210,7 +210,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		repositorySetupService, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, nil, dataSources,
+		repositorySetupService, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, nil, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, nil, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)

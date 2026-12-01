@@ -25,10 +25,10 @@ deleteOrganization,DELETE,/organizations/:slug,tenant,"session, PAT, API key",or
 getOrganization,GET,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
 updateOrganization,PUT,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:update,,organizations:update=organization
 listAlertDeliveryAttempts,GET,/organizations/:slug/alert-delivery-attempts,tenant,"session, PAT, API key, delegated user, delegated machine",notifications:read,,notifications:read=organization
-listAlertDestinations,GET,/organizations/:slug/alert-destinations,tenant,"session, PAT, API key",alert_destinations:read,,alert_destinations:read=organization
+listAlertDestinations,GET,/organizations/:slug/alert-destinations,tenant,"session, PAT, API key, delegated user, delegated machine",alert_destinations:read,,alert_destinations:read=organization
 createAlertDestination,POST,/organizations/:slug/alert-destinations,tenant,"session, PAT, API key",alert_destinations:create,,alert_destinations:create=organization
 deleteAlertDestination,DELETE,/organizations/:slug/alert-destinations/:alert_destination_slug,tenant,"session, PAT, API key",alert_destinations:delete,,alert_destinations:delete=alert_destinations
-getAlertDestination,GET,/organizations/:slug/alert-destinations/:alert_destination_slug,tenant,"session, PAT, API key",alert_destinations:read,,alert_destinations:read=alert_destinations
+getAlertDestination,GET,/organizations/:slug/alert-destinations/:alert_destination_slug,tenant,"session, PAT, API key, delegated user, delegated machine",alert_destinations:read,,alert_destinations:read=alert_destinations
 updateAlertDestination,PUT,/organizations/:slug/alert-destinations/:alert_destination_slug,tenant,"session, PAT, API key",alert_destinations:update,,alert_destinations:update=alert_destinations
 testAlertDestination,POST,/organizations/:slug/alert-destinations/:alert_destination_slug/test,tenant,"session, PAT, API key",alert_destinations:update,,alert_destinations:update=alert_destinations
 listAlertPolicies,GET,/organizations/:slug/alert-policies,tenant,"session, PAT, API key, delegated user, delegated machine",alert_policies:read,,alert_policies:read=organization
@@ -113,7 +113,7 @@ listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key, dele
 createMember,POST,/organizations/:slug/members,tenant,"session, PAT, API key",members:create,,members:create=organization
 removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:delete,,members:delete=members
 updateMember,PUT,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:update,,members:update=members
-listNotificationConnections,GET,/organizations/:slug/notification-connections,tenant,"session, PAT, API key",alert_destinations:read,,alert_destinations:read=organization
+listNotificationConnections,GET,/organizations/:slug/notification-connections,tenant,"session, PAT, API key, delegated user, delegated machine",alert_destinations:read,,alert_destinations:read=organization
 createNotificationConnection,POST,/organizations/:slug/notification-connections,tenant,"session, PAT, API key",alert_destinations:create,,alert_destinations:create=organization
 connectNotificationConnection,POST,/organizations/:slug/notification-connections/:notification_connection_slug/connect,tenant,"session, PAT, API key",alert_destinations:update,,alert_destinations:update=notification_connections
 disconnectNotificationConnection,POST,/organizations/:slug/notification-connections/:notification_connection_slug/disconnect,tenant,"session, PAT, API key",alert_destinations:update,,alert_destinations:update=notification_connections

@@ -35,6 +35,8 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, user, writer, mach
 	const record, policy = notifications + "/synthetic", policies + "/synthetic"
 	const deliveries = record + "/delivery-attempts"
 	const batch = "/alert-delivery-attempts?notification_slugs=synthetic"
+	const destinations, connections = "/alert-destinations", "/notification-connections"
+	const destination = destinations + "/synthetic-email"
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -47,17 +49,30 @@ INSERT INTO notification_records (id,organization_id,slug,notification_type,seve
     (113,20,'synthetic','pipeline.run_succeeded','info','open','dedupe-foreign','pipeline_run','execute','{"summary":"Foreign notification"}');
 INSERT INTO alert_policies (id,organization_id,slug,name,scope) VALUES
     (111,10,'synthetic','Local policy','organization'),(112,10,'other','Other local policy','organization'),(113,20,'synthetic','Foreign policy','organization');
+INSERT INTO alert_destinations (id,organization_id,slug,name,type,non_secret_config) VALUES
+    (111,10,'synthetic-email','Local email destination','email','{"recipients":["ops@example.test"],"legacy":"legacy-destination-material"}'),
+    (112,10,'synthetic-slack','Local Slack destination','slack','{"connection_slug":"synthetic-slack","legacy":"legacy-destination-material"}'),
+    (113,20,'synthetic-email','Foreign email destination','email','{"recipients":["foreign@example.test"]}');
+INSERT INTO credentials (id,organization_id,slug,kind,status) VALUES
+    (140,10,'notification-slack','oauth2_grant','active'),(141,20,'notification-slack','oauth2_grant','active');
+INSERT INTO credential_oauth_grants (credential_id,provider,encrypted_token_set,account) VALUES
+    (140,'slack','synthetic-encrypted-token'::bytea,'{"id":"local-workspace","name":"Local workspace","channel_id":"local-channel","channel_name":"Local channel","token":"synthetic-legacy-token"}'),
+    (141,'slack','synthetic-encrypted-token'::bytea,'{"id":"foreign-workspace","name":"Foreign workspace"}');
+INSERT INTO notification_connections (organization_id,slug,name,provider,credential_id) VALUES
+    (10,'synthetic-slack','Local Slack connection','slack',140),(20,'synthetic-slack','Foreign Slack connection','slack',141);
 INSERT INTO alert_delivery_attempts (id,organization_id,slug,notification_record_id,alert_policy_id,destination_type,status,
     job_kind,job_queue,job_state,queued_at,provider_response_metadata,error_message) VALUES
     (111,10,'local-attempt',111,111,'email','failed','synthetic','synthetic','discarded',now(),'{"detail":"synthetic-provider-metadata"}','synthetic-provider-error'),
     (112,10,'other-attempt',112,112,'email','sent','synthetic','synthetic','completed',now(),'{}',NULL),
     (113,20,'foreign-attempt',113,113,'email','sent','synthetic','synthetic','completed',now(),'{}',NULL);
 INSERT INTO roles (id,organization_id,name,slug) VALUES (111,10,'Notification reader','notification-reader');
-INSERT INTO permissions (resource,action) VALUES ('notifications','read'),('alert_policies','read') ON CONFLICT DO NOTHING;
-INSERT INTO role_permissions (role_id,permission_id) SELECT 111,id FROM permissions WHERE (resource,action) IN (('notifications','read'),('alert_policies','read'));
+INSERT INTO permissions (resource,action) VALUES ('notifications','read'),('alert_policies','read'),('alert_destinations','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 111,id FROM permissions
+    WHERE (resource,action) IN (('notifications','read'),('alert_policies','read'),('alert_destinations','read'));
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource','notifications',111),
-       (10,19,NULL,111,'resource','alert_policies',111),(10,NULL,15,111,'resource','alert_policies',111);
+       (10,19,NULL,111,'resource','alert_policies',111),(10,NULL,15,111,'resource','alert_policies',111),
+       (10,19,NULL,111,'resource','alert_destinations',111),(10,NULL,15,111,'resource','alert_destinations',111);
 `)
 	for _, token := range []string{user, machine, native} {
 		require.Contains(t, request(t, http.MethodGet, org+record, token, "", http.StatusOK), "Local notification")
@@ -76,6 +91,16 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		}
 		request(t, http.MethodGet, org+notifications+"/other/delivery-attempts", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, org+batch, token, "", http.StatusForbidden)
+		destinationDetail := request(t, http.MethodGet, org+destination, token, "", http.StatusOK)
+		require.Contains(t, destinationDetail, "ops@example.test")
+		if token == native {
+			require.Contains(t, destinationDetail, "legacy-destination-material")
+		} else {
+			require.NotContains(t, destinationDetail, "legacy-destination-material")
+		}
+		request(t, http.MethodGet, org+destinations+"/synthetic-slack", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, org+destinations, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, org+connections, token, "", http.StatusForbidden)
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -95,6 +120,17 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		if token != native {
 			require.NotContains(t, attempts, "synthetic-provider-")
 		}
+		destinationsList := request(t, http.MethodGet, org+destinations, token, "", http.StatusOK)
+		require.Contains(t, destinationsList, `"connection_slug":"synthetic-slack"`)
+		require.NotContains(t, destinationsList, "Foreign email destination")
+		if token != native {
+			require.NotContains(t, destinationsList, "legacy-destination-material")
+		}
+		connectionsList := request(t, http.MethodGet, org+connections, token, "", http.StatusOK)
+		require.Contains(t, connectionsList, "local-workspace")
+		require.NotContains(t, connectionsList, "foreign-workspace")
+		require.NotContains(t, connectionsList, "synthetic-encrypted-token")
+		require.NotContains(t, connectionsList, "synthetic-legacy-token")
 	}
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+record, token, "", http.StatusUnauthorized)
@@ -102,6 +138,9 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		request(t, http.MethodPost, org+record+"/acknowledge", token, `{}`, http.StatusForbidden)
 		request(t, http.MethodGet, foreign+deliveries, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+batch, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, foreign+destination, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, foreign+connections, token, "", http.StatusUnauthorized)
+		request(t, http.MethodPost, org+connections, token, "{}", http.StatusForbidden)
 	}
 	exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (118,10,'Notification updater','notification-updater');

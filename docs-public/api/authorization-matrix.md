@@ -171,6 +171,11 @@ authority. A detail request uses the selected notification or policy.
 Reading delivery status uses `notifications:read` on the selected notification,
 or organization-wide for batch requests. Delegated delivery responses omit
 provider diagnostics and the routing policy and destination identities.
+Alert destination details use `alert_destinations:read` on the selected
+destination. Listing destinations and notification connections requires that
+permission organization-wide. Delegated destination reads return the
+documented adapter fields. Connection reads return stored workspace and
+channel metadata without opening the provider connection.
 Acknowledging or resolving a notification requires `notifications:update` on
 that notification. Delegated users also need change consent.
 
