@@ -58,6 +58,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "introspectDataSourceSchema",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
+		"getProofObservationPolicy", "getProofObservation",
 		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
 		"getODCSArtifact", "previewODCSRevisionImpact",
 		"listEnvironments", "getEnvironment", "listProjectEnvironments",
@@ -219,6 +220,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View Proof settings and assessment targets for a repository source"
 		case "listProofConfigurations":
 			operation = "List repository Proof settings across the organization"
+		case "getProofObservationPolicy":
+			operation = "View Proof observation limits in a project environment"
+		case "getProofObservation":
+			operation = "View the status of a retained Proof observation"
 		case "listPipelineRuns":
 			operation = "List run status in a project environment"
 		case "listPipelineScheduleFires":

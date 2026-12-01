@@ -212,6 +212,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	notificationService := newNotificationCatalog(txm)
 	eventsService := eventssvc.New(txm, events.New(), nil)
 	pipelineService := newPipelineCatalog(t, db, txm, policy, admission, dataSources, projectService, eventtest.NewProducer(nil))
+	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
 	webhookService := newWebhookCatalog(t, txm)
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
@@ -223,7 +224,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, nil, contracts, nil, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
-		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, nil, triggerService, webhookService, runRecencyService,
+		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, nil, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -325,6 +326,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+	})
+	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, machineToken, nativeKey, request)
 	})
 	t.Run("environment catalog reads use the selected scope", func(t *testing.T) {
 		const catalog = "/environments"
