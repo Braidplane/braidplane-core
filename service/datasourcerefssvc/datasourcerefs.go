@@ -428,7 +428,24 @@ func (s *service) resolvePipelineDataSourceRefs(
 			definitionsByKey[definitions[i].Key] = &definitions[i]
 		}
 		for _, key := range keys {
-			resolution := model.ResolveRuntimeVariable(environmentSlug, definitionsByKey[key], overridesByKey[key], true)
+			definition, override := definitionsByKey[key], overridesByKey[key]
+			if definition != nil {
+				if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+					Resource: model.ResourceEnvironments, CheckPurpose: "runtime_input",
+					Target: model.AuthorizationTarget{Kind: "runtime_variable_definitions", Slug: slug.Slug(key)},
+				}); err != nil {
+					return nil, err
+				}
+			}
+			if override != nil || definition == nil {
+				if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+					Resource: model.ResourceEnvironments, CheckPurpose: "runtime_input",
+					Target: model.AuthorizationTarget{Kind: "environment_runtime_variables", Slug: slug.Slug(key), EnvironmentSlug: environmentSlug},
+				}); err != nil {
+					return nil, err
+				}
+			}
+			resolution := model.ResolveRuntimeVariable(environmentSlug, definition, override, true)
 			if resolution.TypeMismatch {
 				return nil, xerror.InvalidInput(xerror.RuntimeVariable).
 					Detailf("runtime variable %s in environment %s has a different type from its definition", key, environmentSlug)

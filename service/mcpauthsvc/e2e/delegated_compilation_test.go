@@ -24,7 +24,7 @@ import (
 
 func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
 	t.Helper()
-	const authored = `{"metadata":{"slug":"catalog","name":"Synthetic compilation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders","output_contract_ref":{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","representation":"rows","root_shape":"object"}}}]}`
+	const authored = `{"metadata":{"slug":"catalog","name":"Synthetic compilation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders","parameters":{"label":"{{runtime.env.COMPILE_LABEL}}"},"output_contract_ref":{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","representation":"rows","root_shape":"object"}}}]}`
 	pipeline, err := pipelinespec.Load("compile.json", []byte(authored))
 	require.NoError(t, err)
 	canonical, err := json.Marshal(pipeline)
@@ -38,8 +38,10 @@ func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer,
 	}
 	t.Cleanup(func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `
-DELETE FROM authorization_scoped_grants WHERE role_id BETWEEN 201 AND 204;
-DELETE FROM roles WHERE id BETWEEN 201 AND 204;
+DELETE FROM authorization_scoped_grants WHERE role_id BETWEEN 201 AND 205;
+DELETE FROM roles WHERE id BETWEEN 201 AND 205;
+DELETE FROM environment_runtime_variables WHERE id=201;
+DELETE FROM runtime_variable_definitions WHERE organization_id=10 AND key='COMPILE_LABEL';
 DELETE FROM data_source_bindings WHERE id=201;
 DELETE FROM data_source_refs WHERE id=201;
 DELETE FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash=(SELECT spec_hash FROM pipeline_versions WHERE id=201);
@@ -61,14 +63,20 @@ INSERT INTO data_source_refs (id,pipeline_spec_id,slug,name,data_source_type,req
 VALUES (201,71,'compile-ref','Compile source','postgres',ARRAY['pipeline_source']);
 INSERT INTO data_source_bindings (id,organization_id,project_id,pipeline_spec_id,project_environment_id,data_source_ref_id,data_source_id)
 VALUES (201,10,11,71,71,201,107);
+INSERT INTO runtime_variable_definitions (organization_id,key,value_type,default_value)
+VALUES (10,'COMPILE_LABEL','text','synthetic-private-default');
+INSERT INTO environment_runtime_variables (id,organization_id,environment_id,key,value_type,value_text)
+VALUES (201,10,71,'COMPILE_LABEL','text','synthetic-private-runtime');
 INSERT INTO roles (id,organization_id,name,slug) VALUES
     (201,10,'Compile environment reader','compile-environment-reader'),(202,10,'Compile source reader','compile-source-reader'),
-    (203,10,'Compile operation reader','compile-operation-reader'),(204,10,'Compile contract reader','compile-contract-reader');
+    (203,10,'Compile operation reader','compile-operation-reader'),(204,10,'Compile contract reader','compile-contract-reader'),
+    (205,10,'Compile runtime variable reader','compile-runtime-reader');
 INSERT INTO permissions (resource,action) VALUES ('environments','read'),('datasources','read'),('queries','read'),('projects','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 201,id FROM permissions WHERE (resource,action)=('environments','read')
 UNION ALL SELECT 202,id FROM permissions WHERE (resource,action)=('datasources','read')
 UNION ALL SELECT 203,id FROM permissions WHERE (resource,action)=('queries','read')
-UNION ALL SELECT 204,id FROM permissions WHERE (resource,action)=('projects','read');
+UNION ALL SELECT 204,id FROM permissions WHERE (resource,action)=('projects','read')
+UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments','read');
 `)
 	planCount := func(want int) {
 		t.Helper()
@@ -78,6 +86,10 @@ UNION ALL SELECT 204,id FROM permissions WHERE (resource,action)=('projects','re
 	}
 	statements := []string{
 		`VALUES (10,19,NULL,201,'resource','project_environments',71),(10,NULL,15,201,'resource','project_environments',71)`,
+		`SELECT 10,p.member,p.key,205,'resource','runtime_variable_definitions',d.authorization_id
+		  FROM runtime_variable_definitions d CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) p(member,key)
+		  WHERE d.organization_id=10 AND d.key='COMPILE_LABEL'`,
+		`VALUES (10,19,NULL,205,'resource','environment_runtime_variables',201),(10,NULL,15,205,'resource','environment_runtime_variables',201)`,
 		`VALUES (10,19,NULL,202,'resource','data_source_bindings',201),(10,NULL,15,202,'resource','data_source_bindings',201)`,
 		`VALUES (10,19,NULL,202,'resource','datasources',107),(10,NULL,15,202,'resource','datasources',107)`,
 		`SELECT 10,p.member,p.key,204,'resource','contracts',c.id
@@ -105,6 +117,7 @@ UNION ALL SELECT 204,id FROM permissions WHERE (resource,action)=('projects','re
 		require.Len(t, summary.Pins, 1)
 		require.Len(t, summary.Operations, 1)
 		require.NotContains(t, raw, "SELECT 12345")
+		require.NotContains(t, raw, "synthetic-private-runtime")
 		if digest == "" {
 			digest = summary.Digest
 		}
@@ -124,6 +137,7 @@ func checkDelegatedValidation(t *testing.T, db *pgxpool.Pool, authored, readOnly
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/catalog-qa/pipeline-validation"
 	const changed = `{"metadata":{"slug":"catalog","name":"Synthetic validation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+	withRuntimeInput := strings.Replace(changed, `"operation_type":"sql"`, `"operation_type":"sql","parameters":{"label":"{{runtime.env.COMPILE_LABEL}}"}`, 1)
 	badRevision := strings.Replace(authored, `"revision_slug":"v1"`, `"revision_slug":"unavailable"`, 1)
 	validate := func(t *testing.T, path, token, spec string, status int) string {
 		t.Helper()
@@ -150,6 +164,8 @@ SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environme
 	reports := validate(t, path, readOnly, changed, http.StatusOK)
 	require.Contains(t, reports, "PIPELINE_CONTRACT_IMPACT_BREAKING")
 	require.NotContains(t, reports, "impact_report")
+	resolved := validate(t, path, readOnly, withRuntimeInput, http.StatusOK)
+	require.NotContains(t, resolved, "synthetic-private-runtime")
 	bad := validate(t, path, readOnly, badRevision, http.StatusOK)
 	require.Contains(t, bad, `"valid":false`)
 	require.Contains(t, bad, "ODCS")
@@ -162,7 +178,11 @@ SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environme
 		validate(t, path, token, badRevision, http.StatusOK)
 	}
 	expectCounts(4, 2)
-	_, err := db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=204`)
+	_, err := db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND target_kind='environment_runtime_variables'`)
+	require.NoError(t, err)
+	validate(t, path, readOnly, withRuntimeInput, http.StatusForbidden)
+	validate(t, path, machine, withRuntimeInput, http.StatusForbidden)
+	_, err = db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=204`)
 	require.NoError(t, err)
 	validate(t, path, readOnly, badRevision, http.StatusForbidden)
 	validate(t, path, machine, badRevision, http.StatusForbidden)
