@@ -1561,6 +1561,10 @@ func (f *fakeDataSourceRefsService) ResolvePipelineDataSourceRefs(
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
 }
 
+func (f *fakeDataSourceRefsService) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+	return f.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
+}
+
 func (f *fakeDataSourceRefsService) SyncPipelineDataSourceRefs(
 	ctx context.Context,
 	orgSlug, projectSlug slug.Slug,

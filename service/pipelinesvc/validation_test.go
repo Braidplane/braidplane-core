@@ -1560,6 +1560,10 @@ func (f *fakeDataSourceRefResolver) ResolvePipelineDataSourceRefs(
 	return f.resolvePipelineDataSourceRefs(environmentSlug, pipeline)
 }
 
+func (f *fakeDataSourceRefResolver) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+	return f.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
+}
+
 func (f *fakeDataSourceRefResolver) ResolveRuntimeSecrets(
 	context.Context,
 	slug.Slug,

@@ -733,6 +733,7 @@ type pipelineDataSourceRefResolver interface {
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 		pipeline *pipelinespec.Pipeline,
 	) (*datasourcerefssvc.ResolvedPipeline, error)
+	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error)
 	SyncPipelineDataSourceRefs(
 		ctx context.Context,
 		orgSlug, projectSlug slug.Slug,
@@ -2202,16 +2203,24 @@ func (s *service) Deploy(
 			if err != nil {
 				return err
 			}
-			resolved, err = s.resolveFlatDeployment(ctx, orgSlug, projectSlug, environmentSlug, versionPipeline)
+			resolved, err = s.resolveDeploymentRefs(ctx, orgSlug, projectSlug, environmentSlug, versionPipeline)
 			if err != nil {
 				return err
 			}
 		} else {
-			candidate, reviewErr := s.deploymentPreviewCandidate(ctx, tx, orgSlug, projectSlug, environmentSlug, version, req)
+			candidate, reviewErr := s.deploymentPreviewCandidate(ctx, tx, orgSlug, projectSlug, environmentSlug, version, req, true)
 			if reviewErr != nil {
 				return deploymentPreviewConfirmationError(reviewErr)
 			}
-			digest, digestErr := candidate.digest(orgSlug, projectSlug, environmentSlug, version, req)
+			current, currentErr := s.pipelineStore.FindDeployment(ctx, orgSlug, projectSlug, environmentSlug, pipelineSlug)
+			if currentErr != nil && !xerror.Is(currentErr, ErrPipelineDeploymentNotFound) {
+				return currentErr
+			}
+			baseline, baselineErr := s.deploymentPreviewBaseline(ctx, tx, orgSlug, projectSlug, environmentSlug, pipelineSlug, current, req)
+			if baselineErr != nil {
+				return baselineErr
+			}
+			digest, digestErr := candidate.digest(orgSlug, projectSlug, environmentSlug, version, req, baseline)
 			if digestErr != nil {
 				return digestErr
 			}
@@ -2219,6 +2228,12 @@ func (s *service) Deploy(
 				return ErrDeploymentPreviewStale
 			}
 			resolved = candidate.resolved
+			if candidate.refSyncRequired {
+				dataSourceRefSync, err = s.dataSourceRefResolver.SyncPipelineDataSourceRefs(ctx, orgSlug, projectSlug, candidate.authored, actor)
+				if err != nil {
+					return deploymentPreviewConfirmationError(err)
+				}
+			}
 			if candidate.plan != nil {
 				resolutionID, err = s.storeDeploymentResolution(ctx, tx, orgSlug, projectSlug, environmentSlug, pipelineSlug, candidate.plan, req, false)
 				if err != nil {

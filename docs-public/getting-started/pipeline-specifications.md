@@ -15,6 +15,8 @@ Review the concrete data source and operation for each read and write step.
 The same version can show different targets in different environments. The
 preview omits connection settings, operation bodies, input values, and data
 rows. Access to the concrete data sources and saved operations is required.
+Matching target identities in a change can indicate an update to details the
+preview omits, such as an inline operation body.
 
 For CLI use, set `SPEC_HASH` to the version you want to review. Save the JSON
 response and review the targets before confirming.
@@ -48,9 +50,9 @@ braidplane pipeline deploy customer-export --project ops --environment prod \
 For protected environments, also pass `--confirm-environment prod`. The API uses
 `POST .../pipelines/{pipeline_slug}/deployment:preview` and accepts the same
 digest as `preview_digest` on deploy. A stale review returns `409 Conflict`.
-Run the preview again and deploy with the new digest and revision. The review
-checks targets at confirmation. Flat deployments continue to resolve their
-bindings each time they run.
+Run the preview again and deploy with the new digest and revision. Confirmation
+rechecks the candidate targets and the targets shown for the current deployment.
+Flat deployments continue to resolve their bindings each time they run.
 
 If an older version references a logical source that is missing, create the
 reference with `POST .../pipelines/{pipeline_slug}/data-source-refs`. Use the

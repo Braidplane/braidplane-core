@@ -279,4 +279,63 @@ func TestDeploymentPreviewGuardsResolvedTargets(t *testing.T) {
 	close(overrideWritten)
 	require.NoError(t, err)
 	require.ErrorIs(t, <-afterRebind, pipelinesvc.ErrDeploymentPreviewStale)
+	admission.CheckPipelineDeploymentAdmissionFn = nil
+
+	// An older write version can use a ref whose current contract only declares reads.
+	// Preview projects the safe expansion and confirmation persists it only after review.
+	const candidateRef = "candidate-destination"
+	pipeline.Steps[1].Sink.DataSourceSlug = candidateRef
+	materializePipelines(t, ctx, store, org, project, pipeline)
+	spec, err = store.FindSpec(ctx, org, project, name)
+	require.NoError(t, err)
+	newHash := *spec.CurrentVersionSpecHash
+	require.NotEqual(t, hash, newHash)
+	read := model.DataSourceRefCapabilityPipelineSource
+	write := model.DataSourceRefCapabilityPipelineSink
+	_, err = refs.CreateDataSourceRef(ctx, org, project, name, model.NewDataSourceRef{
+		Slug: candidateRef, Name: "Candidate destination", DataSourceType: model.DataSourceTypePostgres,
+		RequiredCapabilities: []model.DataSourceRefCapability{read},
+	}, actor)
+	require.NoError(t, err)
+	_, err = refs.UpsertEnvironmentBinding(ctx, org, project, name, "prod", candidateRef, model.UpsertDataSourceBinding{DataSourceSlug: "prod-warehouse"}, actor)
+	require.NoError(t, err)
+	req.SpecHash = newHash
+	fresh, err = svc.PreviewDeployment(ctx, org, project, "prod", name, req)
+	require.NoError(t, err)
+	require.Len(t, fresh.Changes, 1)
+	require.Equal(t, slug.Slug("replacement"), fresh.Changes[0].Before.DataSource)
+	require.Equal(t, slug.Slug("prod-warehouse"), fresh.Changes[0].After.DataSource)
+	ref, err := refs.GetDataSourceRef(ctx, org, project, name, candidateRef)
+	require.NoError(t, err)
+	require.Equal(t, []model.DataSourceRefCapability{read}, ref.RequiredCapabilities)
+
+	// The prior version's ref does not occur in the candidate but matters to the comparison.
+	_, err = refs.UpsertEnvironmentBinding(ctx, org, project, name, "prod", "destination", model.UpsertDataSourceBinding{DataSourceSlug: "dev-warehouse"}, actor)
+	require.NoError(t, err)
+	reviewed.SpecHash = newHash
+	reviewed.PreviewDigest, reviewed.ExpectedRevision = &fresh.Digest, &fresh.DeploymentRevision
+	_, err = svc.Deploy(ctx, org, project, "prod", name, actor, reviewed)
+	require.ErrorIs(t, err, pipelinesvc.ErrDeploymentPreviewStale)
+	ref, err = refs.GetDataSourceRef(ctx, org, project, name, candidateRef)
+	require.NoError(t, err)
+	require.Equal(t, []model.DataSourceRefCapability{read}, ref.RequiredCapabilities)
+
+	fresh, err = svc.PreviewDeployment(ctx, org, project, "prod", name, req)
+	require.NoError(t, err)
+	require.Equal(t, slug.Slug("dev-warehouse"), fresh.Changes[0].Before.DataSource)
+	reviewed.PreviewDigest, reviewed.ExpectedRevision = &fresh.Digest, &fresh.DeploymentRevision
+	// An operation deleted from the old version's source invalidates the displayed comparison.
+	require.NoError(t, queries.New().Delete(ctx, pool, org, "dev-warehouse", "save-orders"))
+	_, err = svc.Deploy(ctx, org, project, "prod", name, actor, reviewed)
+	require.ErrorIs(t, err, pipelinesvc.ErrDeploymentPreviewStale)
+
+	fresh, err = svc.PreviewDeployment(ctx, org, project, "prod", name, req)
+	require.NoError(t, err)
+	require.Equal(t, "unavailable", fresh.CurrentTargetsStatus)
+	reviewed.PreviewDigest, reviewed.ExpectedRevision = &fresh.Digest, &fresh.DeploymentRevision
+	_, err = svc.Deploy(ctx, org, project, "prod", name, actor, reviewed)
+	require.NoError(t, err)
+	ref, err = refs.GetDataSourceRef(ctx, org, project, name, candidateRef)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []model.DataSourceRefCapability{read, write}, ref.RequiredCapabilities)
 }

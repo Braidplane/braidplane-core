@@ -133,7 +133,12 @@ func TestPipelineGitWorkflow(t *testing.T) {
 					assert.Equal(t, http.MethodPost, req.Method)
 					assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 					assert.Equal(t, "exact-version", body.SpecHash)
-					writeJSON(w, `{"candidate_spec_hash":"exact-version","current_spec_hash":"old-version","deployment_revision":7,"preview_digest":"sha256:reviewed","current_targets_status":"live","candidate_targets":[{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"}],"target_changes":[{"kind":"changed","before":{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse-v1","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"},"after":{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse-v2","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"}}]}`)
+					writeJSON(w, `{"candidate_spec_hash":"exact-version","current_spec_hash":"old-version","deployment_revision":7,"preview_digest":"sha256:reviewed","current_targets_status":"live",
+						"candidate_targets":[{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"}],
+						"target_changes":[
+							{"kind":"changed","before":{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse-v1","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"},"after":{"step_slug":"persist","role":"write","data_source_slug":"synth-warehouse-v2","data_source_type":"postgres","operation_type":"sql","operation_slug":"save-orders"}},
+							{"kind":"changed","before":{"step_slug":"read","role":"read","data_source_slug":"synth-input","data_source_type":"postgres","operation_type":"sql"},"after":{"step_slug":"read","role":"read","data_source_slug":"synth-input","data_source_type":"postgres","operation_type":"sql"}}
+						]}`)
 				case strings.HasSuffix(path, "/pipelines/daily-sync/deployment") || strings.HasSuffix(path, "/pipelines/daily-sync:deploy"):
 					if req.Method == http.MethodGet {
 						if scenario == "compile without deployment read" {
@@ -345,6 +350,7 @@ func TestPipelineGitWorkflow(t *testing.T) {
 				require.Contains(t, html, "save-orders")
 				require.Contains(t, html, "synth-warehouse-v1")
 				require.Contains(t, html, "synth-warehouse-v2")
+				require.Contains(t, html, "Details hidden from the preview changed.")
 				require.Contains(t, html, `name="preview_digest" value="sha256:reviewed"`)
 				require.Zero(t, calls)
 			case "submit without target review":

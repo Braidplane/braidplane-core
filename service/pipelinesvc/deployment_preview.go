@@ -60,9 +60,16 @@ type deploymentPreviewState struct {
 }
 
 type deploymentPreviewCandidate struct {
-	plan     *deploymentplan.Plan
-	resolved *datasourcerefssvc.ResolvedPipeline
-	targets  []deploymentPreviewState
+	plan            *deploymentplan.Plan
+	authored        *pipelinespec.Pipeline
+	resolved        *datasourcerefssvc.ResolvedPipeline
+	targets         []deploymentPreviewState
+	refSyncRequired bool
+}
+
+type deploymentPreviewComparison struct {
+	Status  string
+	Targets []deploymentPreviewState
 }
 
 func (s *service) PreviewDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug, req DeployPipelineRequest) (*PipelineDeploymentPreview, error) {
@@ -78,16 +85,20 @@ func (s *service) PreviewDeployment(ctx context.Context, org, project, environme
 		if err != nil && !xerror.Is(err, ErrPipelineDeploymentNotFound) {
 			return nil, err
 		}
-		preview := &PipelineDeploymentPreview{CandidateSpecHash: version.SpecHash, CurrentTargetsStatus: "no_deployment"}
+		preview := &PipelineDeploymentPreview{CandidateSpecHash: version.SpecHash}
 		if current != nil {
 			preview.CurrentSpecHash, preview.DeploymentRevision = current.CurrentVersionSpecHash, current.Revision
 		}
 		req.ExpectedRevision = &preview.DeploymentRevision
-		candidate, err := s.deploymentPreviewCandidate(ctx, db, org, project, environment, version, req)
+		candidate, err := s.deploymentPreviewCandidate(ctx, db, org, project, environment, version, req, true)
 		if err != nil {
 			return nil, previewResolutionError(err)
 		}
-		preview.Digest, err = candidate.digest(org, project, environment, version, req)
+		baseline, err := s.deploymentPreviewBaseline(ctx, db, org, project, environment, pipeline, current, req)
+		if err != nil {
+			return nil, err
+		}
+		preview.Digest, err = candidate.digest(org, project, environment, version, req, baseline)
 		if err != nil {
 			return nil, err
 		}
@@ -96,12 +107,9 @@ func (s *service) PreviewDeployment(ctx context.Context, org, project, environme
 			preview.Targets = append(preview.Targets, state.Target)
 		}
 		preview.Changes = []DeploymentPreviewChange{}
-		var baseline []deploymentPreviewState
-		if current != nil {
-			baseline, preview.CurrentTargetsStatus = s.deploymentPreviewBaseline(ctx, db, org, project, environment, pipeline, current, req.PreviewAccess)
-		}
+		preview.CurrentTargetsStatus = baseline.Status
 		if preview.CurrentTargetsStatus != "unavailable" {
-			preview.Changes = deploymentPreviewChanges(baseline, candidate.targets)
+			preview.Changes = deploymentPreviewChanges(baseline.Targets, candidate.targets)
 		}
 		return preview, nil
 	})
@@ -126,14 +134,7 @@ func deploymentVersionPipeline(version *pipelinesrepo.PipelineVersion, req Deplo
 	return pipelineFromVersion(version)
 }
 
-func (s *service) resolveFlatDeployment(ctx context.Context, org, project, environment slug.Slug, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
-	if s.dataSourceRefResolver == nil {
-		return nil, nil //nolint:nilnil // Older service wiring may omit the resolver.
-	}
-	return s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
-}
-
-func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest) (*deploymentPreviewCandidate, error) {
+func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DBTX, org, project, env slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, previewRefSync bool) (*deploymentPreviewCandidate, error) {
 	authored, err := deploymentVersionPipeline(version, req)
 	if err != nil {
 		return nil, err
@@ -142,11 +143,20 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 		return nil, err
 	}
 
-	plan, err := s.prepareDeploymentResolution(ctx, db, org, project, env, version, req, false)
+	candidate := &deploymentPreviewCandidate{authored: authored}
+	resolveRefs := func(executable *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+		if !previewRefSync || s.dataSourceRefResolver == nil {
+			return s.resolveDeploymentRefs(ctx, org, project, env, executable)
+		}
+		resolved, err := s.dataSourceRefResolver.PreviewPipelineDataSourceRefs(ctx, org, project, env, authored, executable)
+		candidate.refSyncRequired = resolved != nil && resolved.RefSyncRequired
+		return resolved, err
+	}
+	plan, err := s.prepareDeploymentResolution(ctx, db, org, project, env, version, req, false, resolveRefs)
 	if err != nil {
 		return nil, err
 	}
-	candidate := &deploymentPreviewCandidate{plan: plan}
+	candidate.plan = plan
 	if plan != nil {
 		candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, plan.Pipeline, plan.Targets, plan, req)
 		return candidate, err
@@ -154,7 +164,7 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 	if err := lockDeploymentPreviewVariables(ctx, db, org, authored, req); err != nil {
 		return nil, err
 	}
-	resolved, err := s.resolveFlatDeployment(ctx, org, project, env, authored)
+	resolved, err := resolveRefs(authored)
 	if err != nil {
 		return nil, err
 	}
@@ -322,35 +332,49 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 	}, nil
 }
 
-func (s *service) deploymentPreviewBaseline(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, current *pipelinesrepo.PipelineDeployment, access DeploymentPreviewAccess) ([]deploymentPreviewState, string) {
-	req := DeployPipelineRequest{PreviewAccess: access}
+func (s *service) deploymentPreviewBaseline(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, current *pipelinesrepo.PipelineDeployment, review DeployPipelineRequest) (deploymentPreviewComparison, error) {
+	if current == nil {
+		return deploymentPreviewComparison{Status: "no_deployment"}, nil
+	}
+	baseline, err := s.resolveDeploymentPreviewBaseline(ctx, db, org, project, environment, pipeline, current, review)
+	if err != nil {
+		// A missing row is represented by the baseline status and compared in the digest.
+		if current.CurrentResolutionDigest == nil && review.PreviewDigest != nil && !xerror.Is(err, pgx.ErrNoRows) && xerror.Is(reviewedDeploymentError(err), ErrDeploymentPreviewStale) {
+			return deploymentPreviewComparison{}, ErrDeploymentPreviewStale
+		}
+		// A candidate can be reviewed when the baseline is unavailable.
+		return deploymentPreviewComparison{Status: "unavailable"}, nil
+	}
+	return baseline, nil
+}
+
+func (s *service) resolveDeploymentPreviewBaseline(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, current *pipelinesrepo.PipelineDeployment, review DeployPipelineRequest) (deploymentPreviewComparison, error) {
+	req := DeployPipelineRequest{PreviewAccess: review.PreviewAccess}
 	if digest := current.CurrentResolutionDigest; digest != nil {
 		raw, err := s.resolutions.Find(ctx, db, org, project, environment, pipeline, *digest)
 		if err != nil {
-			return nil, "unavailable"
+			return deploymentPreviewComparison{}, err
 		}
 		plan, err := deploymentplan.Read(raw, *digest)
 		if err != nil || !plan.Matches(org, project, environment, pipeline) {
-			return nil, "unavailable"
+			return deploymentPreviewComparison{}, deploymentplan.ErrInvalid.With(err)
 		}
 		targets, err := s.deploymentPreviewTargets(ctx, db, org, project, environment, plan.Pipeline, plan.Targets, plan, req)
-		if err != nil {
-			return nil, "unavailable"
-		}
-		return targets, "pinned"
+		return deploymentPreviewComparison{Status: "pinned", Targets: targets}, err
 	}
 	version, err := s.pipelineStore.FindVersionBySpecHash(ctx, org, project, pipeline, current.CurrentVersionSpecHash)
 	if err != nil {
-		return nil, "unavailable"
+		return deploymentPreviewComparison{}, err
 	}
-	baseline, err := s.deploymentPreviewCandidate(ctx, db, org, project, environment, version, req)
+	req.PreviewDigest = review.PreviewDigest
+	baseline, err := s.deploymentPreviewCandidate(ctx, db, org, project, environment, version, req, false)
 	if err != nil {
-		return nil, "unavailable"
+		return deploymentPreviewComparison{}, err
 	}
-	return baseline.targets, "live"
+	return deploymentPreviewComparison{Status: "live", Targets: baseline.targets}, nil
 }
 
-func (candidate *deploymentPreviewCandidate) digest(org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest) (string, error) {
+func (candidate *deploymentPreviewCandidate) digest(org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, baseline deploymentPreviewComparison) (string, error) {
 	type inputRevision struct{ Key, Type, Revision string }
 	guard := struct {
 		Scope              [4]slug.Slug
@@ -361,10 +385,13 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 		Executable         string
 		Targets            []deploymentPreviewState
 		Inputs             []inputRevision
+		Baseline           deploymentPreviewComparison
+		RefSyncRequired    bool
 	}{
 		Scope:   [4]slug.Slug{org, project, environment, version.PipelineSlug},
 		Version: version.SpecHash, VersionID: version.ID, DeploymentRevision: *req.ExpectedRevision,
-		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets,
+		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets, Baseline: baseline,
+		RefSyncRequired: candidate.refSyncRequired,
 	}
 	var inputs []deploymentplan.Input
 	if candidate.plan != nil {
@@ -420,6 +447,9 @@ func previewResolutionError(err error) error {
 		return err
 	}
 	if diagnostic, ok := datasourcerefssvc.AsResolutionDiagnostic(err); ok {
+		if diagnostic.RefExpansionRequiresConfirmation {
+			return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Update the contract for reference %s with protected environment confirmation before reviewing again.", diagnostic.DataSourceRefSlug))
+		}
 		if xerror.Is(err, datasourcerefssvc.ErrDataSourceRefNotFound) {
 			return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Create reference %s for this pipeline and bind it in the selected environment before reviewing again.", diagnostic.DataSourceRefSlug))
 		}

@@ -3,6 +3,7 @@ package views
 import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 import (
 	"fmt"
+	"reflect"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 )
 
@@ -406,6 +407,9 @@ templ deploymentTargetPreview(preview *api.PipelineDeploymentPreview) {
 									@deploymentPreviewChangeTarget("After", *change.After)
 								}
 							</div>
+							if change.Before != nil && change.After != nil && reflect.DeepEqual(*change.Before, *change.After) {
+								<p class="text-sm text-base-content/75">Details hidden from the preview changed.</p>
+							}
 						</li>
 					}
 				</ul>

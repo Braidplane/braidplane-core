@@ -335,6 +335,9 @@ func TestService_SyncPipelineDataSourceRefsRejectsProtectedBindingCapabilityExpa
 	require.ErrorIs(t, err, ErrDataSourceRefIncompatible)
 	require.ErrorContains(t, err, "protected environment prod")
 	require.ErrorContains(t, err, `step[1] "write-customer-api"`)
+	diagnostic, ok := AsResolutionDiagnostic(err)
+	require.True(t, ok)
+	require.True(t, diagnostic.RefExpansionRequiresConfirmation)
 	require.Nil(t, got)
 }
 

@@ -18,16 +18,27 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 )
 
 // resolveDeployment never chooses a compiled plan by authored hash. Rollback
 // reloads the old bytes and revalidates them without changing any run state.
 func (s *service) resolveDeployment(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, revalidateOnly bool) (string, error) {
-	plan, err := s.prepareDeploymentResolution(ctx, db, org, project, environment, version, req, revalidateOnly)
+	resolveRefs := func(pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+		return s.resolveDeploymentRefs(ctx, org, project, environment, pipeline)
+	}
+	plan, err := s.prepareDeploymentResolution(ctx, db, org, project, environment, version, req, revalidateOnly, resolveRefs)
 	if err != nil || plan == nil {
 		return "", err
 	}
 	return s.storeDeploymentResolution(ctx, db, org, project, environment, version.PipelineSlug, plan, req, revalidateOnly)
+}
+
+func (s *service) resolveDeploymentRefs(ctx context.Context, org, project, environment slug.Slug, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+	if s.dataSourceRefResolver == nil {
+		return nil, nil //nolint:nilnil // Older service wiring may omit the resolver.
+	}
+	return s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
 }
 
 func (s *service) storeDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, plan *deploymentplan.Plan, req DeployPipelineRequest, revalidateOnly bool) (string, error) {
@@ -53,7 +64,7 @@ func (s *service) storeDeploymentResolution(ctx context.Context, db postgres.DBT
 	return id, nil
 }
 
-func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, revalidateOnly bool) (*deploymentplan.Plan, error) {
+func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, revalidateOnly bool, resolveRefs func(*pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error)) (*deploymentplan.Plan, error) {
 	if req.CompiledPlanDigest == nil && req.ResolutionDigest == nil {
 		if len(req.ResolutionInputs) > 0 {
 			return nil, deploymentplan.ErrInvalid
@@ -123,7 +134,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	if err := lockDeploymentPreviewVariables(ctx, db, org, portable, req); err != nil {
 		return nil, err
 	}
-	resolved, err := s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(ctx, org, project, environment, portable)
+	resolved, err := resolveRefs(portable)
 	if err != nil {
 		return nil, err
 	}

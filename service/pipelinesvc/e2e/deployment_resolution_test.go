@@ -445,10 +445,24 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 	require.ErrorIs(t, err, deploymentplan.ErrInvalid, "rollback cannot substitute the replacement binding")
 	_, err = refs.UpsertEnvironmentBinding(ctx, org, project, "sync", "dev", "acme-postgres", model.UpsertDataSourceBinding{DataSourceSlug: "physical"}, actor)
 	require.NoError(t, err)
+	checkRollbackRefExpansion := !scoped && !rich && !requiresInput
+	if checkRollbackRefExpansion {
+		// A later ref contract can retain the same binding with only write capability.
+		_, err = refs.UpdateDataSourceRef(ctx, org, project, "sync", "acme-postgres", model.UpdateDataSourceRef{
+			Name: "Orders", DataSourceType: model.DataSourceTypePostgres,
+			RequiredCapabilities: []model.DataSourceRefCapability{model.DataSourceRefCapabilityPipelineSink},
+		}, actor)
+		require.NoError(t, err)
+	}
 	var rollbackPreview api.PipelineDeploymentPreview
 	resolutionPost(t, app, previewPath, api.PipelineDeploymentPreviewRequest{SpecHash: version.SpecHash, ResolutionDigest: &original}, 200, &rollbackPreview)
 	require.Equal(t, deployed.Revision, rollbackPreview.DeploymentRevision)
 	require.Equal(t, api.PipelineDeploymentPreviewCurrentTargetsStatus("pinned"), rollbackPreview.CurrentTargetsStatus)
+	if checkRollbackRefExpansion {
+		ref, err := refs.GetDataSourceRef(ctx, org, project, "sync", "acme-postgres")
+		require.NoError(t, err)
+		require.Equal(t, []model.DataSourceRefCapability{model.DataSourceRefCapabilityPipelineSink}, ref.RequiredCapabilities)
+	}
 	var restored api.PipelineDeployment
 	resolutionPost(t, app, deploymentPath, api.PipelineDeploymentRequest{
 		SpecHash: version.SpecHash, ResolutionDigest: &original, ExpectedRevision: &rollbackPreview.DeploymentRevision,
@@ -456,6 +470,13 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 	}, 200, &restored)
 	require.EqualValues(t, 2, restored.Revision)
 	require.NotEqual(t, original, *restored.CurrentResolutionDigest)
+	if checkRollbackRefExpansion {
+		ref, err := refs.GetDataSourceRef(ctx, org, project, "sync", "acme-postgres")
+		require.NoError(t, err)
+		require.ElementsMatch(t, []model.DataSourceRefCapability{
+			model.DataSourceRefCapabilityPipelineSource, model.DataSourceRefCapabilityPipelineSink,
+		}, ref.RequiredCapabilities)
+	}
 	exact, err := deploymentresolutions.NewRepository().Find(ctx, pool, org, project, "dev", "sync", *restored.CurrentResolutionDigest)
 	require.NoError(t, err)
 	resolution, err := deploymentplan.Read(exact, *restored.CurrentResolutionDigest)

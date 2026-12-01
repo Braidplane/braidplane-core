@@ -16,7 +16,8 @@ func TestDeploymentPreviewDigestIncludesTargetFingerprints(t *testing.T) {
 		resolved: &datasourcerefssvc.ResolvedPipeline{},
 		targets:  []deploymentPreviewState{{ConfigDigest: "fixture-config", DeclarationDigest: "fixture-operation"}},
 	}
-	digest, err := candidate.digest("org", "project", "dev", version, req)
+	baseline := deploymentPreviewComparison{Status: "live", Targets: []deploymentPreviewState{{BindingRevision: "original"}}}
+	digest, err := candidate.digest("org", "project", "dev", version, req, baseline)
 	require.NoError(t, err)
 
 	for _, change := range []struct {
@@ -31,11 +32,15 @@ func TestDeploymentPreviewDigestIncludesTargetFingerprints(t *testing.T) {
 			change.apply(&modified)
 			next := candidate
 			next.targets = []deploymentPreviewState{modified}
-			nextDigest, err := next.digest("org", "project", "dev", version, req)
+			nextDigest, err := next.digest("org", "project", "dev", version, req, baseline)
 			require.NoError(t, err)
 			require.NotEqual(t, digest, nextDigest)
 		})
 	}
+	baseline.Targets[0].BindingRevision = "rebound"
+	nextDigest, err := candidate.digest("org", "project", "dev", version, req, baseline)
+	require.NoError(t, err)
+	require.NotEqual(t, digest, nextDigest)
 }
 
 func TestDeploymentPreviewConfirmationErrors(t *testing.T) {
