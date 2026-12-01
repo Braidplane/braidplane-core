@@ -125,6 +125,10 @@ the underlying shared data source still requires permission on that source.
 Updating a binding also requires `datasources:read` on the selected source,
 `datasources:update` on the binding or its creation scope, and any protected
 environment confirmation. Delegated users need change consent for updates.
+Creating a reference requires `datasources:create` on the logical pipeline.
+Editing or deleting a reference uses the reference, and removing a binding
+uses the binding. Protected references and bindings use the same confirmation
+and removal rules as native requests.
 
 ## Delegated notifications and alert policy reads
 

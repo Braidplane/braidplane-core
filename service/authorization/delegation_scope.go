@@ -226,12 +226,20 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List project pipeline data source references"
 		case "getDataSourceRef":
 			operation = "View a pipeline data source reference"
+		case "createDataSourceRef":
+			operation = "Create a pipeline data source reference"
+		case "updateDataSourceRef":
+			operation = "Change a pipeline data source reference"
+		case "deleteDataSourceRef":
+			operation = "Delete a pipeline data source reference"
 		case "listDataSourceBindings":
 			operation = "List the concrete data source bindings for a project environment"
 		case "getDataSourceBinding":
 			operation = "View which data source a pipeline reference uses"
 		case "upsertDataSourceBinding":
 			operation = "Bind a pipeline reference to a data source"
+		case "deleteDataSourceBinding":
+			operation = "Remove a pipeline data source binding"
 		case "listPipelineTriggers":
 			operation = "List pipeline triggers in a project environment"
 		case "getPipelineTrigger":

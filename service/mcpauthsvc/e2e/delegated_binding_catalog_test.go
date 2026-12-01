@@ -19,6 +19,9 @@ func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, 
 		references   = project + "/data-source-refs"
 		bindings     = project + environment + "/data-source-bindings"
 		ref          = pipeline + "/data-source-refs/warehouse"
+		createRef    = pipeline + "/data-source-refs"
+		newRef       = `{"name":"New reference","slug":"new-ref","data_source_type":"postgres","required_capabilities":["pipeline_source"]}`
+		updateRef    = `{"name":"Updated reference","data_source_type":"postgres","required_capabilities":["pipeline_source"],"protected_environment_confirmation":"catalog-qa"}`
 		binding      = pipeline + environment + "/data-source-bindings/warehouse"
 		bindingBody  = `{"data_source_slug":"binding-target","protected_environment_confirmation":"catalog-qa"}`
 		sharedSource = "/data-sources/binding-base"
@@ -44,8 +47,8 @@ INSERT INTO data_source_refs (id,pipeline_spec_id,slug,name,data_source_type,req
 INSERT INTO data_source_bindings (id,organization_id,project_id,pipeline_spec_id,project_environment_id,data_source_ref_id,data_source_id) VALUES
     (101,10,11,71,71,101,107),(102,20,21,73,73,102,109);
 INSERT INTO roles (id,organization_id,name,slug) VALUES (112,10,'Binding author','binding-author');
-INSERT INTO permissions (resource,action) VALUES ('datasources','read'),('datasources','update') ON CONFLICT DO NOTHING;
-INSERT INTO role_permissions (role_id,permission_id) SELECT 112,id FROM permissions WHERE resource='datasources' AND action IN ('read','update');
+INSERT INTO permissions (resource,action) VALUES ('datasources','read'),('datasources','update'),('datasources','create'),('datasources','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 112,id FROM permissions WHERE resource='datasources' AND action IN ('read','update','create','delete');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,112,'resource','data_source_refs',101),(10,NULL,15,112,'resource','data_source_refs',101),
        (10,19,NULL,112,'resource','data_source_bindings',101),(10,NULL,15,112,'resource','data_source_bindings',101);
@@ -60,6 +63,7 @@ VALUES (10,19,NULL,112,'resource','data_source_refs',101),(10,NULL,15,112,'resou
 	for _, token := range []string{writer, machine} {
 		request(t, http.MethodGet, "/organizations/second"+binding, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusForbidden)
+		request(t, http.MethodPost, org+createRef, token, newRef, http.StatusForbidden)
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -83,5 +87,16 @@ VALUES (10,19,NULL,112,'project','projects',11),(10,NULL,15,112,'project','proje
 		require.NotContains(t, updated, "next.example.test")
 		request(t, http.MethodPut, org+strings.Replace(binding, "/visible/", "/hidden/", 1), token, bindingBody, http.StatusForbidden)
 	}
+	request(t, http.MethodPost, org+createRef, user, newRef, http.StatusForbidden)
+	request(t, http.MethodPost, "/organizations/second"+createRef, machine, newRef, http.StatusUnauthorized)
+	request(t, http.MethodPost, org+createRef, machine, newRef, http.StatusCreated)
+	request(t, http.MethodPut, org+ref, user, updateRef, http.StatusForbidden)
+	request(t, http.MethodPut, org+ref, writer, strings.Replace(updateRef, `,"protected_environment_confirmation":"catalog-qa"`, "", 1), http.StatusBadRequest)
+	require.Contains(t, request(t, http.MethodPut, org+ref, writer, updateRef, http.StatusOK), "Updated reference")
+	request(t, http.MethodDelete, org+ref, writer, "", http.StatusBadRequest)
+	request(t, http.MethodDelete, org+binding, machine, "", http.StatusBadRequest)
+	request(t, http.MethodDelete, org+binding+"?protected_environment_confirmation=catalog-qa", machine, "", http.StatusNoContent)
+	request(t, http.MethodDelete, org+ref, writer, "", http.StatusNoContent)
+	request(t, http.MethodGet, org+ref, user, "", http.StatusForbidden)
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=112`)
 }
