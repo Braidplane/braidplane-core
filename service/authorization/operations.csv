@@ -82,10 +82,10 @@ introspectDataSourceSchema,GET,/organizations/:slug/data-sources/:ds_slug/schema
 refreshDataSourceSchema,POST,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
 getSnowflakeOnboarding,GET,/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding,tenant,"session, PAT, API key",datasources:read,,datasources:read=datasources
 testStoredDataSourceConnection,POST,/organizations/:slug/data-sources/:ds_slug/test-connection,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
-listEnvironments,GET,/organizations/:slug/environments,tenant,"session, PAT, API key",environments:read,,environments:read=organization
+listEnvironments,GET,/organizations/:slug/environments,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=organization
 createEnvironment,POST,/organizations/:slug/environments,tenant,"session, PAT, API key",environments:create,,environments:create=organization
 deleteEnvironment,DELETE,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:delete,,environments:delete=environments
-getEnvironment,GET,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:read,,environments:read=environments
+getEnvironment,GET,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environments
 updateEnvironment,PUT,/organizations/:slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:update,,environments:update=environments
 listEnvironmentRuntimeVariables,GET,/organizations/:slug/environments/:environment_slug/runtime-variables,tenant,"session, PAT, API key",environments:read,,environments:read=environments
 deleteEnvironmentRuntimeVariable,DELETE,/organizations/:slug/environments/:environment_slug/runtime-variables/:runtime_variable_key,tenant,"session, PAT, API key",environments:delete,,environments:delete=environment_runtime_variables
@@ -143,7 +143,7 @@ inspectODCSRevision,GET,/organizations/:slug/projects/:project_slug/contracts/:c
 listDataSourceRefs,GET,/organizations/:slug/projects/:project_slug/data-source-refs,tenant,"session, PAT, API key",datasources:read,,datasources:read=binding.projects
 listDriftImpactReports,GET,/organizations/:slug/projects/:project_slug/drift-impact-reports,tenant,"session, PAT, API key",pipelines:read datasources:read,Use the pipeline check only when the result is restricted to that pipeline,pipelines:read=projects pipelines:read@pipeline_filter=pipelines datasources:read=organization
 getDriftImpactReport,GET,/organizations/:slug/projects/:project_slug/drift-impact-reports/:report_slug,tenant,"session, PAT, API key",pipelines:read datasources:read,,pipelines:read=drift_impact_reports datasources:read=organization
-listProjectEnvironments,GET,/organizations/:slug/projects/:project_slug/environments,tenant,"session, PAT, API key",environments:read,,environments:read=projects
+listProjectEnvironments,GET,/organizations/:slug/projects/:project_slug/environments,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=projects
 disableProjectEnvironment,DELETE,/organizations/:slug/projects/:project_slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:delete,,environments:delete=project_environments
 enableProjectEnvironment,PUT,/organizations/:slug/projects/:project_slug/environments/:environment_slug,tenant,"session, PAT, API key",environments:update,,environments:update=projects
 listDataSourceBindings,GET,/organizations/:slug/projects/:project_slug/environments/:environment_slug/data-source-bindings,tenant,"session, PAT, API key",datasources:read,,datasources:read=binding.project_environments

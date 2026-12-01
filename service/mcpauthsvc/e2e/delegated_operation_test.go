@@ -26,11 +26,13 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/environments"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
@@ -125,6 +127,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 				"List revisions of a data contract",
 				"View a data contract revision and its document",
 				"Inspect a data contract revision and its declaration coverage",
+				"List environments in the organization",
+				"View an environment",
+				"List environments enabled for a project",
 			})
 		}
 		callback, err := tokens.CompleteUserConsent(t.Context(), prompt.ID, browser, decision)
@@ -157,8 +162,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	projectService := projectssvc.New(txm, projectRepo, nil, nil, nil, nil, nil, nil, audit)
 	dataSources := datasourcee2e.NewStack(t, db).Service(t, nil)
 	contracts := odcscontractsvc.New(txm, odcscontracts.NewRepository(), projectRepo, compiledplans.NewRepository())
+	environmentService := environmentssvc.New(txm, environments.NewRepository(), nil)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		nil, nil, contracts, nil, nil, nil, nil, nil, nil, nil, nil, dataSources,
+		nil, nil, contracts, nil, nil, environmentService, nil, nil, nil, nil, nil, dataSources,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
@@ -209,6 +215,67 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("environment catalog reads use the selected scope", func(t *testing.T) {
+		const catalog = "/environments"
+		const environment = catalog + "/qa"
+		const projectCatalog = projectPath + catalog
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		exec(`
+INSERT INTO environments (id,organization_id,slug,name) VALUES
+    (51,10,'qa','First QA'),(52,10,'staging','First staging'),(53,20,'qa','Foreign QA');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES
+    (51,10,11,51),(52,10,12,52),(53,20,21,53);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (17,10,'Environment reader','environment-reader');
+INSERT INTO permissions (resource,action) VALUES ('environments','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 17,id FROM permissions WHERE (resource,action)=('environments','read');
+`)
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			request(t, http.MethodGet, first+environment, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+projectCatalog, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,17,'environment','environments',51),(10,NULL,15,17,'environment','environments',51),
+       (10,19,NULL,17,'project','projects',11),(10,NULL,15,17,'project','projects',11);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+environment, token, "", http.StatusOK), "First QA")
+			list := request(t, http.MethodGet, first+projectCatalog, token, "", http.StatusOK)
+			require.Contains(t, list, "First QA")
+			require.NotContains(t, list, "First staging")
+			request(t, http.MethodGet, first+catalog, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+catalog+"/staging", token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+"/projects/hidden"+catalog, token, "", http.StatusForbidden)
+		}
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodGet, second+environment, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, second+projectCatalog, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, first+environment+"/secrets", token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,17,'organization','organizations',10),(10,NULL,15,17,'organization','organizations',10);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			list := request(t, http.MethodGet, first+catalog, token, "", http.StatusOK)
+			require.Contains(t, list, "First QA")
+			require.Contains(t, list, "First staging")
+			require.NotContains(t, list, "Foreign QA")
+		}
+		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEnvironment:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly.AccessToken))
+		request(t, http.MethodGet, first+environment, readOnly.AccessToken, "", http.StatusForbidden)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=17`)
+		request(t, http.MethodGet, first+catalog, readOnly.AccessToken, "", http.StatusForbidden)
+		request(t, http.MethodGet, first+environment, machineToken, "", http.StatusForbidden)
+	})
 	t.Run("data source reads keep the exact tenant scope and public fields", func(t *testing.T) {
 		const sourceList = "/data-sources"
 		const warehouse = sourceList + "/warehouse"

@@ -34,6 +34,15 @@ permission at organization scope. Responses include public connection
 settings and schema metadata. Core strips legacy credential fields, URL
 credentials and query strings, and stored connection and import diagnostics.
 
+## Delegated environment catalog reads
+
+Delegated users and organization machines can view an environment with
+`environments:read` on that environment. Listing enabled environments in a
+project requires the permission on that project. Listing the organization
+catalog requires organization-wide `environments:read`. The three operations
+are included in new read-only user approvals and machine client registrations.
+Existing grants retain their approved operations when refreshed.
+
 ## Browser pipeline actions
 
 The browser uses a session and the selected workspace. The sync page checks `pipelines:update` on the project even when opening the form. The recency page checks `pipelines:read` against the selected project, environment and deployment. Deployment review looks up the logical pipeline and the selected deployment target separately. The saved-query setup and proposal progress pages look up the selected project’s effective permissions.
