@@ -899,6 +899,7 @@ type ConnectionInfo struct {
 // DataSourceUpdateFormData stores sticky values for data source update forms.
 type DataSourceUpdateFormData struct {
 	AffectedPipelines           []ConnectorAffectedPipeline
+	AffectedPipelinesIncomplete bool
 	Registered                  *api.ConnectorDescriptor
 	RegisteredValues            map[string]string
 	RegisteredSecrets           *[]api.ConnectorField

@@ -187,7 +187,7 @@ func toTestDataSourceConnectionBody(create api.CreateDataSourceBody) (api.TestDa
 
 func (r *Router) loadSourceConnectorContext(c fiber.Ctx, org string, ds *api.DataSource, form *views.DataSourceUpdateFormData) {
 	if !views.DataSourceConnectorAvailable(*ds) {
-		form.AffectedPipelines = r.affectedConnectorPipelines(c, org, ds.Slug)
+		form.AffectedPipelines, form.AffectedPipelinesIncomplete = r.affectedConnectorPipelines(c, org, ds.Slug)
 		return
 	}
 	if ds.ConnectorId == nil {
@@ -284,22 +284,25 @@ func prepareRegisteredQueryForm(c fiber.Ctx, form *views.QueryEditorFormData, de
 	}
 }
 
-func (r *Router) affectedConnectorPipelines(c fiber.Ctx, org, source string) []views.ConnectorAffectedPipeline {
+func (r *Router) affectedConnectorPipelines(c fiber.Ctx, org, source string) ([]views.ConnectorAffectedPipeline, bool) {
 	ctx, cookie := c.Context(), c.Get(fiber.HeaderCookie)
 	projects, _, _, err := r.listAllProjectsViaAPI(ctx, cookie, org)
 	if err != nil {
-		return nil
+		return nil, true
 	}
 	var affected []views.ConnectorAffectedPipeline
+	incomplete := false
 	for _, project := range projects {
 		environments, _, _, err := r.listProjectEnvironmentsViaAPI(ctx, cookie, org, project.Slug)
 		if err != nil {
+			incomplete = true
 			continue
 		}
 		linked := map[string]string{}
 		for _, environment := range environments.ProjectEnvironments {
 			bindings, _, _, err := r.listDataSourceBindingsViaAPI(ctx, cookie, org, project.Slug, environment.EnvironmentSlug)
 			if err != nil {
+				incomplete = true
 				continue
 			}
 			for _, binding := range bindings.DataSourceBindings {
@@ -313,6 +316,7 @@ func (r *Router) affectedConnectorPipelines(c fiber.Ctx, org, source string) []v
 		}
 		pipelines, _, _, err := r.listAllPipelinesViaAPI(ctx, cookie, org, project.Slug)
 		if err != nil {
+			incomplete = true
 			continue
 		}
 		for _, pipeline := range pipelines {
@@ -322,5 +326,5 @@ func (r *Router) affectedConnectorPipelines(c fiber.Ctx, org, source string) []v
 			}
 		}
 	}
-	return affected
+	return affected, incomplete
 }

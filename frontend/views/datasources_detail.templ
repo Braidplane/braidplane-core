@@ -136,6 +136,9 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 							</ul>
 						</div>
 					}
+					if updateFormData.AffectedPipelinesIncomplete {
+						<p class="mt-2 text-sm text-base-content/70" role="status">Pipeline usage could not be fully checked.</p>
+					}
 				}
 				if section == "settings" {
 					<section class="mt-5 space-y-4" aria-label="Connection management">
