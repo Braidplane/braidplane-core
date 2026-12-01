@@ -219,6 +219,13 @@ func (s *server) PreviewODCSRevisionImpact(c fiber.Ctx, orgParam api.SlugParam, 
 	if err := s.canOrg(c, org, model.Read, model.ResourceProjects); err != nil {
 		return err
 	}
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	if delegated {
+		target := model.AuthorizationTarget{Kind: "projects", Slug: project, ProjectSlug: project}
+		if err := s.authorizeOrgTargetFor(c, org, model.Read, model.ResourcePipelines, target, false, "consumer_inventory"); err != nil {
+			return err
+		}
+	}
 	var input api.ODCSRevisionImpactRequest
 	if err := bindODCSBody(c, &input); err != nil {
 		return err
@@ -253,7 +260,9 @@ func (s *server) PreviewODCSRevisionImpact(c fiber.Ctx, orgParam api.SlugParam, 
 		fromPlan = &odcscontractsvc.ImpactPlanSelection{Pipeline: fromPipeline, Digest: input.FromPlan.Digest, ProjectionInput: input.FromPlan.ProjectionInput}
 		toPlan = &odcscontractsvc.ImpactPlanSelection{Pipeline: toPipeline, Digest: input.ToPlan.Digest, ProjectionInput: input.ToPlan.ProjectionInput}
 	}
-	result, err := s.odcsContractsService.PreviewRevisionImpact(c.Context(), org, project, contract, odcscontractsvc.RevisionImpactRequest{From: from, To: to, FromPlan: fromPlan, ToPlan: toPlan})
+	result, err := s.odcsContractsService.PreviewRevisionImpact(c.Context(), org, project, contract, odcscontractsvc.RevisionImpactRequest{
+		From: from, To: to, FromPlan: fromPlan, ToPlan: toPlan, OmitMemberDrafts: delegated,
+	})
 	if err != nil {
 		return mapServiceError(err)
 	}

@@ -141,6 +141,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 				"View a data contract revision and its document",
 				"Inspect a data contract revision and its declaration coverage",
 				"Download an original data contract file, including its comments",
+				"Compare data contract revisions and inspect project pipeline impacts",
 				"List environments in the organization",
 				"View an environment",
 				"List environments enabled for a project",
@@ -591,6 +592,65 @@ ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'get
 FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly.AccessToken))
 		request(t, http.MethodGet, first+valid, readOnly.AccessToken, "", http.StatusForbidden)
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=1966`)
+	})
+	t.Run("ODCS impact preview protects the project consumer inventory", func(t *testing.T) {
+		const (
+			impactPath  = projectPath + "/contracts/impact-orders/impact"
+			requestBody = `{"from_revision_slug":"v1","to_revision_slug":"v2"}`
+			document    = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"impact-orders","version":"1","schema":[{"name":"Orders","id":"orders","properties":[{"name":"amount","logicalType":"integer"}]}]}`
+			candidate   = `{"metadata":{"slug":"impact-candidate","name":"Synthetic impact"},"steps":[{"kind":"input","slug":"candidate-input","input":{"output_contract_ref":{"contract_slug":"impact-orders","revision_slug":"v1","schema_object_id":"orders"}}}]}`
+		)
+		for _, org := range []slug.Slug{"first", "second"} {
+			_, err := contracts.CreateContract(t.Context(), org, "visible", model.NewODCSContract{Slug: "impact-orders", Name: "Impact Orders", ODCSID: "impact-orders"})
+			require.NoError(t, err)
+			_, err = contracts.CreateRevision(t.Context(), org, "visible", "impact-orders", "v1", []byte(document))
+			require.NoError(t, err)
+			_, err = contracts.CreateRevision(t.Context(), org, "visible", "impact-orders", "v2", []byte(strings.Replace(document, `"version":"1"`, `"version":"2"`, 1)))
+			require.NoError(t, err)
+		}
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		exec(`INSERT INTO pipeline_specs (id,project_id,slug,name,spec_jsonb,source_path,source_ref,last_applied_commit) VALUES
+    (81,11,'impact-candidate','Synthetic impact',$1,'pipelines/impact.json','refs/heads/main',repeat('b',40)),
+    (82,21,'impact-candidate','Foreign impact',$2,'pipelines/impact.json','refs/heads/main',repeat('b',40))`,
+			candidate, strings.Replace(candidate, "candidate-input", "foreign-input", 1))
+		exec(`
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (87,'other-member','other-member@example.test','user',now());
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (87,10,87,13);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (81,10,'Impact reader','impact-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81,id FROM permissions WHERE (resource,action)=('pipelines','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, subject.member_id, subject.api_key_id, 14, 'resource', 'contracts', c.id
+FROM odcs_contracts c CROSS JOIN (VALUES (19,NULL::integer),(NULL::integer,15)) subject(member_id,api_key_id)
+WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='impact-orders';
+`)
+		exec(`INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (81,10,11,'impact-candidate',87,$1)`,
+			strings.Replace(candidate, "candidate-input", "private-draft-input", 1))
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodPost, first+impactPath, token, requestBody, http.StatusForbidden)
+		}
+		require.Contains(t, request(t, http.MethodPost, first+impactPath, nativeKey, requestBody, http.StatusOK), "private-draft-input")
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,81,'project','projects',11),(10,NULL,15,81,'project','projects',11);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			preview := request(t, http.MethodPost, first+impactPath, token, requestBody, http.StatusOK)
+			require.Contains(t, preview, "candidate-input")
+			require.NotContains(t, preview, "private-draft-input")
+			require.NotContains(t, preview, "foreign-input")
+			request(t, http.MethodPost, second+impactPath, token, requestBody, http.StatusUnauthorized)
+			missingPlanTarget := fmt.Sprintf(`{"from_revision_slug":"v1","to_revision_slug":"v2",
+"from_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"},"to_plan":{"pipeline_slug":"missing","digest":"sha256:%[1]s"}}`, strings.Repeat("a", 64))
+			request(t, http.MethodPost, first+impactPath, token, missingPlanTarget, http.StatusForbidden)
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=81 OR (role_id=14 AND target_kind='contracts')`)
+		request(t, http.MethodPost, first+impactPath, readOnly.AccessToken, requestBody, http.StatusForbidden)
 	})
 	t.Run("delegated ODCS writes preserve catalog scope and immutability", func(t *testing.T) {
 		const (

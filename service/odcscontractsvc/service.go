@@ -178,19 +178,23 @@ func (s *service) GetAdmittedRevision(ctx context.Context, org, project, identit
 		if err != nil {
 			return err
 		}
-		admitted, err := odcs.Record(stored.Document, contract.ODCSID)
-		if err != nil {
-			return xerror.Unexpected().With(err).Detail("stored ODCS revision failed admission")
-		}
-		if admitted.Digest != stored.Digest || admitted.ODCSVersion != stored.ODCSVersion {
-			return xerror.Unexpected().Detail("ODCS revision digest or version does not match its immutable document")
-		}
-		return nil
+		return verifyStoredRevision(stored, contract.ODCSID)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return stored, nil
+}
+
+func verifyStoredRevision(stored *model.ODCSRevision, odcsID string) error {
+	admitted, err := odcs.Record(stored.Document, odcsID)
+	if err != nil {
+		return xerror.Unexpected().With(err).Detail("stored ODCS revision failed admission")
+	}
+	if admitted.Digest != stored.Digest || admitted.ODCSVersion != stored.ODCSVersion {
+		return xerror.Unexpected().Detail("ODCS revision digest or version does not match its immutable document")
+	}
+	return nil
 }
 
 func (s *service) ValidateRevision(ctx context.Context, org, project, identity, revisionSlug slug.Slug, objectID string) (*odcs.ConversionResult, error) {

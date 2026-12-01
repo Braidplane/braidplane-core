@@ -52,7 +52,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	for _, operationID := range []string{
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources",
 		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
-		"getODCSArtifact",
+		"getODCSArtifact", "previewODCSRevisionImpact",
 		"listEnvironments", "getEnvironment", "listProjectEnvironments",
 		"listEnvironmentRuntimeVariables", "getEnvironmentRuntimeVariable", "compareRuntimeVariables",
 		"listEnvironmentSecrets", "getEnvironmentSecret",
@@ -63,7 +63,8 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
 		readRoute := strings.HasPrefix(op.route, "GET ") ||
-			(operationID == "formatPipelineSpec" && op.route == `POST /organizations/:slug/pipeline-spec\:format`)
+			(operationID == "formatPipelineSpec" && op.route == `POST /organizations/:slug/pipeline-spec\:format`) ||
+			(operationID == "previewODCSRevisionImpact" && op.route == "POST /organizations/:slug/projects/:project_slug/contracts/:contract_slug/impact")
 		if key != "" && readRoute &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(op.selectors)), func(check string) bool {
 				permission, _, _ := strings.Cut(check, "@")
@@ -108,6 +109,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Inspect a data contract revision and its declaration coverage"
 		case "getODCSArtifact":
 			operation = "Download an original data contract file, including its comments"
+		case "previewODCSRevisionImpact":
+			operation = "Compare data contract revisions and inspect project pipeline impacts"
 		case "createODCSContract":
 			operation = "Create a data contract"
 		case "updateODCSContract":
