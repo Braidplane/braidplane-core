@@ -40,6 +40,7 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
 		stored  = `{"type":"postgres","sql":"SELECT 1"}`
 		update  = `{"name":"Updated definition","query_statement":{"type":"postgres","sql":"SELECT 2"}}`
 		summary = "/organizations/first/query-execution-summary"
+		history = catalog + query + "/executions"
 	)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -49,16 +50,38 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
 	exec(`INSERT INTO queries (id,data_source_id,slug,name,data,deleted_at) VALUES
     (101,41,'orders','Local definition',jsonb_build_object('statement',$1::text),NULL),
     (102,41,'archived','Archived definition',jsonb_build_object('statement',$1::text),now()),
-    (103,43,'orders','Foreign definition',jsonb_build_object('statement',$1::text),NULL)`, stored)
+    (103,43,'orders','Foreign definition',jsonb_build_object('statement',$1::text),NULL),
+    (105,41,'sibling','Sibling definition',jsonb_build_object('statement',$1::text),NULL)`, stored)
 	exec(`
 INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
-    (101,'local-success','success','{"privateValue":"synthetic-private-result"}','2026-01-01 00:00:00Z'),
-    (101,'local-error','failed','{"privateValue":"synthetic-private-error"}','2026-01-02 00:00:00Z'),
+    (101,'local-http','success','{"result_type":"http","type":"http","duration_ms":6,"success":true,
+       "payload":{"status_code":200,"headers":{"Set-Cookie":"synthetic-private-http-cookie"},"body":{"value":"synthetic-authorized-http"}}}','2025-12-31 00:00:00Z'),
+    (101,'local-http-rejected','success','{"result_type":"http","type":"http","duration_ms":6,"success":true,
+       "payload":{"status_code":403,"body":{"value":"synthetic-private-rejection"}}}','2025-12-31 12:00:00Z'),
+    (101,'local-success','success','{"result_type":"sql","vendor_type":"postgres","duration_ms":42,
+       "sql":{"rows":[{"value":"synthetic-authorized-row"}],"column_names":["value"],"row_count":1}}','2026-01-01 00:00:00Z'),
+    (101,'local-error','failed','{"result_type":"http","type":"http","duration_ms":12,"success":false,"error":"synthetic-private-error",
+       "payload":{"status_code":401,"headers":{"Set-Cookie":"synthetic-private-cookie"},"body":{"error":"synthetic-private-body"}}}','2026-01-02 00:00:00Z'),
     (102,'archived-success','success','{}','2026-01-03 00:00:00Z'),
-    (103,'foreign-success','success','{}','2026-01-04 00:00:00Z');
+    (103,'foreign-success','success','{}','2026-01-04 00:00:00Z'),
+    (105,'sibling-error','failed','{}','2026-01-04 00:00:00Z');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (92,10,'Query author','query-author');
 INSERT INTO permissions (resource,action) VALUES ('queries','read'),('queries','create'),('queries','update'),('queries','delete'),('queries','restore'),('queries','purge') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE resource='queries' AND action IN ('read','create','update','delete','purge');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id, actor.api_key_id, 92, 'resource', 'query_executions', e.id
+FROM query_executions e CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) actor(member_id,api_key_id)
+WHERE e.query_id=101 AND e.slug='local-success';
+`)
+	for _, token := range []string{readUser, machine} {
+		require.Contains(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK), "synthetic-authorized-row")
+		request(t, http.MethodGet, history+"/local-error", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, history, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, catalog+"/sibling/executions/local-success", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, foreign+query+"/executions/foreign-success", token, "", http.StatusUnauthorized)
+	}
+	exec(`
+DELETE FROM authorization_scoped_grants WHERE role_id=92 AND target_kind='query_executions';
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queries',101);
 `)
@@ -68,6 +91,19 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		require.Contains(t, definition, "Local definition")
 		request(t, http.MethodGet, catalog, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, summary, token, "", http.StatusForbidden)
+		executions := request(t, http.MethodGet, history, token, "", http.StatusOK)
+		require.Contains(t, executions, "synthetic-authorized-row")
+		require.Contains(t, executions, "synthetic-authorized-http")
+		require.Contains(t, executions, "local-error")
+		require.NotContains(t, executions, "foreign-success")
+		require.NotContains(t, executions, "sibling-error")
+		if token == native {
+			require.Contains(t, executions, "synthetic-private-error")
+			require.Contains(t, executions, "synthetic-private-cookie")
+		} else {
+			require.Contains(t, executions, "The saved query execution failed.")
+			require.NotContains(t, executions, "synthetic-private-")
+		}
 	}
 	create := func(identity string) string {
 		return fmt.Sprintf(`{"name":%q,"slug":%q,"query_statement":%s}`, identity, identity, stored)
@@ -110,7 +146,7 @@ VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organiz
 		require.NotContains(t, result, "foreign-success")
 		require.NotContains(t, result, "synthetic-private-")
 		request(t, http.MethodGet, "/organizations/second/query-execution-summary", token, "", http.StatusUnauthorized)
-		request(t, http.MethodGet, catalog+query+"/executions/local-success", token, "", http.StatusForbidden)
+		require.Contains(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK), "synthetic-authorized-row")
 	}
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92 AND scope='organization'`)
 	request(t, http.MethodDelete, catalog+query, readUser, "", http.StatusForbidden)

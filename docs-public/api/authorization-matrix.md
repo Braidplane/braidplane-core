@@ -52,7 +52,11 @@ to create or update. Archival and restoration require `queries:delete` and
 Query execution and permanent deletion have separate operation authority.
 The execution summary requires organization-wide `queries:read` and returns
 the identity and time of the latest successful execution on an active query.
-Retained result rows and diagnostics use separate operation authority.
+Reading retained execution data requires `queries:read` on the saved query
+for a list, or on the exact execution for a detail request. Delegated results
+keep the returned data and omit provider error details, response headers,
+opaque provider cursors and storage paths. HTTP response bodies are included
+for successful 2xx responses.
 
 ## Delegated environment catalog reads
 

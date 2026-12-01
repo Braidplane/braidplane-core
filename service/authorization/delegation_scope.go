@@ -71,7 +71,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getProjectReadiness", "getPipelineReadiness",
 		"listDriftImpactReports", "getDriftImpactReport",
 		"listPipelineValidationResults", "getPipelineValidationResult",
-		"listQueries", "getQuery", "getQueryExecutionSummary",
+		"listQueries", "getQuery", "getQueryExecutionSummary", "listQueryExecutions", "getQueryExecution",
 		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
 		"listAlertDeliveryAttempts", "listNotificationDeliveryAttempts",
 		"listAlertDestinations", "getAlertDestination", "listNotificationConnections",
@@ -248,6 +248,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Read a saved query statement and its parameter definitions"
 		case "getQueryExecutionSummary":
 			operation = "View the latest successful saved query execution identity"
+		case "listQueryExecutions":
+			operation = "List saved query executions, including retained result data"
+		case "getQueryExecution":
+			operation = "Read retained result data for one saved query execution"
 		case "createQuery":
 			operation = "Create saved query definitions"
 		case "updateQuery":

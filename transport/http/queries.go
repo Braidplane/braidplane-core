@@ -22,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
@@ -525,10 +526,15 @@ func (s *server) ListQueryExecutions(
 		return mapServiceError(err)
 	}
 
-	apiExecutions, err := queryExecutionsToHTTP(response.Items)
-	if err != nil {
-		slog.Error("failed to map query executions", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	apiExecutions := make([]api.QueryExecutionRecord, 0, len(response.Items))
+	for _, execution := range response.Items {
+		record, err := retainedQueryExecutionResponse(execution, delegated)
+		if err != nil {
+			slog.Error("failed to map query executions", logging.ErrorAttr(err))
+			return apierror.InternalServerError()
+		}
+		apiExecutions = append(apiExecutions, record)
 	}
 
 	return c.JSON(api.QueryExecutionListResponse{
@@ -582,7 +588,7 @@ func (s *server) GetQueryExecution(
 		return mapServiceError(err)
 	}
 
-	apiExecution, err := queryExecutionToHTTP(execution)
+	apiExecution, err := retainedQueryExecutionResponse(execution, authorization.DelegatedSource(c.Context()) != "")
 	if err != nil {
 		slog.Error("failed to map query execution", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
@@ -1333,25 +1339,6 @@ func storedExecutionVendorTypeString(vendorType model.DataSourceType) string {
 	}
 
 	return vendorType.String()
-}
-
-// queryExecutionsToHTTP converts service QueryExecution records
-// to API QueryExecutionRecord records.
-func queryExecutionsToHTTP(
-	list []*queriessvc.QueryExecution,
-) ([]api.QueryExecutionRecord, error) {
-	records := make([]api.QueryExecutionRecord, 0, len(list))
-
-	for _, qe := range list {
-		record, err := queryExecutionToHTTP(qe)
-		if err != nil {
-			return nil, err
-		}
-
-		records = append(records, record)
-	}
-
-	return records, nil
 }
 
 func storedExecutionFilePayload(
