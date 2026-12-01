@@ -153,6 +153,12 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		var revision int
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))
 		require.Equal(t, 2, revision)
+		var savedOperation json.RawMessage
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT data FROM queries WHERE id=104`).Scan(&savedOperation))
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `UPDATE queries SET data=$1 WHERE id=104`, savedOperation)
+			require.NoError(t, err)
+		})
 		exec(t, `UPDATE queries SET data=jsonb_set(data,'{statement}','"synthetic-replacement"') WHERE id=104`)
 		for _, token := range []string{readOnly, machine} {
 			request(t, http.MethodPost, path, token, flatRequest, http.StatusOK)
@@ -161,7 +167,6 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,15,203,'resource','datasources',107)`)
 		request(t, http.MethodPost, path, native, compiledRequest, http.StatusOK)
-		exec(t, `UPDATE queries SET data=$1 WHERE id=104`, `{"statement":"{\"type\":\"postgres\",\"sql\":\"SELECT 12345\"}"}`)
 		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=203`)
 		for _, token := range []string{readOnly, machine} {
 			request(t, http.MethodPost, path, token, flatRequest, http.StatusForbidden)

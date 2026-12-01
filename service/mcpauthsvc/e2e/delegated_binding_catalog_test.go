@@ -35,7 +35,9 @@ func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, 
 		require.NoError(t, err)
 	}
 	t.Cleanup(func() {
-		_, err := db.Exec(context.WithoutCancel(t.Context()), `UPDATE environments SET protected=false WHERE id=71`)
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `
+UPDATE environments SET protected=false WHERE id=71;
+DELETE FROM authorization_scoped_grants WHERE role_id IN (112,125,126,127);`)
 		require.NoError(t, err)
 	})
 	exec(`
@@ -114,8 +116,14 @@ VALUES (10,19,NULL,127,'resource','queries',104),(10,NULL,15,127,'resource','que
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
-VALUES (10,19,NULL,112,'project','projects',11),(10,NULL,15,112,'project','projects',11),
-       (10,19,NULL,112,'resource','datasources',108),(10,NULL,15,112,'resource','datasources',108);
+VALUES (10,19,NULL,112,'project','projects',11),(10,NULL,15,112,'project','projects',11);
+`)
+	for _, token := range []string{writer, machine} {
+		request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusForbidden)
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,112,'resource','datasources',108),(10,NULL,15,112,'resource','datasources',108);
 `)
 	for _, token := range []string{user, machine, native} {
 		refs := request(t, http.MethodGet, org+references, token, "", http.StatusOK)
@@ -145,5 +153,4 @@ VALUES (10,19,NULL,112,'project','projects',11),(10,NULL,15,112,'project','proje
 	request(t, http.MethodDelete, org+binding+"?protected_environment_confirmation=catalog-qa", machine, "", http.StatusNoContent)
 	request(t, http.MethodDelete, org+ref, writer, "", http.StatusNoContent)
 	request(t, http.MethodGet, org+ref, user, "", http.StatusForbidden)
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=112`)
 }

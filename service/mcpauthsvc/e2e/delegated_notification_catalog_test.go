@@ -46,6 +46,10 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.S
 		_, err := db.Exec(t.Context(), sql)
 		require.NoError(t, err)
 	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118,130)`)
+		require.NoError(t, err)
+	})
 	exec(`
 INSERT INTO notification_records (id,organization_id,slug,notification_type,severity,lifecycle_state,dedupe_fingerprint,source_entity_type,source_action,safe_metadata) VALUES
     (111,10,'synthetic','pipeline.run_succeeded','info','open','dedupe-local','pipeline_run','execute','{"summary":"Local notification"}'),
@@ -188,5 +192,4 @@ VALUES (10,19,NULL,118,'resource','notifications',111),(10,NULL,15,118,'resource
 	request(t, http.MethodPost, org+record+"/resolve", user, "", http.StatusForbidden)
 	require.Contains(t, request(t, http.MethodPost, org+record+"/acknowledge", writer, "", http.StatusOK), `"lifecycle_state":"acknowledged"`)
 	require.Contains(t, request(t, http.MethodPost, org+record+"/resolve", machine, "", http.StatusOK), `"lifecycle_state":"resolved"`)
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118,130)`)
 }
