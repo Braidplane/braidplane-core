@@ -41,7 +41,6 @@ func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) 
 		envelope.Error = ""
 	}
 
-	// Legacy API-shaped rows can contain undocumented provider fields.
 	var fields []string
 	switch envelope.Kind {
 	case "sql":

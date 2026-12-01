@@ -54,16 +54,16 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
     (105,41,'sibling','Sibling definition',jsonb_build_object('statement',$1::text),NULL)`, stored)
 	exec(`
 INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
-    (101,'local-http','success','{"result_type":"http","type":"http","duration_ms":6,"success":true,
-       "payload":{"status_code":200,"headers":{"Set-Cookie":"synthetic-private-http-cookie"},"body":{"value":"synthetic-authorized-http"}}}','2025-12-31 00:00:00Z'),
-    (101,'local-http-rejected','success','{"result_type":"http","type":"http","duration_ms":6,"success":true,
-       "payload":{"status_code":403,"body":{"value":"synthetic-private-rejection"}}}','2025-12-31 12:00:00Z'),
-    (101,'local-success','success','{"result_type":"sql","vendor_type":"postgres","duration_ms":42,
+    (101,'local-http','success','{"result_type":"HTTP","vendor_type":"http","duration_ms":6,
+       "http":{"status_code":200,"headers":{"Set-Cookie":"synthetic-private-http-cookie"},"body":{"value":"synthetic-authorized-http"}}}','2025-12-31 00:00:00Z'),
+    (101,'local-http-rejected','success','{"result_type":"HTTP","vendor_type":"http","duration_ms":6,
+       "http":{"status_code":403,"headers":null,"body":{"value":"synthetic-private-rejection"}}}','2025-12-31 12:00:00Z'),
+    (101,'local-success','success','{"result_type":"SQL","vendor_type":"postgres","duration_ms":42,
        "sql":{"rows":[{"value":"synthetic-authorized-row"}],"column_names":["value"],"row_count":1}}','2026-01-01 00:00:00Z'),
-    (101,'local-error','failed','{"result_type":"http","type":"http","duration_ms":12,"success":false,"error":"synthetic-private-error",
-       "payload":{"status_code":401,"headers":{"Set-Cookie":"synthetic-private-cookie"},"body":{"error":"synthetic-private-body"}}}','2026-01-02 00:00:00Z'),
-    (101,'local-sql-limit','failed','{"result_type":"sql","type":"postgres","duration_ms":7,"success":false,
-       "error":"synthetic-private-limit-diagnostic","payload":{"column_names":["value"],"rows":[{"value":"synthetic-private-limit-row"}],"row_count":2}}','2026-01-02 12:00:00Z'),
+    (101,'local-error','failed','{"result_type":"HTTP","vendor_type":"http","duration_ms":12,"error":"synthetic-private-error",
+       "http":{"status_code":401,"headers":{"Set-Cookie":"synthetic-private-cookie"},"body":{"error":"synthetic-private-body"}}}','2026-01-02 00:00:00Z'),
+    (101,'local-sql-limit','failed','{"result_type":"SQL","vendor_type":"postgres","duration_ms":7,
+       "error":"synthetic-private-limit-diagnostic","sql":{"column_names":["value"],"rows":[{"value":"synthetic-private-limit-row"}],"row_count":2}}','2026-01-02 12:00:00Z'),
     (102,'archived-success','success','{}','2026-01-03 00:00:00Z'),
     (103,'foreign-success','success','{}','2026-01-04 00:00:00Z'),
     (105,'sibling-error','failed','{}','2026-01-04 00:00:00Z');

@@ -1454,18 +1454,11 @@ func TestListQueryExecutions(t *testing.T) {
 	buildExecutionResultJSON := func(t *testing.T, rowID float64, name string) json.RawMessage {
 		t.Helper()
 
-		sqlResult := api.SQLExecutionResult{
-			Type:       "postgres",
-			DurationMs: 12,
-			Success:    true,
-		}
-		sqlResult.Payload.Rows = []map[string]any{{"id": rowID, "name": name}}
-		sqlResult.Payload.RowCount = 1
-		sqlResult.Payload.ColumnNames = &[]string{"id", "name"}
-
-		var executionResult api.QueryExecutionResult
-		require.NoError(t, executionResult.FromSQLExecutionResult(sqlResult))
-
+		executionResult := result.NewSQLResult("postgres", &result.SQLResult{
+			Rows:        []map[string]any{{"id": rowID, "name": name}},
+			RowCount:    1,
+			ColumnNames: []string{"id", "name"},
+		}, 12, nil)
 		resultBytes, err := json.Marshal(executionResult)
 		require.NoError(t, err)
 
@@ -1570,18 +1563,11 @@ func TestGetQueryExecution(t *testing.T) {
 	buildExecutionResultJSON := func(t *testing.T) json.RawMessage {
 		t.Helper()
 
-		sqlResult := api.SQLExecutionResult{
-			Type:       "postgres",
-			DurationMs: 8,
-			Success:    true,
-		}
-		sqlResult.Payload.Rows = []map[string]any{{"id": float64(1), "name": "Alice"}}
-		sqlResult.Payload.RowCount = 1
-		sqlResult.Payload.ColumnNames = &[]string{"id", "name"}
-
-		var executionResult api.QueryExecutionResult
-		require.NoError(t, executionResult.FromSQLExecutionResult(sqlResult))
-
+		executionResult := result.NewSQLResult("postgres", &result.SQLResult{
+			Rows:        []map[string]any{{"id": 1, "name": "Alice"}},
+			RowCount:    1,
+			ColumnNames: []string{"id", "name"},
+		}, 8, nil)
 		resultBytes, err := json.Marshal(executionResult)
 		require.NoError(t, err)
 
@@ -2186,6 +2172,16 @@ func TestQueryExecutionToHTTP_ConvertsStoredInternalFTPEnvelope(t *testing.T) {
 	assert.Equal(t, "Orders", *ftpResp.Payload.Sheet)
 	require.NotNil(t, ftpResp.Payload.Range)
 	assert.Equal(t, "A1:D20", *ftpResp.Payload.Range)
+}
+
+func TestQueryExecutionToHTTP_RejectsStoredAPIResponse(t *testing.T) {
+	t.Parallel()
+
+	_, err := queryExecutionToHTTP(&queriessvc.QueryExecution{
+		Status: "failed",
+		Result: json.RawMessage(`{"result_type":"ftp","type":"ftp","duration_ms":4,"success":false,"error":"Synthetic failure","payload":{}}`),
+	})
+	require.Error(t, err)
 }
 
 func TestStoredExecutionResultToHTTP_GitResultUsesGitStorageShape(t *testing.T) {

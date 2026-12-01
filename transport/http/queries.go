@@ -1020,16 +1020,9 @@ func queryExecutionToHTTP(qe *queriessvc.QueryExecution) (api.QueryExecutionReco
 		return api.QueryExecutionRecord{}, xerror.Unexpected().Detail("query execution is nil")
 	}
 
-	var executionResult api.QueryExecutionResult
-	if isStoredExecutionResultEnvelope(qe.Result) {
-		storedResult, err := storedExecutionResultToHTTP(qe.Result)
-		if err != nil {
-			return api.QueryExecutionRecord{}, xerror.Unexpected().With(err)
-		}
-
-		executionResult = storedResult
-	} else if err := json.Unmarshal(qe.Result, &executionResult); err != nil {
-		return api.QueryExecutionRecord{}, xerror.Unexpected().With(err)
+	executionResult, err := storedExecutionResultToHTTP(qe.Result)
+	if err != nil {
+		return api.QueryExecutionRecord{}, err
 	}
 
 	return api.QueryExecutionRecord{
@@ -1038,37 +1031,6 @@ func queryExecutionToHTTP(qe *queriessvc.QueryExecution) (api.QueryExecutionReco
 		Result:     executionResult,
 		ExecutedAt: qe.ExecutedAt,
 	}, nil
-}
-
-func isStoredExecutionResultEnvelope(raw json.RawMessage) bool {
-	if len(raw) == 0 {
-		return false
-	}
-
-	probe := struct {
-		VendorType    *json.RawMessage `json:"vendor_type"`
-		SQL           *json.RawMessage `json:"sql"`
-		MongoDB       *json.RawMessage `json:"mongodb"`
-		HTTP          *json.RawMessage `json:"http"`
-		ObjectRows    *json.RawMessage `json:"object_rows"`
-		FTP           *json.RawMessage `json:"ftp"`
-		Git           *json.RawMessage `json:"git"`
-		S3            *json.RawMessage `json:"s3"`
-		WorkspaceFile *json.RawMessage `json:"workspace_file"`
-	}{}
-
-	if err := json.Unmarshal(raw, &probe); err != nil {
-		return false
-	}
-
-	return probe.VendorType != nil ||
-		probe.SQL != nil ||
-		probe.MongoDB != nil ||
-		probe.HTTP != nil ||
-		probe.ObjectRows != nil ||
-		probe.FTP != nil ||
-		probe.Git != nil ||
-		probe.S3 != nil || probe.WorkspaceFile != nil
 }
 
 func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult, error) {
@@ -1093,7 +1055,10 @@ func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult,
 		return apiResult, xerror.Unexpected().With(err)
 	}
 
-	vendorType := storedExecutionVendorTypeString(stored.VendorType)
+	if stored.VendorType == model.DataSourceTypeUnknown {
+		return apiResult, xerror.Unexpected().Detail("stored execution result vendor is missing")
+	}
+	vendorType := stored.VendorType.String()
 
 	switch stored.ResultType {
 	case result.ExecutionResultTypeSQL:
@@ -1331,14 +1296,6 @@ func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult,
 			stored.ResultType.String(),
 		)
 	}
-}
-
-func storedExecutionVendorTypeString(vendorType model.DataSourceType) string {
-	if vendorType == model.DataSourceTypeUnknown {
-		return ""
-	}
-
-	return vendorType.String()
 }
 
 func storedExecutionFilePayload(
