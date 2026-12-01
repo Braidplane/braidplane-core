@@ -159,6 +159,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View an environment"
 		case "createEnvironment":
 			operation = "Create environments"
+		case "updateEnvironment":
+			operation = "Edit environment metadata while preserving protection"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
 		case "enableProjectEnvironment":
@@ -197,6 +199,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Download the organization's security audit history as CSV"
 		case "getOrganizationRetentionPolicy":
 			operation = "View the organization's retention policy"
+		case "updateOrganizationRetentionPolicy":
+			operation = "Change the organization's retention policy"
 		case "listOrganizationRetentionRuns":
 			operation = "List the organization's retention maintenance runs"
 		case "listRolePermissionCatalog":
