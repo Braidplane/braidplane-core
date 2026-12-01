@@ -103,7 +103,13 @@ RUN --mount=type=bind,from=debian-runtime-build,source=/build/openssh-client.deb
     --mount=type=bind,from=debian-runtime-build,source=/build/libtasn1-6.deb,target=/tmp/libtasn1-6.deb \
     --mount=type=bind,from=debian-runtime-build,source=/build/libexpat1.deb,target=/tmp/libexpat1.deb \
     apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git /tmp/openssh-client.deb /tmp/libtasn1-6.deb /tmp/libexpat1.deb tzdata \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates git /tmp/openssh-client.deb /tmp/libtasn1-6.deb /tmp/libexpat1.deb tzdata \
+        libpam0g libpam-modules libpam-modules-bin libpam-runtime zlib1g \
+    && for package in libpam0g libpam-modules libpam-modules-bin libpam-runtime; do \
+        dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$package")" ge '1.5.2-6+deb12u3' || exit 1; \
+    done \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge '1:1.2.13.dfsg-1+deb12u1' \
     && test "$(dpkg-query -W -f='${Version}' openssh-client)" = '1:9.2p1-2+deb12u10+braidplane1' \
     && test "$(dpkg-query -W -f='${Version}' libtasn1-6)" = '4.19.0-2+deb12u1+braidplane1' \
     && test "$(dpkg-query -W -f='${Version}' libexpat1)" = '2.9.0-1~deb13u1+braidplane1' \
