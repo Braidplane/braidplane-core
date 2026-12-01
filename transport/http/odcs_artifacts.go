@@ -5,6 +5,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -40,7 +41,11 @@ func (s *server) GetODCSArtifact(c fiber.Ctx, orgParam api.SlugParam, projectPar
 	if err != nil {
 		return apierror.ValidationFailed("Invalid revision slug")
 	}
-	result, err := s.odcsArtifactImporter.Get(c.Context(), org, project, contract, revision, params.SourceRepo, params.Commit, params.Path)
+	get := s.odcsArtifactImporter.Get
+	if authorization.DelegatedSource(c.Context()) != "" {
+		get = s.odcsArtifactImporter.GetVerified
+	}
+	result, err := get(c.Context(), org, project, contract, revision, params.SourceRepo, params.Commit, params.Path)
 	if err != nil {
 		return mapServiceError(err)
 	}

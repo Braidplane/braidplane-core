@@ -249,6 +249,15 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 }
 
 func (s *ArtifactImporter) Get(ctx context.Context, org, project, contract, revisionSlug slug.Slug, repo, commit, filePath string) (*model.ODCSArtifact, error) {
+	return s.get(ctx, org, project, contract, revisionSlug, repo, commit, filePath, false)
+}
+
+// GetVerified admits the persisted original against its exact contract revision.
+func (s *ArtifactImporter) GetVerified(ctx context.Context, org, project, contract, revisionSlug slug.Slug, repo, commit, filePath string) (*model.ODCSArtifact, error) {
+	return s.get(ctx, org, project, contract, revisionSlug, repo, commit, filePath, true)
+}
+
+func (s *ArtifactImporter) get(ctx context.Context, org, project, contract, revisionSlug slug.Slug, repo, commit, filePath string, verify bool) (*model.ODCSArtifact, error) {
 	if err := validateArtifactKey(repo, commit, filePath); err != nil {
 		return nil, err
 	}
@@ -270,6 +279,15 @@ func (s *ArtifactImporter) Get(ctx context.Context, org, project, contract, revi
 		if result.ContractSlug != contract || result.RevisionSlug != revisionSlug {
 			return odcscontracts.ErrNotFound
 		}
+		if verify {
+			identity, err := s.repo.GetContract(ctx, db, org, project, contract)
+			if err != nil {
+				return err
+			}
+			if err := verifyArtifact(result, revision, identity.ODCSID); err != nil {
+				return err
+			}
+		}
 		result.Digest = revision.Digest
 		if result.SourceRepo == "" || gitconnector.PublicRepoIdentity(result.SourceRepo) != result.SourceRepo {
 			result.SourceRepo = artifactRepoLocatorPrefix + result.PublicID
@@ -280,4 +298,22 @@ func (s *ArtifactImporter) Get(ctx context.Context, org, project, contract, revi
 		return nil, err
 	}
 	return result, nil
+}
+
+func verifyArtifact(artifact *model.ODCSArtifact, revision *model.ODCSRevision, odcsID string) error {
+	if len(artifact.Original) > odcs.MaxDocumentBytes || artifact.ArtifactDigest != "sha256:"+digestBytes(artifact.Original) {
+		return xerror.Unexpected().Detail("stored ODCS artifact does not match its original digest or size limit")
+	}
+	doc, err := odcs.ParseArtifact(artifact.Original, artifact.Format)
+	if err != nil {
+		return xerror.Unexpected().With(err).Detail("stored ODCS artifact could not be parsed")
+	}
+	admitted, err := odcs.Record(doc, odcsID)
+	if err != nil {
+		return xerror.Unexpected().With(err).Detail("stored ODCS artifact failed admission")
+	}
+	if admitted.Digest != revision.Digest || admitted.ODCSVersion != revision.ODCSVersion {
+		return xerror.Unexpected().Detail("stored ODCS artifact does not match the selected revision")
+	}
+	return nil
 }

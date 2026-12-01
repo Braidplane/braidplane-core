@@ -72,6 +72,12 @@ these operations with read-only consent. Delegated machines receive the scopes
 at client registration. Older grants keep their original scopes. Delegated
 document reads verify the stored digest and apply current ODCS admission.
 
+Downloading an original Git artifact requires `projects:read` on its exact
+contract and the separate artifact operation scope. The download includes the
+original file bytes, including any comments. For delegated downloads Core
+checks both the original file digest and its admitted revision digest against
+the retained records. Core serves the retained file without contacting Git.
+
 Creating a data contract requires `projects:create` on its project. Updating or
 archiving an existing contract requires `projects:update` on the contract.
 Adding an immutable revision requires `projects:create` on that contract and an

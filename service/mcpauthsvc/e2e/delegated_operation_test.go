@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -37,6 +39,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
@@ -46,6 +49,9 @@ type projectAudit struct {
 	workerproducer.EventProducer
 	actors []model.EventActor
 }
+
+// Resolving a Git source would require a live repository. This fixture only reads retained artifacts.
+type unavailableArtifactSource struct{ pipelinegit.SourceResolver }
 
 func (a *projectAudit) EnqueueRequired(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, _ eventrecorder.Event) (workerproducer.EventRecordJob, error) {
 	a.actors = append(a.actors, actor)
@@ -127,6 +133,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 				"List revisions of a data contract",
 				"View a data contract revision and its document",
 				"Inspect a data contract revision and its declaration coverage",
+				"Download an original data contract file, including its comments",
 				"List environments in the organization",
 				"View an environment",
 				"List environments enabled for a project",
@@ -161,10 +168,12 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, nil, admission)
 	projectService := projectssvc.New(txm, projectRepo, nil, nil, nil, nil, nil, nil, audit)
 	dataSources := datasourcee2e.NewStack(t, db).Service(t, nil)
-	contracts := odcscontractsvc.New(txm, odcscontracts.NewRepository(), projectRepo, compiledplans.NewRepository())
+	contractRepo := odcscontracts.NewRepository()
+	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
+	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
 	environmentService := environmentssvc.New(txm, environments.NewRepository(), nil)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		nil, nil, contracts, nil, nil, environmentService, nil, nil, nil, nil, nil, dataSources,
+		nil, nil, contracts, nil, artifacts, environmentService, nil, nil, nil, nil, nil, dataSources,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
@@ -405,7 +414,6 @@ WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='read-orders';
 				request(t, http.MethodGet, foreign+read.suffix, token, "", http.StatusUnauthorized)
 				request(t, http.MethodGet, hidden+strings.Replace(read.suffix, "read-orders", "read-sibling", 1), token, "", http.StatusForbidden)
 			}
-			request(t, http.MethodGet, visible+"/read-orders/revisions/v1/artifact?source_repo=example&commit=abc&path=contracts/a.yaml", token, "", http.StatusForbidden)
 			request(t, http.MethodPost, visible+"/read-orders/impact", token, `{}`, http.StatusForbidden)
 		}
 		older := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
@@ -445,6 +453,87 @@ WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
 		}
 		require.NoError(t, tokens.RevokeUserToken(t.Context(), readOnly.AccessToken, clientID, resource))
 		request(t, http.MethodGet, visible, readOnly.AccessToken, "", http.StatusUnauthorized)
+	})
+	t.Run("ODCS original download binds the bytes to the selected contract revision", func(t *testing.T) {
+		const (
+			contractsPath = "/projects/hidden/contracts/"
+			commit        = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			legacyRepo    = "https://git.example.test/orders?label=synthetic-private"
+			document      = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"artifact-orders","version":"1","schema":[{"name":"Orders","id":"order","properties":[{"name":"amount","logicalType":"integer"}]}]}`
+		)
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		store := func(file, revision, digest string, raw []byte) {
+			t.Helper()
+			require.NoError(t, contractRepo.CreateArtifact(t.Context(), db, "first", "hidden", model.ODCSArtifact{
+				ContractSlug: "artifact-orders", RevisionSlug: slug.Slug(revision), Path: file, SourceRepo: legacyRepo,
+				Commit: commit, Format: "json", ArtifactDigest: digest, Original: raw,
+			}))
+		}
+		path := func(contract, revision, repo, file string) string {
+			query := url.Values{"source_repo": {repo}, "commit": {commit}, "path": {file}}
+			return contractsPath + contract + "/revisions/" + revision + "/artifact?" + query.Encode()
+		}
+		for _, fixture := range []struct{ org, project, contract slug.Slug }{
+			{"first", "hidden", "artifact-orders"},
+			{"first", "hidden", "artifact-sibling"},
+			{"second", "visible", "artifact-orders"},
+		} {
+			identity := fixture.contract.String()
+			_, err := contracts.CreateContract(t.Context(), fixture.org, fixture.project, model.NewODCSContract{Slug: fixture.contract, Name: identity, ODCSID: identity})
+			require.NoError(t, err)
+			_, err = contracts.CreateRevision(t.Context(), fixture.org, fixture.project, fixture.contract, "v1", []byte(strings.Replace(document, "artifact-orders", identity, 1)))
+			require.NoError(t, err)
+		}
+		original := []byte(document + "\n")
+		digest := fmt.Sprintf("sha256:%x", sha256.Sum256(original))
+		valid := path("artifact-orders", "v1", legacyRepo, "contracts/orders.json")
+		store("contracts/orders.json", "v1", digest, original)
+		store("contracts/damaged.json", "v1", "sha256:invalid-fixture", original)
+		changed := []byte(strings.Replace(document, `"version":"1"`, `"version":"2"`, 1))
+		store("contracts/mismatched.json", "v1", fmt.Sprintf("sha256:%x", sha256.Sum256(changed)), changed)
+		_, err := contracts.CreateRevision(t.Context(), "first", "hidden", "artifact-orders", "v2", changed)
+		require.NoError(t, err)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			request(t, http.MethodGet, first+valid, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (1966,10,'ODCS artifact reader','odcs-artifact-reader');
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 1966,id FROM permissions WHERE (resource,action)=('projects','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, subject.member_id, subject.api_key_id, 1966, 'resource', 'contracts', c.id
+FROM odcs_contracts c CROSS JOIN (VALUES (19,NULL::integer),(NULL::integer,15)) subject(member_id,api_key_id)
+WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='artifact-orders';
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			body := request(t, http.MethodGet, first+valid, token, "", http.StatusOK)
+			var artifact model.ODCSArtifact
+			require.NoError(t, json.Unmarshal([]byte(body), &artifact))
+			require.Equal(t, original, artifact.Original)
+			require.Equal(t, digest, artifact.ArtifactDigest)
+			require.True(t, strings.HasPrefix(artifact.SourceRepo, "odcs-artifact:"))
+			require.NotContains(t, body, "synthetic-private")
+			request(t, http.MethodGet, first+path("artifact-orders", "v1", artifact.SourceRepo, "contracts/orders.json"), token, "", http.StatusOK)
+			request(t, http.MethodGet, first+path("artifact-orders", "v2", legacyRepo, "contracts/orders.json"), token, "", http.StatusNotFound)
+			request(t, http.MethodGet, first+path("artifact-sibling", "v1", legacyRepo, "contracts/orders.json"), token, "", http.StatusForbidden)
+		}
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodGet, second+strings.Replace(valid, "/hidden/", "/visible/", 1), token, "", http.StatusUnauthorized)
+			for _, file := range []string{"contracts/damaged.json", "contracts/mismatched.json"} {
+				body := request(t, http.MethodGet, first+path("artifact-orders", "v1", legacyRepo, file), token, "", http.StatusInternalServerError)
+				require.NotContains(t, body, `"original"`)
+			}
+		}
+		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getODCSArtifact:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly.AccessToken))
+		request(t, http.MethodGet, first+valid, readOnly.AccessToken, "", http.StatusForbidden)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=1966`)
 	})
 	t.Run("delegated ODCS writes preserve catalog scope and immutability", func(t *testing.T) {
 		const (
