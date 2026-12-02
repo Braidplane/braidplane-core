@@ -829,6 +829,7 @@ func (r *Router) dashboardQueryInventory(
 		cookieHeader,
 		shellData.ActiveOrganizationSlug,
 		dataSources,
+		false,
 	)
 	if err != nil {
 		if status == fiber.StatusUnauthorized {
@@ -853,12 +854,13 @@ func (r *Router) dashboardQueryInventory(
 	}, false, "", false
 }
 
-// loadDataSourceQueryCounts loads saved-query counts with bounded fan-out for dashboard and list filters.
+// loadDataSourceQueryCounts counts saved queries with bounded fan-out, stopping at one per source for presence checks.
 func (r *Router) loadDataSourceQueryCounts(
 	ctx context.Context,
 	cookieHeader string,
 	organizationSlug string,
 	dataSources []api.DataSource,
+	presenceOnly bool,
 ) (map[string]int, int, *api.ErrorResponse, error) {
 	queryCounts := make(map[string]int, len(dataSources))
 	if len(dataSources) == 0 {
@@ -873,11 +875,12 @@ func (r *Router) loadDataSourceQueryCounts(
 	group.SetLimit(dashboardQueryLookupConcurrency)
 	for _, dataSource := range dataSources {
 		group.Go(func() error {
-			queries, status, errorResponse, err := r.listAllQueriesForDataSourceViaAPI(
+			count, status, errorResponse, err := r.countDataSourceQueriesViaAPI(
 				groupCtx,
 				cookieHeader,
 				organizationSlug,
 				dataSource.Slug,
+				presenceOnly,
 			)
 			if err != nil {
 				mu.Lock()
@@ -893,7 +896,7 @@ func (r *Router) loadDataSourceQueryCounts(
 			}
 
 			mu.Lock()
-			queryCounts[dataSource.Slug] = len(queries)
+			queryCounts[dataSource.Slug] = count
 			mu.Unlock()
 			return nil
 		})
@@ -913,19 +916,22 @@ func (r *Router) loadDataSourceQueryCounts(
 	return queryCounts, http.StatusOK, nil, nil
 }
 
-// listAllQueriesForDataSourceViaAPI walks query pagination for a single data source.
-func (r *Router) listAllQueriesForDataSourceViaAPI(
+func (r *Router) countDataSourceQueriesViaAPI(
 	ctx context.Context,
 	cookieHeader string,
 	organizationSlug string,
 	dataSourceSlug string,
-) ([]api.Query, int, *api.ErrorResponse, error) {
+	presenceOnly bool,
+) (int, int, *api.ErrorResponse, error) {
 	limit := api.LimitParam(100)
+	if presenceOnly {
+		limit = 1
+	}
 	direction := api.ListQueriesParamsDirectionNext
 	params := &api.ListQueriesParams{
 		Limit: &limit,
 	}
-	queries := []api.Query{}
+	count := 0
 	seenCursors := map[string]struct{}{}
 
 	for {
@@ -937,19 +943,19 @@ func (r *Router) listAllQueriesForDataSourceViaAPI(
 			params,
 		)
 		if err != nil {
-			return nil, status, errorResponse, err
+			return 0, status, errorResponse, err
 		}
 
-		queries = append(queries, queryList.Queries...)
-		if !queryList.HasMore || queryList.NextCursor == nil {
-			return queries, http.StatusOK, nil, nil
+		count += len(queryList.Queries)
+		if presenceOnly || !queryList.HasMore || queryList.NextCursor == nil {
+			return count, http.StatusOK, nil, nil
 		}
 		nextCursor := strings.TrimSpace(*queryList.NextCursor)
 		if nextCursor == "" {
-			return queries, http.StatusOK, nil, nil
+			return count, http.StatusOK, nil, nil
 		}
 		if _, exists := seenCursors[nextCursor]; exists {
-			return nil, http.StatusInternalServerError, nil, xerror.Unexpected().
+			return 0, http.StatusInternalServerError, nil, xerror.Unexpected().
 				Detailf("list queries pagination returned repeated cursor %q", nextCursor)
 		}
 		seenCursors[nextCursor] = struct{}{}

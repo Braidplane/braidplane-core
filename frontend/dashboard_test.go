@@ -271,11 +271,18 @@ func TestRouter_FilterDataSourcesForList_LoadsQueryInventoryConcurrently(t *test
 	t.Parallel()
 
 	gate := newDashboardPanelGate()
+	var lookups atomic.Int32
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lookups.Add(1)
+		assert.Equal(t, "1", r.URL.Query().Get("limit"))
+		if !assert.Empty(t, r.URL.Query().Get("cursor")) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		switch r.URL.Path {
 		case "/api/organizations/acme/data-sources/with-queries/queries":
 			gate.enter(r.Context())
-			writeJSON(w, `{"queries":[{}],"has_more":false,"next_cursor":null,"prev_cursor":null}`)
+			writeJSON(w, `{"queries":[{}],"has_more":true,"next_cursor":"more","prev_cursor":null}`)
 		case "/api/organizations/acme/data-sources/without-queries/queries":
 			gate.enter(r.Context())
 			writeJSON(w, `{"queries":[],"has_more":false,"next_cursor":null,"prev_cursor":null}`)
@@ -326,6 +333,46 @@ func TestRouter_FilterDataSourcesForList_LoadsQueryInventoryConcurrently(t *test
 	require.Equal(t, "with-queries", got.dataSources[0].Slug)
 	require.True(t, secondLookupStarted, "expected both data-source query lookups to start before release")
 	require.Equal(t, int32(2), gate.max.Load())
+	require.EqualValues(t, 2, lookups.Load())
+}
+
+func TestRouter_DashboardQueryInventory_CountsAcrossQueryPages(t *testing.T) {
+	t.Parallel()
+
+	var pagedLookups atomic.Int32
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "100", r.URL.Query().Get("limit"))
+		switch r.URL.Path {
+		case "/api/organizations/acme/data-sources/with-queries/queries":
+			pagedLookups.Add(1)
+			if r.URL.Query().Get("cursor") == "" {
+				writeJSON(w, `{"queries":[{},{}],"has_more":true,"next_cursor":"more"}`)
+				return
+			}
+			assert.Equal(t, "more", r.URL.Query().Get("cursor"))
+			assert.Equal(t, "next", r.URL.Query().Get("direction"))
+			writeJSON(w, `{"queries":[{}],"has_more":false}`)
+		case "/api/organizations/acme/data-sources/without-queries/queries":
+			writeJSON(w, `{"queries":[],"has_more":false}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer apiServer.Close()
+
+	router, err := newHandlerTestRouter(apiServer.URL, slog.New(slog.DiscardHandler), session.NewStore())
+	require.NoError(t, err)
+	metrics, unavailable, _, unauthorized := router.dashboardQueryInventory(t.Context(), "", views.AuthenticatedShellData{
+		ActiveOrganizationSlug: "acme",
+	}, []api.DataSource{{Slug: "with-queries"}, {Slug: "without-queries"}})
+
+	require.False(t, unavailable)
+	require.False(t, unauthorized)
+	require.EqualValues(t, 2, pagedLookups.Load())
+	require.Len(t, metrics, 3)
+	require.Equal(t, "3", metrics[0].Value)
+	require.Equal(t, "1", metrics[1].Value)
+	require.Equal(t, "1", metrics[2].Value)
 }
 
 func TestRouter_HandleDashboardPage_EnablesProjectRuntimeNavFromDefaultScope(t *testing.T) {

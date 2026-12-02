@@ -25,6 +25,11 @@ const (
 	maxLatestPipelineRunLookupParallel = 4
 )
 
+type pipelineLatestRuns struct {
+	summaries   map[string]views.PipelineLatestRunSummary
+	unavailable map[string]bool // Present for every lookup, including empty results.
+}
+
 func (r *Router) handleProjectPipelinesPage(c fiber.Ctx) error {
 	projectSlug, err := slug.New(c.Params("projectSlug"))
 	if err != nil {
@@ -54,7 +59,7 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 				badges = views.PipelineDeploymentBadgesByPipeline(deployments, colors)
 			}
 		}
-		selected, status, unauthorized := r.loadSelectedPipelineDetail(c, orgSlug.String(), activeProjectSlug, shellData.ActiveEnvironmentSlug, badges, unavailable)
+		selected, status, unauthorized := r.loadSelectedPipelineDetail(c, orgSlug.String(), activeProjectSlug, shellData.ActiveEnvironmentSlug, badges, unavailable, pipelineLatestRuns{})
 		if unauthorized {
 			return redirectToLogin(c, c.OriginalURL())
 		}
@@ -168,9 +173,15 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 			pageErrorDetails = backendErrorDetails("list pipeline deployments", deploymentStatus, deploymentErrorResponse, deploymentErr)
 		}
 	}
-	latestRuns := map[string]views.PipelineLatestRunSummary{}
+	var latestRuns pipelineLatestRuns
 	latestRunsUnavailable := false
 	if strings.TrimSpace(shellData.ActiveEnvironmentSlug) != "" {
+		pipelinesForLatestRuns := make([]api.PipelineRef, 0, len(list.Pipelines))
+		for _, pipeline := range list.Pipelines {
+			if filters.MatchesPipeline(pipeline) {
+				pipelinesForLatestRuns = append(pipelinesForLatestRuns, pipeline)
+			}
+		}
 		var latestRunStatus int
 		var latestRunErrorResponse *api.ErrorResponse
 		var latestRunErr error
@@ -180,7 +191,7 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 			orgSlug.String(),
 			activeProjectSlug,
 			shellData.ActiveEnvironmentSlug,
-			list.Pipelines,
+			pipelinesForLatestRuns,
 		)
 		if latestRunErr != nil {
 			latestRunsUnavailable = true
@@ -201,6 +212,7 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 		shellData.ActiveEnvironmentSlug,
 		deploymentBadges,
 		deploymentsUnavailable,
+		latestRuns,
 	)
 	if selectedUnauthorized {
 		return redirectToLogin(c, c.OriginalURL())
@@ -216,7 +228,7 @@ func (r *Router) handlePipelinesPageWithProject(c fiber.Ctx, activeProjectSlug s
 
 	return renderResults(views.PipelineCatalogResults(
 		orgSlug.String(), activeProjectSlug, shellData.ActiveEnvironmentSlug, list.Pipelines,
-		deploymentBadges, deploymentsUnavailable, latestRuns, latestRunsUnavailable,
+		deploymentBadges, deploymentsUnavailable, latestRuns.summaries, latestRunsUnavailable,
 		list.HasMore, nextCursor, prevCursor, filters, selectedDetail, pageError, pageErrorDetails,
 	))
 }
@@ -697,6 +709,7 @@ func (r *Router) loadSelectedPipelineDetail(
 	activeEnvironmentSlug string,
 	deploymentBadges map[string][]views.PipelineDeploymentBadge,
 	deploymentsUnavailable bool,
+	latestRuns pipelineLatestRuns,
 ) (views.PipelineSelectedDetail, int, bool) {
 	rawPipelineSlug := strings.TrimSpace(c.Query("pipeline_slug"))
 	if rawPipelineSlug == "" {
@@ -746,17 +759,19 @@ func (r *Router) loadSelectedPipelineDetail(
 		return selected, http.StatusOK, false
 	}
 
-	latestRun, hasLatestRun, _, _, latestRunErr := r.latestPipelineRunViaAPI(
-		c.Context(),
-		c.Get(fiber.HeaderCookie),
-		orgSlug,
-		activeProjectSlug,
-		activeEnvironmentSlug,
-		pipelineSlug.String(),
-	)
-	if latestRunErr != nil {
-		selected.LatestRunUnavailable = true
+	if unavailable, lookedUp := latestRuns.unavailable[pipelineSlug.String()]; lookedUp {
+		selected.LatestRunUnavailable = unavailable
+		selected.LatestRun, selected.HasLatestRun = latestRuns.summaries[pipelineSlug.String()]
 	} else {
+		latestRun, hasLatestRun, _, _, latestRunErr := r.latestPipelineRunViaAPI(
+			c.Context(),
+			c.Get(fiber.HeaderCookie),
+			orgSlug,
+			activeProjectSlug,
+			activeEnvironmentSlug,
+			pipelineSlug.String(),
+		)
+		selected.LatestRunUnavailable = latestRunErr != nil
 		selected.LatestRun = latestRun
 		selected.HasLatestRun = hasLatestRun
 	}
@@ -1178,8 +1193,11 @@ func (r *Router) latestPipelineRunsByPipelineViaAPI(
 	projectSlug string,
 	environmentSlug string,
 	pipelines []api.PipelineRef,
-) (map[string]views.PipelineLatestRunSummary, int, *api.ErrorResponse, error) {
-	latestRuns := make(map[string]views.PipelineLatestRunSummary, len(pipelines))
+) (pipelineLatestRuns, int, *api.ErrorResponse, error) {
+	latestRuns := pipelineLatestRuns{
+		summaries:   make(map[string]views.PipelineLatestRunSummary, len(pipelines)),
+		unavailable: make(map[string]bool, len(pipelines)),
+	}
 	type latestRunLookupResult struct {
 		pipelineSlug  string
 		latestRun     views.PipelineLatestRunSummary
@@ -1230,6 +1248,7 @@ func (r *Router) latestPipelineRunsByPipelineViaAPI(
 	var lookupErrorResponse *api.ErrorResponse
 	var lookupErr error
 	for result := range results {
+		latestRuns.unavailable[result.pipelineSlug] = result.err != nil
 		if result.err != nil {
 			r.logger.WarnContext(
 				ctx,
@@ -1252,7 +1271,7 @@ func (r *Router) latestPipelineRunsByPipelineViaAPI(
 			continue
 		}
 		if result.ok {
-			latestRuns[result.pipelineSlug] = result.latestRun
+			latestRuns.summaries[result.pipelineSlug] = result.latestRun
 		}
 	}
 

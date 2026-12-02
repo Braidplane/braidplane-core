@@ -207,13 +207,7 @@ func pipelineCatalogFiltersActive(filters PipelineCatalogFilters) bool {
 
 // pipelineCatalogRowMatches applies all catalog filters to one joined pipeline row.
 func pipelineCatalogRowMatches(row PipelineCatalogRow, filters PipelineCatalogFilters) bool {
-	if query := strings.ToLower(strings.TrimSpace(filters.Query)); query != "" && !pipelineCatalogRowMatchesQuery(row, query) {
-		return false
-	}
-	if syncStatus := strings.TrimSpace(filters.SyncStatus); syncStatus != "" && syncStatus != string(row.Pipeline.SyncStatus) {
-		return false
-	}
-	if draftState := strings.TrimSpace(filters.DraftState); draftState != "" && !pipelineCatalogRowMatchesDraft(row, draftState) {
+	if !filters.MatchesPipeline(row.Pipeline) {
 		return false
 	}
 	if deploymentState := strings.TrimSpace(filters.DeploymentState); deploymentState != "" && !pipelineCatalogRowMatchesDeployment(row, deploymentState) {
@@ -225,15 +219,33 @@ func pipelineCatalogRowMatches(row PipelineCatalogRow, filters PipelineCatalogFi
 	return true
 }
 
-// pipelineCatalogRowMatchesQuery searches operator-facing identity and provenance fields.
-func pipelineCatalogRowMatchesQuery(row PipelineCatalogRow, query string) bool {
+// MatchesPipeline applies the filters that need only pipeline metadata.
+func (filters PipelineCatalogFilters) MatchesPipeline(pipeline api.PipelineRef) bool {
+	if query := strings.ToLower(strings.TrimSpace(filters.Query)); query != "" && !pipelineCatalogMatchesQuery(pipeline, query) {
+		return false
+	}
+	if syncStatus := strings.TrimSpace(filters.SyncStatus); syncStatus != "" && syncStatus != string(pipeline.SyncStatus) {
+		return false
+	}
+	switch strings.TrimSpace(filters.DraftState) {
+	case "draft":
+		return pipeline.HasDraft
+	case pipelineCatalogFilterNone:
+		return !pipeline.HasDraft
+	default:
+		return true
+	}
+}
+
+// pipelineCatalogMatchesQuery searches operator-facing identity and provenance fields.
+func pipelineCatalogMatchesQuery(pipeline api.PipelineRef, query string) bool {
 	fields := []string{
-		row.Pipeline.Name,
-		row.Pipeline.Slug,
-		row.Pipeline.SourcePath,
-		row.Pipeline.SourceRef,
-		row.Pipeline.LastAppliedCommit,
-		formatPipelineVersionSpecHash(row.Pipeline.CurrentVersionSpecHash),
+		pipeline.Name,
+		pipeline.Slug,
+		pipeline.SourcePath,
+		pipeline.SourceRef,
+		pipeline.LastAppliedCommit,
+		formatPipelineVersionSpecHash(pipeline.CurrentVersionSpecHash),
 	}
 	for _, field := range fields {
 		if strings.Contains(strings.ToLower(field), query) {
@@ -241,18 +253,6 @@ func pipelineCatalogRowMatchesQuery(row PipelineCatalogRow, query string) bool {
 		}
 	}
 	return false
-}
-
-// pipelineCatalogRowMatchesDraft applies the draft-state filter without inferring draft freshness.
-func pipelineCatalogRowMatchesDraft(row PipelineCatalogRow, draftState string) bool {
-	switch draftState {
-	case "draft":
-		return row.Pipeline.HasDraft
-	case pipelineCatalogFilterNone:
-		return !row.Pipeline.HasDraft
-	default:
-		return true
-	}
 }
 
 // pipelineCatalogRowMatchesDeployment applies deployed/not-deployed filtering to badge state.
