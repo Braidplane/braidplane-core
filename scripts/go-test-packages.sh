@@ -19,7 +19,15 @@ case "$mode" in
     # Browser support executables are not Go test suites. Sort before partitioning.
     bash scripts/go-toolchain.sh list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... |
       awk '$0 ~ /\/e2e($|\/)/ { print }' | LC_ALL=C sort |
-      awk -v shard="$index" -v count="$count" '(NR - 1) % count == shard'
+      awk -v shard="$index" -v count="$count" '
+        {
+          target = (NR - 1) % count
+          # Keep the native crash rehearsal off the shard with backend and query integration.
+          if (count == 4 && $0 == "github.com/Braidplane/braidplane-core/service/pipelinesvc/e2e") {
+            target = 3
+          }
+          if (target == shard) print
+        }'
     ;;
   *)
     echo "usage: scripts/go-test-packages.sh unit|e2e" >&2
