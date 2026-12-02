@@ -17,21 +17,22 @@ const (
 
 // PipelineProposalAuthority is the credential-safe provider identity bound to one publish attempt.
 type PipelineProposalAuthority struct {
-	ID                        int64  `json:"id"`
-	PublicationMode           string `json:"publication_mode"`
-	ProviderHost              string `json:"provider_host"`
-	ProviderAccountID         string `json:"provider_account_id"`
-	ProviderRepositoryID      string `json:"provider_repository_id"`
-	ProviderCredentialID      string `json:"provider_credential_id"`
-	ExecutingPrincipalID      string `json:"executing_principal_id"`
-	ExecutingPrincipalDisplay string `json:"executing_principal_display"`
-	AuthoritySource           string `json:"authority_source"`
-	GitConfigurationHash      string `json:"git_configuration_hash,omitempty"`
-	GitRepository             string `json:"git_repository,omitempty"`
-	GitBaseRef                string `json:"git_base_ref,omitempty"`
-	GitDataSourceSlug         string `json:"git_data_source_slug,omitempty"`
-	GitCredentialSlug         string `json:"git_credential_slug,omitempty"`
-	GitCredentialRevision     string `json:"git_credential_revision,omitempty"`
+	ID                        int64                  `json:"id"`
+	PublicationMode           string                 `json:"publication_mode"`
+	ProviderHost              string                 `json:"provider_host"`
+	ProviderAccountID         string                 `json:"provider_account_id"`
+	ProviderRepositoryID      string                 `json:"provider_repository_id"`
+	ProviderCredentialID      string                 `json:"provider_credential_id"`
+	ExecutingPrincipalID      string                 `json:"executing_principal_id"`
+	ExecutingPrincipalDisplay string                 `json:"executing_principal_display"`
+	AuthoritySource           string                 `json:"authority_source"`
+	GitConfigurationHash      string                 `json:"git_configuration_hash,omitempty"`
+	GitRepository             string                 `json:"git_repository,omitempty"`
+	GitBaseRef                string                 `json:"git_base_ref,omitempty"`
+	GitDataSourceSlug         string                 `json:"git_data_source_slug,omitempty"`
+	GitCredentialSlug         string                 `json:"git_credential_slug,omitempty"`
+	GitCredentialRevision     string                 `json:"git_credential_revision,omitempty"`
+	GitHubBinding             *GitHubProposalBinding `json:"-"`
 }
 
 // PipelineProposalAuthorityPayload is the credential-free authority identity carried by publish jobs.
@@ -50,6 +51,16 @@ type PipelineProposalAuthorityPayload struct {
 	GitDataSourceSlug         string `json:"git_data_source_slug,omitempty"`
 	GitCredentialSlug         string `json:"git_credential_slug,omitempty"`
 	GitCredentialRevision     string `json:"git_credential_revision,omitempty"`
+}
+
+// GitHubProposalBinding pins the saved configuration and credential for a delegated draft.
+type GitHubProposalBinding struct {
+	AuthorityDigest    string `json:"authority_digest"`
+	InstallationID     string `json:"installation_id"`
+	ConfigurationHash  string `json:"configuration_hash"`
+	CredentialSlug     string `json:"credential_slug"`
+	CredentialRevision string `json:"credential_revision"`
+	Repository         string `json:"repository"`
 }
 
 func (a PipelineProposalAuthority) Payload() PipelineProposalAuthorityPayload {

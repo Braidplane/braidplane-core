@@ -166,6 +166,8 @@ const (
 
 var credentialPattern = regexp.MustCompile(`(gh[pousr]_[A-Za-z0-9_]+|glpat-[A-Za-z0-9_-]+)`)
 
+var ErrProposalWriteUncertain = xerror.New(xerror.KindUnavailable, "PROPOSAL_WRITE_UNCERTAIN", "Git proposal write could not be confirmed")
+
 // NormalizeBranchName strips provider-neutral refs/heads prefixes from branch names.
 func NormalizeBranchName(ref string) string {
 	return strings.TrimPrefix(strings.TrimSpace(ref), "refs/heads/")

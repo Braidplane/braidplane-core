@@ -81,6 +81,11 @@ type PipelineGitPublishProposalArgs struct {
 	DraftSpecHash    string                                 `json:"draft_spec_hash"`
 	PublishAttemptID string                                 `json:"publish_attempt_id" river:"unique"`
 	Authority        model.PipelineProposalAuthorityPayload `json:"authority"`
+	GitHubBinding    *model.GitHubProposalBinding           `json:"github_binding,omitempty"`
+}
+
+func (a PipelineGitPublishProposalArgs) IsDelegatedGitHubDraft() bool {
+	return a.Delegated && a.CreationSlug == "" && a.Authority.AuthoritySource == "github_app_installation"
 }
 
 // PipelineGitRefreshProposalArgs refreshes one exact provider PR/MR into member-scoped draft state.

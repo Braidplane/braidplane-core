@@ -50,6 +50,11 @@ func DelegationScopeKeys(source Source) []string {
 	return slices.Sorted(maps.Values(delegatedScopeKeys[source]))
 }
 
+// DelegationScopeKey returns the current mapping revision for an operation.
+func DelegationScopeKey(source Source, operation string) string {
+	return delegatedScopeKeys[source][operation]
+}
+
 // ReadOnlyUserDelegationScopeKeys returns reviewed reads at their current mapping revision.
 func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string

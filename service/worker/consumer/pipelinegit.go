@@ -7,11 +7,13 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
+	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -97,22 +99,30 @@ func (a pipelineGitExecutorAdapter) PublishProposal(
 	if a.proposalExecutor == nil {
 		return nil, xerror.ExecutionUnavailable().Detail("pipeline git proposal executor is required")
 	}
+	var delegatedJobID int64
+	if args.IsDelegatedGitHubDraft() {
+		delegatedJobID = authorization.QueuedJobID(ctx)
+		if delegatedJobID <= 0 {
+			return nil, pipelinegit.ErrProposalAuthorityInvalid
+		}
+	}
 	return a.proposalExecutor.PublishProposal(ctx, pipelinegit.ProposalOperation{
 		ProjectSlug: args.ProjectSlug, PublishAttemptID: args.PublishAttemptID,
-		CreateOnly:       args.CreationSlug != "",
-		OrganizationSlug: args.OrganizationSlug,
-		DataSourceSlug:   args.DataSourceSlug,
-		PipelineSlug:     args.PipelineSlug,
-		BaseRef:          args.BaseRef,
-		BaseCommitSHA:    args.BaseCommitSHA,
-		ExpectedHeadSHA:  args.ExpectedHeadSHA,
-		BranchName:       args.BranchName,
-		Path:             args.Path,
-		Content:          args.Content,
-		CommitMessage:    args.CommitMessage,
-		ProposalTitle:    args.ProposalTitle,
-		ProposalBody:     args.ProposalBody,
-		Authority:        args.Authority,
+		DelegatedGitHubJobID: delegatedJobID,
+		CreateOnly:           args.CreationSlug != "",
+		OrganizationSlug:     args.OrganizationSlug,
+		DataSourceSlug:       args.DataSourceSlug,
+		PipelineSlug:         args.PipelineSlug,
+		BaseRef:              args.BaseRef,
+		BaseCommitSHA:        args.BaseCommitSHA,
+		ExpectedHeadSHA:      args.ExpectedHeadSHA,
+		BranchName:           args.BranchName,
+		Path:                 args.Path,
+		Content:              args.Content,
+		CommitMessage:        args.CommitMessage,
+		ProposalTitle:        args.ProposalTitle,
+		ProposalBody:         args.ProposalBody,
+		Authority:            args.Authority,
 	})
 }
 
@@ -283,6 +293,19 @@ func (w *pipelineGitPublishProposalWorker) Work(
 		slog.String("pipeline_slug", args.PipelineSlug.String()),
 	)
 
+	if args.IsDelegatedGitHubDraft() && args.GitHubBinding != nil {
+		ctx = authorization.WithQueuedJobID(ctx, jobID)
+		ctx = datasourcessvc.WithGitHubProposalCredential(ctx, args.Authority, *args.GitHubBinding, func(ctx context.Context) error {
+			err := w.authorizer.RunQueuedProposal(ctx, jobID, args, func(ctx context.Context) error {
+				return w.authorizer.AuthorizeProposalPublish(ctx, args)
+			})
+			if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) ||
+				xerror.Is(err, jobs.ErrPipelineProposalAuthorityDenied) {
+				return pipelinegit.ErrProposalAuthorityInvalid
+			}
+			return err
+		})
+	}
 	result, err := w.pipelineGit.PublishProposal(ctx, args)
 	if err != nil {
 		w.logger.ErrorContext(ctx, "pipeline git proposal job failed", logging.ErrorAttr(err))
@@ -357,6 +380,10 @@ func (w *pipelineGitPublishProposalWorker) failPublishJob(
 		failed.FailureMessage = "Publishing authority was revoked. Check proposal branch " + args.BranchName + " in the repository. If it was pushed, it remains available for manual recovery."
 	}
 	if err := w.recorder.FailProposal(ctx, failed); err != nil {
+		if xerror.Is(failure, gitprovider.ErrProposalWriteUncertain) {
+			w.logger.ErrorContext(ctx, "could not record uncertain Git proposal write", logging.ErrorAttr(err))
+			return jobError
+		}
 		// A deleted draft or superseded creation attempt no longer needs a terminal write.
 		if xerror.Is(err, xerror.NotFound(xerror.PipelineDraft)) || (args.CreationSlug != "" && (xerror.Is(err, xerror.NotFound(xerror.Pipeline)) || xerror.Is(err, jobs.ErrPipelineProposalAuthorityDenied))) {
 			return jobError
@@ -457,6 +484,9 @@ func (w *pipelineGitRefreshProposalWorker) recordRefreshFailure(
 }
 
 func pipelineGitJobError(err error) error {
+	if xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
+		return xerror.Wrapf("cancel unconfirmed pipeline proposal: %w", river.JobCancel(err))
+	}
 	if xerror.Is(err, pipelinegit.ErrProposalAuthorityInvalid) {
 		return xerror.Wrapf("cancel revoked pipeline proposal: %w", river.JobCancel(err))
 	}
@@ -487,6 +517,10 @@ func proposalFailure(
 	if xerror.Is(failure, authorization.ErrQueuedAuthorityLost) {
 		failureCode = pipelinegit.ProposalAuthorityRevokedCode
 		failureMessage = "Proposal authority expired, changed, or was revoked. Start a new request to try again."
+	}
+	if xerror.Is(failure, gitprovider.ErrProposalWriteUncertain) {
+		failureCode = pipelinegit.ProposalWriteUncertainCode
+		failureMessage = "Git proposal write could not be confirmed. Inspect the proposal branch and pull request in GitHub before retrying."
 	}
 	var conflict *pipelinegit.ProposalBranchHeadConflictError
 	if xerror.As(failure, &conflict) {

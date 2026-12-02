@@ -5,6 +5,7 @@ package pipelines
 import (
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -171,6 +172,7 @@ type ProposalAuthority struct {
 	GitDataSourceSlug         string
 	GitCredentialSlug         string
 	GitCredentialRevision     string
+	GitHubBinding             *model.GitHubProposalBinding
 }
 
 // UpsertDraftParams contains fields for creating or updating a pipeline draft.

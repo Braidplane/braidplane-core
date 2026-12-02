@@ -115,7 +115,13 @@ func (e *remoteProposalExecutor) PublishProposal(
 	ctx context.Context,
 	op ProposalOperation,
 ) (*ProposalResult, error) {
+	if op.DelegatedGitHubJobID > 0 && !datasourcessvc.HasGitHubProposalCredentialCheck(ctx, op.Authority) {
+		return nil, ErrProposalAuthorityInvalid
+	}
 	auth, err := e.resolver.ResolveGitExecutionAuth(ctx, op.OrganizationSlug, op.DataSourceSlug)
+	if xerror.Is(err, datasourcessvc.ErrGitHubProposalCredentialDenied) {
+		return nil, ErrProposalAuthorityInvalid
+	}
 	if err != nil {
 		return nil, xerror.Wrapf("resolve git datasource auth: %w", err)
 	}
@@ -231,6 +237,14 @@ func ExecuteResolvedGitProposal(
 	request RemoteProposalRequest,
 	beforeMutation func(context.Context) error,
 ) (*ProposalResult, error) {
+	if request.Operation.DelegatedGitHubJobID > 0 {
+		if beforeMutation == nil {
+			return nil, ErrProposalAuthorityInvalid
+		}
+		if err := beforeMutation(ctx); err != nil {
+			return nil, err
+		}
+	}
 	auth, err := datasourcessvc.PrepareGitExecutionAuth(ctx, request.Auth)
 	if err != nil {
 		return nil, err

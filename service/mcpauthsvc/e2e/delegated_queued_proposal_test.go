@@ -258,6 +258,13 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 		})
 	}
 
+	t.Run("delegated GitHub provider calls", func(t *testing.T) {
+		checkDelegatedGitHubProviderCalls(t, db, lifecycle, seedDraft, func(t *testing.T) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			return token, enqueueDraft(t, token)
+		})
+	})
+
 	t.Run("refresh an existing proposal", func(t *testing.T) {
 		seedDraft(t)
 		exec(t, `UPDATE pipeline_drafts SET proposal_id='123', proposal_provider='github', proposal_state='open',

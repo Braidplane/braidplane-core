@@ -52,22 +52,23 @@ type ProposalExecutor interface {
 
 // ProposalOperation describes one outbound Git-authored draft proposal publish.
 type ProposalOperation struct {
-	ProjectSlug      slug.Slug
-	PublishAttemptID string
-	CreateOnly       bool
-	OrganizationSlug slug.Slug
-	DataSourceSlug   slug.Slug
-	PipelineSlug     slug.Slug
-	BaseRef          *string
-	BaseCommitSHA    *string
-	ExpectedHeadSHA  *string
-	BranchName       string
-	Path             string
-	Content          []byte
-	CommitMessage    string
-	ProposalTitle    string
-	ProposalBody     string
-	Authority        model.PipelineProposalAuthorityPayload
+	DelegatedGitHubJobID int64 `json:",omitempty"`
+	ProjectSlug          slug.Slug
+	PublishAttemptID     string
+	CreateOnly           bool
+	OrganizationSlug     slug.Slug
+	DataSourceSlug       slug.Slug
+	PipelineSlug         slug.Slug
+	BaseRef              *string
+	BaseCommitSHA        *string
+	ExpectedHeadSHA      *string
+	BranchName           string
+	Path                 string
+	Content              []byte
+	CommitMessage        string
+	ProposalTitle        string
+	ProposalBody         string
+	Authority            model.PipelineProposalAuthorityPayload
 }
 
 // ProposalRefreshOperation identifies one provider proposal whose last-known state should be refreshed.
@@ -128,6 +129,8 @@ type ProposalCompletion struct {
 // ProposalAuthorityRevokedCode records a publish cancelled by an authority check.
 const ProposalAuthorityRevokedCode = "git_proposal_authority_revoked"
 
+const ProposalWriteUncertainCode = "git_proposal_write_uncertain"
+
 // ProposalFailure identifies a member-scoped proposal attempt without retaining private provider diagnostics.
 type ProposalFailure struct {
 	CreationSlug     slug.Slug
@@ -182,6 +185,7 @@ func (e *ProposalBranchHeadConflictError) Unwrap() error { return ErrProposalBra
 // ProviderProposalRequest is the provider-native PR/MR upsert request.
 type ProviderProposalRequest struct {
 	BeforeMutation func(context.Context) error
+	RepositoryID   string
 	BaseRef        string
 	BaseCommitSHA  string
 	BranchName     string
@@ -224,6 +228,7 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 	if err := e.beforeMutation(ctx); err != nil {
 		return nil, err
 	}
+	delegatedGitHub := op.DelegatedGitHubJobID > 0
 	if err := validateProposalAuthority(op.Authority); err != nil {
 		return nil, err
 	}
@@ -281,12 +286,24 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 		return nil, ErrProposalAuthorityInvalid.Detail("plain Git proposals must use a separate Braidplane proposal branch")
 	}
 
+	var beforeRead func(context.Context) error
+	var repositoryID string
+	if delegatedGitHub {
+		if auth.GitHubProposalAuthority == nil {
+			return nil, ErrProposalAuthorityInvalid
+		}
+		beforeRead = e.beforeMutation
+		repositoryID = op.Authority.ProviderRepositoryID
+		if err := beforeRead(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if err := e.remoteGit.CheckRemote(ctx, auth.RepoURL, auth.Env); err != nil {
 		return nil, xerror.Wrapf("git datasource pre-flight check: %w", err)
 	}
 
 	repoStore, repoRoot, cleanup, branchExisted, err := e.cloneProposalSource(
-		ctx, auth.RepoURL, branchName, baseBranch, auth.Env,
+		ctx, auth.RepoURL, branchName, baseBranch, auth.Env, beforeRead,
 	)
 	if err != nil {
 		return nil, xerror.Wrapf("clone git datasource: %w", err)
@@ -329,6 +346,9 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 			auth.Env,
 			repostore.PushOptions{Refspec: "HEAD:refs/heads/" + branchName},
 		); err != nil {
+			if delegatedGitHub {
+				return nil, gitprovider.ErrProposalWriteUncertain
+			}
 			return nil, xerror.Wrapf("push proposal branch: %w", err)
 		}
 	}
@@ -343,6 +363,7 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 
 	result, err := provider.UpsertProposal(ctx, ProviderProposalRequest{
 		BeforeMutation: e.beforeMutation,
+		RepositoryID:   repositoryID,
 		BaseRef:        "refs/heads/" + baseBranch,
 		BaseCommitSHA:  strings.TrimSpace(valueOrEmpty(op.BaseCommitSHA)),
 		BranchName:     branchName,
@@ -350,7 +371,7 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 		Body:           op.ProposalBody,
 	})
 	if err != nil {
-		if xerror.Is(err, ErrProposalAuthorityInvalid) {
+		if xerror.Is(err, ErrProposalAuthorityInvalid) || xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
 			return nil, err
 		}
 		return nil, sanitizeProviderError(err)
@@ -429,10 +450,21 @@ func (e *proposalExecutor) cloneProposalSource(
 	ctx context.Context,
 	repoURL, branchName, baseBranch string,
 	env []string,
+	beforeRead func(context.Context) error,
 ) (repostore.RepoStore, string, func(), bool, error) {
+	if beforeRead != nil {
+		if err := beforeRead(ctx); err != nil {
+			return nil, "", nil, false, err
+		}
+	}
 	repoStore, repoRoot, cleanup, err := e.remoteGit.CloneRemote(ctx, repoURL, branchName, env)
 	if err == nil {
 		return repoStore, repoRoot, cleanup, true, nil
+	}
+	if beforeRead != nil {
+		if err := beforeRead(ctx); err != nil {
+			return nil, "", nil, false, err
+		}
 	}
 	repoStore, repoRoot, cleanup, err = e.remoteGit.CloneRemote(ctx, repoURL, baseBranch, env)
 	return repoStore, repoRoot, cleanup, false, err
@@ -517,6 +549,15 @@ func (p *providerProposalAdapter) UpsertProposal(
 	ctx context.Context,
 	req ProviderProposalRequest,
 ) (*ProposalResult, error) {
+	matches := func(ref gitprovider.ProposalRef) bool {
+		return ref.RepositoryID == req.RepositoryID && ref.SourceBranch == req.BranchName &&
+			ref.TargetBranch == gitprovider.NormalizeBranchName(req.BaseRef)
+	}
+	if req.RepositoryID != "" {
+		if err := req.BeforeMutation(ctx); err != nil {
+			return nil, err
+		}
+	}
 	existing, err := p.client.ListOpenProposals(ctx, gitprovider.ProposalListRequest{
 		SourceBranch: req.BranchName,
 		TargetBranch: req.BaseRef,
@@ -528,6 +569,9 @@ func (p *providerProposalAdapter) UpsertProposal(
 		return nil, err
 	}
 	if len(existing) > 0 {
+		if req.RepositoryID != "" && (len(existing) != 1 || !matches(existing[0])) {
+			return nil, ErrProposalAuthorityInvalid
+		}
 		updated, err := p.client.UpdateProposal(ctx, gitprovider.ProposalUpdateRequest{
 			ProposalID: existing[0].ID,
 			Title:      req.Title,
@@ -535,6 +579,9 @@ func (p *providerProposalAdapter) UpsertProposal(
 		})
 		if err != nil {
 			return nil, err
+		}
+		if req.RepositoryID != "" && (updated == nil || updated.ID != existing[0].ID || !matches(*updated)) {
+			return nil, gitprovider.ErrProposalWriteUncertain
 		}
 		return proposalResultFromRef(updated)
 	}
@@ -547,6 +594,9 @@ func (p *providerProposalAdapter) UpsertProposal(
 	})
 	if err != nil {
 		return nil, err
+	}
+	if req.RepositoryID != "" && (created == nil || created.ID == "" || created.ID == "0" || !matches(*created)) {
+		return nil, gitprovider.ErrProposalWriteUncertain
 	}
 	return proposalResultFromRef(created)
 }

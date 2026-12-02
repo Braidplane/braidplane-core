@@ -179,14 +179,14 @@ func (c *Client) CreateProposal(
 	ctx context.Context,
 	req gitprovider.ProposalRequest,
 ) (*gitprovider.ProposalRef, error) {
-	pull, _, err := c.client.PullRequests.Create(ctx, c.repo.Owner, c.repo.Name, &gogithub.NewPullRequest{
+	pull, response, err := c.client.PullRequests.Create(ctx, c.repo.Owner, c.repo.Name, &gogithub.NewPullRequest{
 		Title: gogithub.Ptr(req.Title),
 		Head:  gogithub.Ptr(gitprovider.NormalizeBranchName(req.SourceBranch)),
 		Base:  gogithub.Ptr(gitprovider.NormalizeBranchName(req.TargetBranch)),
 		Body:  gogithub.Ptr(req.Body),
 	})
 	if err != nil {
-		return nil, mapProviderError(err, c.token)
+		return nil, mapProposalWriteError(err, response, c.token)
 	}
 
 	ref := c.proposalRefFromPull(pull)
@@ -203,12 +203,12 @@ func (c *Client) UpdateProposal(
 		return nil, xerror.InvalidInput(xerror.RepoFile).Detail("github pull request number is invalid")
 	}
 
-	pull, _, err := c.client.PullRequests.Edit(ctx, c.repo.Owner, c.repo.Name, number, &gogithub.PullRequest{
+	pull, response, err := c.client.PullRequests.Edit(ctx, c.repo.Owner, c.repo.Name, number, &gogithub.PullRequest{
 		Title: gogithub.Ptr(req.Title),
 		Body:  gogithub.Ptr(req.Body),
 	})
 	if err != nil {
-		return nil, mapProviderError(err, c.token)
+		return nil, mapProposalWriteError(err, response, c.token)
 	}
 
 	ref := c.proposalRefFromPull(pull)
@@ -622,6 +622,14 @@ func guardedTransport(allowPrivateHosts bool) (http.RoundTripper, error) {
 	cloned := defaultTransport.Clone()
 	cloned.DialContext = gitprovider.SSRFProtectedDialContext()
 	return cloned, nil
+}
+
+func mapProposalWriteError(err error, response *gogithub.Response, token string) error {
+	if response == nil || response.Response == nil || response.StatusCode < http.StatusBadRequest ||
+		response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= http.StatusInternalServerError {
+		return gitprovider.ErrProposalWriteUncertain
+	}
+	return mapProviderError(err, token)
 }
 
 func mapProviderError(err error, token string) error {

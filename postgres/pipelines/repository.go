@@ -432,6 +432,13 @@ func (r *repository) FindProposalAuthority(
 			authority.GitCredentialRevision = row.GitCredentialUpdatedAt.Time.UTC().Format(time.RFC3339Nano)
 		}
 	}
+	if authority.AuthoritySource == "github_app_installation" && row.GitCredentialUpdatedAt.Valid {
+		authority.GitHubBinding = &model.GitHubProposalBinding{
+			AuthorityDigest: row.AuthorityDigest, InstallationID: row.ProviderCredentialID, ConfigurationHash: model.GitConfigurationHash(row.GitConfiguration),
+			CredentialSlug: row.GitCredentialSlug, CredentialRevision: row.GitCredentialUpdatedAt.Time.UTC().Format(time.RFC3339Nano),
+			Repository: row.GitRepository,
+		}
+	}
 	return authority, nil
 }
 

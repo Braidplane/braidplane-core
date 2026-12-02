@@ -56,6 +56,7 @@ const (
 	kindGitWrite                      = "git_write"
 	kindGitDelete                     = "git_delete"
 	kindGitProposal                   = "git_scoped_proposal"
+	kindDelegatedGitHubDraft          = "git_scoped_delegated_github_draft"
 	kindGitCreationProposal           = "git_scoped_creation_proposal"
 	kindGitProposalRefresh            = "git_proposal_refresh"
 	kindGitRepository                 = "git_repository"
@@ -131,6 +132,7 @@ type Broker struct {
 
 type requestRepository interface {
 	BindProposal(context.Context, postgres.DBTX, uuid.UUID, slug.Slug, slug.Slug, slug.Slug, string, int64) (bool, error)
+	BindDelegatedGitHubDraft(context.Context, postgres.DBTX, uuid.UUID, int64, string, []byte) (bool, error)
 	ClaimedProposalAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID) (model.AuthorizationFacts, error)
 	CheckDispatch(context.Context, postgres.DBTX, requestrepo.DispatchAuthority) (bool, error)
 	Preflight(context.Context, postgres.DBTX) error
@@ -677,11 +679,20 @@ func (b *Broker) ExecuteGitProposal(
 		// Older executors must reject creation rather than ignore its overwrite guard.
 		kind = kindGitCreationProposal
 	}
+	if request.Operation.DelegatedGitHubJobID > 0 {
+		if request.Operation.CreateOnly || request.Operation.Authority.AuthoritySource != "github_app_installation" {
+			return nil, pipelinegit.ErrProposalAuthorityInvalid
+		}
+		kind = kindDelegatedGitHubDraft
+	}
 	response, err := b.submitAndWait(ctx, request.Operation.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
 	}
 	if response.ProposalResult == nil {
+		if kind == kindDelegatedGitHubDraft {
+			return nil, gitprovider.ErrProposalWriteUncertain
+		}
 		return nil, xerror.Unexpected().Detail("execution worker returned no proposal result")
 	}
 	return response.ProposalResult, nil
@@ -1034,6 +1045,11 @@ func (b *Broker) submitAndWait(
 			if !bound {
 				return pipelinegit.ErrProposalAuthorityInvalid
 			}
+			if kind == kindDelegatedGitHubDraft {
+				if err := b.bindDelegatedGitHubDraft(ctx, tx, id, op); err != nil {
+					return err
+				}
+			}
 		}
 		if kind == kindConnectionTest || kind == kindSchema {
 			var source struct {
@@ -1077,6 +1093,10 @@ func (b *Broker) submitAndWait(
 		}
 	}
 	if err != nil {
+		if kind == kindDelegatedGitHubDraft && commitAttempted {
+			recordBrokerOutcome(kind, "ambiguous", startedAt)
+			return encryptedResponse{}, gitprovider.ErrProposalWriteUncertain
+		}
 		if kind == kindQuery && xerror.Is(err, xerror.ExecutionConcurrencyLimitExceeded()) {
 			metrics.RecordConnectorAdmission("rejected")
 		}
@@ -1138,7 +1158,7 @@ func (b *Broker) submitAndWait(
 			recordBrokerOutcome(kind, "ambiguous", startedAt)
 			return encryptedResponse{}, xerror.Wrapf(
 				"%w: cancel execution request: %w",
-				ErrAmbiguousExecution,
+				uncertainExecution(kind),
 				cancelErr,
 			)
 		}
@@ -1151,9 +1171,9 @@ func (b *Broker) submitAndWait(
 	if executionMayHaveExternalSideEffects(kind) && !cancelledBeforeExecution {
 		recordBrokerOutcome(kind, "ambiguous", startedAt)
 		if xerror.Is(waitErr, context.DeadlineExceeded) {
-			return encryptedResponse{}, ErrAmbiguousExecution.WithPublicDetail("execution.request_timeout or caller deadline elapsed during execution; inspect the destination before retrying.")
+			return encryptedResponse{}, uncertainExecution(kind).WithPublicDetail("execution.request_timeout or caller deadline elapsed during execution; inspect the destination before retrying.")
 		}
-		return encryptedResponse{}, ErrAmbiguousExecution
+		return encryptedResponse{}, uncertainExecution(kind)
 	}
 	if kind == kindQuery {
 		metrics.RecordConnectorAdmission(contextOutcome(waitErr))
@@ -1175,7 +1195,7 @@ func terminalOutcome(err error) string {
 	if err == nil {
 		return "success"
 	}
-	if xerror.Is(err, ErrAmbiguousExecution) {
+	if xerror.Is(err, ErrAmbiguousExecution) || xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
 		return "ambiguous"
 	}
 	return contextOutcome(err)
@@ -1224,15 +1244,21 @@ func (b *Broker) readResponse(
 		}
 		return encryptedResponse{}, true, context.Canceled
 	case requestrepo.StateAmbiguous:
-		return encryptedResponse{}, true, ErrAmbiguousExecution
+		return encryptedResponse{}, true, uncertainExecution(request.Kind)
 	case requestrepo.StateSucceeded, requestrepo.StateFailed:
 		plaintext, err := b.cipher.Decrypt(request.ResultCiphertext)
 		defer clear(plaintext)
 		if err != nil {
+			if request.Kind == kindDelegatedGitHubDraft {
+				return encryptedResponse{}, true, gitprovider.ErrProposalWriteUncertain
+			}
 			return encryptedResponse{}, true, xerror.Wrapf("decrypt execution response: %w", err)
 		}
 		response, err := decodeResponsePlaintext(plaintext)
 		if err != nil {
+			if request.Kind == kindDelegatedGitHubDraft {
+				return encryptedResponse{}, true, gitprovider.ErrProposalWriteUncertain
+			}
 			return encryptedResponse{}, true, xerror.Wrapf("decode execution response: %w", err)
 		}
 		if response.ResultRuntime != nil {
@@ -1359,6 +1385,8 @@ func responseErrorCause(response encryptedResponse) error {
 		return gitprovider.ErrRepositoryCleanupFailed
 	case pipelinegit.ProposalAuthorityRevokedCode:
 		return pipelinegit.ErrProposalAuthorityInvalid
+	case pipelinegit.ProposalWriteUncertainCode:
+		return gitprovider.ErrProposalWriteUncertain
 	case errorCodeCreationTargetExists:
 		return pipelinegit.ErrCreationTargetExists
 	case "transform_work":
@@ -1680,13 +1708,14 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err := pipelinegit.ExecuteResolvedGitDelete(execCtx, payload); err != nil {
 				response.ErrorCode, succeeded = errorCodeGitFailed, false
 			}
-		case kindGitProposal, kindGitCreationProposal:
+		case kindGitProposal, kindGitCreationProposal, kindDelegatedGitHubDraft:
 			var payload pipelinegit.RemoteProposalRequest
 			if err := json.Unmarshal(plaintext, &payload); err != nil {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
-			if payload.Operation.CreateOnly != (request.Kind == kindGitCreationProposal) {
+			if payload.Operation.CreateOnly != (request.Kind == kindGitCreationProposal) ||
+				(payload.Operation.DelegatedGitHubJobID > 0) != (request.Kind == kindDelegatedGitHubDraft) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
@@ -1714,6 +1743,9 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				response.ErrorCode, succeeded = errorCodeGitFailed, false
 				if xerror.Is(err, pipelinegit.ErrProposalAuthorityInvalid) {
 					response.ErrorCode = pipelinegit.ProposalAuthorityRevokedCode
+				}
+				if request.Kind == kindDelegatedGitHubDraft && xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
+					response.ErrorCode = pipelinegit.ProposalWriteUncertainCode
 				}
 				if xerror.Is(err, pipelinegit.ErrCreationTargetExists) {
 					response.ErrorCode = errorCodeCreationTargetExists
