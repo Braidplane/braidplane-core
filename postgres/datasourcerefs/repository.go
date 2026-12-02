@@ -20,6 +20,7 @@ type Repository interface {
 		tx postgres.DBTX,
 		orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
 	) (*DataSourceRef, error)
+	LockDataSourceRef(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug) error
 	ListDataSourceRefs(
 		ctx context.Context,
 		tx postgres.DBTX,

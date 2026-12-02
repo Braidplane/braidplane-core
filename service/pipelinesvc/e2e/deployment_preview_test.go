@@ -35,6 +35,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,15 +54,22 @@ func (e previewQueryExecutor) FindBySlug(ctx context.Context, org, source, opera
 	})
 }
 
-func TestDeploymentPreviewGuardsResolvedTargets(t *testing.T) {
-	if testing.Short() {
-		t.Skip("requires disposable PostgreSQL")
-	}
+type deploymentPreviewFixture struct {
+	pool         *pgxpool.Pool
+	txm          postgres.TransactionManager
+	store        pipelinesvc.PipelineStore
+	refs         datasourcerefssvc.Service
+	svc          pipelinesvc.Service
+	admission    *fakes.AdmissionService
+	environments environmentssvc.Service
+}
+
+func newDeploymentPreviewFixture(t *testing.T, org, project slug.Slug) deploymentPreviewFixture {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	pool := openIntegrationPool(t)
 	txm := postgres.NewTransactionManager(pool)
-	org, project, name := slug.Slug("preview-synthetic"), defaultProjectSlug, slug.Slug("sync")
 	seedPipelineDeploymentOrg(t, pool, org)
 	seedPipelineDeploymentEnvironment(t, pool, org, project, "dev")
 	seedPipelineDeploymentEnvironment(t, pool, org, project, "prod")
@@ -73,10 +81,10 @@ func TestDeploymentPreviewGuardsResolvedTargets(t *testing.T) {
 		INSERT INTO credentials(organization_id, slug, kind, credential_type, status, encrypted_payload)
 		SELECT id, 'synthetic-credential', 'static_secret', 'postgres', 'active', ''::bytea
 		FROM organizations WHERE slug=$1 RETURNING id, organization_id
-	) INSERT INTO data_sources(organization_id, credential_id, slug, name, type, config, is_active)
+	) INSERT INTO data_sources(organization_id, credential_id, slug, name, type, config, is_active, read_only)
 	SELECT organization_id, id, target, target, 'postgres',
-	       '{"host":"redacted-host.test","port":5432,"database":"synthetic"}', true
-	FROM credential CROSS JOIN unnest(ARRAY['shared-input','dev-warehouse','prod-warehouse','replacement']) target`, org)
+	       '{"host":"redacted-host.test","port":5432,"database":"synthetic"}', true, target = 'read-only'
+	FROM credential CROSS JOIN unnest(ARRAY['shared-input','dev-warehouse','prod-warehouse','replacement','read-only']) target`, org)
 	require.NoError(t, err)
 	sources := &fakes.DataSourceService{FindBySlugFn: func(ctx context.Context, org, source slug.Slug) (*datasourcessvc.DataSource, error) {
 		return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (*datasourcessvc.DataSource, error) {
@@ -86,6 +94,7 @@ func TestDeploymentPreviewGuardsResolvedTargets(t *testing.T) {
 			}
 			return &datasourcessvc.DataSource{
 				Slug: stored.Slug, Type: stored.Type, Config: stored.Config, IsActive: stored.IsActive,
+				ReadOnly:  stored.ReadOnly,
 				CreatedAt: stored.CreatedAt, ConnectionRevision: stored.ConnectionTestRevision,
 			}, nil
 		})
@@ -105,6 +114,19 @@ func TestDeploymentPreviewGuardsResolvedTargets(t *testing.T) {
 		noopPipelineRunProducer{}, noopPipelineGitProducer{}, events, resolutionRuntimeResolver{refs},
 		testSinkEffectLedger(t, txm), newTestProofLinks(), testutil.FakeRunSucceededNotifier{})
 	require.NoError(t, err)
+	return deploymentPreviewFixture{pool: pool, txm: txm, store: store, refs: refs, svc: svc, admission: admission, environments: environmentService}
+}
+
+func TestDeploymentPreviewGuardsResolvedTargets(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	org, project, name := slug.Slug("preview-synthetic"), defaultProjectSlug, slug.Slug("sync")
+	fixture := newDeploymentPreviewFixture(t, org, project)
+	pool, txm, store, refs, svc := fixture.pool, fixture.txm, fixture.store, fixture.refs, fixture.svc
+	admission, environmentService := fixture.admission, fixture.environments
 	actor := model.SystemEventActor()
 	pipeline := pipelineDeploymentIntegrationPipeline(name, "Synthetic preview")
 	pipeline.Steps[0].Query.OutputContract = pipelineFixtureContract()

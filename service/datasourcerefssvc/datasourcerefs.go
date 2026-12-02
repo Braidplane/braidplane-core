@@ -149,6 +149,9 @@ func (s *service) UpdateDataSourceRef(
 
 	var updated *model.DataSourceRef
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if err := s.repo.LockDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
+			return err
+		}
 		protections, err := s.repo.ListProtectedBindingEnvironmentsForDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)
 		if err != nil {
 			return err
@@ -261,6 +264,9 @@ func (s *service) UpsertEnvironmentBinding(
 			return err
 		}
 		if err := protectedenv.Confirm(protection, binding.ProtectedEnvironmentConfirmation); err != nil {
+			return err
+		}
+		if err := s.repo.LockDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
 			return err
 		}
 		ref, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)

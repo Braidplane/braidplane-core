@@ -200,6 +200,26 @@ func (r *repository) FindDataSourceRefBySlug(
 	)
 }
 
+func (r *repository) LockDataSourceRef(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
+) error {
+	_, err := dbgen.New(tx).LockDataSourceRef(ctx, dbgen.LockDataSourceRefParams{
+		OrgSlug:           orgSlug,
+		ProjectSlug:       projectSlug,
+		PipelineSlug:      pipelineSlug,
+		DataSourceRefSlug: dataSourceRefSlug,
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return ErrDataSourceRefNotFound.With(err)
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}
+
 func (r *repository) ListDataSourceRefs(
 	ctx context.Context,
 	tx postgres.DBTX,
