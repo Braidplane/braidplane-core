@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
@@ -16,6 +19,7 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
@@ -26,16 +30,44 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
+	"github.com/Braidplane/braidplane-core/postgres/environments"
+	"github.com/Braidplane/braidplane-core/postgres/events"
+	"github.com/Braidplane/braidplane-core/postgres/memberinvitations"
+	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/postgres/permissions"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinecreations"
+	"github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/postgres/proofconfig"
+	"github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/postgres/repositorysetups"
+	"github.com/Braidplane/braidplane-core/postgres/retention"
+	"github.com/Braidplane/braidplane-core/postgres/roles"
+	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/contractplansvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
+	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
+	"github.com/Braidplane/braidplane-core/service/eventssvc"
+	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
+	"github.com/Braidplane/braidplane-core/service/retentionsvc"
+	"github.com/Braidplane/braidplane-core/service/rolessvc"
+	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
@@ -44,6 +76,9 @@ type projectAudit struct {
 	workerproducer.EventProducer
 	actors []model.EventActor
 }
+
+// Resolving a Git source would require a live repository. This fixture only reads retained artifacts.
+type unavailableArtifactSource struct{ pipelinegit.SourceResolver }
 
 func (a *projectAudit) EnqueueRequired(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, _ eventrecorder.Event) (workerproducer.EventRecordJob, error) {
 	a.actors = append(a.actors, actor)
@@ -74,6 +109,8 @@ func TestDelegatedCoreOperations(t *testing.T) {
 INSERT INTO organizations (id,name,slug) VALUES (10,'First','first'),(20,'Second','second');
 INSERT INTO projects (id,organization_id,name,slug)
 VALUES (11,10,'Visible first','visible'),(12,10,'Hidden first','hidden'),(21,20,'Visible second','visible');
+INSERT INTO environments (id,organization_id,slug,name) VALUES (71,10,'catalog-qa','Catalog QA');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (71,10,11,71);
 INSERT INTO roles (id,organization_id,name,slug)
 VALUES (13,10,'Visitor','visitor'),(14,10,'Project editor','editor'),(23,20,'Project editor','editor');
 INSERT INTO permissions (resource,action)
@@ -125,6 +162,11 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 				"List revisions of a data contract",
 				"View a data contract revision and its document",
 				"Inspect a data contract revision and its declaration coverage",
+				"Download an original data contract file, including its comments",
+				"Compare data contract revisions and inspect project pipeline impacts",
+				"List environments in the organization",
+				"View an environment",
+				"List environments enabled for a project",
 			})
 		}
 		callback, err := tokens.CompleteUserConsent(t.Context(), prompt.ID, browser, decision)
@@ -143,23 +185,59 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	machineTokens, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
 	require.NoError(t, err)
 	machineToken := machineTokens.AccessToken
+	var beforeResolve func(context.Context, model.AuthorizationTarget) error
 	policy, err := authorization.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
 		if target.Slug == "policy-unavailable" {
 			return model.AuthorizationFacts{}, xerror.Unexpected().Detail("synthetic policy facts error")
 		}
-		return authstore.Resolve(ctx, db, org, user, key, target)
+		if beforeResolve != nil {
+			if err := beforeResolve(ctx, target); err != nil {
+				return model.AuthorizationFacts{}, err
+			}
+		}
+		return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
+			return authstore.Resolve(ctx, db, org, user, key, target)
+		})
 	})
 	require.NoError(t, err)
 	orgRepo, projectRepo := organizations.NewRepository(), projects.NewRepository()
+	environmentRepo := environments.NewRepository()
 	admission := &observedAdmission{Service: admissionsvc.New(txm, orgRepo)}
 	audit := &projectAudit{}
-	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, nil, admission)
-	projectService := projectssvc.New(txm, projectRepo, nil, nil, nil, nil, nil, nil, audit)
-	dataSources := datasourcee2e.NewStack(t, db).Service(t, nil)
-	contracts := odcscontractsvc.New(txm, odcscontracts.NewRepository(), projectRepo, compiledplans.NewRepository())
+	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, audit, admission)
+	projectService := projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)
+	sourceStack := datasourcee2e.NewStack(t, db)
+	dataSources := sourceStack.Service(t, nil)
+	queryService := newQueryCatalog(t, sourceStack, dataSources)
+	bindingService := datasourcerefssvc.New(txm, datasourcerefs.NewRepository(), dataSources, eventtest.NewProducer(nil))
+	contractRepo := odcscontracts.NewRepository()
+	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
+	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
+	environmentService := environmentssvc.New(txm, environmentRepo, audit)
+	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
+	invitationAudit := &projectAudit{}
+	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
+	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
+	notificationService := newNotificationCatalog(txm)
+	eventsService := eventssvc.New(txm, events.New(), nil)
+	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, eventtest.NewProducer(nil))
+	compiledPlans, err := contractplansvc.New(pipelines.New(), txm, compiledplans.NewRepository(), queries.New(), contractRepo, pipelineStore, bindingService)
+	require.NoError(t, err)
+	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, unavailablePipelineExecution{}, audit)
+	require.NoError(t, err)
+	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
+	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
+	webhookService := newWebhookCatalog(t, txm)
+	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
+	proofConfigurationService, err := proofconfigsvc.New(txm, proofconfig.New(), dataSources, audit)
+	require.NoError(t, err)
+	setupAudit := &projectAudit{}
+	repositorySetupService, err := projectssvc.NewRepositorySetupService(txm, repositorysetups.New(), projectService, dataSources,
+		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
+	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		nil, nil, contracts, nil, nil, nil, nil, nil, nil, nil, nil, dataSources,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
+		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -167,7 +245,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	api.RegisterHandlersWithOptions(app, server, api.FiberServerOptions{
 		HandlerMiddlewares: []api.HandlerMiddlewareFunc{transport.RequireMappedOperation, func(c fiber.Ctx, next fiber.Handler) error {
 			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeKey {
-				reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "worker", OrgSlug: "first"})
+				reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "worker", OrgSlug: "first", Role: "visitor"})
 				return next(c)
 			}
 			return authenticate(c, next)
@@ -182,7 +260,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		resp, err := app.Test(req)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, resp.Body.Close()) }()
 		data, err := io.ReadAll(resp.Body)
@@ -204,15 +282,184 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 			request(t, http.MethodPost, first+"/api-keys", subject.token, `{}`, http.StatusForbidden)
 			request(t, http.MethodGet, "/organizations", subject.token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+"/projects/policy-unavailable", subject.token, "", http.StatusInternalServerError)
+			for _, inventory := range []string{
+				"/users", "/organizations", "/organizations/first/projects", "/organizations/first/data-sources",
+				"/organizations/first/pipelines", "/organizations/first/deployments",
+			} {
+				request(t, http.MethodGet, "/admin/inventory"+inventory+"?slug=first", subject.token, "", http.StatusForbidden)
+			}
 		})
 	}
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("invitation reads use effective expiration without writing", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request)
+	})
+	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkAuditCatalog(t, db, readOnly, machineToken, nativeKey, request)
+	})
+	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
+		const discovery = "/authorization/permissions"
+		const target = discovery + "?target_kind=projects&target_slug="
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		for _, token := range []string{readOnly, userToken, machineToken} {
+			raw := request(t, http.MethodGet, first+target+"visible", token, "", http.StatusOK)
+			var permissions api.GetEffectivePermissions200JSONResponse
+			require.NoError(t, json.Unmarshal([]byte(raw), &permissions))
+			expected := []api.Permission{{Resource: "projects", Action: "read"}}
+			if token != readOnly {
+				expected = append(expected, api.Permission{Resource: "projects", Action: "update"})
+			}
+			require.ElementsMatch(t, expected, permissions.Permissions)
+			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"hidden", token, "", http.StatusOK))
+			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"missing", token, "", http.StatusOK))
+			require.JSONEq(t, `{"permissions":[{"resource":"organizations","action":"read"}]}`,
+				request(t, http.MethodGet, first+discovery, token, "", http.StatusOK))
+			request(t, http.MethodGet, second+target+"visible", token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, first+target+"policy-unavailable", token, "", http.StatusInternalServerError)
+		}
+		request(t, http.MethodGet, first+discovery, accountToken, "", http.StatusUnauthorized)
+		beforeResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
+			if target.Slug != "visible" {
+				return xerror.Unexpected().Detailf("expected visible project, got %q", target.Slug)
+			}
+			_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEffectivePermissions:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly))
+			return err
+		}
+		t.Cleanup(func() { beforeResolve = nil })
+		require.Contains(t, request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden), "MCP_DELEGATION_CHANGED")
+		beforeResolve = nil
+		request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden)
+	})
+	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+	})
+	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		require.Equal(t, []model.EventActor{model.UserEventActor("member")}, setupAudit.actors)
+	})
+	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+	})
+	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, machineToken, nativeKey, request)
+	})
+	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkProofReceiptCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request)
+	})
+	t.Run("environment catalog reads use the selected scope", func(t *testing.T) {
+		const catalog = "/environments"
+		const environment = catalog + "/qa"
+		const projectCatalog = projectPath + catalog
+		const variables = environment + "/runtime-variables"
+		const secrets = environment + "/secrets"
+		const compare = "/runtime-variable-comparison"
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		exec(`
+INSERT INTO environments (id,organization_id,slug,name) VALUES
+    (51,10,'qa','First QA'),(52,10,'staging','First staging'),(53,20,'qa','Foreign QA');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES
+    (51,10,11,51),(52,10,12,52),(53,20,21,53);
+INSERT INTO environment_runtime_variables (id,organization_id,environment_id,key,value_type,value_text) VALUES
+    (51,10,51,'REGION','text','fixture-qa'),(52,10,52,'REGION','text','fixture-staging'),(53,20,53,'REGION','text','fixture-foreign');
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
+    (61,10,'environment-secret','static_secret','environment_secret','active','synthetic-encrypted-secret'::bytea);
+INSERT INTO environment_secrets (id,organization_id,environment_id,credential_id,key,description) VALUES
+    (61,10,51,61,'API_TOKEN','Synthetic API key metadata');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (17,10,'Environment reader','environment-reader');
+INSERT INTO permissions (resource,action) VALUES ('environments','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 17,id FROM permissions WHERE (resource,action)=('environments','read');
+`)
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			request(t, http.MethodGet, first+environment, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+projectCatalog, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+variables, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+secrets, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,17,'resource','environment_runtime_variables',51),(10,NULL,15,17,'resource','environment_runtime_variables',51),
+       (10,19,NULL,17,'resource','environment_secrets',61),(10,NULL,15,17,'resource','environment_secrets',61);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+variables+"/REGION", token, "", http.StatusOK), "fixture-qa")
+			metadata := request(t, http.MethodGet, first+secrets+"/API_TOKEN", token, "", http.StatusOK)
+			require.Contains(t, metadata, "Synthetic API key metadata")
+			require.NotContains(t, metadata, "synthetic-encrypted-secret")
+			require.NotContains(t, metadata, `"value"`)
+			request(t, http.MethodGet, first+variables, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+secrets, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,17,'environment','environments',51),(10,NULL,15,17,'environment','environments',51),
+       (10,19,NULL,17,'project','projects',11),(10,NULL,15,17,'project','projects',11);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+environment, token, "", http.StatusOK), "First QA")
+			list := request(t, http.MethodGet, first+projectCatalog, token, "", http.StatusOK)
+			require.Contains(t, list, "First QA")
+			require.NotContains(t, list, "First staging")
+			require.Contains(t, request(t, http.MethodGet, first+variables, token, "", http.StatusOK), "fixture-qa")
+			require.Contains(t, request(t, http.MethodGet, first+secrets, token, "", http.StatusOK), "Synthetic API key metadata")
+			request(t, http.MethodGet, first+compare, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+strings.Replace(variables, "/qa/", "/staging/", 1)+"/REGION", token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+catalog, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+catalog+"/staging", token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+"/projects/hidden"+catalog, token, "", http.StatusForbidden)
+		}
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodGet, second+environment, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, second+projectCatalog, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, second+variables+"/REGION", token, "", http.StatusUnauthorized)
+			request(t, http.MethodPut, first+secrets+"/API_TOKEN", token, `{}`, http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,17,'organization','organizations',10),(10,NULL,15,17,'organization','organizations',10);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			list := request(t, http.MethodGet, first+catalog, token, "", http.StatusOK)
+			require.Contains(t, list, "First QA")
+			require.Contains(t, list, "First staging")
+			require.NotContains(t, list, "Foreign QA")
+			comparison := request(t, http.MethodGet, first+compare, token, "", http.StatusOK)
+			require.Contains(t, comparison, "fixture-qa")
+			require.Contains(t, comparison, "fixture-staging")
+			require.NotContains(t, comparison, "fixture-foreign")
+			require.NotContains(t, comparison, "API_TOKEN")
+		}
+		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEnvironment:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly.AccessToken))
+		request(t, http.MethodGet, first+environment, readOnly.AccessToken, "", http.StatusForbidden)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=17`)
+		request(t, http.MethodGet, first+catalog, readOnly.AccessToken, "", http.StatusForbidden)
+		request(t, http.MethodGet, first+environment, machineToken, "", http.StatusForbidden)
+	})
 	t.Run("data source reads keep the exact tenant scope and public fields", func(t *testing.T) {
 		const sourceList = "/data-sources"
 		const warehouse = sourceList + "/warehouse"
 		const repository = sourceList + "/repository"
+		const cachedSchema = sourceList + "/http-cache/schema"
+		const proofDetail = repository + "/proof"
+		const proofList = "/proof-configurations"
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -222,11 +469,20 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
     (31,10,'warehouse-key','static_secret','postgres','active','synthetic-warehouse-secret'::bytea),
     (32,10,'repository-key','static_secret','git','active','synthetic-repository-secret'::bytea),
-    (33,20,'warehouse-key','static_secret','postgres','active','synthetic-foreign-secret'::bytea);
+    (33,20,'warehouse-key','static_secret','postgres','active','synthetic-foreign-secret'::bytea),
+    (34,10,'http-cache-key','static_secret','http','active','synthetic-http-secret'::bytea),
+    (35,20,'http-cache-key','static_secret','http','active','synthetic-http-secret'::bytea),
+    (36,20,'repository-key','static_secret','git','active','synthetic-repository-secret'::bytea);
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,test_error) VALUES
     (41,10,31,'warehouse','Local warehouse','postgres','{"host":"db.example.test","port":5432,"database":"orders","password":"legacy-fixture-secret"}',true,'legacy-fixture-diagnostic'),
     (42,10,32,'repository','Local repository','git','{"repo_url":"https://fixture:legacy-fixture-secret@git.example.test/local.git?secret=legacy-fixture-secret"}',true,NULL),
-    (43,20,33,'warehouse','Foreign warehouse','postgres','{"host":"other.example.test","port":5432,"database":"orders"}',true,NULL);
+    (43,20,33,'warehouse','Foreign warehouse','postgres','{"host":"other.example.test","port":5432,"database":"orders"}',true,NULL),
+    (44,10,34,'http-cache','Local HTTP cache','http','{"base_url":"https://api.example.test"}',true,NULL),
+    (45,20,35,'http-cache','Foreign HTTP cache','http','{"base_url":"https://other.example.test"}',true,NULL),
+    (46,20,36,'repository','Foreign repository','git','{"repo_url":"https://other.example.test/foreign.git"}',true,NULL);
+INSERT INTO schema_metadata (slug,data_source_id,schema_data) VALUES
+    ('first-cache',44,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"local-orders","path":"/orders","method":"GET","diagnostics":["synthetic-private-diagnostic"]}]}}'),
+    ('second-cache',45,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"foreign-orders","path":"/orders","method":"GET"}]}}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (16,10,'Source reader','source-reader');
 INSERT INTO permissions (resource,action) VALUES ('datasources','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id)
@@ -237,10 +493,12 @@ SELECT 16,id FROM permissions WHERE (resource,action)=('datasources','read');
 		for _, token := range subjects {
 			request(t, http.MethodGet, first+warehouse, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusForbidden)
 		}
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
-VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','datasources',41);
+VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','datasources',41),
+       (10,19,NULL,16,'resource','datasources',44),(10,NULL,15,16,'resource','datasources',44);
 `)
 		for _, token := range subjects {
 			detail := request(t, http.MethodGet, first+warehouse, token, "", http.StatusOK)
@@ -251,7 +509,13 @@ VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','da
 			request(t, http.MethodGet, first+repository, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, second+warehouse, token, "", http.StatusUnauthorized)
+			schema := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
+			require.Contains(t, schema, "local-orders")
+			require.NotContains(t, schema, "synthetic-private-diagnostic")
+			request(t, http.MethodPost, first+cachedSchema, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+cachedSchema, token, "", http.StatusUnauthorized)
 		}
+		require.Contains(t, request(t, http.MethodGet, first+cachedSchema, nativeKey, "", http.StatusOK), "synthetic-private-diagnostic")
 		older := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
 ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getDataSource:%')
@@ -270,7 +534,40 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.NotContains(t, list, "Foreign warehouse")
 			require.NotContains(t, list, "legacy-fixture-")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
 		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (123,10,'Proof pipeline reader','proof-pipeline-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 123,id FROM permissions WHERE (resource,action)=('pipelines','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,123,'organization','organizations',10),(10,NULL,15,123,'organization','organizations',10);
+DELETE FROM authorization_scoped_grants WHERE role_id=16 AND scope='organization';
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,16,'resource','datasources',42),(10,NULL,15,16,'resource','datasources',42);
+`)
+		for _, token := range subjects {
+			detail := request(t, http.MethodGet, first+proofDetail, token, "", http.StatusOK)
+			require.Contains(t, detail, "Local repository")
+			require.NotContains(t, detail, "legacy-fixture-")
+			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+proofDetail, token, "", http.StatusUnauthorized)
+			request(t, http.MethodPut, first+proofDetail, token, "{}", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organization','organizations',10);
+`)
+		for _, token := range subjects {
+			list := request(t, http.MethodGet, first+proofList, token, "", http.StatusOK)
+			require.Contains(t, list, "Local repository")
+			require.NotContains(t, list, "Foreign repository")
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=123`)
+		t.Run("saved query definitions use source and query scopes", func(t *testing.T) {
+			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		})
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {
 		const (
@@ -338,7 +635,6 @@ WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='read-orders';
 				request(t, http.MethodGet, foreign+read.suffix, token, "", http.StatusUnauthorized)
 				request(t, http.MethodGet, hidden+strings.Replace(read.suffix, "read-orders", "read-sibling", 1), token, "", http.StatusForbidden)
 			}
-			request(t, http.MethodGet, visible+"/read-orders/revisions/v1/artifact?source_repo=example&commit=abc&path=contracts/a.yaml", token, "", http.StatusForbidden)
 			request(t, http.MethodPost, visible+"/read-orders/impact", token, `{}`, http.StatusForbidden)
 		}
 		older := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
@@ -378,6 +674,154 @@ WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
 		}
 		require.NoError(t, tokens.RevokeUserToken(t.Context(), readOnly.AccessToken, clientID, resource))
 		request(t, http.MethodGet, visible, readOnly.AccessToken, "", http.StatusUnauthorized)
+	})
+	t.Run("ODCS original download binds the bytes to the selected contract revision", func(t *testing.T) {
+		const (
+			contractsPath = "/projects/hidden/contracts/"
+			commit        = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			legacyRepo    = "https://git.example.test/orders?label=synthetic-private"
+			document      = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"artifact-orders","version":"1","schema":[{"name":"Orders","id":"order","properties":[{"name":"amount","logicalType":"integer"}]}]}`
+		)
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		store := func(file, revision, digest string, raw []byte) {
+			t.Helper()
+			require.NoError(t, contractRepo.CreateArtifact(t.Context(), db, "first", "hidden", model.ODCSArtifact{
+				ContractSlug: "artifact-orders", RevisionSlug: slug.Slug(revision), Path: file, SourceRepo: legacyRepo,
+				Commit: commit, Format: "json", ArtifactDigest: digest, Original: raw,
+			}))
+		}
+		path := func(contract, revision, repo, file string) string {
+			query := url.Values{"source_repo": {repo}, "commit": {commit}, "path": {file}}
+			return contractsPath + contract + "/revisions/" + revision + "/artifact?" + query.Encode()
+		}
+		for _, fixture := range []struct{ org, project, contract slug.Slug }{
+			{"first", "hidden", "artifact-orders"},
+			{"first", "hidden", "artifact-sibling"},
+			{"second", "visible", "artifact-orders"},
+		} {
+			identity := fixture.contract.String()
+			_, err := contracts.CreateContract(t.Context(), fixture.org, fixture.project, model.NewODCSContract{Slug: fixture.contract, Name: identity, ODCSID: identity})
+			require.NoError(t, err)
+			_, err = contracts.CreateRevision(t.Context(), fixture.org, fixture.project, fixture.contract, "v1", []byte(strings.Replace(document, "artifact-orders", identity, 1)))
+			require.NoError(t, err)
+		}
+		original := []byte(document + "\n")
+		digest := fmt.Sprintf("sha256:%x", sha256.Sum256(original))
+		valid := path("artifact-orders", "v1", legacyRepo, "contracts/orders.json")
+		store("contracts/orders.json", "v1", digest, original)
+		store("contracts/damaged.json", "v1", "sha256:invalid-fixture", original)
+		changed := []byte(strings.Replace(document, `"version":"1"`, `"version":"2"`, 1))
+		store("contracts/mismatched.json", "v1", fmt.Sprintf("sha256:%x", sha256.Sum256(changed)), changed)
+		_, err := contracts.CreateRevision(t.Context(), "first", "hidden", "artifact-orders", "v2", changed)
+		require.NoError(t, err)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			request(t, http.MethodGet, first+valid, token, "", http.StatusForbidden)
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (1966,10,'ODCS artifact reader','odcs-artifact-reader');
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 1966,id FROM permissions WHERE (resource,action)=('projects','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, subject.member_id, subject.api_key_id, 1966, 'resource', 'contracts', c.id
+FROM odcs_contracts c CROSS JOIN (VALUES (19,NULL::integer),(NULL::integer,15)) subject(member_id,api_key_id)
+WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='artifact-orders';
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			body := request(t, http.MethodGet, first+valid, token, "", http.StatusOK)
+			var artifact model.ODCSArtifact
+			require.NoError(t, json.Unmarshal([]byte(body), &artifact))
+			require.Equal(t, original, artifact.Original)
+			require.Equal(t, digest, artifact.ArtifactDigest)
+			require.True(t, strings.HasPrefix(artifact.SourceRepo, "odcs-artifact:"))
+			require.NotContains(t, body, "synthetic-private")
+			request(t, http.MethodGet, first+path("artifact-orders", "v1", artifact.SourceRepo, "contracts/orders.json"), token, "", http.StatusOK)
+			request(t, http.MethodGet, first+path("artifact-orders", "v2", legacyRepo, "contracts/orders.json"), token, "", http.StatusNotFound)
+			request(t, http.MethodGet, first+path("artifact-sibling", "v1", legacyRepo, "contracts/orders.json"), token, "", http.StatusForbidden)
+		}
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodGet, second+strings.Replace(valid, "/hidden/", "/visible/", 1), token, "", http.StatusUnauthorized)
+			for _, file := range []string{"contracts/damaged.json", "contracts/mismatched.json"} {
+				body := request(t, http.MethodGet, first+path("artifact-orders", "v1", legacyRepo, file), token, "", http.StatusInternalServerError)
+				require.NotContains(t, body, `"original"`)
+			}
+		}
+		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
+ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getODCSArtifact:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly.AccessToken))
+		request(t, http.MethodGet, first+valid, readOnly.AccessToken, "", http.StatusForbidden)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=1966`)
+	})
+	t.Run("ODCS impact preview protects the project consumer inventory", func(t *testing.T) {
+		const (
+			impactPath  = projectPath + "/contracts/impact-orders/impact"
+			requestBody = `{"from_revision_slug":"v1","to_revision_slug":"v2"}`
+			document    = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"impact-orders","version":"1","schema":[{"name":"Orders","id":"orders","properties":[{"name":"amount","logicalType":"integer"}]}]}`
+			candidate   = `{"metadata":{"slug":"impact-candidate","name":"Synthetic impact"},"steps":[{"kind":"input","slug":"candidate-input","input":{"output_contract_ref":{"contract_slug":"impact-orders","revision_slug":"v1","schema_object_id":"orders"}}}]}`
+		)
+		for _, org := range []slug.Slug{"first", "second"} {
+			_, err := contracts.CreateContract(t.Context(), org, "visible", model.NewODCSContract{Slug: "impact-orders", Name: "Impact Orders", ODCSID: "impact-orders"})
+			require.NoError(t, err)
+			_, err = contracts.CreateRevision(t.Context(), org, "visible", "impact-orders", "v1", []byte(document))
+			require.NoError(t, err)
+			_, err = contracts.CreateRevision(t.Context(), org, "visible", "impact-orders", "v2", []byte(strings.Replace(document, `"version":"1"`, `"version":"2"`, 1)))
+			require.NoError(t, err)
+		}
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql, args...)
+			require.NoError(t, err)
+		}
+		exec(`INSERT INTO pipeline_specs (id,project_id,slug,name,spec_jsonb,source_path,source_ref,last_applied_commit) VALUES
+    (81,11,'impact-candidate','Synthetic impact',$1,'pipelines/impact.json','refs/heads/main',repeat('b',40)),
+    (82,21,'impact-candidate','Foreign impact',$2,'pipelines/impact.json','refs/heads/main',repeat('b',40))`,
+			candidate, strings.Replace(candidate, "candidate-input", "foreign-input", 1))
+		exec(`
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (87,'other-member','other-member@example.test','user',now());
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (87,10,87,13);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (81,10,'Impact reader','impact-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81,id FROM permissions WHERE (resource,action)=('pipelines','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, subject.member_id, subject.api_key_id, 14, 'resource', 'contracts', c.id
+FROM odcs_contracts c CROSS JOIN (VALUES (19,NULL::integer),(NULL::integer,15)) subject(member_id,api_key_id)
+WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='impact-orders';
+`)
+		exec(`INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (81,10,11,'impact-candidate',87,$1)`,
+			strings.Replace(candidate, "candidate-input", "private-draft-input", 1))
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodPost, first+impactPath, token, requestBody, http.StatusForbidden)
+		}
+		require.Contains(t, request(t, http.MethodPost, first+impactPath, nativeKey, requestBody, http.StatusOK), "private-draft-input")
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,81,'project','projects',11),(10,NULL,15,81,'project','projects',11);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			preview := request(t, http.MethodPost, first+impactPath, token, requestBody, http.StatusOK)
+			require.Contains(t, preview, "candidate-input")
+			require.NotContains(t, preview, "private-draft-input")
+			require.NotContains(t, preview, "foreign-input")
+			request(t, http.MethodPost, second+impactPath, token, requestBody, http.StatusUnauthorized)
+			// With both pipeline targets authorized, the request reaches retained plan lookup.
+			missingPlan := fmt.Sprintf(`{"from_revision_slug":"v1","to_revision_slug":"v2",
+"from_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"},"to_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"}}`, strings.Repeat("a", 64))
+			result := request(t, http.MethodPost, first+impactPath, token, missingPlan, http.StatusBadRequest)
+			require.Contains(t, result, "ODCS_IMPACT_SELECTION_UNAVAILABLE")
+			missingPlanTarget := strings.Replace(missingPlan, `"to_plan":{"pipeline_slug":"impact-candidate"`, `"to_plan":{"pipeline_slug":"missing"`, 1)
+			request(t, http.MethodPost, first+impactPath, token, missingPlanTarget, http.StatusForbidden)
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=14 AND target_kind='contracts'
+AND target_id=(SELECT id FROM odcs_contracts WHERE organization_id=10 AND project_id=11 AND slug='impact-orders')`)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			request(t, http.MethodPost, first+impactPath, token, requestBody, http.StatusForbidden)
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=81`)
 	})
 	t.Run("delegated ODCS writes preserve catalog scope and immutability", func(t *testing.T) {
 		const (
@@ -532,4 +976,262 @@ FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT name FROM projects WHERE id=11`).Scan(&projectName))
 	require.Equal(t, "Renamed by machine", projectName)
 	require.Len(t, audit.actors, 2)
+	admission.afterWriteCheck = nil
+
+	t.Run("catalog writes require change consent and organization authority", func(t *testing.T) {
+		exec := func(sql string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql)
+			require.NoError(t, err)
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (57,10,'Catalog writer','catalog-writer');
+INSERT INTO permissions (resource,action) VALUES ('projects','create'),('environments','create'),('organizations','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 57,id FROM permissions WHERE (resource,action) IN (('projects','create'),('environments','create'),('organizations','update'));
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','projects',11);
+`)
+		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		const retentionPath = "/retention"
+		const retentionPolicy = `{"query_execution_retention_days":26,"replay_checkpoint_retention_days":27,"run_history_retention_days":28,"event_log_retention_days":29}`
+		for _, token := range []string{writeUser, machineToken} {
+			request(t, http.MethodPut, first, token, `{"name":"Unapproved name"}`, http.StatusForbidden)
+			request(t, http.MethodPost, first+"/projects", token, `{"name":"Unapproved project"}`, http.StatusForbidden)
+			request(t, http.MethodPost, first+"/environments", token, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
+			request(t, http.MethodPut, first+retentionPath, token, retentionPolicy, http.StatusForbidden)
+		}
+		require.Len(t, audit.actors, 2)
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,57,'organization','organizations',10),(10,NULL,15,57,'organization','organizations',10);
+`)
+		request(t, http.MethodPut, first, readOnly, `{"name":"Unapproved name"}`, http.StatusForbidden)
+		request(t, http.MethodPost, first+"/projects", readOnly, `{"name":"Unapproved project"}`, http.StatusForbidden)
+		request(t, http.MethodPost, first+"/environments", readOnly, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
+		for _, subject := range []struct{ token, project, environment string }{
+			{writeUser, "created-by-user", "dev"}, {machineToken, "created-by-machine", "sandbox"},
+		} {
+			name := fmt.Sprintf(`{"name":%q}`, subject.project)
+			environment := fmt.Sprintf(`{"slug":%q,"name":%q,"color":"blue"}`, subject.environment, subject.environment)
+			request(t, http.MethodPut, second, subject.token, name, http.StatusUnauthorized)
+			request(t, http.MethodPost, second+"/environments", subject.token, environment, http.StatusUnauthorized)
+			request(t, http.MethodPost, second+"/projects", subject.token, name, http.StatusUnauthorized)
+			request(t, http.MethodPut, first, subject.token, name, http.StatusNoContent)
+			require.Contains(t, request(t, http.MethodGet, first, subject.token, "", http.StatusOK), subject.project)
+			request(t, http.MethodPost, first+"/environments", subject.token, environment, http.StatusCreated)
+			require.Contains(t, request(t, http.MethodPost, first+"/projects", subject.token, name, http.StatusCreated), subject.project)
+		}
+		var defaultCount int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM project_environments pe
+JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id
+WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','created-by-machine') AND e.slug='dev'`).Scan(&defaultCount))
+		require.Equal(t, 2, defaultCount)
+		require.Equal(t, []model.EventActor{
+			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"),
+			model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker"),
+		}, audit.actors[2:])
+		request(t, http.MethodPut, first+retentionPath, readOnly, retentionPolicy, http.StatusForbidden)
+		for _, subject := range []struct {
+			token string
+			actor model.EventActor
+		}{
+			{writeUser, model.UserEventActor("member")},
+			{machineToken, model.APIKeyEventActor("worker")},
+		} {
+			priorAuditCount := len(audit.actors)
+			request(t, http.MethodPut, second+retentionPath, subject.token, retentionPolicy, http.StatusUnauthorized)
+			request(t, http.MethodPut, first+retentionPath, subject.token, strings.Replace(retentionPolicy, ":26", ":0", 1), http.StatusBadRequest)
+			require.Len(t, audit.actors, priorAuditCount)
+			updated := request(t, http.MethodPut, first+retentionPath, subject.token, retentionPolicy, http.StatusOK)
+			require.JSONEq(t, retentionPolicy, updated)
+			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[priorAuditCount:])
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=57`)
+		request(t, http.MethodPut, first+retentionPath, writeUser, strings.Replace(retentionPolicy, ":26", ":25", 1), http.StatusForbidden)
+		require.JSONEq(t, retentionPolicy, request(t, http.MethodGet, first+retentionPath, readOnly, "", http.StatusOK))
+	})
+
+	t.Run("non-secret runtime settings preserve protected confirmations and resource identity", func(t *testing.T) {
+		const (
+			value        = "/environments/config-qa/runtime-variables/REGION"
+			definition   = "/runtime-variable-definitions/REGION"
+			change       = `{"value_type":"text","value":"scoped-value","protected_environment_confirmation":"config-qa"}`
+			defaultValue = `{"value_type":"text","required":false,"default_value":"default-region","protected_environment_confirmations":["config-qa"]}`
+		)
+		exec := func(t *testing.T, sql string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql)
+			require.NoError(t, err)
+		}
+		exec(t, `
+INSERT INTO environments (id,organization_id,slug,name,protected) VALUES
+    (94,10,'config-qa','Config QA',true),(95,20,'config-qa','Foreign QA',true);
+INSERT INTO environment_runtime_variables (id,organization_id,environment_id,key,value_type,value_text) VALUES
+    (94,10,94,'REGION','text','previous'),(95,20,95,'REGION','text','foreign');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (94,10,'Runtime writer','runtime-writer');
+INSERT INTO permissions (resource,action) VALUES ('environments','read'),('environments','update'),('environments','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 94,id FROM permissions WHERE resource='environments' AND action IN ('read','update','delete');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'resource','environment_runtime_variables',94),(10,NULL,15,94,'resource','environment_runtime_variables',94);
+`)
+		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		readUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		if !t.Run("environment metadata changes preserve the protection setting", func(t *testing.T) {
+			const catalog = "/environments/config-qa"
+			const keep = `{"name":"Config QA","color":"blue","protected":true,"protected_environment_confirmation":"config-qa"}`
+			const noConfirmation = `{"name":"Config QA","color":"blue","protected":true}`
+			const removeProtection = `{"name":"Config QA","color":"blue","protected":false,"protected_environment_confirmation":"config-qa"}`
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, first+catalog, token, keep, http.StatusForbidden)
+			}
+			exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'resource','environments',94),(10,NULL,15,94,'resource','environments',94);
+`)
+			request(t, http.MethodPut, first+catalog, readUser, keep, http.StatusForbidden)
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, second+catalog, token, keep, http.StatusUnauthorized)
+				request(t, http.MethodPut, first+"/environments/sandbox", token, keep, http.StatusForbidden)
+				request(t, http.MethodDelete, first+catalog+"?protected_environment_confirmation=config-qa", token, "", http.StatusForbidden)
+				require.Contains(t, request(t, http.MethodPut, first+catalog, token, removeProtection, http.StatusForbidden), "ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN")
+				require.Contains(t, request(t, http.MethodPut, first+catalog, token, noConfirmation, http.StatusBadRequest), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+			}
+			updated := request(t, http.MethodPut, first+catalog, writeUser, strings.Replace(keep, "Config QA", "User configured QA", 1), http.StatusOK)
+			require.Contains(t, updated, "User configured QA")
+			updated = request(t, http.MethodPut, first+catalog, machineToken, keep, http.StatusOK)
+			require.Contains(t, updated, `"protected":true`)
+			require.Contains(t, request(t, http.MethodPut, first+catalog, nativeKey, removeProtection, http.StatusOK), `"protected":false`)
+			require.Contains(t, request(t, http.MethodPut, first+catalog, nativeKey, keep, http.StatusOK), `"protected":true`)
+			exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=94 AND target_kind='environments'`)
+			request(t, http.MethodPut, first+catalog, machineToken, keep, http.StatusForbidden)
+		}) {
+			return
+		}
+		request(t, http.MethodPut, first+value, readUser, change, http.StatusForbidden)
+		for _, token := range []string{writeUser, machineToken} {
+			request(t, http.MethodPut, second+value, token, change, http.StatusUnauthorized)
+			denied := request(t, http.MethodPut, first+value, token, `{"value_type":"text","value":"unconfirmed"}`, http.StatusBadRequest)
+			require.Contains(t, denied, "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+			require.Contains(t, request(t, http.MethodPut, first+value, token, change, http.StatusOK), "scoped-value")
+			request(t, http.MethodPut, first+definition, token, defaultValue, http.StatusForbidden)
+		}
+		request(t, http.MethodDelete, first+value, writeUser, "", http.StatusBadRequest)
+		request(t, http.MethodDelete, first+value+"?protected_environment_confirmation=config-qa", writeUser, "", http.StatusNoContent)
+		request(t, http.MethodPut, first+value, machineToken, change, http.StatusForbidden)
+		exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,NULL,15,94,'environment','environments',94);
+`)
+		request(t, http.MethodPut, first+value, machineToken, change, http.StatusOK)
+		request(t, http.MethodGet, first+value, readUser, "", http.StatusForbidden)
+		request(t, http.MethodPut, first+definition, machineToken, defaultValue, http.StatusForbidden)
+		exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'organization','organizations',10),(10,NULL,15,94,'organization','organizations',10);
+`)
+		request(t, http.MethodPut, first+definition, readUser, defaultValue, http.StatusForbidden)
+		request(t, http.MethodPut, first+definition, writeUser, `{"value_type":"text","required":true}`, http.StatusBadRequest)
+		require.Contains(t, request(t, http.MethodPut, first+definition, machineToken, defaultValue, http.StatusOK), "default-region")
+		request(t, http.MethodDelete, first+definition+"?protected_environment_confirmations=config-qa", writeUser, "", http.StatusNoContent)
+		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=94`)
+
+		t.Run("project environment changes use the project and association separately", func(t *testing.T) {
+			const catalog = projectPath + "/environments"
+			const association = catalog + "/config-qa"
+			const confirmation = "?protected_environment_confirmation=config-qa"
+			const enable = `{"is_default":true,"protected_environment_confirmation":"config-qa"}`
+			exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'environment','environments',94),(10,NULL,15,94,'environment','environments',94);
+`)
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, first+association, token, enable, http.StatusForbidden)
+			}
+			exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','projects',11);
+`)
+			request(t, http.MethodPut, first+association, readUser, enable, http.StatusForbidden)
+			for _, token := range []string{writeUser, machineToken} {
+				request(t, http.MethodPut, second+association, token, enable, http.StatusUnauthorized)
+				request(t, http.MethodPut, first+"/projects/hidden/environments/config-qa", token, enable, http.StatusForbidden)
+				request(t, http.MethodPut, first+association, token, `{}`, http.StatusBadRequest)
+				body := request(t, http.MethodPut, first+association, token, enable, http.StatusOK)
+				require.Contains(t, body, `"is_default":true`)
+				request(t, http.MethodDelete, first+association, token, "", http.StatusBadRequest)
+				request(t, http.MethodDelete, first+association+confirmation, token, "", http.StatusNoContent)
+				require.NotContains(t, request(t, http.MethodGet, first+catalog, readUser, "", http.StatusOK), "Config QA")
+			}
+			exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=94`)
+		})
+	})
+
+	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {
+		const (
+			rolePath = "/roles/editor"
+			archived = "/roles?include_deleted=true"
+		)
+		exec := func(sql string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), sql)
+			require.NoError(t, err)
+		}
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			request(t, http.MethodGet, first+"/members", token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+rolePath, token, "", http.StatusForbidden)
+			require.Contains(t, request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK), "query_execution_retention_days")
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES
+    (58,10,'Archived fixture','archived-fixture'),(59,10,'Administration reader','administration-reader');
+UPDATE roles SET deleted_at=now() WHERE id=58;
+INSERT INTO permissions (resource,action) VALUES ('roles','read'),('roles','restore'),('members','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 59,id FROM permissions WHERE (resource,action) IN (('roles','read'),('members','read'));
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,59,'resource','roles',14),(10,NULL,15,59,'resource','roles',14);
+INSERT INTO organization_retention_runs (organization_id,slug,source_job_id,attempt,status,failure_code,started_at,completed_at) VALUES
+    (10,'first-run',78501,1,'failed','maintenance_failed',now(),now()),
+    (20,'foreign-run',78502,1,'failed','maintenance_failed',now(),now());
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+rolePath, token, "", http.StatusOK), "Project editor")
+			for _, path := range []string{"/roles/visitor", "/roles", "/authorization/permission-catalog", "/authorization/grants", "/members"} {
+				request(t, http.MethodGet, first+path, token, "", http.StatusForbidden)
+			}
+		}
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organization','organizations',10);
+`)
+		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
+			require.Contains(t, request(t, http.MethodGet, first+"/members", token, "", http.StatusOK), "member@example.test")
+			require.Contains(t, request(t, http.MethodGet, first+"/authorization/permission-catalog", token, "", http.StatusOK), `"permissions"`)
+			require.Contains(t, request(t, http.MethodGet, first+"/authorization/grants", token, "", http.StatusOK), `"role_slug":"administration-reader"`)
+			require.NotContains(t, request(t, http.MethodGet, first+"/roles", token, "", http.StatusOK), "Archived fixture")
+			request(t, http.MethodGet, first+archived, token, "", http.StatusForbidden)
+			runs := request(t, http.MethodGet, first+"/retention/runs", token, "", http.StatusOK)
+			require.Contains(t, runs, "first-run")
+			require.NotContains(t, runs, "foreign-run")
+			require.NotContains(t, runs, "78501")
+		}
+		exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 59,id FROM permissions WHERE (resource,action)=('roles','restore')`)
+		for _, token := range []string{readOnly.AccessToken, machineToken} {
+			require.Contains(t, request(t, http.MethodGet, first+archived, token, "", http.StatusOK), "Archived fixture")
+			request(t, http.MethodGet, second+rolePath, token, "", http.StatusUnauthorized)
+			request(t, http.MethodGet, second+"/retention/runs", token, "", http.StatusUnauthorized)
+			request(t, http.MethodPost, first+"/authorization/grants", token, `{}`, http.StatusForbidden)
+			require.Contains(t, request(t, http.MethodGet, first+"/member-invitations", token, "", http.StatusOK), `"invitations":[]`)
+		}
+		exec(`
+DELETE FROM organization_members WHERE id=19;
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (197,10,18,59);
+`)
+		request(t, http.MethodGet, first+"/members", readOnly.AccessToken, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, first+"/members", issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken, "", http.StatusOK)
+		request(t, http.MethodGet, first+"/members", machineToken, "", http.StatusOK)
+	})
 }

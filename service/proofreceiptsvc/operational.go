@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 )
@@ -253,6 +254,9 @@ func (s *OperationalCompiler) Get(ctx context.Context, org, project, environment
 	if err != nil {
 		return nil, err
 	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return detail, nil
+	}
 	if err := s.projectOperational(ctx, detail); err != nil {
 		return nil, err
 	}
@@ -263,6 +267,9 @@ func (s *OperationalCompiler) List(ctx context.Context, org, project, environmen
 	response, err := s.Service.List(ctx, org, project, environment, req)
 	if err != nil {
 		return model.ListResponse[*ReceiptDetail]{}, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return response, nil
 	}
 	for _, detail := range response.Items {
 		if err := s.projectOperational(ctx, detail); err != nil {

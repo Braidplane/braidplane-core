@@ -137,7 +137,9 @@ func (r *repository) ListByOrganization(
 	ctx context.Context,
 	tx postgres.DBTX,
 	orgSlug slug.Slug,
+	invitationSlug slug.Slug,
 	req model.ListRequest,
+	effectiveAsOf time.Time,
 ) ([]*Invitation, error) {
 	cursorSlug, cursorTimestamp, cursorText, err := postgres.BuildCursorValues(
 		req.Cursor,
@@ -151,10 +153,12 @@ func (r *repository) ListByOrganization(
 		ctx,
 		dbgen.ListOrganizationMemberInvitationsParams{
 			OrgSlug:         orgSlug,
+			InvitationSlug:  pgtype.Text{String: invitationSlug.String(), Valid: invitationSlug != ""},
 			CursorSlug:      cursorSlug,
 			SortBy:          pgtype.Text{String: req.SortBy, Valid: req.SortBy != ""},
 			OrderDir:        pgtype.Text{String: req.Order, Valid: req.Order != ""},
 			Status:          pgtype.Text{String: req.Status, Valid: req.Status != ""},
+			EffectiveAsOf:   pgtype.Timestamp{Time: effectiveAsOf, Valid: !effectiveAsOf.IsZero()},
 			CursorTimestamp: cursorTimestamp,
 			CursorText:      cursorText,
 			LimitCount:      int64(req.Limit),

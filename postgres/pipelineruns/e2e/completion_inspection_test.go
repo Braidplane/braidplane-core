@@ -89,6 +89,18 @@ func TestCompletionInspectionPersistenceAndIsolation(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, decisions)
 	}
+
+	exec(`DELETE FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug='closed-root'`, env)
+	exec(`INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline)
+ SELECT project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,'closed-root',source_environment_slug,'running',0,'fetch','{}' FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug='template'`, env)
+	replacement, err := repo.InspectLogicalRun(ctx, pool, org, project, environment, "closed-root")
+	require.NoError(t, err)
+	require.False(t, replacement.Closed)
+	require.Nil(t, replacement.Outcome)
+	require.Nil(t, replacement.DecisionReason)
+	decisions, err = repo.ListCompletionDecisions(ctx, pool, org, project, environment, "closed-root")
+	require.NoError(t, err)
+	require.Empty(t, decisions)
 }
 
 func TestCompletionInspectionBoundsRetainedDecisions(t *testing.T) {

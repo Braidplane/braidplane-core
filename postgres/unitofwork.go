@@ -182,6 +182,26 @@ func InRead[T any](
 	return ret, nil
 }
 
+// InSavepoint isolates an optional write inside a transaction's existing snapshot.
+func InSavepoint(ctx context.Context, db DBTX, fn func(DBTX) error) error {
+	tx, ok := db.(pgx.Tx)
+	if !ok {
+		return xerror.Unexpected().Detail("a transaction is required for a savepoint")
+	}
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	defer func() { _ = savepoint.Rollback(ctx) }()
+	if err := fn(savepoint); err != nil {
+		return err
+	}
+	if err := savepoint.Commit(ctx); err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}
+
 func txFromContext(ctx context.Context) (DBTX, bool) {
 	if ctx == nil {
 		return nil, false

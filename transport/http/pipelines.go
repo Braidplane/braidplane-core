@@ -105,6 +105,10 @@ func (s *server) GetPipeline(
 		slog.Error("failed to map pipeline", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		apiPipeline.HasPendingSpec = new(apiPipeline.Draft != nil)
+		redactPipelineDraftDiagnostics(apiPipeline.Draft)
+	}
 
 	return c.JSON(apiPipeline)
 }
@@ -260,7 +264,10 @@ func (s *server) ValidatePipeline(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	if delegated {
+		c.SetContext(authorization.WithPipelineInputAuthorization(c.Context(), s.authorizationService, routeOperation(c)))
+	} else if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
 
@@ -277,21 +284,23 @@ func (s *server) ValidatePipeline(
 	if err != nil {
 		return mapServiceError(err)
 	}
-	for _, step := range pipeline.Steps {
-		hasReference := (step.Input != nil && step.Input.OutputContractRef != nil) ||
-			(step.Query != nil && step.Query.OutputContractRef != nil) ||
-			(step.Transform != nil && (step.Transform.InputContractRef != nil || step.Transform.OutputContractRef != nil)) ||
-			(step.Sink != nil && step.Sink.InputContractRef != nil)
-		if step.Transform != nil {
-			for _, attachment := range step.Transform.InputContracts {
-				hasReference = hasReference || (attachment != nil && attachment.ContractRef != nil)
+	if !delegated {
+		for _, step := range pipeline.Steps {
+			hasReference := (step.Input != nil && step.Input.OutputContractRef != nil) ||
+				(step.Query != nil && step.Query.OutputContractRef != nil) ||
+				(step.Transform != nil && (step.Transform.InputContractRef != nil || step.Transform.OutputContractRef != nil)) ||
+				(step.Sink != nil && step.Sink.InputContractRef != nil)
+			if step.Transform != nil {
+				for _, attachment := range step.Transform.InputContracts {
+					hasReference = hasReference || (attachment != nil && attachment.ContractRef != nil)
+				}
 			}
-		}
-		if hasReference {
-			if err := s.canOrg(c, orgSlug, model.Read, model.ResourceProjects); err != nil {
-				return err
+			if hasReference {
+				if err := s.canOrg(c, orgSlug, model.Read, model.ResourceProjects); err != nil {
+					return err
+				}
+				break
 			}
-			break
 		}
 	}
 
@@ -353,10 +362,11 @@ func (s *server) ValidatePipeline(
 // canRecordPipelineValidationHistory checks update permission for optional validation-history writes.
 func (s *server) canRecordPipelineValidationHistory(c fiber.Ctx, orgSlug slug.Slug) (bool, error) {
 	input := authorization.Input{
-		Action:   model.Update,
-		Resource: model.ResourcePipelines,
-		Target:   routeAuthorizationTarget(c, model.ResourcePipelines),
-		OrgSlug:  &orgSlug,
+		Operation: authorization.OperationRecordPipelineValidation,
+		Action:    model.Update,
+		Resource:  model.ResourcePipelines,
+		Target:    routeAuthorizationTarget(c, model.ResourcePipelines),
+		OrgSlug:   &orgSlug,
 	}
 	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		if principal.OrgSlug != orgSlug {
@@ -389,7 +399,7 @@ func (s *server) canRecordPipelineValidationHistory(c fiber.Ctx, orgSlug slug.Sl
 func (s *server) pipelineValidationHistoryPrincipal(c fiber.Ctx) pipelinesvc.ValidationHistoryPrincipal {
 	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		return pipelinesvc.ValidationHistoryPrincipal{
-			Source:         authorization.SourceAPIKey,
+			Source:         s.authenticatedSource(c),
 			APIKeySlug:     principal.Slug,
 			APIKeyOrgSlug:  principal.OrgSlug,
 			APIKeyRoleSlug: principal.Role,
@@ -449,7 +459,7 @@ func (s *server) ListPipelineValidationResults(
 
 	results := make([]api.PipelineValidationResultRecord, len(response.Items))
 	for i, item := range response.Items {
-		results[i] = toAPIPipelineValidationResultRecord(item)
+		results[i] = pipelineValidationStatus(c, item)
 	}
 	return c.JSON(api.PipelineValidationResultListResponse{
 		ValidationResults: results,
@@ -496,7 +506,7 @@ func (s *server) GetPipelineValidationResult(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPIPipelineValidationResultRecord(record))
+	return c.JSON(pipelineValidationStatus(c, record))
 }
 
 // ListDriftImpactReports returns persisted drift and contract impact reports for a project.
@@ -570,7 +580,7 @@ func (s *server) ListDriftImpactReports(
 	}
 
 	return c.JSON(api.DriftImpactReportListResponse{
-		Reports: toAPIDriftImpactReports(reports),
+		Reports: toAPIDriftImpactReports(c, reports),
 	})
 }
 
@@ -602,7 +612,7 @@ func (s *server) GetDriftImpactReport(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPIDriftImpactReport(report))
+	return c.JSON(driftImpactReportStatus(c, report))
 }
 
 // FormatPipelineSpec returns a graph-aware canonical JSON representation of a pipeline spec.
@@ -671,6 +681,9 @@ func (s *server) GetPipelineDraft(
 		slog.Error("failed to map pipeline draft", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		redactPipelineDraftDiagnostics(&apiDraft)
+	}
 
 	return c.JSON(api.PipelineDraftResponse{Draft: apiDraft})
 }
@@ -727,6 +740,9 @@ func (s *server) SavePipelineDraft(
 	if err != nil {
 		slog.Error("failed to map saved pipeline draft", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		redactPipelineDraftDiagnostics(&apiDraft)
 	}
 
 	return c.JSON(api.PipelineDraftResponse{Draft: apiDraft})
@@ -1026,6 +1042,12 @@ func (s *server) ComparePipelineDeployment(
 	if err := s.authorizeOrg(c, org, model.Read, model.ResourcePipelines, false); err != nil {
 		return err
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		baseline := model.AuthorizationTarget{Kind: "pipelines", Slug: pipeline, ProjectSlug: project}
+		if err := s.authorizeOrgTargetFor(c, org, model.Read, model.ResourcePipelines, baseline, false, "authored_baseline"); err != nil {
+			return err
+		}
+	}
 	result, err := s.pipelinesService.CompareDeployment(c.Context(), org, project, environment, pipeline, c.Body())
 	if err != nil {
 		return mapServiceError(err)
@@ -1214,7 +1236,7 @@ func (s *server) ListPipelineRuns(
 
 	runs := make([]api.PipelineRunMetadata, len(response.Items))
 	for i, item := range response.Items {
-		runs[i] = toAPIPipelineRunMetadata(item)
+		runs[i] = pipelineRunStatus(c, item)
 	}
 
 	return c.JSON(api.PipelineRunListResponse{
@@ -1262,7 +1284,12 @@ func (s *server) GetPipelineRun(
 		return mapServiceError(err)
 	}
 
-	projection := toAPIPipelineRunRecord(run)
+	var projection api.PipelineRunRecord
+	if authorization.DelegatedSource(c.Context()) != "" {
+		projection = delegatedRunRecord(run, pipelineRunStatus(c, &run.Metadata), orgSlug)
+	} else {
+		projection = toAPIPipelineRunRecord(run)
+	}
 	if run.HasArtifactEvidence {
 		evidence, err := s.pipelinesService.GetRunCompletion(c.Context(), orgSlug, projectSlug, environmentSlug, runSlug)
 		if err != nil {
@@ -1344,16 +1371,59 @@ func (s *server) ListPipelineRunTriggerRetryAttempts(
 		return mapServiceError(err)
 	}
 
-	var related []slug.Slug
-	for _, attempt := range attempts {
-		related = append(related, attempt.RootRunSlug, attempt.RetryOfRunSlug, attempt.RunSlug)
-	}
-	if err := s.canReadRelatedRuns(c, orgSlug, projectSlug, environmentSlug, runSlug, related); err != nil {
-		return err
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	if delegated {
+		visible := make([]model.PipelineTriggerRetryAttempt, 0, len(attempts))
+		for _, attempt := range attempts {
+			allowed, err := s.retainedTriggerReadable(c, orgSlug, projectSlug, environmentSlug, attempt.TriggerSlug, attempt.TriggerID, attempt.TriggerRevision)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				continue
+			}
+			allowed, err = s.retainedRetryRunsReadable(c, orgSlug, projectSlug, environmentSlug, attempt)
+			if err != nil {
+				return err
+			}
+			if allowed {
+				visible = append(visible, attempt)
+			}
+		}
+		attempts = visible
+	} else {
+		var related []slug.Slug
+		for _, attempt := range attempts {
+			related = append(related, attempt.RootRunSlug, attempt.RetryOfRunSlug, attempt.RunSlug)
+		}
+		if err := s.canReadRelatedRuns(c, orgSlug, projectSlug, environmentSlug, runSlug, related); err != nil {
+			return err
+		}
 	}
 	return c.JSON(api.PipelineRunTriggerRetryAttemptListResponse{
-		RetryAttempts: toAPIPipelineRunTriggerRetryAttempts(attempts),
+		RetryAttempts: toAPIPipelineRunTriggerRetryAttempts(attempts, delegated),
 	})
+}
+
+func (s *server) retainedRetryRunsReadable(c fiber.Ctx, org, project, environment slug.Slug, attempt model.PipelineTriggerRetryAttempt) (bool, error) {
+	type runTarget struct {
+		slug slug.Slug
+		id   int64
+	}
+	runs := []runTarget{{attempt.RootRunSlug, attempt.RootRunID}}
+	if attempt.RetryOfRunSlug != attempt.RootRunSlug {
+		runs = append(runs, runTarget{attempt.RetryOfRunSlug, attempt.RetryOfRunID})
+	}
+	if attempt.RunID > 0 {
+		runs = append(runs, runTarget{attempt.RunSlug, attempt.RunID})
+	}
+	for _, run := range runs {
+		target := model.AuthorizationTarget{Kind: "runs", ProjectSlug: project, EnvironmentSlug: environment, Slug: run.slug}
+		if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelines, target, "", run.id); err != nil {
+			return optionalAuthorizationResult(err)
+		}
+	}
+	return true, nil
 }
 
 // ExecutePipeline accepts a pipeline run and returns the queued run record.
@@ -1655,6 +1725,16 @@ func toAPIPipelineRunMetadata(item *pipelinesvc.PipelineRunMetadata) api.Pipelin
 	}
 }
 
+func pipelineRunStatus(c fiber.Ctx, item *pipelinesvc.PipelineRunMetadata) api.PipelineRunMetadata {
+	status := toAPIPipelineRunMetadata(item)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.Source, status.RequestId, status.ErrorSummary = nil, nil, nil
+		status.ReplayOfRunSlug = nil
+		status.Incremental.BlockedReason, status.Incremental.ReplayBlockedReason = "", ""
+	}
+	return status
+}
+
 func toAPIPipelineRunSourceSummary(source pipelinerun.RunSourceSummary) *api.PipelineRunSourceSummary {
 	if !validPipelineRunSourceType(source.Type) ||
 		strings.TrimSpace(source.Summary) == "" ||
@@ -1867,6 +1947,7 @@ func toAPIProofLifecycleLink(link *pipelinesvc.ProofLifecycleLink) *api.ProofLif
 // toAPIPipelineRunTriggerRetryAttempts maps safe retry diagnostics into API payloads.
 func toAPIPipelineRunTriggerRetryAttempts(
 	attempts []model.PipelineTriggerRetryAttempt,
+	delegated bool,
 ) []api.PipelineRunTriggerRetryAttempt {
 	result := make([]api.PipelineRunTriggerRetryAttempt, len(attempts))
 	for i, attempt := range attempts {
@@ -1891,6 +1972,12 @@ func toAPIPipelineRunTriggerRetryAttempts(
 			ErrorSummary:    attempt.ErrorSummary,
 			CreatedAt:       attempt.CreatedAt,
 			UpdatedAt:       attempt.UpdatedAt,
+		}
+		if delegated {
+			result[i].DecisionReason, result[i].ErrorSummary, result[i].SourceEventSlug = nil, nil, nil
+			if attempt.RunID == 0 {
+				result[i].RunSlug = nil
+			}
 		}
 	}
 	return result
@@ -2455,6 +2542,15 @@ func toAPIPipelineValidationDiagnostics(
 	return diagnostics
 }
 
+func pipelineValidationStatus(c fiber.Ctx, record *pipelinesvc.PipelineValidationResultRecord) api.PipelineValidationResultRecord {
+	status := toAPIPipelineValidationResultRecord(record)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.Diagnostics = []api.PipelineValidationDiagnostic{}
+		status.ImpactReportSlug = nil
+	}
+	return status
+}
+
 func toAPIDriftImpactReportPreviewPtr(report *pipelinesvc.DriftImpactReport) *api.DriftImpactReportPreview {
 	if report == nil {
 		return nil
@@ -2468,12 +2564,21 @@ func toAPIDriftImpactReportPreviewPtr(report *pipelinesvc.DriftImpactReport) *ap
 	return &out
 }
 
-func toAPIDriftImpactReports(reports []*pipelinesvc.DriftImpactReport) []api.DriftImpactReport {
+func toAPIDriftImpactReports(c fiber.Ctx, reports []*pipelinesvc.DriftImpactReport) []api.DriftImpactReport {
 	out := make([]api.DriftImpactReport, len(reports))
 	for i, report := range reports {
-		out[i] = toAPIDriftImpactReport(report)
+		out[i] = driftImpactReportStatus(c, report)
 	}
 	return out
+}
+
+func driftImpactReportStatus(c fiber.Ctx, report *pipelinesvc.DriftImpactReport) api.DriftImpactReport {
+	status := toAPIDriftImpactReport(report)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.Summary = ""
+		status.Changes, status.Impacts = []api.DriftImpactChange{}, []api.DriftImpactImpact{}
+	}
+	return status
 }
 
 func toAPIDriftImpactReport(report *pipelinesvc.DriftImpactReport) api.DriftImpactReport {
@@ -2862,6 +2967,14 @@ func toAPIPipelineDraft(item *pipelinesvc.PipelineDraftDetail) (api.PipelineDraf
 		CreatedAt:             item.CreatedAt,
 		UpdatedAt:             item.UpdatedAt,
 	}, nil
+}
+
+func redactPipelineDraftDiagnostics(draft *api.PipelineDraft) {
+	if draft == nil {
+		return
+	}
+	draft.FailureMessage = nil
+	draft.ProposalUrl = optionalString(dataSourceDisplayURL(ptr.Value(draft.ProposalUrl)))
 }
 
 func publicationModeToAPI(value *string) *api.PipelineDraftPublicationMode {

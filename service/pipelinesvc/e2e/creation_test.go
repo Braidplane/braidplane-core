@@ -94,12 +94,12 @@ func TestCreationServicePersistsExactRetryAndImmutableCompletion(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, created.Slug, resumed.Slug)
 	require.Equal(t, 1, producer.publishCalls, "resuming queued progress must not enqueue duplicate work")
-	page, err := creations.List(ctx, org, defaultProjectSlug, "", 10)
+	page, err := creations.List(ctx, org, defaultProjectSlug, "", "", 10)
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, created.Slug, page.Items[0].Slug)
 
-	stored, err := pipelinecreations.New().Get(ctx, pool, org, defaultProjectSlug, created.Slug)
+	stored, err := pipelinecreations.New().Get(ctx, pool, org, defaultProjectSlug, "", created.Slug)
 	require.NoError(t, err)
 	require.Equal(t, "publish_queued", stored.Status)
 	require.Equal(t, queued.PublishAttemptID, stored.PublishAttemptID)
@@ -113,7 +113,7 @@ func TestCreationServicePersistsExactRetryAndImmutableCompletion(t *testing.T) {
 		PipelineSlug: pipeline, MemberSlug: member, PublishAttemptID: queued.PublishAttemptID,
 		FailureCode: "provider_unavailable",
 	}))
-	failed, err := creations.Get(ctx, org, defaultProjectSlug, created.Slug)
+	failed, err := creations.Get(ctx, org, defaultProjectSlug, "", created.Slug)
 	require.NoError(t, err)
 	require.Equal(t, "publish_failed", failed.Status)
 	require.Equal(t, "provider_unavailable", failed.FailureCode)
@@ -154,7 +154,7 @@ func TestCreationServicePersistsExactRetryAndImmutableCompletion(t *testing.T) {
 	require.NoError(t, lifecycle.CompleteProposal(ctx, completion))
 	require.NoError(t, lifecycle.CompleteProposal(ctx, completion))
 	require.ErrorIs(t, lifecycle.AuthorizeProposalPublish(ctx, queued), pipelinesvc.ErrPipelineProposalAuthorityDenied)
-	completed, err := creations.Get(ctx, org, defaultProjectSlug, created.Slug)
+	completed, err := creations.Get(ctx, org, defaultProjectSlug, "", created.Slug)
 	require.NoError(t, err)
 	require.Equal(t, "proposal_open", completed.Status)
 	require.Equal(t, completion.ProposalURL, completed.Proposal.ProposalURL)
@@ -169,7 +169,7 @@ func TestCreationServicePersistsExactRetryAndImmutableCompletion(t *testing.T) {
 	conflicting := completion
 	conflicting.ProposalID = "43"
 	require.ErrorIs(t, lifecycle.CompleteProposal(ctx, conflicting), pipelinesvc.ErrPipelineProposalAuthorityDenied)
-	immutable, err := creations.Get(ctx, org, defaultProjectSlug, created.Slug)
+	immutable, err := creations.Get(ctx, org, defaultProjectSlug, "", created.Slug)
 	require.NoError(t, err)
 	require.Equal(t, "proposal_open", immutable.Status)
 	require.Equal(t, completion.ProposalID, immutable.Proposal.ProposalID)
@@ -177,9 +177,9 @@ func TestCreationServicePersistsExactRetryAndImmutableCompletion(t *testing.T) {
 
 	otherOrg := must.Slug(fmt.Sprintf("creation-e2e-other-org-%d", unique))
 	seedE2EOrg(t, pool, otherOrg)
-	_, err = creations.Get(ctx, otherOrg, defaultProjectSlug, created.Slug)
+	_, err = creations.Get(ctx, otherOrg, defaultProjectSlug, "", created.Slug)
 	require.ErrorIs(t, err, pipelinecreations.ErrNotFound)
-	otherPage, err := creations.List(ctx, otherOrg, defaultProjectSlug, "", 10)
+	otherPage, err := creations.List(ctx, otherOrg, defaultProjectSlug, "", "", 10)
 	require.NoError(t, err)
 	require.Empty(t, otherPage.Items)
 
@@ -187,9 +187,9 @@ func TestCreationServicePersistsExactRetryAndImmutableCompletion(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO projects (organization_id, name, slug)
 		SELECT id, 'Other project', $2 FROM organizations WHERE slug = $1`, org, otherProject)
 	require.NoError(t, err)
-	_, err = creations.Get(ctx, org, otherProject, created.Slug)
+	_, err = creations.Get(ctx, org, otherProject, "", created.Slug)
 	require.ErrorIs(t, err, pipelinecreations.ErrNotFound)
-	projectPage, err := creations.List(ctx, org, otherProject, "", 10)
+	projectPage, err := creations.List(ctx, org, otherProject, "", "", 10)
 	require.NoError(t, err)
 	require.Empty(t, projectPage.Items)
 }

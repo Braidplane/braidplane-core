@@ -1999,7 +1999,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update an environment
-      description: Updates mutable environment catalog metadata. Full replacement of mutable fields.
+      description: Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
       tags:
         - environments
       operationId: updateEnvironment
@@ -2026,6 +2026,12 @@ paths:
                 $ref: '#/components/schemas/Environment'
         '400':
           description: Invalid update request or protected environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden, including a delegated request to change environment protection
           content:
             application/json:
               schema:
@@ -3361,7 +3367,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: List organization member invitations
-      description: Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+      description: Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
       tags:
         - members
       operationId: listMemberInvitations
@@ -3384,7 +3390,7 @@ paths:
   /organizations/{slug}/member-invitations/{invitation_slug}:
     get:
       summary: Get a member invitation
-      description: Returns one organization member invitation without exposing its raw acceptance token.
+      description: Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
       tags:
         - members
       operationId: getMemberInvitation
@@ -5769,7 +5775,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipeline-creations:
     get:
       summary: List recorded first-pipeline proposals
-      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
       operationId: listPipelineCreationProposals
       tags: [pipelines]
       parameters:
@@ -5837,6 +5843,7 @@ paths:
       summary: Inspect a new-pipeline proposal
       operationId: getPipelineCreationProposal
       tags: [pipelines]
+      description: Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
@@ -5885,6 +5892,11 @@ paths:
         graph editing feedback; CLI --local validation uses the local validator
         without contacting this endpoint and therefore cannot check bindings or
         cached server-side schema metadata.
+        Delegated validation checks each saved input it reads. Comparing an
+        authored baseline requires read access to that pipeline. Saving failed
+        history or a contract impact report requires separate consent and update
+        permission. Delegated history records are saved without queueing
+        notifications.
       tags:
         - pipelines
       operationId: validatePipeline
@@ -6324,7 +6336,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts:
     get:
       summary: List Proof Preview receipts
-      description: Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+      description: Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
       tags:
         - pipelines
       operationId: listProofReceipts
@@ -6476,7 +6488,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug}:
     get:
       summary: Get Proof Preview receipt
-      description: Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+      description: Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
       tags:
         - pipelines
       operationId: getProofReceipt
@@ -6866,7 +6878,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:
     get:
       summary: Get pipeline draft
-      description: Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: getPipelineDraft
@@ -6902,7 +6914,7 @@ paths:
 
     put:
       summary: Save pipeline draft
-      description: Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: savePipelineDraft
@@ -6952,7 +6964,7 @@ paths:
 
     delete:
       summary: Discard pipeline draft
-      description: Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
       tags:
         - pipelines
       operationId: deletePipelineDraft
@@ -7142,7 +7154,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans:
     post:
       summary: Compile an exact retained pipeline version
-      description: Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+      description: Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
       tags: [pipelines]
       operationId: compilePipelineVersion
       parameters:
@@ -7822,7 +7834,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Pause or explicitly resume pipeline execution
-      description: Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+      description: Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
       tags: [pipelines]
       operationId: setPipelineExecutionControl
       parameters:
@@ -8024,6 +8036,7 @@ paths:
         Read-only semantic comparison against the immutable authored spec selected
         by the deployment at lookup time. Values are omitted from findings.
         The response does not assess environment bindings or runtime compatibility.
+        Delegated callers also need read permission on the authored pipeline.
       tags:
         - pipelines
       operationId: comparePipelineDeployment
@@ -8077,7 +8090,13 @@ paths:
         Resolve the selected version in the target environment without executing or
         deploying it. Send the preview digest and observed revision with deploy
         to require the same target at confirmation. Flat deployments continue to
-        resolve their bindings when they run.
+        resolve their bindings when they run. Delegated callers can preview
+        current bindings and compiled inputs they can read. The preview omits
+        retained resolution details and does not project capability expansions
+        across environments. Preview of a saved operation requires its current
+        definition to match the compiled snapshot. For rollback, artifact
+        handoff, or compiled provider scopes, use a native preview. Obtain the
+        confirmation digest with the principal that will authorize deployment.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:
@@ -8407,7 +8426,7 @@ paths:
   /organizations/{slug}/events:
     get:
       summary: List organization events
-      description: List tenant-scoped durable event records with optional actor, entity, and action filters
+      description: List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
       tags:
         - events
       operationId: listEvents
@@ -8471,7 +8490,7 @@ paths:
   /organizations/{slug}/security-audit-events:
     get:
       summary: List organization security audit events
-      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
       tags:
         - events
       operationId: listSecurityAuditEvents
@@ -8513,7 +8532,7 @@ paths:
   /organizations/{slug}/security-audit-events/export:
     get:
       summary: Export organization security audit events
-      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
       tags:
         - events
       operationId: exportSecurityAuditEvents
@@ -18879,7 +18898,7 @@ components:
           $ref: '#/components/schemas/ProofCandidateIdentity'
         claims:
           type: array
-          minItems: 1
+          description: The delegated view includes candidate-scoped claims with no material from linked resources. The receipt verdict covers the retained receipt as a whole.
           maxItems: 1000
           items:
             $ref: '#/components/schemas/ProofClaim'

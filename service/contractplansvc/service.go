@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 )
 
@@ -197,7 +198,7 @@ func (s *Service) Compile(ctx context.Context, org, project slug.Slug, request R
 				if err != nil {
 					return contractplan.ErrInvalid.With(err)
 				}
-				stored, err := s.contracts.GetRevision(ctx, db, org, project, contract, revision)
+				stored, err := s.readRevision(ctx, db, org, project, contract, revision)
 				if err != nil {
 					return err
 				}
@@ -223,7 +224,7 @@ func (s *Service) Compile(ctx context.Context, org, project slug.Slug, request R
 			}
 			selected = result.Plan
 			pins, err = contractplan.CapturePipelinePins(pipeline, selected, func(ref *pipelinespec.ODCSContractRef) (*model.ODCSRevision, error) {
-				return s.contracts.GetRevision(ctx, db, org, project, ref.ContractSlug, ref.RevisionSlug)
+				return s.readRevision(ctx, db, org, project, ref.ContractSlug, ref.RevisionSlug)
 			})
 		} else {
 			_, pins, err = s.resolver.ResolvePipelineContracts(ctx, org, project, pipeline)
@@ -307,6 +308,12 @@ func (s *Service) operation(ctx context.Context, db postgres.DBTX, org, step slu
 	if operationSource == "" {
 		return contractplan.Operation{}, ErrOperationSource
 	}
+	if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+		Resource: model.ResourceQueries,
+		Target:   model.AuthorizationTarget{Kind: "queries", Slug: reference, DataSourceSlug: operationSource},
+	}); err != nil {
+		return contractplan.Operation{}, err
+	}
 	q, err := s.queries.FindSnapshot(ctx, db, org, operationSource, reference)
 	if err != nil {
 		return contractplan.Operation{}, err
@@ -339,7 +346,7 @@ func (s *Service) operation(ctx context.Context, db postgres.DBTX, org, step slu
 			return contractplan.Operation{}, contractplan.ErrInvalid
 		}
 		ref := attachment.ref
-		revision, err := s.contracts.GetRevision(ctx, db, org, project, ref.ContractSlug, ref.RevisionSlug)
+		revision, err := s.readRevision(ctx, db, org, project, ref.ContractSlug, ref.RevisionSlug)
 		if err != nil {
 			return contractplan.Operation{}, err
 		}
@@ -359,6 +366,16 @@ func (s *Service) operation(ctx context.Context, db postgres.DBTX, org, step slu
 		return contractplan.Operation{}, xerror.Unexpected().With(err).Detail("encode saved operation snapshot")
 	}
 	return contractplan.Operation{Step: step, Role: role, DataSource: source, DataSourceType: q.DataSourceType, Slug: reference, Revision: q.UpdatedAt.UTC().Format(time.RFC3339Nano), Content: raw}, nil
+}
+
+func (s *Service) readRevision(ctx context.Context, db postgres.DBTX, org, project, contract, revision slug.Slug) (*model.ODCSRevision, error) {
+	if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+		Resource: model.ResourceProjects,
+		Target:   model.AuthorizationTarget{Kind: "contracts", Slug: contract, ProjectSlug: project},
+	}); err != nil {
+		return nil, err
+	}
+	return s.contracts.GetRevision(ctx, db, org, project, contract, revision)
 }
 
 func (s *Service) Reload(ctx context.Context, org, project, pipeline slug.Slug, digest string) (*contractplan.Plan, error) {

@@ -11,9 +11,9 @@ The [REST operation matrix](https://github.com/Braidplane/braidplane-core/blob/m
 | Self service | Profile access uses the authenticated user's identity. Password changes and account deletion require a session. Changing MFA settings also requires authentication within the past five minutes. Personal token management requires a session or a management-enabled PAT, and permanent deletion requires a session. Only a session may set a personal token’s management capability. Invitation acceptance and decline verify the recipient in the membership service. |
 | Tenant collection | A collection request authorizes against its parent. An individual grant allows direct access to that object. Listing a whole collection requires the corresponding parent grant. |
 | Tenant object | Core resolves identifiers against persisted tenant, project, environment and parent relationships. Resource grants follow the stable object identity. Pipeline versions inherit from the logical pipeline. |
-| Permission discovery | The service evaluates the caller's own tenant permissions. Each operation still authorizes its own execution. |
+| Permission discovery | The service evaluates the caller's own tenant permissions. A delegated grant sees only permissions usable by its approved operations on the selected scope. Each operation still authorizes its own execution and conditional targets. |
 | Credential and role administration | The shared authorization service checks allowed credential sources and OPA checks assignment authority. A machine key performing key management needs the key-management capability. PATs cannot administer machine keys. |
-| Global administration | Core's global user administration policy requires a super administrator. Tenant membership and grants apply only inside their organization. |
+| Global administration | Core's global user administration policy requires a super administrator. The six instance inventory routes require a PAT held by a current super administrator. An organization slug in the inventory URL selects data inside that global authority. Tenant delegation grants cover organization routes and cannot authorize instance inventory. |
 | Signed pipeline ingress | The receiver verifies the signature. Dispatch uses the configured trigger, deployment and recorded delivery state. |
 
 The permissions column includes checks that depend on the request. For example, listing archived roles requires restore permission, optional readiness data requires reads of the relevant metadata, and enabling a completion execution grant checks the upstream pipeline, trigger and downstream deployment. A failed optional check can omit a section. Operations that need a user principal reject machine keys even when the key has the listed permission.
@@ -24,7 +24,7 @@ Trusted adapters start an action with `authorization.WithDecisionScope`, pass th
 
 Project pipeline definitions, drafts and versions use the logical pipeline target. Deployment and execution select the project and environment explicitly. Reads of a saved operation use its data source and query identity. Managing a reference or environment binding uses the owning pipeline or binding. Attaching a shared data source also requires permission to read the selected source. A persistent reference grants no access to the shared source's credentials or queries.
 
-Listing a project's drift and impact reports requires `pipelines:read` at the project. When the caller supplies `pipeline_slug`, Core resolves the pipeline in that project and uses its `pipelines:read` decision. The same slug restricts the repository query. An unresolved pipeline returns HTTP 403. Both forms require organization-wide `datasources:read`.
+Listing a project's drift and impact reports without a pipeline filter requires `pipelines:read` at the project. When the caller supplies `pipeline_slug`, Core resolves the pipeline in that project and uses its `pipelines:read` decision. The same slug restricts the repository query. An unresolved pipeline returns HTTP 403. Detail requests use the stored report. Both list and detail require organization-wide `datasources:read`. Delegated responses include status, severity and timing. They omit the diagnostic summary and the before-and-after values and impact messages.
 
 ## Delegated data source reads
 
@@ -33,6 +33,199 @@ Delegated users and organization machines can read a data source with
 permission at organization scope. Responses include public connection
 settings and schema metadata. Core strips legacy credential fields, URL
 credentials and query strings, and stored connection and import diagnostics.
+The schema endpoint uses the same source permission and diagnostics filtering.
+It reads the cache without connecting to the provider.
+
+Reading a repository source's Proof configuration also requires
+organization-wide `pipelines:read` because it includes assessment targets
+across projects. Listing Proof configurations requires both permissions
+organization-wide. These reads use saved configuration and connection status.
+
+## Delegated saved query definitions
+
+Listing saved definitions requires `queries:read` on the selected data source.
+Listing archived definitions also requires `queries:restore` there. Reading
+or updating one definition uses the selected query. Creating a definition
+requires `queries:create` on its data source. User grants need change consent
+to create or update. Archival and restoration require `queries:delete` and
+`queries:restore` on the selected definition and change consent for a user.
+Query execution and permanent deletion have separate operation authority.
+The execution summary requires organization-wide `queries:read` and returns
+the identity and time of the latest successful execution on an active query.
+Reading retained execution data requires `queries:read` on the saved query
+for a list, or on the exact execution for a detail request. Delegated results
+include returned data for successful executions. Failed executions expose
+status and result metadata. Responses omit provider error details, headers,
+opaque provider cursors and storage paths. HTTP response bodies are included
+for successful 2xx responses.
+
+## Delegated environment catalog reads
+
+Delegated users and organization machines can view an environment with
+`environments:read` on that environment. Listing enabled environments in a
+project requires the permission on that project. Listing the organization
+catalog requires organization-wide `environments:read`. The three operations
+are included in new read-only user approvals and machine client registrations.
+Existing grants retain their approved operations when refreshed.
+
+Enabling an environment or changing its default assignment requires
+`environments:update` on the project. Disabling an environment requires
+`environments:delete` on the project environment association. User grants need
+change consent. Protected environments require the same confirmation as native
+requests.
+
+Listing runtime variables or secret metadata requires `environments:read`
+on the selected environment. Detail requests use the persisted variable or
+secret. Comparing runtime variable values requires the permission at
+organization scope. Secret reads return keys, descriptions and timestamps.
+
+Changing a non-secret runtime variable uses the stored value or definition
+when it already exists. Creating a value requires `environments:update` on its
+environment. Creating a definition requires that permission organization-wide.
+Deleting a value or definition requires `environments:delete` on the selected
+object. User grants need change consent, and native protected-environment
+confirmations still apply.
+
+## Delegated organization administration reads
+
+Delegated users and organization machines need organization-wide
+`organizations:read` to view retention settings and maintenance history.
+Listing members, including their email addresses, requires organization-wide
+`members:read`. The permission catalog, role lists and grant lists require
+organization-wide `roles:read`. Reading one role uses the selected role. Listing
+archived roles additionally requires organization-wide `roles:restore`.
+
+## Delegated catalog changes
+
+Renaming the organization, creating a project, and creating an environment
+require their respective organization-wide `organizations:update`,
+`projects:create`, and `environments:create` permissions. A new project uses
+the same default environment assignment as a native request. User grants need
+change consent. Machine grants need the registered operation scope. Audit
+events record the initiating member or organization key.
+
+Updating environment metadata requires `environments:update` on the selected
+environment. Delegated callers must preserve its protection flag. A protected
+environment still requires confirmation. Updating retention settings requires
+organization-wide `organizations:update` and an audit record. The maintenance
+schedule continues to run under system authority.
+
+Repository setup status uses `projects:read` on the selected project, or on
+the stored attempt when requested by name. Delegated responses omit
+authorization links and remove credentials and query strings from repository
+URLs. Provider setup and consent use separate authority.
+Abandoning an unfinished attempt requires organization-wide
+`organizations:update` and `projects:update` on both the project and the
+selected attempt. Delegated users need change consent. Core requires
+confirmation that existing provider resources will be preserved.
+
+## Delegated pipeline catalog reads
+
+Listing pipelines requires `pipelines:read` on the selected project. Listing
+versions and reading a retained version's authored specification require
+`pipelines:read` on the logical pipeline. Reading operational capabilities and
+formatting a submitted specification use organization-wide `pipelines:read`.
+Formatting operates on the submitted text and does not save it.
+
+Reading the authored pipeline uses `pipelines:read` on that pipeline. A delegated
+user can read their own draft with the same permission. Saving or discarding
+that draft requires `pipelines:update` and change consent. Core omits stored
+provider failure messages and strips credentials and query strings from proposal
+links in delegated draft responses. Publication has separate authority.
+
+Listing deployments uses `pipelines:read` on the selected project environment.
+Deployment detail and execution control use the pipeline in that environment.
+Successful run recency requires a current deployment there.
+
+Deployment comparison and preview also require read access to the authored
+pipeline. Preview checks the selected environment, runtime variables, logical
+bindings, physical sources, saved operations, and compiled contract inputs.
+A compiled operation must match the live saved definition. Delegated preview
+omits retained resolution details. Rollback, artifact handoff, and compiled
+provider-scope previews use the native path. Use the deployment principal to
+obtain the preview digest for confirmation.
+
+Delegated callers can pause execution with read and update authority on the
+deployment target. Resuming held attempts uses the existing native authority.
+Compiling a saved version requires change consent for a delegate acting for a
+user and update authority on the authored pipeline. Compilation verifies the
+selected stored inputs before saving a plan. Validation can return diagnostics
+under read-only consent. Saving failed validation history or a contract impact
+report requires the separate `recordPipelineValidation` scope and current
+update authority on the relevant target.
+
+Listing run status uses `pipelines:read` on the selected project environment.
+Reading progress uses the retained run. These delegated responses contain
+status and timing. They omit initiator details, request IDs and free-text
+diagnostics.
+
+Completion and connected-run reads require `pipelines:read` on each retained
+attempt shown. Dispatch decisions also require `pipeline_triggers:read` on
+the recorded trigger, and permission on the recorded downstream pipeline if
+there is no child run. For an older trigger revision a delegated caller
+needs permission on the trigger or a containing scope. Artifact evidence
+also requires `datasources:read` on the recorded source. Core omits decisions
+whose retained target cannot be verified.
+
+Retry history also checks the recorded trigger, retry root and previous
+attempt. Once the new run exists, Core includes an attempt only if the caller
+can also read that run. Pending attempts can appear without a run slug.
+Delegated retry responses omit provider error details and source event
+identities.
+
+Readiness requires `pipelines:read` on the selected project or pipeline,
+`environments:read` on the project, and organization-wide `datasources:read`.
+When an enabled binding selects a saved operation, Core also checks
+`queries:read` on that operation. Readiness evaluates persisted configuration
+without running connectors or returning runtime variable values.
+
+Validation history requires `pipelines:read` on the project environment for a
+list or on the retained validation for a detail request. Both require
+organization-wide `datasources:read`. Delegated responses return the result
+status and omit diagnostic details and links to impact reports.
+
+Trigger lists use `pipeline_triggers:read` on the selected project environment.
+Details use the stored trigger, and completion triggers also require read
+authority on their upstream and downstream pipelines. A grant inherited
+through the current pipeline covers deliveries from the current revision.
+Reading older deliveries requires authority on the trigger or a containing
+scope. Webhook delivery responses contain status metadata and digests.
+Schedule history requires permission on the trigger or a containing scope
+for delegated callers. It includes occurrence and preflight status. Stored
+diagnostic messages and source event identifiers are omitted.
+
+## Delegated data source references and bindings
+
+Listing references requires `datasources:read` on the project. Listing
+bindings uses the selected project environment. Detail requests use the
+stored reference or binding. Binding reads return routing metadata. Reading
+the underlying shared data source still requires permission on that source.
+Updating a binding also requires `datasources:read` on the selected source,
+`datasources:update` on the binding or its creation scope, and any protected
+environment confirmation. Delegated users need change consent for updates.
+Creating a reference requires `datasources:create` on the logical pipeline.
+Editing or deleting a reference uses the reference, and removing a binding
+uses the binding. Protected references and bindings use the same confirmation
+and removal rules as native requests.
+
+## Delegated notifications and alert policy reads
+
+Notifications and alert policies use their respective `notifications:read`
+and `alert_policies:read` permissions. A list requires organization-wide
+authority. A detail request uses the selected notification or policy.
+Reading delivery status uses `notifications:read` on the selected notification,
+or organization-wide for batch requests. Delegated delivery responses omit
+provider diagnostics and the routing policy and destination identities.
+Alert destination details use `alert_destinations:read` on the selected
+destination. Listing destinations and notification connections requires that
+permission organization-wide. Delegated destination reads return the
+documented adapter fields. Connection reads return stored workspace and
+channel metadata without opening the provider connection.
+Viewing the alert source catalog requires organization-wide
+`alert_policies:read`. Delegated requests for event-derived source references
+also require organization-wide `events:read`.
+Acknowledging or resolving a notification requires `notifications:update` on
+that notification. Delegated users also need change consent.
 
 ## Browser pipeline actions
 
@@ -43,6 +236,11 @@ The corresponding POST routes can apply a sync, change recency, compile or deplo
 ## Browser-local actions
 
 The browser matrix marks local actions with `local:`. These actions use the browser boundary below. Any backend calls listed on the same row also use their REST principal, OPA and target checks.
+
+An organization OAuth grant authorizes mapped REST operations. Browser session,
+workspace selection, Builder form processing and OAuth approval use their own
+browser or client proofs. A REST operation listed on a browser row can be
+called directly only with a principal allowed by the REST matrix.
 
 | Browser action | Trusted scope |
 | --- | --- |

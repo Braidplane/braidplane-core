@@ -18037,7 +18037,9 @@ type ProofReceipt struct {
 	AggregateVerdict ProofVerdict `json:"aggregate_verdict"`
 
 	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
-	Candidate             ProofCandidateIdentity      `json:"candidate"`
+	Candidate ProofCandidateIdentity `json:"candidate"`
+
+	// Claims The delegated view includes candidate-scoped claims with no material from linked resources. The receipt verdict covers the retained receipt as a whole.
 	Claims                []ProofClaim                `json:"claims"`
 	CreatedAt             time.Time                   `json:"created_at"`
 	DeployedCompatibility *ProofDeployedCompatibility `json:"deployed_compatibility,omitempty"`
@@ -47010,6 +47012,15 @@ type UpdateEnvironment400JSONResponse ErrorResponse
 func (response UpdateEnvironment400JSONResponse) VisitUpdateEnvironmentResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateEnvironment403JSONResponse ErrorResponse
+
+func (response UpdateEnvironment403JSONResponse) VisitUpdateEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }

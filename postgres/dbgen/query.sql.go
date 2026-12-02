@@ -15471,7 +15471,7 @@ func (q *Queries) FindProofOperationalRun(ctx context.Context, arg FindProofOper
 }
 
 const findProofReceiptBySlug = `-- name: FindProofReceiptBySlug :one
-SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, (EXISTS (
+SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -15490,6 +15490,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -15531,6 +15537,8 @@ type FindProofReceiptBySlugRow struct {
 	SupersedesReceiptID   pgtype.Int8
 	CreatedAt             pgtype.Timestamptz
 	RetainUntil           pgtype.Timestamptz
+	DataSourceID          int64
+	SourceSlug            pgtype.Text
 	Superseded            pgtype.Bool
 }
 
@@ -15562,6 +15570,8 @@ func (q *Queries) FindProofReceiptBySlug(ctx context.Context, arg FindProofRecei
 		&i.SupersedesReceiptID,
 		&i.CreatedAt,
 		&i.RetainUntil,
+		&i.DataSourceID,
+		&i.SourceSlug,
 		&i.Superseded,
 	)
 	return i, err
@@ -16926,12 +16936,14 @@ JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=$1 AND p.slug=$2 AND c.slug=$3
+  AND ($4::text = '' OR u.slug = $4)
 `
 
 type GetPipelineCreationProposalParams struct {
 	OrgSlug      slug.Slug
 	ProjectSlug  slug.Slug
 	CreationSlug slug.Slug
+	OwnerSlug    string
 }
 
 type GetPipelineCreationProposalRow struct {
@@ -16952,7 +16964,12 @@ type GetPipelineCreationProposalRow struct {
 }
 
 func (q *Queries) GetPipelineCreationProposal(ctx context.Context, arg GetPipelineCreationProposalParams) (GetPipelineCreationProposalRow, error) {
-	row := q.db.QueryRow(ctx, getPipelineCreationProposal, arg.OrgSlug, arg.ProjectSlug, arg.CreationSlug)
+	row := q.db.QueryRow(ctx, getPipelineCreationProposal,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.CreationSlug,
+		arg.OwnerSlug,
+	)
 	var i GetPipelineCreationProposalRow
 	err := row.Scan(
 		&i.OrganizationID,
@@ -17881,6 +17898,7 @@ func (q *Queries) InsertCommittedIncrementalCheckpoint(ctx context.Context, arg 
 const inspectPipelineArtifactDelivery = `-- name: InspectPipelineArtifactDelivery :one
 SELECT d.id AS receipt_id, d.producer_attempt_slug, d.sink_step_slug, d.size_bytes, d.sha256, d.confirmed_at,
     d.source_config_digest, COALESCE(source.slug, '')::text AS source_slug,
+    COALESCE(source.id, 0)::bigint AS source_id,
     right(d.final_path, strpos(reverse(d.final_path) || '/', '/') - 1) AS basename,
     (d.permit_spent_at IS NOT NULL)::boolean AS permit_spent,
     run.status AS run_status, effect.state AS effect_state, run.pipeline_version_spec_hash, run.deployment_revision,
@@ -17923,6 +17941,7 @@ type InspectPipelineArtifactDeliveryRow struct {
 	ConfirmedAt                pgtype.Timestamptz
 	SourceConfigDigest         string
 	SourceSlug                 string
+	SourceID                   int64
 	Basename                   string
 	PermitSpent                bool
 	RunStatus                  string
@@ -17949,6 +17968,7 @@ func (q *Queries) InspectPipelineArtifactDelivery(ctx context.Context, arg Inspe
 		&i.ConfirmedAt,
 		&i.SourceConfigDigest,
 		&i.SourceSlug,
+		&i.SourceID,
 		&i.Basename,
 		&i.PermitSpent,
 		&i.RunStatus,
@@ -18066,7 +18086,9 @@ func (q *Queries) InspectPipelineExecutionControl(ctx context.Context, arg Inspe
 
 const inspectPipelineLogicalRun = `-- name: InspectPipelineLogicalRun :many
 WITH target AS (
-    SELECT p.organization_id, pr.project_environment_id, COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug
+    SELECT p.organization_id, pr.project_environment_id, pr.pipeline_slug,
+        COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug,
+        CASE WHEN COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) = pr.run_slug THEN pr.created_at END AS root_created_at
     FROM pipeline_runs pr
     JOIN project_environments pe ON pe.id = pr.project_environment_id
     JOIN projects p ON p.id = pe.project_id
@@ -18080,9 +18102,11 @@ SELECT target.root_run_slug, closure.id IS NOT NULL AS closed,
     (closure.id IS NULL AND EXISTS (
         SELECT 1 FROM pipeline_trigger_retry_attempts retry
         WHERE retry.project_environment_id = target.project_environment_id AND retry.root_run_slug = target.root_run_slug
+            AND retry.pipeline_slug = target.pipeline_slug
+            AND (target.root_created_at IS NULL OR retry.created_at >= target.root_created_at)
             AND retry.status IN ('queued', 'running')
     ))::boolean AS waiting_for_retry,
-    attempt.pipeline_slug, attempt.run_slug, attempt.source_attempt_number, attempt.status,
+    attempt.pipeline_slug, attempt.run_slug, attempt.id AS run_id, attempt.source_attempt_number, attempt.status,
     attempt.pipeline_version_spec_hash, attempt.deployment_revision,
     EXISTS (
         SELECT 1 FROM pipeline_artifact_deliveries d
@@ -18091,9 +18115,12 @@ SELECT target.root_run_slug, closure.id IS NOT NULL AS closed,
     ) AS has_artifact_delivery
 FROM target
 JOIN pipeline_runs attempt ON attempt.project_environment_id = target.project_environment_id
+    AND attempt.pipeline_slug = target.pipeline_slug
     AND COALESCE(NULLIF(attempt.source_root_run_slug, ''), attempt.run_slug) = target.root_run_slug
+    AND (target.root_created_at IS NULL OR attempt.created_at >= target.root_created_at)
 LEFT JOIN pipeline_run_logical_closures closure ON closure.organization_id=target.organization_id AND closure.project_environment_id = target.project_environment_id
     AND closure.root_run_slug = target.root_run_slug
+    AND (target.root_created_at IS NULL OR closure.closed_at >= target.root_created_at)
 ORDER BY attempt.source_attempt_number, attempt.id
 LIMIT 11
 `
@@ -18114,6 +18141,7 @@ type InspectPipelineLogicalRunRow struct {
 	WaitingForRetry         bool
 	PipelineSlug            string
 	RunSlug                 string
+	RunID                   int
 	SourceAttemptNumber     int32
 	Status                  string
 	PipelineVersionSpecHash pgtype.Text
@@ -18144,6 +18172,7 @@ func (q *Queries) InspectPipelineLogicalRun(ctx context.Context, arg InspectPipe
 			&i.WaitingForRetry,
 			&i.PipelineSlug,
 			&i.RunSlug,
+			&i.RunID,
 			&i.SourceAttemptNumber,
 			&i.Status,
 			&i.PipelineVersionSpecHash,
@@ -22046,83 +22075,90 @@ WHERE
     o.slug = $1
     AND (
         $2::text IS NULL
-        OR omi.status = $2::text
+        OR omi.slug = $2::text
     )
     AND (
         $3::text IS NULL
+        OR CASE
+            WHEN omi.status = 'pending' AND omi.expires_at <= $4::timestamp THEN 'expired'
+            ELSE omi.status
+        END = $3::text
+    )
+    AND (
+        $5::text IS NULL
         OR (
             (
-                $4 = 'created_at'
+                $6 = 'created_at'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.created_at, omi.slug) > (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.created_at, omi.slug) < (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                 )
             )
             OR (
-                $4 = 'updated_at'
+                $6 = 'updated_at'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.updated_at, omi.slug) > (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.updated_at, omi.slug) < (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                 )
             )
             OR (
-                $4 = 'email'
+                $6 = 'email'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.email, omi.slug) > (
-                            $7::text,
-                            $3::text
+                            $9::text,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.email, omi.slug) < (
-                            $7::text,
-                            $3::text
+                            $9::text,
+                            $5::text
                         )
                     )
                 )
             )
             OR (
-                $4 = 'expires_at'
+                $6 = 'expires_at'
                 AND (
                     (
-                        $5 = 'asc'
+                        $7 = 'asc'
                         AND (omi.expires_at, omi.slug) > (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                     OR (
-                        $5 = 'desc'
+                        $7 = 'desc'
                         AND (omi.expires_at, omi.slug) < (
-                            $6::timestamptz,
-                            $3::text
+                            $8::timestamptz,
+                            $5::text
                         )
                     )
                 )
@@ -22131,49 +22167,51 @@ WHERE
     )
 ORDER BY
     CASE
-        WHEN $4 = 'created_at'
-        AND $5 = 'asc' THEN omi.created_at
+        WHEN $6 = 'created_at'
+        AND $7 = 'asc' THEN omi.created_at
     END ASC,
     CASE
-        WHEN $4 = 'created_at'
-        AND $5 = 'desc' THEN omi.created_at
+        WHEN $6 = 'created_at'
+        AND $7 = 'desc' THEN omi.created_at
     END DESC,
     CASE
-        WHEN $4 = 'updated_at'
-        AND $5 = 'asc' THEN omi.updated_at
+        WHEN $6 = 'updated_at'
+        AND $7 = 'asc' THEN omi.updated_at
     END ASC,
     CASE
-        WHEN $4 = 'updated_at'
-        AND $5 = 'desc' THEN omi.updated_at
+        WHEN $6 = 'updated_at'
+        AND $7 = 'desc' THEN omi.updated_at
     END DESC,
     CASE
-        WHEN $4 = 'email'
-        AND $5 = 'asc' THEN omi.email
+        WHEN $6 = 'email'
+        AND $7 = 'asc' THEN omi.email
     END ASC,
     CASE
-        WHEN $4 = 'email'
-        AND $5 = 'desc' THEN omi.email
+        WHEN $6 = 'email'
+        AND $7 = 'desc' THEN omi.email
     END DESC,
     CASE
-        WHEN $4 = 'expires_at'
-        AND $5 = 'asc' THEN omi.expires_at
+        WHEN $6 = 'expires_at'
+        AND $7 = 'asc' THEN omi.expires_at
     END ASC,
     CASE
-        WHEN $4 = 'expires_at'
-        AND $5 = 'desc' THEN omi.expires_at
+        WHEN $6 = 'expires_at'
+        AND $7 = 'desc' THEN omi.expires_at
     END DESC,
     CASE
-        WHEN $5 = 'asc' THEN omi.slug
+        WHEN $7 = 'asc' THEN omi.slug
     END ASC,
     CASE
-        WHEN $5 = 'desc' THEN omi.slug
+        WHEN $7 = 'desc' THEN omi.slug
     END DESC
-LIMIT $8
+LIMIT $10
 `
 
 type ListOrganizationMemberInvitationsParams struct {
 	OrgSlug         slug.Slug
+	InvitationSlug  pgtype.Text
 	Status          pgtype.Text
+	EffectiveAsOf   pgtype.Timestamp
 	CursorSlug      pgtype.Text
 	SortBy          pgtype.Text
 	OrderDir        pgtype.Text
@@ -22210,7 +22248,9 @@ type ListOrganizationMemberInvitationsRow struct {
 func (q *Queries) ListOrganizationMemberInvitations(ctx context.Context, arg ListOrganizationMemberInvitationsParams) ([]ListOrganizationMemberInvitationsRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationMemberInvitations,
 		arg.OrgSlug,
+		arg.InvitationSlug,
 		arg.Status,
+		arg.EffectiveAsOf,
 		arg.CursorSlug,
 		arg.SortBy,
 		arg.OrderDir,
@@ -23082,14 +23122,16 @@ JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=$1 AND p.slug=$2
-  AND c.slug > $3
+  AND ($3::text = '' OR u.slug = $3)
+  AND c.slug > $4
 ORDER BY c.slug
-LIMIT $4
+LIMIT $5
 `
 
 type ListPipelineCreationProposalsParams struct {
 	OrgSlug     slug.Slug
 	ProjectSlug slug.Slug
+	OwnerSlug   string
 	AfterSlug   slug.Slug
 	PageLimit   int64
 }
@@ -23115,6 +23157,7 @@ func (q *Queries) ListPipelineCreationProposals(ctx context.Context, arg ListPip
 	rows, err := q.db.Query(ctx, listPipelineCreationProposals,
 		arg.OrgSlug,
 		arg.ProjectSlug,
+		arg.OwnerSlug,
 		arg.AfterSlug,
 		arg.PageLimit,
 	)
@@ -23287,7 +23330,9 @@ func (q *Queries) ListPipelineReferencesByProject(ctx context.Context, arg ListP
 
 const listPipelineRunCompletionDecisions = `-- name: ListPipelineRunCompletionDecisions :many
 WITH target AS (
-    SELECT p.organization_id, pr.project_environment_id, COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug
+    SELECT p.organization_id, pr.project_environment_id,
+        COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug,
+        CASE WHEN COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) = pr.run_slug THEN pr.created_at END AS root_created_at
     FROM pipeline_runs pr
     JOIN project_environments pe ON pe.id = pr.project_environment_id
     JOIN projects p ON p.id = pe.project_id
@@ -23297,8 +23342,16 @@ WITH target AS (
         AND e.slug = $3 AND pr.run_slug = $4
 )
 SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean AS is_parent,
-    snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
+    snapshot.trigger_id, snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
+    COALESCE(root_run.id, 0)::bigint AS root_run_id, COALESCE(upstream.id, 0)::bigint AS final_attempt_run_id,
+    COALESCE(child.id, 0)::bigint AS child_run_id, COALESCE(child_final.id, 0)::bigint AS child_final_attempt_id,
+    COALESCE(upstream.created_at <= snapshot.created_at AND root_run.id IS NOT NULL AND (snapshot.child_run_slug IS NULL OR (
+        child.source_type = 'completion' AND child.pipeline_slug = snapshot.downstream_pipeline_slug
+        AND child.created_at >= snapshot.created_at
+        AND (snapshot.selected_version_hash IS NULL OR child.pipeline_version_spec_hash = snapshot.selected_version_hash)
+    )), false)::boolean AS retained_run_identities_match,
     snapshot.root_run_slug, snapshot.final_attempt_run_slug, snapshot.downstream_pipeline_slug,
+    COALESCE((snapshot.trigger_configuration->>'pipeline_id')::bigint, 0)::bigint AS downstream_pipeline_id,
     COALESCE(snapshot.trigger_configuration->'completion_config'->>'condition', '')::text AS condition,
     snapshot.state, snapshot.decision_reason, snapshot.child_run_slug,
     child.status AS child_status, child_closure.status AS child_outcome,
@@ -23314,9 +23367,14 @@ SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean 
     END, '')::text AS child_failure_reason
 FROM target
 JOIN pipeline_completion_snapshots snapshot ON snapshot.organization_id=target.organization_id AND snapshot.project_environment_id = target.project_environment_id
-    AND (snapshot.root_run_slug = target.root_run_slug OR snapshot.child_run_slug = target.root_run_slug)
+    AND ((snapshot.root_run_slug = target.root_run_slug
+            AND (target.root_created_at IS NULL OR snapshot.created_at >= target.root_created_at))
+        OR snapshot.child_run_slug = target.root_run_slug)
 LEFT JOIN pipeline_runs upstream ON upstream.project_environment_id = target.project_environment_id
     AND upstream.run_slug = snapshot.final_attempt_run_slug
+LEFT JOIN pipeline_runs root_run ON root_run.project_environment_id = target.project_environment_id
+    AND root_run.run_slug = snapshot.root_run_slug AND root_run.pipeline_slug = upstream.pipeline_slug
+    AND root_run.created_at <= snapshot.created_at
 LEFT JOIN pipeline_runs child ON child.project_environment_id = target.project_environment_id
     AND child.run_slug = snapshot.child_run_slug
 LEFT JOIN pipeline_run_logical_closures child_closure ON child_closure.project_environment_id = target.project_environment_id
@@ -23347,12 +23405,19 @@ type ListPipelineRunCompletionDecisionsParams struct {
 
 type ListPipelineRunCompletionDecisionsRow struct {
 	IsParent                   bool
+	TriggerID                  int64
 	TriggerSlug                string
 	TriggerRevision            int64
 	UpstreamPipelineSlug       string
+	RootRunID                  int64
+	FinalAttemptRunID          int64
+	ChildRunID                 int64
+	ChildFinalAttemptID        int64
+	RetainedRunIdentitiesMatch bool
 	RootRunSlug                string
 	FinalAttemptRunSlug        string
 	DownstreamPipelineSlug     string
+	DownstreamPipelineID       int64
 	Condition                  string
 	State                      string
 	DecisionReason             pgtype.Text
@@ -23385,12 +23450,19 @@ func (q *Queries) ListPipelineRunCompletionDecisions(ctx context.Context, arg Li
 		var i ListPipelineRunCompletionDecisionsRow
 		if err := rows.Scan(
 			&i.IsParent,
+			&i.TriggerID,
 			&i.TriggerSlug,
 			&i.TriggerRevision,
 			&i.UpstreamPipelineSlug,
+			&i.RootRunID,
+			&i.FinalAttemptRunID,
+			&i.ChildRunID,
+			&i.ChildFinalAttemptID,
+			&i.RetainedRunIdentitiesMatch,
 			&i.RootRunSlug,
 			&i.FinalAttemptRunSlug,
 			&i.DownstreamPipelineSlug,
+			&i.DownstreamPipelineID,
 			&i.Condition,
 			&i.State,
 			&i.DecisionReason,
@@ -24815,7 +24887,7 @@ func (q *Queries) ListProofReceiptMaintenanceOrganizations(ctx context.Context, 
 }
 
 const listProofReceipts = `-- name: ListProofReceipts :many
-SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, (EXISTS (
+SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -24834,6 +24906,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -24846,32 +24924,37 @@ WHERE LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_tim
     AND p.slug = $2
     AND e.slug = $3
     AND (
-        $4::text IS NULL
+        NOT $4::boolean
+        OR ds.id IS NOT NULL
+    )
+    AND (
+        $5::text IS NULL
         OR (
-            $5 = 'asc'
-            AND (r.created_at, r.slug) > ($6::timestamptz, $4::text)
+            $6 = 'asc'
+            AND (r.created_at, r.slug) > ($7::timestamptz, $5::text)
         )
         OR (
-            $5 = 'desc'
-            AND (r.created_at, r.slug) < ($6::timestamptz, $4::text)
+            $6 = 'desc'
+            AND (r.created_at, r.slug) < ($7::timestamptz, $5::text)
         )
     )
 ORDER BY
-    CASE WHEN $5 = 'asc' THEN r.created_at END ASC,
-    CASE WHEN $5 = 'desc' THEN r.created_at END DESC,
-    CASE WHEN $5 = 'asc' THEN r.slug END ASC,
-    CASE WHEN $5 = 'desc' THEN r.slug END DESC
-LIMIT $7
+    CASE WHEN $6 = 'asc' THEN r.created_at END ASC,
+    CASE WHEN $6 = 'desc' THEN r.created_at END DESC,
+    CASE WHEN $6 = 'asc' THEN r.slug END ASC,
+    CASE WHEN $6 = 'desc' THEN r.slug END DESC
+LIMIT $8
 `
 
 type ListProofReceiptsParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	CursorSlug      pgtype.Text
-	OrderDir        pgtype.Text
-	CursorTimestamp pgtype.Timestamptz
-	LimitCount      int64
+	OrgSlug              slug.Slug
+	ProjectSlug          slug.Slug
+	EnvironmentSlug      slug.Slug
+	ActiveRepositoryOnly bool
+	CursorSlug           pgtype.Text
+	OrderDir             pgtype.Text
+	CursorTimestamp      pgtype.Timestamptz
+	LimitCount           int64
 }
 
 type ListProofReceiptsRow struct {
@@ -24894,6 +24977,8 @@ type ListProofReceiptsRow struct {
 	SupersedesReceiptID   pgtype.Int8
 	CreatedAt             pgtype.Timestamptz
 	RetainUntil           pgtype.Timestamptz
+	DataSourceID          int64
+	SourceSlug            pgtype.Text
 	Superseded            pgtype.Bool
 }
 
@@ -24902,6 +24987,7 @@ func (q *Queries) ListProofReceipts(ctx context.Context, arg ListProofReceiptsPa
 		arg.OrgSlug,
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
+		arg.ActiveRepositoryOnly,
 		arg.CursorSlug,
 		arg.OrderDir,
 		arg.CursorTimestamp,
@@ -24934,6 +25020,8 @@ func (q *Queries) ListProofReceipts(ctx context.Context, arg ListProofReceiptsPa
 			&i.SupersedesReceiptID,
 			&i.CreatedAt,
 			&i.RetainUntil,
+			&i.DataSourceID,
+			&i.SourceSlug,
 			&i.Superseded,
 		); err != nil {
 			return nil, err
@@ -26252,6 +26340,7 @@ const listTriggerRetryAttemptsForRun = `-- name: ListTriggerRetryAttemptsForRun 
 WITH target_run AS (
     SELECT
         pr.project_environment_id,
+        p.organization_id,
         COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) AS root_run_slug
     FROM
         pipeline_runs pr
@@ -26273,11 +26362,15 @@ SELECT
     ptra.status,
     ptra.decision_reason,
     COALESCE(pt.slug, ptra.completion_trigger_slug)::text AS trigger_slug,
+    COALESCE(pt.id, snapshot.trigger_id, 0)::bigint AS trigger_id,
     ptra.trigger_revision,
     ptra.pipeline_slug,
     ptra.root_run_slug,
+    COALESCE(root_run.id, 0)::bigint AS root_run_id,
     ptra.retry_of_run_slug,
+    COALESCE(previous_run.id, 0)::bigint AS retry_of_run_id,
     ptra.run_slug,
+    COALESCE(retry_run.id, 0)::bigint AS run_id,
     ptra.attempt_number,
     ptra.failure_kind,
     ptra.source_event_slug,
@@ -26294,6 +26387,21 @@ FROM
         AND target_run.root_run_slug = ptra.root_run_slug
     LEFT JOIN pipeline_triggers pt ON pt.id = ptra.pipeline_trigger_id
         AND pt.project_environment_id = ptra.project_environment_id
+    LEFT JOIN pipeline_completion_snapshots snapshot ON ptra.source_type = 'completion'
+        AND snapshot.organization_id = target_run.organization_id
+        AND snapshot.project_environment_id = ptra.project_environment_id
+        AND snapshot.child_run_slug = ptra.root_run_slug
+        AND snapshot.trigger_slug = ptra.completion_trigger_slug AND snapshot.trigger_revision = ptra.trigger_revision
+    LEFT JOIN pipeline_runs root_run ON root_run.project_environment_id = ptra.project_environment_id
+        AND root_run.run_slug = ptra.root_run_slug AND root_run.pipeline_slug = ptra.pipeline_slug
+        AND root_run.created_at <= ptra.created_at
+    LEFT JOIN pipeline_runs previous_run ON previous_run.project_environment_id = ptra.project_environment_id
+        AND previous_run.run_slug = ptra.retry_of_run_slug AND previous_run.pipeline_slug = ptra.pipeline_slug
+        AND previous_run.created_at <= ptra.created_at
+        AND COALESCE(NULLIF(previous_run.source_root_run_slug, ''), previous_run.run_slug) = ptra.root_run_slug
+    LEFT JOIN pipeline_runs retry_run ON retry_run.project_environment_id = ptra.project_environment_id
+        AND retry_run.run_slug = ptra.run_slug AND retry_run.pipeline_slug = ptra.pipeline_slug
+        AND retry_run.source_root_run_slug = ptra.root_run_slug
 ORDER BY
     ptra.attempt_number ASC,
     ptra.created_at ASC,
@@ -26312,11 +26420,15 @@ type ListTriggerRetryAttemptsForRunRow struct {
 	Status          string
 	DecisionReason  pgtype.Text
 	TriggerSlug     string
+	TriggerID       int64
 	TriggerRevision int64
 	PipelineSlug    string
 	RootRunSlug     string
+	RootRunID       int64
 	RetryOfRunSlug  string
+	RetryOfRunID    int64
 	RunSlug         string
+	RunID           int64
 	AttemptNumber   int32
 	FailureKind     pgtype.Text
 	SourceEventSlug pgtype.Text
@@ -26350,11 +26462,15 @@ func (q *Queries) ListTriggerRetryAttemptsForRun(ctx context.Context, arg ListTr
 			&i.Status,
 			&i.DecisionReason,
 			&i.TriggerSlug,
+			&i.TriggerID,
 			&i.TriggerRevision,
 			&i.PipelineSlug,
 			&i.RootRunSlug,
+			&i.RootRunID,
 			&i.RetryOfRunSlug,
+			&i.RetryOfRunID,
 			&i.RunSlug,
+			&i.RunID,
 			&i.AttemptNumber,
 			&i.FailureKind,
 			&i.SourceEventSlug,

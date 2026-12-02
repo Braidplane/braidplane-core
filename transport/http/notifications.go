@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
@@ -116,7 +117,7 @@ func (s *server) ListNotificationDeliveryAttempts(
 
 	attempts := make([]api.AlertDeliveryAttempt, 0, len(response.Items))
 	for _, attempt := range response.Items {
-		attempts = append(attempts, toAPIAlertDeliveryAttempt(attempt))
+		attempts = append(attempts, alertDeliveryStatus(c, attempt))
 	}
 
 	return c.JSON(api.AlertDeliveryAttemptListResponse{
@@ -230,7 +231,7 @@ func (s *server) ListAlertDeliveryAttempts(
 
 	apiAttempts := make([]api.AlertDeliveryAttempt, 0, len(attempts))
 	for _, attempt := range attempts {
-		apiAttempts = append(apiAttempts, toAPIAlertDeliveryAttempt(attempt))
+		apiAttempts = append(apiAttempts, alertDeliveryStatus(c, attempt))
 	}
 
 	return c.JSON(api.AlertDeliveryAttemptListResponse{
@@ -270,7 +271,11 @@ func (s *server) ListAlertDestinations(
 
 	destinations := make([]api.AlertDestination, 0, len(response.Items))
 	for _, destination := range response.Items {
-		destinations = append(destinations, toAPIAlertDestination(destination))
+		item, err := alertDestinationReadResponse(c, destination)
+		if err != nil {
+			return err
+		}
+		destinations = append(destinations, item)
 	}
 
 	return c.JSON(api.AlertDestinationListResponse{
@@ -337,7 +342,11 @@ func (s *server) GetAlertDestination(
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPIAlertDestination(destination))
+	response, err := alertDestinationReadResponse(c, destination)
+	if err != nil {
+		return err
+	}
+	return c.JSON(response)
 }
 
 // UpdateAlertDestination replaces one tenant-scoped alert destination.
@@ -1120,6 +1129,35 @@ func toAPIAlertDestination(destination *model.AlertDestination) api.AlertDestina
 	}
 }
 
+func alertDestinationReadResponse(c fiber.Ctx, destination *model.AlertDestination) (api.AlertDestination, error) {
+	response := toAPIAlertDestination(destination)
+	if authorization.DelegatedSource(c.Context()) == "" {
+		return response, nil
+	}
+	// Re-encode the known adapter shape to drop fields in older stored records.
+	var err error
+	switch destination.Type {
+	case model.AlertDestinationTypeEmail:
+		var config api.EmailAlertDestinationConfig
+		config, err = response.NonSecretConfig.AsEmailAlertDestinationConfig()
+		if err == nil {
+			err = response.NonSecretConfig.FromEmailAlertDestinationConfig(config)
+		}
+	case model.AlertDestinationTypeSlack:
+		var config api.SlackAlertDestinationConfig
+		config, err = response.NonSecretConfig.AsSlackAlertDestinationConfig()
+		if err == nil {
+			err = response.NonSecretConfig.FromSlackAlertDestinationConfig(config)
+		}
+	default:
+		return api.AlertDestination{}, apierror.InternalServerError()
+	}
+	if err != nil {
+		return api.AlertDestination{}, apierror.InternalServerError()
+	}
+	return response, nil
+}
+
 // alertDestinationConfigMap decodes the generated OpenAPI union into the service map contract.
 func alertDestinationConfigMap(config api.AlertDestinationConfig) map[string]any {
 	raw, err := json.Marshal(config)
@@ -1299,6 +1337,16 @@ func toAPIAlertDeliveryAttempt(attempt *model.AlertDeliveryAttempt) api.AlertDel
 		CreatedAt:                attempt.CreatedAt,
 		UpdatedAt:                attempt.UpdatedAt,
 	}
+}
+
+func alertDeliveryStatus(c fiber.Ctx, attempt *model.AlertDeliveryAttempt) api.AlertDeliveryAttempt {
+	status := toAPIAlertDeliveryAttempt(attempt)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.AlertPolicySlug, status.DestinationSlug, status.DestinationName = nil, nil, nil
+		status.ErrorCategory, status.ErrorMessage = nil, nil
+		status.ProviderResponseMetadata = map[string]any{}
+	}
+	return status
 }
 
 // toAPITimestampPtr maps optional service timestamps to nullable API timestamps.

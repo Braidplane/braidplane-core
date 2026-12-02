@@ -10,7 +10,6 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -874,9 +873,21 @@ func (s *service) List(
 
 func (s *service) Validate(
 	ctx context.Context,
-	orgSlug, projectSlug, environmentSlug, memberSlug slug.Slug,
+	orgSlug, projectSlug, environmentSlug, _ slug.Slug,
 	pipeline *pipelinespec.Pipeline,
 ) (*PipelineValidationResult, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		if s.dataSourceRefResolver == nil {
+			return nil, xerror.Unexpected().Detail("pipeline input resolution is unavailable")
+		}
+		return postgres.InRead(ctx, s.txm, func(ctx context.Context, _ postgres.DBTX) (*PipelineValidationResult, error) {
+			return s.validate(ctx, orgSlug, projectSlug, environmentSlug, pipeline)
+		})
+	}
+	return s.validate(ctx, orgSlug, projectSlug, environmentSlug, pipeline)
+}
+
+func (s *service) validate(ctx context.Context, orgSlug, projectSlug, environmentSlug slug.Slug, pipeline *pipelinespec.Pipeline) (*PipelineValidationResult, error) {
 	if pipeline.UsesArtifactHandoff() {
 		return &PipelineValidationResult{Valid: false, Diagnostics: []PipelineValidationDiagnostic{pipelineValidationDiagnosticFromPipelineError(errArtifactHandoffDisabled, pipeline)}}, nil
 	}
@@ -982,24 +993,30 @@ func (s *service) Validate(
 		}, nil
 	}
 
-	diagnostic := pipelineValidationDiagnosticFromReport(report)
-	persisted, persistErr := persistContractImpactReport(s, ctx, orgSlug, projectSlug, authoredCandidate, report)
-	if persistErr != nil {
-		slog.WarnContext(
-			ctx,
-			"persist contract impact report failed",
-			slog.String("org_slug", orgSlug.String()),
-			slog.String("project_slug", projectSlug.String()),
-			slog.String("pipeline_slug", authoredCandidate.Metadata.Slug.String()),
-			logging.ErrorAttr(persistErr),
-		)
+	allowed, err := authorization.CanRecordPipelineImpact(ctx, orgSlug, projectSlug, authoredCandidate.Metadata.Slug)
+	if err != nil {
+		return nil, err
 	}
-	return &PipelineValidationResult{
+	result := &PipelineValidationResult{
 		Valid:             report.Severity != pipelinedrift.ReportSeverityBreaking,
-		Diagnostics:       []PipelineValidationDiagnostic{diagnostic},
-		ImpactReport:      persisted,
+		Diagnostics:       []PipelineValidationDiagnostic{pipelineValidationDiagnosticFromReport(report)},
 		DataSourceRefSync: dataSourceRefSync,
-	}, nil
+	}
+	if allowed {
+		persisted, err := persistContractImpactReport(s, ctx, orgSlug, projectSlug, authoredCandidate, report)
+		if err != nil {
+			slog.WarnContext(
+				ctx,
+				"persist contract impact report failed",
+				slog.String("org_slug", orgSlug.String()),
+				slog.String("project_slug", projectSlug.String()),
+				slog.String("pipeline_slug", authoredCandidate.Metadata.Slug.String()),
+				logging.ErrorAttr(err),
+			)
+		}
+		result.ImpactReport = persisted
+	}
+	return result, nil
 }
 
 // RecordValidationResult stores one validation outcome without creating a run record.
@@ -1011,7 +1028,7 @@ func (s *service) RecordValidationResult(
 	pipeline *pipelinespec.Pipeline,
 	result *PipelineValidationResult,
 ) (*PipelineValidationResultRecord, error) {
-	if err := s.requireValidationHistoryPermissions(ctx, orgSlug, "validatePipeline", principal, validationHistoryPermission{
+	if err := s.requireValidationHistoryPermissions(ctx, orgSlug, authorization.OperationRecordPipelineValidation, principal, validationHistoryPermission{
 		target:   model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug},
 		action:   model.Update,
 		resource: model.ResourcePipelines,
@@ -1298,6 +1315,13 @@ func contractImpactReport(
 		return nil, false, nil
 	}
 
+	allowed, err := authorization.CanReadPipelineInput(ctx, orgSlug, authorization.Input{
+		Resource: model.ResourcePipelines, CheckPurpose: "baseline",
+		Target: model.AuthorizationTarget{Kind: "pipelines", Slug: candidate.Metadata.Slug, ProjectSlug: projectSlug},
+	})
+	if err != nil || !allowed {
+		return nil, false, err
+	}
 	current, err := s.pipelineStore.Get(ctx, orgSlug, projectSlug, candidate.Metadata.Slug)
 	if err != nil {
 		if xerror.Is(err, ErrPipelineNotFound) {
@@ -1306,7 +1330,19 @@ func contractImpactReport(
 		return nil, false, xerror.Wrapf("load deployed pipeline for contract impact: %w", err)
 	}
 
-	if slices.ContainsFunc(pipelineODCSPorts(current), func(port odcsPort) bool { return *port.ref != nil }) {
+	hasContractReference := false
+	for _, port := range pipelineODCSPorts(current) {
+		if ref := *port.ref; ref != nil {
+			hasContractReference = true
+			if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+				Resource: model.ResourceProjects,
+				Target:   model.AuthorizationTarget{Kind: "contracts", Slug: ref.ContractSlug, ProjectSlug: projectSlug},
+			}); err != nil {
+				return nil, false, err
+			}
+		}
+	}
+	if hasContractReference {
 		record, err := s.pipelineStore.FindSpec(ctx, orgSlug, projectSlug, candidate.Metadata.Slug)
 		if err != nil {
 			return nil, false, err
@@ -1351,7 +1387,7 @@ func persistContractImpactReport(
 	}
 
 	var created *DriftImpactReport
-	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	write := func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.driftReports.SupersedeOpen(ctx, tx, orgSlug, params); err != nil {
 			return err
 		}
@@ -1361,6 +1397,13 @@ func persistContractImpactReport(
 		}
 		created, err = driftImpactReportFromRepo(row)
 		return err
+	}
+	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if authorization.DelegatedSource(ctx) != "" {
+			// An optional report failure must leave the validation snapshot usable.
+			return postgres.InSavepoint(ctx, tx, func(db postgres.DBTX) error { return write(ctx, db) })
+		}
+		return write(ctx, tx)
 	})
 	if err != nil {
 		return nil, err
@@ -3493,7 +3536,7 @@ func (s *service) requireValidationHistoryPermissions(
 func validateValidationHistoryPrincipal(orgSlug slug.Slug, principal ValidationHistoryPrincipal) error {
 	switch {
 	case principal.APIKeySlug != "":
-		if principal.APIKeyOrgSlug == "" || principal.APIKeyRoleSlug == "" {
+		if principal.APIKeyOrgSlug == "" || (principal.APIKeyRoleSlug == "" && principal.Source != authorization.SourceDelegatedMachine) {
 			return ErrPipelineValidationPrincipalRequired
 		}
 		if principal.APIKeyOrgSlug != orgSlug {
@@ -3575,6 +3618,9 @@ func (s *service) recordValidationResultTx(
 	record, err := validationResultRecordFromRepo(row)
 	if err != nil {
 		return nil, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return record, nil
 	}
 	candidates, err := validationNotificationCandidates(orgSlug, pipeline, record)
 	if err != nil {

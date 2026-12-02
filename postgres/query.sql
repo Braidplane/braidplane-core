@@ -2744,8 +2744,15 @@ FROM
 WHERE
     o.slug = sqlc.arg ('org_slug')
     AND (
+        sqlc.narg ('invitation_slug')::text IS NULL
+        OR omi.slug = sqlc.narg ('invitation_slug')::text
+    )
+    AND (
         sqlc.narg ('status')::text IS NULL
-        OR omi.status = sqlc.narg ('status')::text
+        OR CASE
+            WHEN omi.status = 'pending' AND omi.expires_at <= sqlc.narg ('effective_as_of')::timestamp THEN 'expired'
+            ELSE omi.status
+        END = sqlc.narg ('status')::text
     )
     AND (
         sqlc.narg ('cursor_slug')::text IS NULL
@@ -10551,6 +10558,7 @@ LIMIT 1;
 WITH target_run AS (
     SELECT
         pr.project_environment_id,
+        p.organization_id,
         COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) AS root_run_slug
     FROM
         pipeline_runs pr
@@ -10572,11 +10580,15 @@ SELECT
     ptra.status,
     ptra.decision_reason,
     COALESCE(pt.slug, ptra.completion_trigger_slug)::text AS trigger_slug,
+    COALESCE(pt.id, snapshot.trigger_id, 0)::bigint AS trigger_id,
     ptra.trigger_revision,
     ptra.pipeline_slug,
     ptra.root_run_slug,
+    COALESCE(root_run.id, 0)::bigint AS root_run_id,
     ptra.retry_of_run_slug,
+    COALESCE(previous_run.id, 0)::bigint AS retry_of_run_id,
     ptra.run_slug,
+    COALESCE(retry_run.id, 0)::bigint AS run_id,
     ptra.attempt_number,
     ptra.failure_kind,
     ptra.source_event_slug,
@@ -10593,6 +10605,21 @@ FROM
         AND target_run.root_run_slug = ptra.root_run_slug
     LEFT JOIN pipeline_triggers pt ON pt.id = ptra.pipeline_trigger_id
         AND pt.project_environment_id = ptra.project_environment_id
+    LEFT JOIN pipeline_completion_snapshots snapshot ON ptra.source_type = 'completion'
+        AND snapshot.organization_id = target_run.organization_id
+        AND snapshot.project_environment_id = ptra.project_environment_id
+        AND snapshot.child_run_slug = ptra.root_run_slug
+        AND snapshot.trigger_slug = ptra.completion_trigger_slug AND snapshot.trigger_revision = ptra.trigger_revision
+    LEFT JOIN pipeline_runs root_run ON root_run.project_environment_id = ptra.project_environment_id
+        AND root_run.run_slug = ptra.root_run_slug AND root_run.pipeline_slug = ptra.pipeline_slug
+        AND root_run.created_at <= ptra.created_at
+    LEFT JOIN pipeline_runs previous_run ON previous_run.project_environment_id = ptra.project_environment_id
+        AND previous_run.run_slug = ptra.retry_of_run_slug AND previous_run.pipeline_slug = ptra.pipeline_slug
+        AND previous_run.created_at <= ptra.created_at
+        AND COALESCE(NULLIF(previous_run.source_root_run_slug, ''), previous_run.run_slug) = ptra.root_run_slug
+    LEFT JOIN pipeline_runs retry_run ON retry_run.project_environment_id = ptra.project_environment_id
+        AND retry_run.run_slug = ptra.run_slug AND retry_run.pipeline_slug = ptra.pipeline_slug
+        AND retry_run.source_root_run_slug = ptra.root_run_slug
 ORDER BY
     ptra.attempt_number ASC,
     ptra.created_at ASC,
@@ -11127,7 +11154,7 @@ WHERE existing.receipt_key = sqlc.arg('receipt_key')
 LIMIT 1;
 
 -- name: FindProofReceiptBySlug :one
-SELECT r.*, (EXISTS (
+SELECT r.*, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -11146,6 +11173,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -11160,7 +11193,7 @@ WHERE LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_tim
     AND r.slug = sqlc.arg('receipt_slug');
 
 -- name: ListProofReceipts :many
-SELECT r.*, (EXISTS (
+SELECT r.*, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -11179,6 +11212,12 @@ JOIN proof_change_candidate_mappings m ON m.id = r.mapping_id
     AND m.organization_id = r.organization_id
     AND m.project_id = r.project_id
     AND m.project_environment_id = r.project_environment_id
+LEFT JOIN data_sources ds ON ds.id = m.data_source_id AND ds.organization_id = m.organization_id AND ds.deleted_at IS NULL
+    AND ds.type = m.provider AND ds.config #>> '{repository,id}' = m.repository_id
+    AND r.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND r.receipt #>> '{candidate,repository_id}' = m.repository_id
+    AND r.receipt #>> '{candidate,target_ref}' = m.target_ref
+    AND r.receipt #>> '{candidate,pipeline_path}' = m.pipeline_path
 JOIN organizations o ON o.id = r.organization_id
 JOIN projects p ON p.id = r.project_id
     AND p.organization_id = o.id
@@ -11190,6 +11229,10 @@ WHERE LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_tim
     AND o.slug = sqlc.arg('org_slug')
     AND p.slug = sqlc.arg('project_slug')
     AND e.slug = sqlc.arg('environment_slug')
+    AND (
+        NOT sqlc.arg('active_repository_only')::boolean
+        OR ds.id IS NOT NULL
+    )
     AND (
         sqlc.narg('cursor_slug')::text IS NULL
         OR (
@@ -13184,7 +13227,8 @@ JOIN projects p ON p.id=c.project_id AND p.organization_id=c.organization_id
 JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
-WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug') AND c.slug=sqlc.arg('creation_slug');
+WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug') AND c.slug=sqlc.arg('creation_slug')
+  AND (sqlc.arg('owner_slug')::text = '' OR u.slug = sqlc.arg('owner_slug'));
 
 -- name: FindPipelineCreationProposal :one
 SELECT c.*, u.slug AS member_slug
@@ -13204,6 +13248,7 @@ JOIN organizations o ON o.id=c.organization_id
 JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organization_id
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug')
+  AND (sqlc.arg('owner_slug')::text = '' OR u.slug = sqlc.arg('owner_slug'))
   AND c.slug > sqlc.arg('after_slug')
 ORDER BY c.slug
 LIMIT sqlc.arg('page_limit');
@@ -13516,7 +13561,9 @@ ORDER BY episode.id DESC LIMIT 21;
 
 -- name: InspectPipelineLogicalRun :many
 WITH target AS (
-    SELECT p.organization_id, pr.project_environment_id, COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug
+    SELECT p.organization_id, pr.project_environment_id, pr.pipeline_slug,
+        COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug,
+        CASE WHEN COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) = pr.run_slug THEN pr.created_at END AS root_created_at
     FROM pipeline_runs pr
     JOIN project_environments pe ON pe.id = pr.project_environment_id
     JOIN projects p ON p.id = pe.project_id
@@ -13530,9 +13577,11 @@ SELECT target.root_run_slug, closure.id IS NOT NULL AS closed,
     (closure.id IS NULL AND EXISTS (
         SELECT 1 FROM pipeline_trigger_retry_attempts retry
         WHERE retry.project_environment_id = target.project_environment_id AND retry.root_run_slug = target.root_run_slug
+            AND retry.pipeline_slug = target.pipeline_slug
+            AND (target.root_created_at IS NULL OR retry.created_at >= target.root_created_at)
             AND retry.status IN ('queued', 'running')
     ))::boolean AS waiting_for_retry,
-    attempt.pipeline_slug, attempt.run_slug, attempt.source_attempt_number, attempt.status,
+    attempt.pipeline_slug, attempt.run_slug, attempt.id AS run_id, attempt.source_attempt_number, attempt.status,
     attempt.pipeline_version_spec_hash, attempt.deployment_revision,
     EXISTS (
         SELECT 1 FROM pipeline_artifact_deliveries d
@@ -13541,15 +13590,20 @@ SELECT target.root_run_slug, closure.id IS NOT NULL AS closed,
     ) AS has_artifact_delivery
 FROM target
 JOIN pipeline_runs attempt ON attempt.project_environment_id = target.project_environment_id
+    AND attempt.pipeline_slug = target.pipeline_slug
     AND COALESCE(NULLIF(attempt.source_root_run_slug, ''), attempt.run_slug) = target.root_run_slug
+    AND (target.root_created_at IS NULL OR attempt.created_at >= target.root_created_at)
 LEFT JOIN pipeline_run_logical_closures closure ON closure.organization_id=target.organization_id AND closure.project_environment_id = target.project_environment_id
     AND closure.root_run_slug = target.root_run_slug
+    AND (target.root_created_at IS NULL OR closure.closed_at >= target.root_created_at)
 ORDER BY attempt.source_attempt_number, attempt.id
 LIMIT 11;
 
 -- name: ListPipelineRunCompletionDecisions :many
 WITH target AS (
-    SELECT p.organization_id, pr.project_environment_id, COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug
+    SELECT p.organization_id, pr.project_environment_id,
+        COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug)::text AS root_run_slug,
+        CASE WHEN COALESCE(NULLIF(pr.source_root_run_slug, ''), pr.run_slug) = pr.run_slug THEN pr.created_at END AS root_created_at
     FROM pipeline_runs pr
     JOIN project_environments pe ON pe.id = pr.project_environment_id
     JOIN projects p ON p.id = pe.project_id
@@ -13559,8 +13613,16 @@ WITH target AS (
         AND e.slug = sqlc.arg('environment_slug') AND pr.run_slug = sqlc.arg('run_slug')
 )
 SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean AS is_parent,
-    snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
+    snapshot.trigger_id, snapshot.trigger_slug, snapshot.trigger_revision, COALESCE(upstream.pipeline_slug, '')::text AS upstream_pipeline_slug,
+    COALESCE(root_run.id, 0)::bigint AS root_run_id, COALESCE(upstream.id, 0)::bigint AS final_attempt_run_id,
+    COALESCE(child.id, 0)::bigint AS child_run_id, COALESCE(child_final.id, 0)::bigint AS child_final_attempt_id,
+    COALESCE(upstream.created_at <= snapshot.created_at AND root_run.id IS NOT NULL AND (snapshot.child_run_slug IS NULL OR (
+        child.source_type = 'completion' AND child.pipeline_slug = snapshot.downstream_pipeline_slug
+        AND child.created_at >= snapshot.created_at
+        AND (snapshot.selected_version_hash IS NULL OR child.pipeline_version_spec_hash = snapshot.selected_version_hash)
+    )), false)::boolean AS retained_run_identities_match,
     snapshot.root_run_slug, snapshot.final_attempt_run_slug, snapshot.downstream_pipeline_slug,
+    COALESCE((snapshot.trigger_configuration->>'pipeline_id')::bigint, 0)::bigint AS downstream_pipeline_id,
     COALESCE(snapshot.trigger_configuration->'completion_config'->>'condition', '')::text AS condition,
     snapshot.state, snapshot.decision_reason, snapshot.child_run_slug,
     child.status AS child_status, child_closure.status AS child_outcome,
@@ -13576,9 +13638,14 @@ SELECT COALESCE(snapshot.child_run_slug = target.root_run_slug, false)::boolean 
     END, '')::text AS child_failure_reason
 FROM target
 JOIN pipeline_completion_snapshots snapshot ON snapshot.organization_id=target.organization_id AND snapshot.project_environment_id = target.project_environment_id
-    AND (snapshot.root_run_slug = target.root_run_slug OR snapshot.child_run_slug = target.root_run_slug)
+    AND ((snapshot.root_run_slug = target.root_run_slug
+            AND (target.root_created_at IS NULL OR snapshot.created_at >= target.root_created_at))
+        OR snapshot.child_run_slug = target.root_run_slug)
 LEFT JOIN pipeline_runs upstream ON upstream.project_environment_id = target.project_environment_id
     AND upstream.run_slug = snapshot.final_attempt_run_slug
+LEFT JOIN pipeline_runs root_run ON root_run.project_environment_id = target.project_environment_id
+    AND root_run.run_slug = snapshot.root_run_slug AND root_run.pipeline_slug = upstream.pipeline_slug
+    AND root_run.created_at <= snapshot.created_at
 LEFT JOIN pipeline_runs child ON child.project_environment_id = target.project_environment_id
     AND child.run_slug = snapshot.child_run_slug
 LEFT JOIN pipeline_run_logical_closures child_closure ON child_closure.project_environment_id = target.project_environment_id
@@ -13602,6 +13669,7 @@ LIMIT 101;
 -- name: InspectPipelineArtifactDelivery :one
 SELECT d.id AS receipt_id, d.producer_attempt_slug, d.sink_step_slug, d.size_bytes, d.sha256, d.confirmed_at,
     d.source_config_digest, COALESCE(source.slug, '')::text AS source_slug,
+    COALESCE(source.id, 0)::bigint AS source_id,
     right(d.final_path, strpos(reverse(d.final_path) || '/', '/') - 1) AS basename,
     (d.permit_spent_at IS NOT NULL)::boolean AS permit_spent,
     run.status AS run_status, effect.state AS effect_state, run.pipeline_version_spec_hash, run.deployment_revision,

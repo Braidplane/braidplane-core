@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/userssvc"
 )
 
@@ -23,6 +24,7 @@ type Input struct {
 	SessionAuthenticatedAt    time.Time      // Trusted session authentication time for sensitive self-service changes.
 	Operation                 string         // Registered action chosen by the server or trusted adapter.
 	CheckPurpose              string         // Named secondary check when the same permission protects multiple targets.
+	ExpectedTargetID          string         // Optional stable identity read from trusted historical evidence.
 	Source                    Source         // Authenticated credential type.
 	UserSlug                  slug.Slug      // The user performing the action
 	APIKeySlug                slug.Slug      // Optional API key service principal
@@ -92,7 +94,7 @@ func (s *service) Can(ctx context.Context, input Input) (bool, error) {
 		if s.resolve == nil || *input.OrgSlug == "" || input.ResourceOwnerSlug != nil {
 			return false, nil
 		}
-		facts, err := s.resolve(ctx, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+		facts, err := s.resolve(postgres.WithoutTransactionChecks(ctx), *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
 		if err != nil {
 			return false, xerror.Wrapf("resolve authorization facts: %w", err)
 		}
@@ -142,8 +144,10 @@ func evaluateTenant(ctx context.Context, input Input, facts model.AuthorizationF
 	if err != nil {
 		return false, xerror.Unexpected().With(err)
 	}
-	// Older deliveries may predate the current pipeline's ownership of this trigger.
-	if input.Operation == "listPipelineWebhookDeliveries" && input.CheckPurpose == "delivery_history" {
+	// Older records may predate the current pipeline's ownership of this trigger.
+	if (input.Operation == "listPipelineWebhookDeliveries" && input.CheckPurpose == "delivery_history") ||
+		(input.Operation == "listPipelineScheduleFires" && input.CheckPurpose == "schedule_history") ||
+		(input.Resource == model.ResourcePipelineTriggers && input.CheckPurpose == "trigger_history") {
 		facts.AncestorIDs = nil
 	}
 	return evaluate(ctx, query, opaAuthorizationInput{

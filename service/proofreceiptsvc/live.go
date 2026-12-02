@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -287,6 +288,9 @@ func (s *LiveCompiler) Get(ctx context.Context, org, project, environment, recei
 	if err != nil {
 		return nil, err
 	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return detail, nil
+	}
 	s.revalidateReceipt(ctx, org, project, environment, detail)
 	return detail, nil
 }
@@ -295,6 +299,9 @@ func (s *LiveCompiler) List(ctx context.Context, org, project, environment slug.
 	response, err := s.base.listReceipts(ctx, org, project, environment, req)
 	if err != nil {
 		return model.ListResponse[*ReceiptDetail]{}, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return response, nil
 	}
 	for _, detail := range response.Items {
 		s.revalidateReceipt(ctx, org, project, environment, detail)

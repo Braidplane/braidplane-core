@@ -7,6 +7,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 type (
@@ -26,6 +27,9 @@ func (s *service) GetExecutionControl(ctx context.Context, scope ExecutionScope)
 }
 
 func (s *service) SetExecutionControl(ctx context.Context, scope ExecutionScope, expectedRevision int64, paused bool, actor model.EventActor) (*ExecutionControl, error) {
+	if !paused && authorization.DelegatedSource(ctx) != "" {
+		return nil, xerror.New(xerror.KindForbidden, "PIPELINE_EXECUTION_RESUME_FORBIDDEN", "Delegated callers cannot resume pipeline execution")
+	}
 	if expectedRevision < 0 {
 		return nil, xerror.InvalidInput(xerror.Pipeline).Detail("expected revision must be nonnegative")
 	}

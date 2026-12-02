@@ -9,14 +9,15 @@ import (
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/gofiber/fiber/v3"
 )
 
 type pipelineCreationService interface {
-	List(context.Context, slug.Slug, slug.Slug, slug.Slug, int) (*pipelinesvc.CreationProposalPage, error)
+	List(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int) (*pipelinesvc.CreationProposalPage, error)
 	Create(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, *pipelinespec.Pipeline) (*pipelinesvc.CreationProposal, error)
-	Get(context.Context, slug.Slug, slug.Slug, slug.Slug) (*pipelinesvc.CreationProposal, error)
+	Get(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinesvc.CreationProposal, error)
 }
 
 func (s *server) ListPipelineCreationProposals(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, params api.ListPipelineCreationProposalsParams) error {
@@ -24,7 +25,8 @@ func (s *server) ListPipelineCreationProposals(c fiber.Ctx, orgParam api.SlugPar
 	if err != nil {
 		return err
 	}
-	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
+	owner, err := s.pipelineCreationReadOwner(c, org)
+	if err != nil {
 		return err
 	}
 	var after slug.Slug
@@ -38,13 +40,13 @@ func (s *server) ListPipelineCreationProposals(c fiber.Ctx, orgParam api.SlugPar
 	if params.Limit != nil {
 		limit = int(*params.Limit)
 	}
-	page, err := s.pipelineCreationsService.List(c.Context(), org, project, after, limit)
+	page, err := s.pipelineCreationsService.List(c.Context(), org, project, owner, after, limit)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	response := api.PipelineCreationProposalListResponse{PipelineCreations: make([]api.PipelineCreationProposal, 0, len(page.Items)), HasMore: page.HasMore}
 	for _, proposal := range page.Items {
-		item, err := pipelineCreationToHTTP(proposal)
+		item, err := pipelineCreationToHTTP(proposal, owner != "")
 		if err != nil {
 			return mapServiceError(err)
 		}
@@ -77,7 +79,7 @@ func (s *server) CreatePipelineProposal(c fiber.Ctx, orgParam api.SlugParam, pro
 	if err != nil {
 		return mapServiceError(err)
 	}
-	result, err := pipelineCreationToHTTP(proposal)
+	result, err := pipelineCreationToHTTP(proposal, false)
 	if err != nil {
 		return mapServiceError(err)
 	}
@@ -93,21 +95,29 @@ func (s *server) GetPipelineCreationProposal(c fiber.Ctx, orgParam api.SlugParam
 	if err != nil {
 		return apierror.ValidationFailed("invalid pipeline creation slug")
 	}
-	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
+	owner, err := s.pipelineCreationReadOwner(c, org)
+	if err != nil {
 		return err
 	}
-	proposal, err := s.pipelineCreationsService.Get(c.Context(), org, project, creation)
+	proposal, err := s.pipelineCreationsService.Get(c.Context(), org, project, owner, creation)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	result, err := pipelineCreationToHTTP(proposal)
+	result, err := pipelineCreationToHTTP(proposal, owner != "")
 	if err != nil {
 		return mapServiceError(err)
 	}
 	return c.JSON(result)
 }
 
-func pipelineCreationToHTTP(p *pipelinesvc.CreationProposal) (api.PipelineCreationProposal, error) {
+func (s *server) pipelineCreationReadOwner(c fiber.Ctx, org slug.Slug) (slug.Slug, error) {
+	if authorization.DelegatedSource(c.Context()) != "" {
+		return s.canOrgUserPrincipal(c, org, model.Read, model.ResourcePipelines)
+	}
+	return "", s.canOrg(c, org, model.Read, model.ResourcePipelines)
+}
+
+func pipelineCreationToHTTP(p *pipelinesvc.CreationProposal, delegated bool) (api.PipelineCreationProposal, error) {
 	if p.Spec == nil {
 		return api.PipelineCreationProposal{}, xerror.Unexpected().Detail("pipeline creation definition is missing")
 	}
@@ -117,10 +127,13 @@ func pipelineCreationToHTTP(p *pipelinesvc.CreationProposal) (api.PipelineCreati
 	}
 	result := api.PipelineCreationProposal{Slug: p.Slug.String(), ProjectSlug: p.ProjectSlug.String(), PipelineSlug: p.PipelineSlug.String(), InitiatingMember: p.MemberSlug.String(), SourcePath: p.SourcePath, SpecHash: p.SpecHash, Status: api.PipelineCreationProposalStatus(p.Status)}
 	result.Spec = spec
-	result.BranchName = optionalString(p.RecoveryBranch)
 	if p.FailureCode != "" {
 		result.FailureCode = &p.FailureCode
 	}
+	if delegated {
+		return result, nil
+	}
+	result.BranchName = optionalString(p.RecoveryBranch)
 	if p.Proposal != nil {
 		result.ProposalUrl, result.ProposalProvider, result.ProposalState = optionalString(p.Proposal.ProposalURL), optionalString(p.Proposal.Provider), optionalString(p.Proposal.ProposalState)
 		result.BranchName, result.BranchHeadSha = optionalString(p.Proposal.BranchName), optionalString(p.Proposal.BranchHeadSHA)

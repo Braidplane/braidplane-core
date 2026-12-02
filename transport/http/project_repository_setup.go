@@ -6,6 +6,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -24,7 +25,7 @@ func (s *server) GetProjectRepositorySetup(c fiber.Ctx, orgParam api.SlugParam, 
 	if setup == nil {
 		return c.SendStatus(fiber.StatusNoContent)
 	}
-	return c.JSON(projectRepositorySetupToHTTP(setup))
+	return c.JSON(projectRepositorySetupStatus(c, setup))
 }
 
 func (s *server) CreateProjectRepository(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, params api.CreateProjectRepositoryParams) error {
@@ -80,7 +81,7 @@ func (s *server) GetProjectRepositorySetupAttempt(c fiber.Ctx, orgParam api.Slug
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(projectRepositorySetupToHTTP(result))
+	return c.JSON(projectRepositorySetupStatus(c, result))
 }
 
 func (s *server) AbandonProjectRepositorySetup(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam) error {
@@ -102,6 +103,12 @@ func (s *server) AbandonProjectRepositorySetup(c fiber.Ctx, orgParam api.SlugPar
 	if err != nil {
 		return apierror.ValidationFailed("Invalid repository setup slug")
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		target := model.AuthorizationTarget{Kind: "project_repository_setups", Slug: setup, ProjectSlug: project}
+		if err := s.authorizeOrgTargetFor(c, org, model.Update, model.ResourceProjects, target, false, "setup"); err != nil {
+			return err
+		}
+	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "pipeline.reconcile", false); err != nil {
 		return err
 	}
@@ -109,7 +116,7 @@ func (s *server) AbandonProjectRepositorySetup(c fiber.Ctx, orgParam api.SlugPar
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(projectRepositorySetupToHTTP(result))
+	return c.JSON(projectRepositorySetupStatus(c, result))
 }
 
 func (s *server) CompleteProjectRepositoryGitHubAuthorization(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam) error {
@@ -145,6 +152,15 @@ func (s *server) CompleteProjectRepositoryGitHubAuthorization(c fiber.Ctx, orgPa
 		return mapServiceError(err)
 	}
 	return c.JSON(projectRepositorySetupToHTTP(completed))
+}
+
+func projectRepositorySetupStatus(c fiber.Ctx, setup *model.ProjectRepositorySetup) api.ProjectRepositorySetup {
+	status := projectRepositorySetupToHTTP(setup)
+	if authorization.DelegatedSource(c.Context()) != "" {
+		status.AuthorizationUrl = nil
+		status.RepositoryUrl = optionalString(dataSourceDisplayURL(setup.RepositoryURL))
+	}
+	return status
 }
 
 func projectRepositorySetupToHTTP(setup *model.ProjectRepositorySetup) api.ProjectRepositorySetup {

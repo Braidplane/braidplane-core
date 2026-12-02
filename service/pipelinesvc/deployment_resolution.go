@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 )
@@ -119,11 +120,17 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, err
 	}
 
+	if err := authorizeDeploymentPreviewContractPins(ctx, org, project, compiled); err != nil {
+		return nil, err
+	}
 	portable, err := compiled.RuntimePipeline()
 	if err != nil {
 		return nil, err
 	}
 	if portable.UsesArtifactHandoff() {
+		if authorization.DelegatedSource(ctx) != "" {
+			return nil, ErrDeploymentPreviewDenied
+		}
 		if err := requireArtifactGate(ctx, db); err != nil {
 			return nil, err
 		}
@@ -197,6 +204,42 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		}
 	}
 	return &plan, nil
+}
+
+func authorizeDeploymentPreviewContractPins(ctx context.Context, org, project slug.Slug, plan *contractplan.Plan) error {
+	if authorization.DelegatedSource(ctx) == "" {
+		return nil
+	}
+	checkContract := func(contract slug.Slug) error {
+		return authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+			Resource: model.ResourceProjects,
+			Target:   model.AuthorizationTarget{Kind: "contracts", Slug: contract, ProjectSlug: project},
+		})
+	}
+	for _, pin := range plan.Pins {
+		if err := checkContract(pin.ContractSlug); err != nil {
+			return err
+		}
+	}
+	if plan.ProjectionInputs != nil {
+		for _, input := range plan.ProjectionInputs.Inputs {
+			if err := checkContract(slug.Slug(input.Contract)); err != nil {
+				return err
+			}
+		}
+	}
+	for _, operation := range plan.Operations {
+		var content contractplan.OperationContent
+		if err := json.Unmarshal(operation.Content, &content); err != nil || content.ResourceScope != nil {
+			return ErrDeploymentPreviewDenied
+		}
+		for _, pin := range content.ContractPins {
+			if err := checkContract(pin.ContractSlug); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *service) reloadCompiledPlan(ctx context.Context, db postgres.DBTX, org, project slug.Slug, version *pipelinesrepo.PipelineVersion, digest string) ([]byte, error) {

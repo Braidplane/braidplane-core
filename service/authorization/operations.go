@@ -1,6 +1,7 @@
 package authorization
 
 import (
+	"context"
 	_ "embed"
 	"encoding/csv"
 	"slices"
@@ -14,26 +15,31 @@ import (
 type Source string
 
 const (
-	SourceSession          Source = "session"
-	SourcePAT              Source = "PAT"
-	SourceManagingPAT      Source = "management-enabled PAT"
-	SourceAPIKey           Source = "API key"
-	SourceQueuedMember     Source = "queued member"
-	SourceDelegatedUser    Source = "delegated user"
-	SourceDelegatedMachine Source = "delegated machine"
+	OperationGetEffectivePermissions        = "getEffectivePermissions"
+	SourceSession                    Source = "session"
+	SourcePAT                        Source = "PAT"
+	SourceManagingPAT                Source = "management-enabled PAT"
+	SourceAPIKey                     Source = "API key"
+	SourceQueuedMember               Source = "queued member"
+	SourceDelegatedUser              Source = "delegated user"
+	SourceDelegatedMachine           Source = "delegated machine"
 )
 
 const (
 	OperationRegisterMCPMachineClient   = "registerMCPMachineClient"
 	OperationDisconnectMCPMachineClient = "disconnectMCPMachineClient"
+	OperationRecordPipelineValidation   = "recordPipelineValidation"
 )
 
 type operation struct {
-	class     string
-	sources   []string
-	selectors map[string][]string
-	route     string
+	class                 string
+	sources               []string
+	selectors             map[string][]string
+	route                 string
+	inspectOwnPermissions bool
 }
+
+const ownPermissionsSelector = "self=granted_operations"
 
 //go:embed operations.csv
 var operationMatrix string
@@ -57,7 +63,15 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 			panic("duplicate authorization operation " + id)
 		}
 		routes[route] = id
-		selectors := parseSelectors(row[7])
+		var selectors map[string][]string
+		inspectOwnPermissions := row[7] == ownPermissionsSelector
+		if inspectOwnPermissions {
+			if id != OperationGetEffectivePermissions || route != "GET /organizations/:slug/authorization/permissions" || row[5] != "" {
+				panic("invalid permission discovery operation " + id)
+			}
+		} else {
+			selectors = parseSelectors(row[7])
+		}
 		permissions := strings.Fields(row[5])
 		for _, permission := range permissions {
 			if len(selectors[permission]) == 0 {
@@ -70,7 +84,15 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 				panic("unlisted authorization permission: " + id + " " + permission)
 			}
 		}
-		rules[id] = operation{class: row[3], sources: strings.Split(row[4], ", "), selectors: selectors, route: route}
+		rules[id] = operation{class: row[3], sources: strings.Split(row[4], ", "), selectors: selectors, route: route, inspectOwnPermissions: inspectOwnPermissions}
+	}
+	if _, duplicate := rules[OperationRecordPipelineValidation]; duplicate {
+		panic("duplicate authorization operation " + OperationRecordPipelineValidation)
+	}
+	rules[OperationRecordPipelineValidation] = operation{
+		class: "tenant", route: rules["validatePipeline"].route,
+		sources:   []string{string(SourceSession), string(SourcePAT), string(SourceAPIKey), string(SourceDelegatedUser), string(SourceDelegatedMachine)},
+		selectors: parseSelectors("pipelines:update=project_environments pipelines:update@contract_impact=pipelines"),
 	}
 	return routes, rules
 }()
@@ -118,6 +140,9 @@ func permitsOperation(input Input, facts model.AuthorizationFacts) bool {
 	if !input.validPermission() || !input.Source.matchesPrincipal(input) {
 		return false
 	}
+	if input.ExpectedTargetID != "" && input.ExpectedTargetID != facts.TargetID {
+		return false
+	}
 	if input.Operation == "patchUsersProfile" && input.CheckPurpose == "mfa" &&
 		(input.Source != SourceSession || !RecentSessionAuthentication(input.SessionAuthenticatedAt)) {
 		return false
@@ -127,26 +152,42 @@ func permitsOperation(input Input, facts model.AuthorizationFacts) bool {
 	return ok && op.accepts(input.Source, permission, input.OrgSlug != nil, input.keyManagementAllowed(facts)) && op.permitsSelector(input, permission)
 }
 
-func sourceCanUsePermission(input Input, permission string, facts model.AuthorizationFacts) bool {
+func sourceCanUsePermission(ctx context.Context, input Input, permission string, facts model.AuthorizationFacts) (bool, error) {
 	// The binding selector changes the meaning of data-source permissions only.
 	if !strings.HasPrefix(permission, "datasources:") {
 		input.ProjectDataSourceBindings = false
 	}
-	for _, op := range operationRules {
+	for id, op := range operationRules {
+		if input.Source.delegated() && !DelegatedOperationInScope(ctx, id) {
+			continue
+		}
 		if !op.accepts(input.Source, permission, true, input.keyManagementAllowed(facts)) {
 			continue
 		}
-		if input.Target == (model.AuthorizationTarget{}) || op.permitsSelector(input, permission) {
-			return true
+		if input.Source.delegated() && id == "listPipelineScheduleFires" {
+			check := input
+			check.Operation = id
+			check.CheckPurpose = "schedule_history"
+			check.Action, check.Resource = model.Read, model.ResourcePipelineTriggers
+			if op.permitsSelector(check, permission) {
+				allowed, err := evaluateTenant(ctx, check, facts)
+				if err != nil || allowed {
+					return allowed, err
+				}
+			}
+			continue
+		}
+		if (!input.Source.delegated() && input.Target == (model.AuthorizationTarget{})) || op.permitsSelector(input, permission) {
+			return true, nil
 		}
 		// Existing keyed objects may be updated through their PUT upsert mapping.
 		if strings.HasPrefix(facts.TargetID, input.Target.Kind+":") {
 			update := input
 			update.Target.Kind += "_upsert"
 			if op.permitsSelector(update, permission) {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }

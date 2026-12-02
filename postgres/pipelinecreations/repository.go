@@ -29,8 +29,8 @@ type Repository struct{}
 
 func New() *Repository { return &Repository{} }
 
-func (*Repository) List(ctx context.Context, db postgres.DBTX, org, project, after slug.Slug, limit int) ([]*Row, error) {
-	rows, err := dbgen.New(db).ListPipelineCreationProposals(ctx, dbgen.ListPipelineCreationProposalsParams{OrgSlug: org, ProjectSlug: project, AfterSlug: after, PageLimit: int64(limit)})
+func (*Repository) List(ctx context.Context, db postgres.DBTX, org, project, owner, after slug.Slug, limit int) ([]*Row, error) {
+	rows, err := dbgen.New(db).ListPipelineCreationProposals(ctx, dbgen.ListPipelineCreationProposalsParams{OrgSlug: org, ProjectSlug: project, OwnerSlug: owner.String(), AfterSlug: after, PageLimit: int64(limit)})
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}
@@ -49,8 +49,8 @@ func (*Repository) Create(ctx context.Context, db postgres.DBTX, org, project sl
 	return n > 0, nil
 }
 
-func (*Repository) Get(ctx context.Context, db postgres.DBTX, org, project, creation slug.Slug) (*Row, error) {
-	r, err := dbgen.New(db).GetPipelineCreationProposal(ctx, dbgen.GetPipelineCreationProposalParams{OrgSlug: org, ProjectSlug: project, CreationSlug: creation})
+func (*Repository) Get(ctx context.Context, db postgres.DBTX, org, project, owner, creation slug.Slug) (*Row, error) {
+	r, err := dbgen.New(db).GetPipelineCreationProposal(ctx, dbgen.GetPipelineCreationProposalParams{OrgSlug: org, ProjectSlug: project, OwnerSlug: owner.String(), CreationSlug: creation})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound.With(err)
 	}

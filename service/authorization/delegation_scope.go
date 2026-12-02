@@ -13,7 +13,7 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
 		scopes[source] = make(map[string]string)
 		for id, op := range operationRules {
-			if op.class == "tenant" && slices.Contains(op.sources, string(source)) {
+			if op.hasDelegatedTarget() && slices.Contains(op.sources, string(source)) {
 				scopes[source][id] = delegationScopeKey(source, id, op)
 			}
 		}
@@ -21,9 +21,20 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 	return scopes
 }()
 
+func (op operation) hasDelegatedTarget() bool {
+	const tenantRoute = "/organizations/:slug"
+	_, route, found := strings.Cut(op.route, " ")
+	return op.class == "tenant" && (len(op.selectors) != 0 || op.inspectOwnPermissions) && found &&
+		(route == tenantRoute || strings.HasPrefix(route, tenantRoute+"/"))
+}
+
 func delegationScopeKey(source Source, id string, op operation) string {
 	var value strings.Builder
 	value.WriteString(strings.Join([]string{string(source), id, op.class, op.route}, "\n"))
+	if op.inspectOwnPermissions {
+		value.WriteByte('\n')
+		value.WriteString(ownPermissionsSelector)
+	}
 	for _, permission := range slices.Sorted(maps.Keys(op.selectors)) {
 		value.WriteByte('\n')
 		value.WriteString(permission)
@@ -43,15 +54,53 @@ func DelegationScopeKeys(source Source) []string {
 func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
-		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources",
+		OperationGetEffectivePermissions,
+		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "introspectDataSourceSchema",
+		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
+		"getDataSourceProofConfiguration", "listProofConfigurations",
+		"getProofObservationPolicy", "getProofObservation",
+		"listProofReceipts", "getProofReceipt",
 		"listODCSContracts", "getODCSContract", "listODCSRevisions", "getODCSRevision", "inspectODCSRevision",
+		"getODCSArtifact", "previewODCSRevisionImpact",
+		"listEnvironments", "getEnvironment", "listProjectEnvironments",
+		"listEnvironmentRuntimeVariables", "getEnvironmentRuntimeVariable", "compareRuntimeVariables",
+		"listEnvironmentSecrets", "getEnvironmentSecret",
+		"listMembers", "getOrganizationRetentionPolicy", "listOrganizationRetentionRuns",
+		"listMemberInvitations", "getMemberInvitation",
+		"listEvents", "listSecurityAuditEvents", "exportSecurityAuditEvents",
+		"listRolePermissionCatalog", "listRoleGrants", "listRoles", "getRole",
+		"getPipelineOperationalCapabilities", "formatPipelineSpec", "listPipelines", "getPipeline", "getPipelineDraft", "listPipelineVersions", "getPipelineVersion",
+		"getPipelineCompiledPlan",
+		"listPipelineCreationProposals", "getPipelineCreationProposal",
+		"listPipelineDeployments", "getPipelineDeployment", "comparePipelineDeployment", "previewPipelineDeployment", "getPipelineExecutionControl", "getSuccessfulRunRecency",
+		"listPipelineRuns", "getPipelineRun", "getPipelineRunProgress",
+		"getPipelineRunCompletion", "getPipelineRunConnected", "listPipelineRunTriggerRetryAttempts",
+		"getProjectReadiness", "getPipelineReadiness",
+		"listDriftImpactReports", "getDriftImpactReport",
+		"validatePipeline", "listPipelineValidationResults", "getPipelineValidationResult",
+		"listQueries", "getQuery", "getQueryExecutionSummary", "listQueryExecutions", "getQueryExecution",
+		"listNotifications", "getNotification", "listAlertPolicies", "getAlertPolicy",
+		"listAlertDeliveryAttempts", "listNotificationDeliveryAttempts",
+		"listAlertDestinations", "getAlertDestination", "listNotificationConnections",
+		"listAlertPolicySourceMetadata",
+		"listDataSourceRefs", "getDataSourceRef", "listDataSourceBindings", "getDataSourceBinding",
+		"listPipelineTriggers", "getPipelineTrigger", "listPipelineWebhookDeliveries", "getPipelineWebhookDelivery", "listPipelineScheduleFires",
 	} {
 		op := operationRules[operationID]
 		key := delegatedScopeKeys[SourceDelegatedUser][operationID]
-		if key != "" && strings.HasPrefix(op.route, "GET ") && len(op.selectors) > 0 &&
+		readRoute := strings.HasPrefix(op.route, "GET ") ||
+			(operationID == "formatPipelineSpec" && op.route == `POST /organizations/:slug/pipeline-spec\:format`) ||
+			(operationID == "previewODCSRevisionImpact" && op.route == "POST /organizations/:slug/projects/:project_slug/contracts/:contract_slug/impact") ||
+			(operationID == "comparePipelineDeployment" && op.route == `POST /organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment\:compare`) ||
+			(operationID == "previewPipelineDeployment" && op.route == `POST /organizations/:slug/projects/:project_slug/environments/:environment_slug/pipelines/:pipeline_slug/deployment\:preview`) ||
+			(operationID == "validatePipeline" && op.route == "POST /organizations/:slug/projects/:project_slug/environments/:environment_slug/pipeline-validation")
+		if key != "" && readRoute &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(op.selectors)), func(check string) bool {
 				permission, _, _ := strings.Cut(check, "@")
-				return !strings.HasSuffix(permission, ":read")
+				// These filters read archived records using the separate restore permission.
+				return !strings.HasSuffix(permission, ":read") &&
+					(operationID != "listRoles" || permission != "roles:restore") &&
+					(operationID != "listQueries" || permission != "queries:restore")
 			}) {
 			keys = append(keys, key)
 		}
@@ -65,16 +114,24 @@ func DelegationScopeDescriptions(keys []string) []string {
 	for _, key := range keys {
 		operation, _, _ := strings.Cut(key, ":")
 		switch operation {
+		case OperationGetEffectivePermissions:
+			operation = "Inspect the current permissions available to this grant"
 		case "getOrganization":
 			operation = "View the organization"
+		case "updateOrganization":
+			operation = "Rename the organization"
 		case "listProjects":
 			operation = "List projects"
 		case "getProject":
 			operation = "View projects"
 		case "updateProject":
 			operation = "Rename projects"
+		case "createProject":
+			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "introspectDataSourceSchema":
+			operation = "View a data source's cached schema"
 		case "listODCSContracts":
 			operation = "List data contracts in a project"
 		case "getODCSContract":
@@ -85,6 +142,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View a data contract revision and its document"
 		case "inspectODCSRevision":
 			operation = "Inspect a data contract revision and its declaration coverage"
+		case "getODCSArtifact":
+			operation = "Download an original data contract file, including its comments"
+		case "previewODCSRevisionImpact":
+			operation = "Compare data contract revisions and inspect project pipeline impacts"
 		case "createODCSContract":
 			operation = "Create a data contract"
 		case "updateODCSContract":
@@ -93,6 +154,220 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Record a data contract revision"
 		case "listDataSources":
 			operation = "List data sources in the organization"
+		case "listEnvironments":
+			operation = "List environments in the organization"
+		case "getEnvironment":
+			operation = "View an environment"
+		case "createEnvironment":
+			operation = "Create environments"
+		case "updateEnvironment":
+			operation = "Edit environment metadata while preserving protection"
+		case "listProjectEnvironments":
+			operation = "List environments enabled for a project"
+		case "enableProjectEnvironment":
+			operation = "Enable a project's environment or change its default assignment"
+		case "disableProjectEnvironment":
+			operation = "Disable a project's environment"
+		case "listEnvironmentRuntimeVariables":
+			operation = "List runtime variables and their values in an environment"
+		case "getEnvironmentRuntimeVariable":
+			operation = "View the value of an environment runtime variable"
+		case "compareRuntimeVariables":
+			operation = "Compare runtime variable values across the organization"
+		case "upsertEnvironmentRuntimeVariable":
+			operation = "Create or change non-secret environment variable values"
+		case "deleteEnvironmentRuntimeVariable":
+			operation = "Delete non-secret environment variable values"
+		case "upsertRuntimeVariableDefinition":
+			operation = "Create or change non-secret runtime variable definitions"
+		case "deleteRuntimeVariableDefinition":
+			operation = "Delete non-secret runtime variable definitions"
+		case "listEnvironmentSecrets":
+			operation = "List environment secret names and descriptions"
+		case "getEnvironmentSecret":
+			operation = "View the name and description of an environment secret"
+		case "listMembers":
+			operation = "List organization members, including their email addresses"
+		case "listMemberInvitations":
+			operation = "List organization invitations and recipients"
+		case "getMemberInvitation":
+			operation = "View a member invitation and its recipient"
+		case "listEvents":
+			operation = "View organization event history"
+		case "listSecurityAuditEvents":
+			operation = "View the organization's security audit history"
+		case "exportSecurityAuditEvents":
+			operation = "Download the organization's security audit history as CSV"
+		case "getOrganizationRetentionPolicy":
+			operation = "View the organization's retention policy"
+		case "updateOrganizationRetentionPolicy":
+			operation = "Change the organization's retention policy"
+		case "listOrganizationRetentionRuns":
+			operation = "List the organization's retention maintenance runs"
+		case "listRolePermissionCatalog":
+			operation = "View the permission catalog"
+		case "listRoleGrants":
+			operation = "List organization role grants"
+		case "listRoles":
+			operation = "List organization roles, including archived roles when authorized"
+		case "getRole":
+			operation = "View an organization role and its permissions"
+		case "getPipelineOperationalCapabilities":
+			operation = "View pipeline operational capabilities"
+		case "formatPipelineSpec":
+			operation = "Format a submitted pipeline specification"
+		case "listPipelines":
+			operation = "List pipelines in a project"
+		case "getPipeline":
+			operation = "Read an authored pipeline and your own draft"
+		case "getPipelineDraft":
+			operation = "Read your own pipeline draft"
+		case "savePipelineDraft":
+			operation = "Save changes to your own pipeline draft"
+		case "deletePipelineDraft":
+			operation = "Discard your own pipeline draft"
+		case "listPipelineVersions":
+			operation = "List retained versions of a pipeline"
+		case "getPipelineVersion":
+			operation = "Read the authored specification of a retained pipeline version"
+		case "getPipelineCompiledPlan":
+			operation = "View the identity and status of a retained compiled pipeline plan"
+		case "compilePipelineVersion":
+			operation = "Compile and retain a plan for an existing pipeline version"
+		case "listPipelineCreationProposals":
+			operation = "List the pipeline creation proposals you initiated in a project"
+		case "getPipelineCreationProposal":
+			operation = "Read a pipeline creation proposal you initiated"
+		case "listPipelineDeployments":
+			operation = "List deployments in a project environment"
+		case "getPipelineDeployment":
+			operation = "View a pipeline deployment and its active version"
+		case "comparePipelineDeployment":
+			operation = "Compare a submitted specification with a deployed pipeline version"
+		case "previewPipelineDeployment":
+			operation = "Preview authorized targets for a pipeline version"
+		case "getPipelineExecutionControl":
+			operation = "View pipeline pause and execution attempt status"
+		case "setPipelineExecutionControl":
+			operation = "Pause new execution attempts for a deployed pipeline"
+		case "getSuccessfulRunRecency":
+			operation = "View successful run recency for a deployed pipeline"
+		case "getDataSourceProofConfiguration":
+			operation = "View Proof settings and assessment targets for a repository source"
+		case "listProofConfigurations":
+			operation = "List repository Proof settings across the organization"
+		case "getProofObservationPolicy":
+			operation = "View Proof observation limits in a project environment"
+		case "getProofObservation":
+			operation = "View the status of a retained Proof observation"
+		case "listProofReceipts":
+			operation = "List retained Proof receipts in a project environment"
+		case "getProofReceipt":
+			operation = "View a retained Proof receipt and its candidate verdict"
+		case "listPipelineRuns":
+			operation = "List run status in a project environment"
+		case "listPipelineScheduleFires":
+			operation = "View past and upcoming schedule status for a trigger"
+		case "getPipelineRun":
+			operation = "View retained run diagnostics and authorized artifact evidence"
+		case "getPipelineRunProgress":
+			operation = "View progress and step status for one retained run"
+		case "getPipelineRunCompletion":
+			operation = "View the retained run group outcome and authorized completion decisions"
+		case "getPipelineRunConnected":
+			operation = "View authorized run relationships and completion decisions"
+		case "listPipelineRunTriggerRetryAttempts":
+			operation = "View retained retry status and authorized run identities"
+		case "getProjectReadiness":
+			operation = "Check readiness of the pipelines in one project"
+		case "getProjectRepositorySetup":
+			operation = "View the current repository setup for a project"
+		case "getProjectRepositorySetupAttempt":
+			operation = "View a retained repository setup attempt"
+		case "abandonProjectRepositorySetup":
+			operation = "Abandon an unfinished repository setup while preserving provider resources"
+		case "getPipelineReadiness":
+			operation = "Check the selected pipeline's readiness across project environments"
+		case "listDriftImpactReports":
+			operation = "List drift and impact report status for the selected project or pipeline"
+		case "getDriftImpactReport":
+			operation = "View status and severity for one retained drift or impact report"
+		case "listPipelineValidationResults":
+			operation = "List saved validation status in a project environment"
+		case "validatePipeline":
+			operation = "Validate a submitted pipeline against authorized inputs"
+		case OperationRecordPipelineValidation:
+			operation = "Save pipeline validation history and contract impact reports"
+		case "getPipelineValidationResult":
+			operation = "View the status of one retained validation result"
+		case "listQueries":
+			operation = "List saved query definitions on a data source"
+		case "getQuery":
+			operation = "Read a saved query statement and its parameter definitions"
+		case "getQueryExecutionSummary":
+			operation = "View the latest successful saved query execution identity"
+		case "listQueryExecutions":
+			operation = "List saved query executions, including retained result data"
+		case "getQueryExecution":
+			operation = "Read retained result data for one saved query execution"
+		case "createQuery":
+			operation = "Create saved query definitions"
+		case "updateQuery":
+			operation = "Change saved query definitions"
+		case "deleteQuery":
+			operation = "Archive saved query definitions"
+		case "restoreQuery":
+			operation = "Restore archived query definitions"
+		case "listNotifications":
+			operation = "List organization notifications"
+		case "getNotification":
+			operation = "View one notification and its display metadata"
+		case "listAlertDeliveryAttempts":
+			operation = "List delivery status for notifications across the organization"
+		case "listNotificationDeliveryAttempts":
+			operation = "List delivery status for one notification"
+		case "listAlertDestinations":
+			operation = "List alert destinations and their routing settings"
+		case "getAlertDestination":
+			operation = "View routing settings for the selected alert destination"
+		case "listNotificationConnections":
+			operation = "List notification connection status and workspace and channel metadata"
+		case "listAlertPolicySourceMetadata":
+			operation = "List alert policy source choices and authorized event references"
+		case "acknowledgeNotification":
+			operation = "Acknowledge a notification"
+		case "resolveNotification":
+			operation = "Resolve a notification"
+		case "listAlertPolicies":
+			operation = "List organization alert policies"
+		case "getAlertPolicy":
+			operation = "View one alert policy and its routing rules"
+		case "listDataSourceRefs":
+			operation = "List project pipeline data source references"
+		case "getDataSourceRef":
+			operation = "View a pipeline data source reference"
+		case "createDataSourceRef":
+			operation = "Create a pipeline data source reference"
+		case "updateDataSourceRef":
+			operation = "Change a pipeline data source reference"
+		case "deleteDataSourceRef":
+			operation = "Delete a pipeline data source reference"
+		case "listDataSourceBindings":
+			operation = "List the concrete data source bindings for a project environment"
+		case "getDataSourceBinding":
+			operation = "View which data source a pipeline reference uses"
+		case "upsertDataSourceBinding":
+			operation = "Bind a pipeline reference to a data source"
+		case "deleteDataSourceBinding":
+			operation = "Remove a pipeline data source binding"
+		case "listPipelineTriggers":
+			operation = "List pipeline triggers in a project environment"
+		case "getPipelineTrigger":
+			operation = "View one pipeline trigger definition"
+		case "listPipelineWebhookDeliveries":
+			operation = "List webhook delivery status for a pipeline trigger"
+		case "getPipelineWebhookDelivery":
+			operation = "View a pipeline webhook delivery and its status"
 		}
 		descriptions = append(descriptions, operation)
 	}

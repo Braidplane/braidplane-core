@@ -240,11 +240,15 @@ type TriggerRetryAttemptDiagnostic struct {
 	Status          model.PipelineTriggerRetryAttemptStatus
 	DecisionReason  *string
 	TriggerSlug     slug.Slug
+	TriggerID       int64
 	TriggerRevision int64
 	PipelineSlug    slug.Slug
 	RootRunSlug     slug.Slug
+	RootRunID       int64
 	RetryOfRunSlug  slug.Slug
+	RetryOfRunID    int64
 	RunSlug         slug.Slug
+	RunID           int64
 	AttemptNumber   int
 	FailureKind     *model.PipelineTriggerRetryFailureKind
 	SourceEventSlug *slug.Slug

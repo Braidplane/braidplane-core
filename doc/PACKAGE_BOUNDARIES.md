@@ -139,9 +139,11 @@ link to that callback so the consent form can retain a same-origin CSP.
 An unsupported scope request goes to the verified callback with its state and
 the OAuth error.
 
-The optional operation adapter maps organization reads, project list and detail,
-and renaming projects through the existing handlers. Authorization checks the
-grant's frozen operation scope, the tenant and stable principal, and the
+The optional operation adapter uses the existing HTTP handlers. The
+[authorization matrix](../docs-public/api/authorization-matrix.md) records the
+delegated principal and target for each mapped operation. Scope issuance requires
+a tenant route with an explicit authorization selector. Authorization checks
+the grant's frozen operation scope, the tenant and stable principal, and the
 current resource-level OPA decision. The protected database transaction repeats
 the token and policy checks. New mappings need fresh consent or a new machine
 registration.

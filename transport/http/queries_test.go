@@ -1454,18 +1454,11 @@ func TestListQueryExecutions(t *testing.T) {
 	buildExecutionResultJSON := func(t *testing.T, rowID float64, name string) json.RawMessage {
 		t.Helper()
 
-		sqlResult := api.SQLExecutionResult{
-			Type:       "postgres",
-			DurationMs: 12,
-			Success:    true,
-		}
-		sqlResult.Payload.Rows = []map[string]any{{"id": rowID, "name": name}}
-		sqlResult.Payload.RowCount = 1
-		sqlResult.Payload.ColumnNames = &[]string{"id", "name"}
-
-		var executionResult api.QueryExecutionResult
-		require.NoError(t, executionResult.FromSQLExecutionResult(sqlResult))
-
+		executionResult := result.NewSQLResult("postgres", &result.SQLResult{
+			Rows:        []map[string]any{{"id": rowID, "name": name}},
+			RowCount:    1,
+			ColumnNames: []string{"id", "name"},
+		}, 12, nil)
 		resultBytes, err := json.Marshal(executionResult)
 		require.NoError(t, err)
 
@@ -1570,18 +1563,11 @@ func TestGetQueryExecution(t *testing.T) {
 	buildExecutionResultJSON := func(t *testing.T) json.RawMessage {
 		t.Helper()
 
-		sqlResult := api.SQLExecutionResult{
-			Type:       "postgres",
-			DurationMs: 8,
-			Success:    true,
-		}
-		sqlResult.Payload.Rows = []map[string]any{{"id": float64(1), "name": "Alice"}}
-		sqlResult.Payload.RowCount = 1
-		sqlResult.Payload.ColumnNames = &[]string{"id", "name"}
-
-		var executionResult api.QueryExecutionResult
-		require.NoError(t, executionResult.FromSQLExecutionResult(sqlResult))
-
+		executionResult := result.NewSQLResult("postgres", &result.SQLResult{
+			Rows:        []map[string]any{{"id": 1, "name": "Alice"}},
+			RowCount:    1,
+			ColumnNames: []string{"id", "name"},
+		}, 8, nil)
 		resultBytes, err := json.Marshal(executionResult)
 		require.NoError(t, err)
 
@@ -2119,6 +2105,35 @@ func TestStoredExecutionResultToHTTP_ObjectRowsNilPayloadOnError(t *testing.T) {
 	assert.False(t, objectRowsResp.Payload.HasMore)
 }
 
+func TestDelegatedFailedQueryResultWithholdsReturnedData(t *testing.T) {
+	for _, tc := range []struct{ kind, vendor, metadata, data string }{
+		{"sql", "postgres", `"row_count":2`, `"rows":[{"id":"synthetic-private"}]`},
+		{"mongodb", "mongodb", `"document_count":2`, `"documents":[{"id":"synthetic-private"}]`},
+		{"object_rows", "stripe", `"row_count":2`, `"rows":[{"id":"synthetic-private"}]`},
+		{"ftp", "ftp", `"row_count":2`, `"file":{"filename":"synthetic-private"}`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			saved := fmt.Sprintf(`{"result_type":%q,"type":%q,"success":true,"payload":{%s,%s}}`, tc.kind, tc.vendor, tc.metadata, tc.data)
+			for _, status := range []string{"failed", "success"} {
+				var response api.QueryExecutionResult
+				require.NoError(t, json.Unmarshal([]byte(saved), &response))
+				require.NoError(t, redactRetainedQueryResult(&response, status))
+				raw, err := json.Marshal(response)
+				require.NoError(t, err)
+				require.Contains(t, string(raw), tc.metadata)
+				if status == "failed" {
+					require.NotContains(t, string(raw), "synthetic-private")
+					if tc.kind == "sql" || tc.kind == "object_rows" {
+						require.Contains(t, string(raw), `"rows":[]`)
+					}
+				} else {
+					require.Contains(t, string(raw), "synthetic-private")
+				}
+			}
+		})
+	}
+}
+
 func TestQueryExecutionToHTTP_ConvertsStoredInternalFTPEnvelope(t *testing.T) {
 	t.Parallel()
 
@@ -2157,6 +2172,16 @@ func TestQueryExecutionToHTTP_ConvertsStoredInternalFTPEnvelope(t *testing.T) {
 	assert.Equal(t, "Orders", *ftpResp.Payload.Sheet)
 	require.NotNil(t, ftpResp.Payload.Range)
 	assert.Equal(t, "A1:D20", *ftpResp.Payload.Range)
+}
+
+func TestQueryExecutionToHTTP_RejectsStoredAPIResponse(t *testing.T) {
+	t.Parallel()
+
+	_, err := queryExecutionToHTTP(&queriessvc.QueryExecution{
+		Status: "failed",
+		Result: json.RawMessage(`{"result_type":"ftp","type":"ftp","duration_ms":4,"success":false,"error":"Synthetic failure","payload":{}}`),
+	})
+	require.Error(t, err)
 }
 
 func TestStoredExecutionResultToHTTP_GitResultUsesGitStorageShape(t *testing.T) {

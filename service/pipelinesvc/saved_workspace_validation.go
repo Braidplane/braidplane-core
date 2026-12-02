@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
@@ -28,6 +30,12 @@ func (s *service) resolveSavedWorkspaceOperations(ctx context.Context, org, envi
 		}
 		if environment == "" {
 			return nil, xerror.InvalidInput(xerror.Query).Detailf("step[%d] %q: an environment is required to resolve a saved Workspace operation", i, step.Slug)
+		}
+		if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+			Resource: model.ResourceQueries,
+			Target:   model.AuthorizationTarget{Kind: "queries", Slug: reference, DataSourceSlug: dataSource},
+		}); err != nil {
+			return nil, err
 		}
 		query, err := s.queryExecutor.FindBySlug(ctx, org, dataSource, reference)
 		if err != nil {

@@ -1,0 +1,90 @@
+package e2e
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
+)
+
+type unavailableRepositorySetupPolicy struct{}
+
+func (unavailableRepositorySetupPolicy) CheckSetup(context.Context, slug.Slug, slug.Slug) error {
+	panic("a setup read must not start setup")
+}
+
+func (unavailableRepositorySetupPolicy) CreateRepositorySource(context.Context, projectssvc.RepositorySourceService, slug.Slug, slug.Slug, model.EventActor, *datasourcessvc.CreateParams) (*datasourcessvc.DataSource, error) {
+	panic("a setup read must not create a repository source")
+}
+
+func checkRepositorySetup(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const org, foreign = "/organizations/first", "/organizations/second"
+	const current = "/projects/visible/repository-setup"
+	const attempt = "/projects/visible/repository-setups/fixture-repo"
+	const abandon = current + "/abandon"
+	const abandonBody = `{"setup_slug":"fixture-repo","preserve_resources":true}`
+	exec := func(sql string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), sql)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO project_repository_setups (organization_id,project_id,slug,request,result,status)
+VALUES (10,11,'fixture-repo','{"provider":"github","owner":"fixture","repository_name":"local-repo","create_private_repository":true}',
+        '{"repository_url":"https://synthetic-user:synthetic-secret@git.example.test/local.git?token=synthetic-secret"}','repository_created'),
+       (20,21,'fixture-repo','{"provider":"github","owner":"fixture","repository_name":"foreign-repo","create_private_repository":true}',
+        '{"repository_url":"https://git.example.test/foreign.git"}','repository_created');
+`)
+	for _, token := range []string{user, machine} {
+		body := request(t, http.MethodGet, org+current, token, "", http.StatusOK)
+		require.Contains(t, body, "https://git.example.test/local.git")
+		require.NotContains(t, body, "synthetic-secret")
+		request(t, http.MethodGet, org+attempt, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, foreign+current, token, "", http.StatusUnauthorized)
+	}
+	require.Contains(t, request(t, http.MethodGet, org+current, native, "", http.StatusOK), "synthetic-secret")
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,19,NULL,14,'resource','project_repository_setups',authorization_id
+FROM project_repository_setups WHERE organization_id=10 AND project_id=11
+UNION ALL SELECT 10,NULL,15,14,'resource','project_repository_setups',authorization_id
+FROM project_repository_setups WHERE organization_id=10 AND project_id=11;
+`)
+	for _, token := range []string{user, machine} {
+		body := request(t, http.MethodGet, org+attempt, token, "", http.StatusOK)
+		require.Contains(t, body, "local-repo")
+		require.NotContains(t, body, "synthetic-secret")
+		request(t, http.MethodGet, org+"/projects/hidden/repository-setups/fixture-repo", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, foreign+attempt, token, "", http.StatusUnauthorized)
+	}
+	request(t, http.MethodPost, org+current, writer, "{}", http.StatusForbidden)
+	request(t, http.MethodPost, org+abandon, writer, abandonBody, http.StatusForbidden)
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (128,10,'Setup operator','setup-operator');
+INSERT INTO permissions (resource,action) VALUES ('organizations','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 128,id FROM permissions WHERE (resource,action)=('organizations','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,128,'organization','organizations',10),(10,NULL,15,128,'organization','organizations',10);
+`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=128 OR target_kind='project_repository_setups'`)
+		require.NoError(t, err)
+	})
+	request(t, http.MethodPost, org+abandon, user, abandonBody, http.StatusForbidden)
+	request(t, http.MethodPost, foreign+abandon, writer, abandonBody, http.StatusUnauthorized)
+	request(t, http.MethodPost, org+abandon, machine, `{"setup_slug":"unresolved","preserve_resources":true}`, http.StatusForbidden)
+	request(t, http.MethodPost, org+abandon, machine, `{"setup_slug":"fixture-repo","preserve_resources":false}`, http.StatusBadRequest)
+	body := request(t, http.MethodPost, org+abandon, writer, abandonBody, http.StatusOK)
+	require.Contains(t, body, `"abandoned_at"`)
+	require.NotContains(t, body, "synthetic-secret")
+	request(t, http.MethodGet, org+current, machine, "", http.StatusNoContent)
+	require.Contains(t, request(t, http.MethodPost, org+abandon, machine, abandonBody, http.StatusOK), `"abandoned_at"`)
+}

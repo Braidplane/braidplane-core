@@ -67,6 +67,7 @@ type ImpactPlanSelection struct {
 type RevisionImpactRequest struct {
 	From, To         slug.Slug
 	FromPlan, ToPlan *ImpactPlanSelection
+	OmitMemberDrafts bool
 }
 
 func (s *service) PreviewRevisionImpact(ctx context.Context, org, project, contract slug.Slug, request RevisionImpactRequest) (*RevisionImpact, error) {
@@ -83,6 +84,17 @@ func (s *service) PreviewRevisionImpact(ctx context.Context, org, project, contr
 		after, err := s.repo.GetRevision(ctx, db, org, project, contract, to)
 		if err != nil {
 			return err
+		}
+		if request.OmitMemberDrafts {
+			selected, err := s.repo.GetContract(ctx, db, org, project, contract)
+			if err != nil {
+				return err
+			}
+			for _, revision := range []*model.ODCSRevision{before, after} {
+				if err := verifyStoredRevision(revision, selected.ODCSID); err != nil {
+					return err
+				}
+			}
 		}
 		result.FromDigest, result.ToDigest = before.Digest, after.Digest
 		if request.FromPlan != nil {
@@ -114,6 +126,9 @@ func (s *service) PreviewRevisionImpact(ctx context.Context, org, project, contr
 			return err
 		}
 		for _, snapshot := range snapshots {
+			if request.OmitMemberDrafts && snapshot.Origin == "draft" {
+				continue
+			}
 			var pipeline spec.Pipeline
 			if err := jsonvalue.Unmarshal(snapshot.Spec, &pipeline); err != nil {
 				return xerror.Unexpected().With(err).Detail("decode ODCS consumer pipeline")

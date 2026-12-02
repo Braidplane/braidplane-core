@@ -1,0 +1,87 @@
+package e2e
+
+import (
+	"context"
+	"encoding/csv"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+)
+
+func checkAuditCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const org = "/organizations/first"
+	const activity = org + "/events"
+	const audit = org + "/security-audit-events"
+	const export = audit + "/export"
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM events WHERE slug IN ('fixture-activity','fixture-audit','fixture-foreign-audit');
+DELETE FROM authorization_scoped_grants WHERE role_id=182;
+DELETE FROM roles WHERE id=182;
+`)
+		require.NoError(t, err)
+	})
+	exec(`
+INSERT INTO events (organization_id,slug,actor_type,actor_slug,entity_type,entity_slug,action,event_class,request_id,metadata)
+VALUES (10,'fixture-activity','user','member','project','visible','update','activity','fixture-private-activity','{"details":"fixture-private-activity-metadata"}'),
+       (10,'fixture-audit','user','member','project','visible','update','security_audit','fixture-private-request','{"details":"fixture-private-audit-metadata"}'),
+       (20,'fixture-foreign-audit','user','member','project','visible','update','security_audit','fixture-foreign-request','{}');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (182,10,'Event reader','event-reader');
+INSERT INTO permissions (resource,action) VALUES ('events','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 182,id FROM permissions WHERE (resource,action)=('events','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,182,'project','projects',11),(10,NULL,15,182,'project','projects',11);
+`)
+	for _, token := range []string{user, machine} {
+		for _, path := range []string{activity, audit, export} {
+			request(t, http.MethodGet, path, token, "", http.StatusForbidden)
+		}
+	}
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,182,'organization','organizations',10),(10,NULL,15,182,'organization','organizations',10);
+`)
+	for _, token := range []string{user, machine} {
+		general := request(t, http.MethodGet, activity+"?entity_slug=visible", token, "", http.StatusOK)
+		require.Contains(t, general, "fixture-activity")
+		require.Contains(t, general, `"actor_slug":"member"`)
+		require.Contains(t, general, `"entity_slug":"visible"`)
+		require.NotContains(t, general, "fixture-private")
+		require.NotContains(t, general, "fixture-foreign")
+		log := request(t, http.MethodGet, audit+"?entity_slug=visible", token, "", http.StatusOK)
+		require.Contains(t, log, "fixture-audit")
+		require.Contains(t, log, `"metadata":{}`)
+		require.Contains(t, log, `"request_id":null`)
+		require.NotContains(t, log, "fixture-activity")
+		require.NotContains(t, log, "fixture-private")
+		require.NotContains(t, log, "fixture-foreign")
+		rows, err := csv.NewReader(strings.NewReader(request(t, http.MethodGet, export+"?entity_slug=visible", token, "", http.StatusOK))).ReadAll()
+		require.NoError(t, err)
+		require.Len(t, rows, 2)
+		require.Equal(t, "fixture-audit", rows[1][2])
+		require.Equal(t, "member", rows[1][6])
+		require.Equal(t, "visible", rows[1][8])
+		require.Empty(t, rows[1][10])
+		require.Equal(t, "{}", rows[1][11])
+		for _, path := range []string{audit, export} {
+			request(t, http.MethodGet, path+"?request_id=fixture-private-request", token, "", http.StatusBadRequest)
+			request(t, http.MethodGet, strings.Replace(path, "/first/", "/second/", 1), token, "", http.StatusUnauthorized)
+		}
+	}
+	for _, path := range []string{audit, export} {
+		result := request(t, http.MethodGet, path+"?request_id=fixture-private-request", native, "", http.StatusOK)
+		require.Contains(t, result, "fixture-private-audit-metadata")
+	}
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=182 AND scope='organization'`)
+	request(t, http.MethodGet, audit, user, "", http.StatusForbidden)
+	request(t, http.MethodGet, export, machine, "", http.StatusForbidden)
+}

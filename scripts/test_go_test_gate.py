@@ -78,8 +78,9 @@ esac
             shutil.copyfile(ROOT / "scripts/go-test-packages.sh", root / "scripts/go-test-packages.sh")
             (root / "scripts/go-toolchain.sh").write_text(
                 '#!/bin/bash\nprintf "%s\\n" $TEST_PACKAGES\n')
-            packages = [f"example/package-{index:02}/e2e" for index in range(17)]
-            packages.append("example/nested/e2e/fixture")
+            pipeline_package = "github.com/Braidplane/braidplane-core/service/pipelinesvc/e2e"
+            packages = [f"example/package-{index:02}/e2e" for index in range(19)]
+            packages.extend(["example/nested/e2e/fixture", pipeline_package])
             def discover(index, count, discovered):
                 return subprocess.run(["bash", "scripts/go-test-packages.sh", "e2e"], cwd=root,
                                       env=os.environ | {"GO_E2E_SHARD_INDEX": str(index),
@@ -91,11 +92,19 @@ esac
                 result = discover(index, 4, packages[::-1] + ["example/unit"])
                 self.assertEqual(result.returncode, 0, result.stderr)
                 selected = result.stdout.splitlines()
-                self.assertEqual(selected, sorted(packages)[index::4])
+                expected = sorted(packages)[index::4]
+                if index == 0:
+                    expected.remove(pipeline_package)
+                if index == 3:
+                    expected.append(pipeline_package)
+                self.assertEqual(selected, expected)
                 self.assertEqual(result.stdout, discover(index, 4, packages).stdout)
                 shards.extend(selected)
             self.assertEqual(sorted(shards), sorted(packages))
             self.assertEqual(len(shards), len(set(shards)))
+            unsharded = discover(0, 1, packages[::-1])
+            self.assertEqual(unsharded.returncode, 0, unsharded.stderr)
+            self.assertEqual(unsharded.stdout.splitlines(), sorted(packages))
             for index, count in ((-1, 4), (4, 4), (0, 0), ("bad", 4), (0, "bad")):
                 result = discover(index, count, packages)
                 self.assertNotEqual(result.returncode, 0)

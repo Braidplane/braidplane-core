@@ -936,7 +936,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		backendLogger,
 	)
 	authorizationService, err := authorization.New(usersService, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
-		return postgres.InRead(postgres.WithoutTransactionChecks(ctx), txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
+		return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
 			return authstore.Resolve(ctx, db, org, user, key, target)
 		})
 	})

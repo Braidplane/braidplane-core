@@ -26,6 +26,13 @@ func (s *server) PreviewPipelineDeployment(c fiber.Ctx, orgParam api.SlugParam, 
 	if err := s.authorizeOrgTarget(c, org, model.Read, model.ResourcePipelines, target, false); err != nil {
 		return err
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		authored := model.AuthorizationTarget{Kind: "pipelines", Slug: pipeline, ProjectSlug: project}
+		if err := s.authorizeOrgTargetFor(c, org, model.Read, model.ResourcePipelines, authored, false, "authored"); err != nil {
+			return err
+		}
+		c.SetContext(authorization.WithPipelineInputAuthorization(c.Context(), s.authorizationService, routeOperation(c)))
+	}
 	var req api.PipelineDeploymentPreviewRequest
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()

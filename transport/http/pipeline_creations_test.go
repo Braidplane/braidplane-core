@@ -21,7 +21,7 @@ type fakeCreationService struct {
 	get    func(context.Context, slug.Slug, slug.Slug, slug.Slug) (*pipelinesvc.CreationProposal, error)
 }
 
-func (f fakeCreationService) List(ctx context.Context, org, project, after slug.Slug, limit int) (*pipelinesvc.CreationProposalPage, error) {
+func (f fakeCreationService) List(ctx context.Context, org, project, _, after slug.Slug, limit int) (*pipelinesvc.CreationProposalPage, error) {
 	return f.list(ctx, org, project, after, limit)
 }
 
@@ -29,7 +29,7 @@ func (f fakeCreationService) Create(ctx context.Context, o, p, m slug.Slug, a mo
 	return f.create(ctx, o, p, m, a, spec)
 }
 
-func (f fakeCreationService) Get(ctx context.Context, o, p, c slug.Slug) (*pipelinesvc.CreationProposal, error) {
+func (f fakeCreationService) Get(ctx context.Context, o, p, _, c slug.Slug) (*pipelinesvc.CreationProposal, error) {
 	return f.get(ctx, o, p, c)
 }
 
@@ -150,7 +150,7 @@ func TestPipelineCreationInspectionScopesProjectAndReadPermission(t *testing.T) 
 
 func TestPlainGitCreationOmitsProviderReviewFields(t *testing.T) {
 	spec := &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: "first", Name: "First"}, Steps: []pipelinespec.Step{{Kind: "query", Slug: "fetch", Query: &pipelinespec.QueryRef{DataSourceSlug: "source", OperationType: "sql", OperationRef: "read"}}}}
-	result, err := pipelineCreationToHTTP(&pipelinesvc.CreationProposal{Slug: "creation-first", ProjectSlug: "project", PipelineSlug: "first", MemberSlug: "alice", Status: "branch_pushed", Spec: spec, Proposal: &pipelinegit.ProposalResult{Provider: "git", BranchName: "braidplane/create/creation-first", BranchHeadSHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}})
+	result, err := pipelineCreationToHTTP(&pipelinesvc.CreationProposal{Slug: "creation-first", ProjectSlug: "project", PipelineSlug: "first", MemberSlug: "alice", Status: "branch_pushed", Spec: spec, Proposal: &pipelinegit.ProposalResult{Provider: "git", BranchName: "braidplane/create/creation-first", BranchHeadSHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}, false)
 	require.NoError(t, err)
 	require.Equal(t, api.CreationBranchPushed, result.Status)
 	require.Equal(t, "git", *result.ProposalProvider)

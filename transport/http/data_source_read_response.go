@@ -29,17 +29,7 @@ func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSour
 	safe := *source
 	safe.Config = config
 	safe.SchemaImportDiagnostic = nil
-	switch schema := safe.Schema.(type) {
-	case datasourcessvc.Schema[datasourcessvc.HTTPSchemaPayload]:
-		schema.Payload.Operations = slices.Clone(schema.Payload.Operations)
-		for i := range schema.Payload.Operations {
-			schema.Payload.Operations[i].Diagnostics = nil
-		}
-		safe.Schema = schema
-	case datasourcessvc.Schema[datasourcessvc.FileSchemaPayload]:
-		schema.Payload.Diagnostics = nil
-		safe.Schema = schema
-	}
+	safe.Schema = delegatedDataSourceSchema(safe.Schema)
 	if safe.TestError != nil {
 		safe.TestError = new("Connection test failed.")
 	}
@@ -51,6 +41,22 @@ func dataSourceReadResponse(ctx context.Context, source *datasourcessvc.DataSour
 		response.Credential.Oauth.FailureMessage = nil
 	}
 	return response, nil
+}
+
+func delegatedDataSourceSchema(result datasourcessvc.SchemaResult) datasourcessvc.SchemaResult {
+	switch schema := result.(type) {
+	case datasourcessvc.Schema[datasourcessvc.HTTPSchemaPayload]:
+		schema.Payload.Operations = slices.Clone(schema.Payload.Operations)
+		for i := range schema.Payload.Operations {
+			schema.Payload.Operations[i].Diagnostics = nil
+		}
+		return schema
+	case datasourcessvc.Schema[datasourcessvc.FileSchemaPayload]:
+		schema.Payload.Diagnostics = nil
+		return schema
+	default:
+		return result
+	}
 }
 
 func delegatedDataSourceConfig(kind model.DataSourceType, raw json.RawMessage) (json.RawMessage, error) {

@@ -17190,11 +17190,11 @@
             "$ref": "#/components/schemas/ProofCandidateIdentity"
           },
           "claims": {
+            "description": "",
             "items": {
               "$ref": "#/components/schemas/ProofClaim"
             },
             "maxItems": 1000,
-            "minItems": 1,
             "type": "array"
           },
           "created_at": {
@@ -24490,6 +24490,16 @@
             },
             "description": ""
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "404": {
             "content": {
               "application/json": {
@@ -30421,6 +30431,7 @@
     },
     "/organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug}": {
       "get": {
+        "description": "",
         "operationId": "getPipelineCreationProposal",
         "parameters": [
           {

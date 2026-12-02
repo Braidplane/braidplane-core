@@ -99,7 +99,9 @@ func (f *FakeMemberInvitationsRepo) ListByOrganization(
 	ctx context.Context,
 	tx postgres.DBTX,
 	orgSlug slug.Slug,
+	_ slug.Slug,
 	req model.ListRequest,
+	_ time.Time,
 ) ([]*memberinvitations.Invitation, error) {
 	if f.ListByOrganizationFn != nil {
 		return f.ListByOrganizationFn(ctx, tx, orgSlug, req)

@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
@@ -392,6 +393,10 @@ func (s *service) ResolvePipelineDataSourceRefs(
 // PreviewPipelineDataSourceRefs projects safe expansions from the authored spec without persisting them.
 func (s *service) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline) (*ResolvedPipeline, error) {
 	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) (*ResolvedPipeline, error) {
+		// Capability expansion inspects bindings outside the selected environment.
+		if authorization.DelegatedSource(ctx) != "" {
+			return s.resolvePipelineDataSourceRefs(ctx, tx, org, project, environment, executable, nil)
+		}
 		capabilities, err := s.planPipelineRefCapabilities(ctx, tx, org, project, authored)
 		if err != nil {
 			return nil, err
@@ -410,6 +415,12 @@ func (s *service) resolvePipelineDataSourceRefs(
 ) (*ResolvedPipeline, error) {
 	resolved, err := clonePipeline(pipeline)
 	if err != nil {
+		return nil, err
+	}
+	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+		Resource: model.ResourceEnvironments,
+		Target:   model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug},
+	}); err != nil {
 		return nil, err
 	}
 	if err := s.requireEnabledProjectEnvironment(ctx, tx, orgSlug, projectSlug, environmentSlug); err != nil {
@@ -432,7 +443,24 @@ func (s *service) resolvePipelineDataSourceRefs(
 			definitionsByKey[definitions[i].Key] = &definitions[i]
 		}
 		for _, key := range keys {
-			resolution := model.ResolveRuntimeVariable(environmentSlug, definitionsByKey[key], overridesByKey[key], true)
+			definition, override := definitionsByKey[key], overridesByKey[key]
+			if definition != nil {
+				if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+					Resource: model.ResourceEnvironments, CheckPurpose: "runtime_input",
+					Target: model.AuthorizationTarget{Kind: "runtime_variable_definitions", Slug: slug.Slug(key)},
+				}); err != nil {
+					return nil, err
+				}
+			}
+			if override != nil || definition == nil {
+				if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+					Resource: model.ResourceEnvironments, CheckPurpose: "runtime_input",
+					Target: model.AuthorizationTarget{Kind: "environment_runtime_variables", Slug: slug.Slug(key), EnvironmentSlug: environmentSlug},
+				}); err != nil {
+					return nil, err
+				}
+			}
+			resolution := model.ResolveRuntimeVariable(environmentSlug, definition, override, true)
 			if resolution.TypeMismatch {
 				return nil, xerror.InvalidInput(xerror.RuntimeVariable).
 					Detailf("runtime variable %s in environment %s has a different type from its definition", key, environmentSlug)
@@ -495,6 +523,12 @@ func (s *service) resolveStepDataSource(
 	requiredCapability model.DataSourceRefCapability,
 	capabilities []model.DataSourceRefCapability,
 ) (model.ResolvedPipelineDataSourceRef, error) {
+	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+		Resource: model.ResourceDataSources, ProjectDataSourceBindings: true,
+		Target: model.AuthorizationTarget{Kind: "data_source_bindings", Slug: refSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug, ParentSlug: pipelineSlug},
+	}); err != nil {
+		return model.ResolvedPipelineDataSourceRef{}, err
+	}
 	if _, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
 		return model.ResolvedPipelineDataSourceRef{}, stepResolutionError(
 			err,
@@ -519,6 +553,12 @@ func (s *service) resolveStepDataSource(
 			requiredCapability,
 			fmt.Sprintf("data source binding %s is not configured for environment %s", refSlug, environmentSlug),
 		)
+	}
+	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+		Resource: model.ResourceDataSources,
+		Target:   model.AuthorizationTarget{Kind: "datasources", Slug: binding.DataSourceSlug},
+	}); err != nil {
+		return model.ResolvedPipelineDataSourceRef{}, err
 	}
 	modelBinding := toModelBinding(binding)
 	if capabilities != nil {

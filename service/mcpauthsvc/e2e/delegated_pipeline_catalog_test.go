@@ -1,0 +1,418 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
+	"github.com/Braidplane/braidplane-core/postgres/driftimpact"
+	"github.com/Braidplane/braidplane-core/postgres/incrementalcheckpoints"
+	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
+	"github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
+	"github.com/Braidplane/braidplane-core/service/admissionsvc"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
+)
+
+// Catalog paths must not call execution dependencies or fetch anything from Git.
+type unavailablePipelineExecution struct {
+	pipelinegit.SourceResolver
+	workerproducer.PipelineRunProducer
+	workerproducer.PipelineGitProducer
+	datasourcerefssvc.Service
+	pipelineruntime.EnvironmentSecretResolver
+	pipelinerun.SinkEffectLedger
+}
+
+func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, refs datasourcerefssvc.Service, queries queriessvc.Service, projects pipelinegit.ProjectBackendService, audit workerproducer.EventProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
+	t.Helper()
+	store, err := pipelinesvc.NewPipelineStore(db, txm, pipelines.New(), odcscontracts.NewRepository())
+	require.NoError(t, err)
+	deps := unavailablePipelineExecution{Service: refs}
+	runs := pipelineruns.New()
+	notifier := testutil.FakeRunSucceededNotifier{CandidateFn: func(context.Context, postgres.DBTX, model.NotificationCandidate) error {
+		return xerror.Unexpected().Detail("queued notifications are unavailable in the delegated catalog fixture")
+	}}
+	runStore := pipelineruntime.NewRunStore(txm, db, nil, notifier, runs)
+	service, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
+		store, db, txm, runs, incrementalcheckpoints.New(), runStore, driftimpact.New(), queries, policy, admission,
+		dataSources, projects, deps, nil, deps, deps, audit, deps, deps, proofreceipts.New(), notifier)
+	require.NoError(t, err)
+	return service, store
+}
+
+func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+	t.Helper()
+	const (
+		org              = "/organizations/first"
+		foreign          = "/organizations/second/projects/visible/pipelines"
+		visible          = org + "/projects/visible/pipelines"
+		hidden           = org + "/projects/hidden/pipelines"
+		pipeline         = "/catalog"
+		draft            = visible + pipeline + "/draft"
+		versions         = pipeline + "/versions"
+		capabilities     = org + "/pipeline-operational-capabilities"
+		format           = org + "/pipeline-spec:format"
+		deploymentEnv    = org + "/projects/visible/environments/catalog-qa"
+		deploymentTarget = deploymentEnv + "/pipelines/catalog"
+		deploymentList   = deploymentEnv + "/pipeline-deployments"
+		runList          = deploymentEnv + "/runs"
+		runProgress      = runList + "/retained/progress"
+		reports          = org + "/projects/visible/drift-impact-reports"
+		report           = reports + "/local-drift"
+		validations      = deploymentEnv + "/pipeline-validation-results"
+		validation       = validations + "/local-validation"
+		spec             = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+	)
+	version := versions + "/" + strings.Repeat("a", 64)
+	exec := func(t *testing.T, sql string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(t, `
+INSERT INTO pipeline_specs (id,project_id,slug,name,spec_jsonb,spec_hash,source_path,source_ref,last_applied_commit) VALUES
+    (71,11,'catalog','Visible local pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40)),
+    (72,12,'catalog','Hidden local pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40)),
+    (73,21,'catalog','Foreign pipeline',$1,repeat('a',64),'pipelines/catalog.json','refs/heads/main',repeat('b',40));`, spec)
+	exec(t, `
+INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash) VALUES
+    (71,11,'catalog',$1,repeat('a',64)),(72,12,'catalog',$1,repeat('a',64)),(73,21,'catalog',$1,repeat('a',64));`, spec)
+	exec(t, `
+UPDATE pipeline_specs SET current_version_id=id WHERE id IN (71,72,73);
+INSERT INTO pipeline_references (id,project_id,slug,name,current_version_id) VALUES
+    (71,11,'catalog','Visible local pipeline',71),(72,12,'catalog','Hidden local pipeline',72),(73,21,'catalog','Foreign pipeline',73);
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (90,'catalog-other','catalog-other@example.test','user',now());
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (90,10,90,13);
+INSERT INTO environments (id,organization_id,slug,name) VALUES
+    (72,10,'catalog-staging','Catalog Staging'),(73,20,'catalog-qa','Foreign QA');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES
+    (72,10,11,72),(73,20,21,73);
+INSERT INTO pipeline_deployments (id,project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,deployed_by_actor_slug,revision) VALUES
+    (71,11,71,'catalog',71,'user','member',2),(73,21,73,'catalog',73,'user','member',5);
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,error_summary,request_id,started_at,ended_at,replay_of_run_slug,timeline) VALUES
+    (11,71,71,repeat('a',64),'v1','catalog','retained','catalog-qa','failed',50,1,'read-orders',
+     'synthetic-provider-diagnostic','synthetic-request-id',now(),now(),'synthetic-original-run',
+     '{"events":[{"at":"2026-01-01T00:00:00Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}],
+       "failure":{"step":"read-orders","at":"2026-01-01T00:00:00Z","kind":"data_source","error":"synthetic-timeline-diagnostic","data_source_slug":"private-run-source"},
+       "snapshots":[{"step":"read-orders","kind":"source","input":{"organization_slug":"first","environment_slug":"catalog-qa","data_source_slug":"private-run-source","operation_ref":"private-run-query","parameter_keys":["private-run-parameter"]},"output":{"duration_ms":42,"vendor_type":"postgres","result_type":"sql","details":{"kind":"rows","row_count":3,"column_names":["private-run-column"]}}}]}'),
+    (21,73,73,repeat('a',64),'v1','catalog','foreign-run','catalog-qa','succeeded',50,1,'read-orders',NULL,NULL,now(),now(),NULL,'{}'),
+    (11,71,71,repeat('a',64),'v1','catalog','synthetic-original-run','catalog-qa','failed',50,1,'read-orders',NULL,NULL,now(),now(),NULL,'{}');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (72,10,'Pipeline reader','pipeline-reader');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (129,10,'Drift source reader','drift-source-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipelines','update'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions WHERE resource='pipelines' AND action IN ('read','update');
+INSERT INTO role_permissions (role_id,permission_id) SELECT 129,id FROM permissions WHERE (resource,action)=('datasources','read');
+INSERT INTO drift_impact_reports (pipeline_spec_id,slug,report_type,status,severity,summary,changes,impacts) VALUES
+    (71,'local-drift','contract_impact','open','safe','synthetic-private-drift',
+     '[{"kind":"field_type","path":"/id","before":"synthetic-private-before","severity":"safe"}]','[]'),
+    (72,'hidden-drift','contract_impact','open','safe','Hidden drift','[]','[]'),
+    (73,'foreign-drift','contract_impact','open','safe','Foreign drift','[]','[]');
+INSERT INTO pipeline_validation_results (project_id,project_environment_id,pipeline_id,pipeline_version_id,validation_slug,pipeline_slug,source,valid,spec_hash,diagnostics) VALUES
+    (11,71,71,71,'local-validation','catalog','revalidate',false,repeat('a',64),
+     '[{"severity":"error","code":"SOURCE_FAILED","message":"synthetic-private-validation"}]'),
+    (21,73,73,73,'foreign-validation','catalog','revalidate',true,repeat('a',64),'[]');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	materialization, compiledDigest, err := contractplan.Compile(contractplan.Input{
+		Source:   contractplan.Source{Commit: strings.Repeat("b", 40), Path: "pipelines/private-plan-path.json"},
+		Authored: json.RawMessage(spec),
+		Operations: []contractplan.Operation{{
+			Step: "read-orders", Role: "query", DataSource: "warehouse", Slug: "fetch-orders", Revision: "private-plan-revision",
+			Content: json.RawMessage(`{"data":{"statement":"private-plan-statement"}}`),
+		}},
+	})
+	require.NoError(t, err)
+	plan, err := contractplan.Read(materialization, compiledDigest)
+	require.NoError(t, err)
+	exec(t, `INSERT INTO pipeline_compiled_plans (project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
+VALUES (11,'catalog',$1,$2,$3,$4),(12,'catalog',$1,$2,$3,$4),(21,'catalog',$1,$2,$3,$4)`,
+		compiledDigest, plan.AuthoredSpecHash, plan.FormatVersion, materialization)
+	compiled := pipeline + "/compiled-plans/" + compiledDigest
+	exec(t, `INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (90,10,11,'catalog',90,$1)`,
+		strings.Replace(spec, "Synthetic catalog spec", "Other member draft", 1))
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (72,129)`)
+		require.NoError(t, err)
+	})
+	formatRequest, err := json.Marshal(map[string]string{"format": "json", "data": spec})
+	require.NoError(t, err)
+	comparisonPath := deploymentTarget + "/deployment:compare"
+	candidate := strings.Replace(spec, "Synthetic catalog spec", "synthetic-private-candidate", 1)
+	exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
+`)
+	for _, token := range []string{user, machine} {
+		request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
+		request(t, http.MethodPost, comparisonPath, token, candidate, http.StatusForbidden)
+		request(t, http.MethodPost, deploymentTarget+"/deployment:preview", token, `{"spec_hash":"`+strings.Repeat("a", 64)+`"}`, http.StatusForbidden)
+	}
+	request(t, http.MethodPost, comparisonPath, native, candidate, http.StatusOK)
+	exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	for _, token := range []string{user, machine} {
+		result := request(t, http.MethodPost, comparisonPath, token, candidate, http.StatusOK)
+		require.Contains(t, result, `"deployment_revision":2`)
+		require.Contains(t, result, `"baseline_spec_hash":"`+strings.Repeat("a", 64)+`"`)
+		require.Contains(t, result, "metadata.name")
+		require.NotContains(t, result, "synthetic-private-candidate")
+		request(t, http.MethodPost, strings.Replace(comparisonPath, "catalog-qa", "catalog-staging", 1), token, candidate, http.StatusForbidden)
+		request(t, http.MethodPost, strings.Replace(comparisonPath, "/first/", "/second/", 1), token, candidate, http.StatusUnauthorized)
+	}
+	for _, token := range []string{user, machine, native} {
+		require.Contains(t, request(t, http.MethodGet, visible+versions, token, "", http.StatusOK), strings.Repeat("a", 64))
+		require.Contains(t, request(t, http.MethodGet, visible+version, token, "", http.StatusOK), "Synthetic catalog spec")
+		deployment := request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
+		require.Contains(t, deployment, `"revision":2`)
+		require.Contains(t, request(t, http.MethodGet, deploymentTarget+"/execution-control", token, "", http.StatusOK), `"paused":false`)
+		require.Contains(t, request(t, http.MethodGet, deploymentTarget+"/successful-run-recency", token, "", http.StatusOK), `"enabled":false`)
+		request(t, http.MethodGet, strings.Replace(deploymentTarget, "catalog-qa", "catalog-staging", 1)+"/successful-run-recency", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, deploymentList, token, "", http.StatusForbidden)
+		progress := request(t, http.MethodGet, runProgress, token, "", http.StatusOK)
+		require.Contains(t, progress, `"type":"step_failed"`)
+		require.NotContains(t, progress, "synthetic-timeline-diagnostic")
+		if token == native {
+			require.Contains(t, progress, "synthetic-provider-diagnostic")
+		} else {
+			require.NotContains(t, progress, "synthetic-provider-diagnostic")
+			require.NotContains(t, progress, "synthetic-request-id")
+		}
+		request(t, http.MethodGet, runList, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, runList+"/missing/progress", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, reports+"?pipeline_slug=catalog", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, report, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, validation, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, visible, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, hidden+version, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, capabilities, token, "", http.StatusForbidden)
+		request(t, http.MethodPost, format, token, string(formatRequest), http.StatusForbidden)
+	}
+	if !t.Run("scoped progress protects the replay parent identity", func(t *testing.T) {
+		exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id, actor.api_key_id, 72, 'resource', 'runs', r.id
+FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) actor(member_id,api_key_id)
+WHERE r.project_environment_id=71 AND r.run_slug='retained';
+`)
+		for _, token := range []string{user, machine} {
+			response := request(t, http.MethodGet, runProgress, token, "", http.StatusOK)
+			require.NotContains(t, response, "synthetic-original-run")
+			request(t, http.MethodGet, runList+"/synthetic-original-run/progress", token, "", http.StatusForbidden)
+		}
+		nativeProgress := request(t, http.MethodGet, runProgress, native, "", http.StatusOK)
+		require.Contains(t, nativeProgress, `"replay_of_run_slug":"synthetic-original-run"`)
+		exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	}) {
+		return
+	}
+	if !t.Run("execution control permits pause without permitting delegated resume", func(t *testing.T) {
+		const path = deploymentTarget + "/execution-control"
+		const pause = `{"paused":true,"expected_revision":0}`
+		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=72`)
+		for _, token := range []string{writer, machine} {
+			request(t, http.MethodPut, path, token, pause, http.StatusForbidden)
+		}
+		exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
+`)
+		request(t, http.MethodPut, path, user, pause, http.StatusForbidden)
+		for i, token := range []string{writer, machine} {
+			request(t, http.MethodPut, strings.Replace(path, "/first/", "/second/", 1), token, pause, http.StatusUnauthorized)
+			request(t, http.MethodPut, strings.Replace(path, "catalog-qa", "catalog-staging", 1), token, pause, http.StatusForbidden)
+			revision := i * 2
+			requestBody := fmt.Sprintf(`{"paused":true,"expected_revision":%d}`, revision)
+			for range 2 {
+				raw := request(t, http.MethodPut, path, token, requestBody, http.StatusOK)
+				var state api.PipelineExecutionControl
+				require.NoError(t, json.Unmarshal([]byte(raw), &state))
+				require.True(t, state.Paused)
+				require.EqualValues(t, revision+1, state.Revision)
+			}
+			resume := fmt.Sprintf(`{"paused":false,"expected_revision":%d}`, revision+1)
+			require.Contains(t, request(t, http.MethodPut, path, token, resume, http.StatusForbidden), "PIPELINE_EXECUTION_RESUME_FORBIDDEN")
+			require.Contains(t, request(t, http.MethodGet, path, user, "", http.StatusOK), `"paused":true`)
+			require.Contains(t, request(t, http.MethodPut, path, native, resume, http.StatusOK), `"paused":false`)
+		}
+		exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=72;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipelines',71);
+`)
+	}) {
+		return
+	}
+	exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
+`)
+	for _, token := range []string{user, machine, native} {
+		for _, path := range []string{reports + "?pipeline_slug=catalog", report} {
+			detail := request(t, http.MethodGet, path, token, "", http.StatusOK)
+			require.Contains(t, detail, "local-drift")
+			require.NotContains(t, detail, "foreign-drift")
+			if token == native {
+				require.Contains(t, detail, "synthetic-private-drift")
+			} else {
+				require.NotContains(t, detail, "synthetic-private-")
+			}
+		}
+		request(t, http.MethodGet, reports, token, "", http.StatusForbidden)
+		request(t, http.MethodGet, reports+"?pipeline_slug=missing", token, "", http.StatusForbidden)
+		request(t, http.MethodGet, strings.Replace(reports, "/visible/", "/hidden/", 1)+"/hidden-drift", token, "", http.StatusForbidden)
+		status := request(t, http.MethodGet, validation, token, "", http.StatusOK)
+		require.Contains(t, status, `"valid":false`)
+		if token == native {
+			require.Contains(t, status, "synthetic-private-validation")
+		} else {
+			require.NotContains(t, status, "synthetic-private-validation")
+		}
+		request(t, http.MethodGet, validations, token, "", http.StatusForbidden)
+	}
+	request(t, http.MethodGet, strings.Replace(reports, "/first/", "/second/", 1)+"/foreign-drift", machine, "", http.StatusUnauthorized)
+	request(t, http.MethodGet, strings.Replace(validations, "/first/", "/second/", 1)+"/foreign-validation", machine, "", http.StatusUnauthorized)
+	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=129`)
+	for _, token := range []string{user, machine} {
+		pipelineDetail := request(t, http.MethodGet, visible+pipeline, token, "", http.StatusOK)
+		require.Contains(t, pipelineDetail, `"has_pending_spec":false`)
+		require.NotContains(t, pipelineDetail, "Other member draft")
+	}
+	require.Contains(t, request(t, http.MethodGet, visible+pipeline, native, "", http.StatusOK), `"has_pending_spec":true`)
+	request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
+	request(t, http.MethodGet, draft, machine, "", http.StatusForbidden)
+	draftSpec := strings.Replace(spec, "Synthetic catalog spec", "Delegated member draft", 1)
+	draftBody := `{"spec":` + strings.Replace(draftSpec, `"slug":"catalog",`, "", 1) + `}`
+	request(t, http.MethodPut, draft, user, draftBody, http.StatusForbidden)
+	request(t, http.MethodPut, draft, machine, draftBody, http.StatusForbidden)
+	request(t, http.MethodPut, hidden+pipeline+"/draft", writer, draftBody, http.StatusForbidden)
+	require.Contains(t, request(t, http.MethodPut, draft, writer, draftBody, http.StatusOK), "Delegated member draft")
+	exec(t, `UPDATE pipeline_drafts SET failure_message='synthetic-provider-diagnostic', proposal_url='https://git.example.test/pull/42?token=synthetic-secret'
+    WHERE organization_id=10 AND project_id=11 AND pipeline_slug='catalog' AND member_id=19`)
+	for _, path := range []string{draft, visible + pipeline} {
+		detail := request(t, http.MethodGet, path, user, "", http.StatusOK)
+		require.Contains(t, detail, "Delegated member draft")
+		require.Contains(t, detail, "https://git.example.test/pull/42")
+		require.NotContains(t, detail, "synthetic-provider-diagnostic")
+		require.NotContains(t, detail, "synthetic-secret")
+	}
+	request(t, http.MethodDelete, draft, machine, "", http.StatusForbidden)
+	request(t, http.MethodDelete, draft, user, "", http.StatusForbidden)
+	request(t, http.MethodDelete, draft, writer, "", http.StatusNoContent)
+	request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
+	var otherDrafts int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_drafts WHERE member_id=90 AND pipeline_slug='catalog'`).Scan(&otherDrafts))
+	require.Equal(t, 1, otherDrafts)
+	exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','projects',11),
+       (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
+`)
+	for _, token := range []string{user, machine, native} {
+		list := request(t, http.MethodGet, visible, token, "", http.StatusOK)
+		require.Contains(t, list, "Visible local pipeline")
+		require.NotContains(t, list, "Hidden local pipeline")
+		require.NotContains(t, list, "Foreign pipeline")
+		deployments := request(t, http.MethodGet, deploymentList, token, "", http.StatusOK)
+		require.Contains(t, deployments, `"revision":2`)
+		require.NotContains(t, deployments, `"revision":5`)
+		runs := request(t, http.MethodGet, runList+"?pipeline_slug=catalog", token, "", http.StatusOK)
+		require.Contains(t, runs, `"run_slug":"retained"`)
+		require.NotContains(t, runs, "foreign-run")
+		detail := request(t, http.MethodGet, runList+"/retained", token, "", http.StatusOK)
+		require.Contains(t, detail, `"type":"step_failed"`)
+		require.Contains(t, detail, `"row_count":3`)
+		compiledDetail := request(t, http.MethodGet, visible+compiled, token, "", http.StatusOK)
+		require.Contains(t, compiledDetail, `"status":"available"`)
+		require.Contains(t, compiledDetail, compiledDigest)
+		require.NotContains(t, compiledDetail, "private-plan-statement")
+		if token != native {
+			require.NotContains(t, runs, "synthetic-provider-diagnostic")
+			require.NotContains(t, runs, "synthetic-request-id")
+			require.Contains(t, detail, "The run failed.")
+			require.NotContains(t, detail, "private-run-")
+			require.NotContains(t, detail, "synthetic-timeline-diagnostic")
+			require.NotContains(t, detail, "synthetic-request-id")
+			require.NotContains(t, compiledDetail, "private-plan-")
+			require.NotContains(t, compiledDetail, "fetch-orders")
+			request(t, http.MethodGet, hidden+compiled, token, "", http.StatusForbidden)
+		} else {
+			require.Contains(t, detail, "private-run-source")
+			require.Contains(t, detail, "private-run-column")
+			require.Contains(t, detail, "synthetic-timeline-diagnostic")
+			require.Contains(t, compiledDetail, "private-plan-path")
+			require.Contains(t, compiledDetail, "private-plan-revision")
+		}
+		request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
+		history := request(t, http.MethodGet, validations, token, "", http.StatusOK)
+		require.Contains(t, history, "local-validation")
+		require.NotContains(t, history, "foreign-validation")
+		if token != native {
+			require.NotContains(t, history, "synthetic-private-validation")
+		}
+	}
+	t.Run("creation proposal reads are filtered by owner before pagination", func(t *testing.T) {
+		checkCreationProposalCatalog(t, db, user, writer, machine, native, request)
+	})
+	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=129`)
+	exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organization','organizations',10);
+`)
+	for _, token := range []string{user, machine, native} {
+		require.Contains(t, request(t, http.MethodGet, capabilities, token, "", http.StatusOK), "successful_run_recency")
+		require.Contains(t, request(t, http.MethodPost, format, token, string(formatRequest), http.StatusOK), "Synthetic catalog spec")
+	}
+	for _, token := range []string{user, machine} {
+		request(t, http.MethodGet, foreign+version, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, foreign+compiled, token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, visible+pipeline+"/compiled-plans/sha256:"+strings.Repeat("0", 64), token, "", http.StatusNotFound)
+		request(t, http.MethodGet, strings.Replace(deploymentTarget, "/first/", "/second/", 1)+"/deployment", token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run/progress", token, "", http.StatusUnauthorized)
+		request(t, http.MethodGet, strings.Replace(runList, "/first/", "/second/", 1)+"/foreign-run", token, "", http.StatusUnauthorized)
+		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
+	}
+	t.Run("project bindings retain independent shared-source authority", func(t *testing.T) {
+		checkBindingCatalog(t, db, user, writer, machine, native, request)
+	})
+	t.Run("trigger and delivery reads honor revision and completion endpoint authority", func(t *testing.T) {
+		checkTriggerCatalog(t, db, user, machine, native, request)
+	})
+	t.Run("completion reads require persisted trigger and related run authority", func(t *testing.T) {
+		checkCompletionCatalog(t, db, user, machine, request)
+	})
+}

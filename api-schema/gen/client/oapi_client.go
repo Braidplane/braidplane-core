@@ -18038,7 +18038,9 @@ type ProofReceipt struct {
 	AggregateVerdict ProofVerdict `json:"aggregate_verdict"`
 
 	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
-	Candidate             ProofCandidateIdentity      `json:"candidate"`
+	Candidate ProofCandidateIdentity `json:"candidate"`
+
+	// Claims The delegated view includes candidate-scoped claims with no material from linked resources. The receipt verdict covers the retained receipt as a whole.
 	Claims                []ProofClaim                `json:"claims"`
 	CreatedAt             time.Time                   `json:"created_at"`
 	DeployedCompatibility *ProofDeployedCompatibility `json:"deployed_compatibility,omitempty"`
@@ -31157,7 +31159,7 @@ type ClientInterface interface {
 
 	// UpdateEnvironmentWithBody Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31166,7 +31168,7 @@ type ClientInterface interface {
 
 	// UpdateEnvironment Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31253,7 +31255,7 @@ type ClientInterface interface {
 
 	// ListEvents List organization events
 	//
-	// List tenant-scoped durable event records with optional actor, entity, and action filters
+	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 	//
 	// Corresponds with GET /organizations/{slug}/events (the `ListEvents` operationId).
 	ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31318,7 +31320,7 @@ type ClientInterface interface {
 
 	// ListMemberInvitations List organization member invitations
 	//
-	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
 	//
 	// Corresponds with GET /organizations/{slug}/member-invitations (the `ListMemberInvitations` operationId).
 	ListMemberInvitations(ctx context.Context, slug SlugParam, params *ListMemberInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31343,7 +31345,7 @@ type ClientInterface interface {
 
 	// GetMemberInvitation Get a member invitation
 	//
-	// Returns one organization member invitation without exposing its raw acceptance token.
+	// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
 	//
 	// Corresponds with GET /organizations/{slug}/member-invitations/{invitation_slug} (the `GetMemberInvitation` operationId).
 	GetMemberInvitation(ctx context.Context, slug SlugParam, invitationSlug InvitationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31860,7 +31862,7 @@ type ClientInterface interface {
 
 	// ValidatePipelineWithBody Validate a pipeline spec
 	//
-	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31869,7 +31871,7 @@ type ClientInterface interface {
 
 	// ValidatePipeline Validate a pipeline spec
 	//
-	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31899,7 +31901,7 @@ type ClientInterface interface {
 
 	// ComparePipelineDeploymentWithBody Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31908,7 +31910,7 @@ type ClientInterface interface {
 
 	// ComparePipelineDeployment Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31917,7 +31919,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31926,7 +31928,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeployment Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31942,7 +31944,7 @@ type ClientInterface interface {
 
 	// SetPipelineExecutionControlWithBody Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31951,7 +31953,7 @@ type ClientInterface interface {
 
 	// SetPipelineExecutionControl Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32139,7 +32141,7 @@ type ClientInterface interface {
 
 	// ListProofReceipts List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 	ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32164,7 +32166,7 @@ type ClientInterface interface {
 
 	// GetProofReceipt Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 	GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32249,7 +32251,7 @@ type ClientInterface interface {
 
 	// ListPipelineCreationProposals List recorded first-pipeline proposals
 	//
-	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations (the `ListPipelineCreationProposals` operationId).
 	ListPipelineCreationProposals(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *ListPipelineCreationProposalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32273,6 +32275,8 @@ type ClientInterface interface {
 	CreatePipelineProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body CreatePipelineProposalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPipelineCreationProposal Inspect a new-pipeline proposal
+	//
+	// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug} (the `GetPipelineCreationProposal` operationId).
 	GetPipelineCreationProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, creationSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32368,21 +32372,21 @@ type ClientInterface interface {
 
 	// DeletePipelineDraft Discard pipeline draft
 	//
-	// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 	DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPipelineDraft Get pipeline draft
 	//
-	// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 	GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SavePipelineDraftWithBody Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32391,7 +32395,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraft Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32478,7 +32482,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersionWithBody Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32487,7 +32491,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersion Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32781,14 +32785,14 @@ type ClientInterface interface {
 
 	// ListSecurityAuditEvents List organization security audit events
 	//
-	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 	//
 	// Corresponds with GET /organizations/{slug}/security-audit-events (the `ListSecurityAuditEvents` operationId).
 	ListSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ListSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExportSecurityAuditEvents Export organization security audit events
 	//
-	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 	//
 	// Corresponds with GET /organizations/{slug}/security-audit-events/export (the `ExportSecurityAuditEvents` operationId).
 	ExportSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ExportSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35155,7 +35159,7 @@ func (c *Client) GetEnvironment(ctx context.Context, slug SlugParam, environment
 
 // UpdateEnvironmentWithBody Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35174,7 +35178,7 @@ func (c *Client) UpdateEnvironmentWithBody(ctx context.Context, slug SlugParam, 
 
 // UpdateEnvironment Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -35371,7 +35375,7 @@ func (c *Client) UpsertEnvironmentSecret(ctx context.Context, slug SlugParam, en
 
 // ListEvents List organization events
 //
-// # List tenant-scoped durable event records with optional actor, entity, and action filters
+// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 //
 // Corresponds with GET /organizations/{slug}/events (the `ListEvents` operationId).
 func (c *Client) ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35546,7 +35550,7 @@ func (c *Client) ListOrganizationGitLabRepositories(ctx context.Context, slug Sl
 
 // ListMemberInvitations List organization member invitations
 //
-// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
 //
 // Corresponds with GET /organizations/{slug}/member-invitations (the `ListMemberInvitations` operationId).
 func (c *Client) ListMemberInvitations(ctx context.Context, slug SlugParam, params *ListMemberInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35601,7 +35605,7 @@ func (c *Client) CreateMemberInvitation(ctx context.Context, slug SlugParam, bod
 
 // GetMemberInvitation Get a member invitation
 //
-// Returns one organization member invitation without exposing its raw acceptance token.
+// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
 //
 // Corresponds with GET /organizations/{slug}/member-invitations/{invitation_slug} (the `GetMemberInvitation` operationId).
 func (c *Client) GetMemberInvitation(ctx context.Context, slug SlugParam, invitationSlug InvitationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36778,7 +36782,7 @@ func (c *Client) RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam
 
 // ValidatePipelineWithBody Validate a pipeline spec
 //
-// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36797,7 +36801,7 @@ func (c *Client) ValidatePipelineWithBody(ctx context.Context, slug SlugParam, p
 
 // ValidatePipeline Validate a pipeline spec
 //
-// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -36867,7 +36871,7 @@ func (c *Client) GetPipelineDeployment(ctx context.Context, slug SlugParam, proj
 
 // ComparePipelineDeploymentWithBody Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36886,7 +36890,7 @@ func (c *Client) ComparePipelineDeploymentWithBody(ctx context.Context, slug Slu
 
 // ComparePipelineDeployment Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -36905,7 +36909,7 @@ func (c *Client) ComparePipelineDeployment(ctx context.Context, slug SlugParam, 
 
 // PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36924,7 +36928,7 @@ func (c *Client) PreviewPipelineDeploymentWithBody(ctx context.Context, slug Slu
 
 // PreviewPipelineDeployment Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -36960,7 +36964,7 @@ func (c *Client) GetPipelineExecutionControl(ctx context.Context, slug SlugParam
 
 // SetPipelineExecutionControlWithBody Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36979,7 +36983,7 @@ func (c *Client) SetPipelineExecutionControlWithBody(ctx context.Context, slug S
 
 // SetPipelineExecutionControl Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37387,7 +37391,7 @@ func (c *Client) CompileOperationalProofReceipt(ctx context.Context, slug SlugPa
 
 // ListProofReceipts List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 func (c *Client) ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37442,7 +37446,7 @@ func (c *Client) CompileObservedProofReceipt(ctx context.Context, slug SlugParam
 
 // GetProofReceipt Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 func (c *Client) GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37637,7 +37641,7 @@ func (c *Client) SetProjectPipelineBackend(ctx context.Context, slug SlugParam, 
 
 // ListPipelineCreationProposals List recorded first-pipeline proposals
 //
-// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations (the `ListPipelineCreationProposals` operationId).
 func (c *Client) ListPipelineCreationProposals(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *ListPipelineCreationProposalsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37691,6 +37695,8 @@ func (c *Client) CreatePipelineProposal(ctx context.Context, slug SlugParam, pro
 }
 
 // GetPipelineCreationProposal Inspect a new-pipeline proposal
+//
+// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug} (the `GetPipelineCreationProposal` operationId).
 func (c *Client) GetPipelineCreationProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, creationSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37906,7 +37912,7 @@ func (c *Client) UpdateDataSourceRef(ctx context.Context, slug SlugParam, projec
 
 // DeletePipelineDraft Discard pipeline draft
 //
-// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37923,7 +37929,7 @@ func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projec
 
 // GetPipelineDraft Get pipeline draft
 //
-// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `GetPipelineDraft` operationId).
 func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37940,7 +37946,7 @@ func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSl
 
 // SavePipelineDraftWithBody Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37959,7 +37965,7 @@ func (c *Client) SavePipelineDraftWithBody(ctx context.Context, slug SlugParam, 
 
 // SavePipelineDraft Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38156,7 +38162,7 @@ func (c *Client) GetPipelineVersion(ctx context.Context, slug SlugParam, project
 
 // CompilePipelineVersionWithBody Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38175,7 +38181,7 @@ func (c *Client) CompilePipelineVersionWithBody(ctx context.Context, slug SlugPa
 
 // CompilePipelineVersion Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38809,7 +38815,7 @@ func (c *Client) UpsertRuntimeVariableDefinition(ctx context.Context, slug SlugP
 
 // ListSecurityAuditEvents List organization security audit events
 //
-// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 //
 // Corresponds with GET /organizations/{slug}/security-audit-events (the `ListSecurityAuditEvents` operationId).
 func (c *Client) ListSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ListSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -38826,7 +38832,7 @@ func (c *Client) ListSecurityAuditEvents(ctx context.Context, slug SlugParam, pa
 
 // ExportSecurityAuditEvents Export organization security audit events
 //
-// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 //
 // Corresponds with GET /organizations/{slug}/security-audit-events/export (the `ExportSecurityAuditEvents` operationId).
 func (c *Client) ExportSecurityAuditEvents(ctx context.Context, slug SlugParam, params *ExportSecurityAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56355,7 +56361,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateEnvironmentWithBodyWithResponse Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56364,7 +56370,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateEnvironmentWithResponse Update an environment
 	//
-	// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+	// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56463,7 +56469,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListEventsWithResponse List organization events
 	//
-	// List tenant-scoped durable event records with optional actor, entity, and action filters
+	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56542,7 +56548,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListMemberInvitationsWithResponse List organization member invitations
 	//
-	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+	// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56569,7 +56575,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetMemberInvitationWithResponse Get a member invitation
 	//
-	// Returns one organization member invitation without exposing its raw acceptance token.
+	// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57162,7 +57168,7 @@ type ClientWithResponsesInterface interface {
 
 	// ValidatePipelineWithBodyWithResponse Validate a pipeline spec
 	//
-	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57171,7 +57177,7 @@ type ClientWithResponsesInterface interface {
 
 	// ValidatePipelineWithResponse Validate a pipeline spec
 	//
-	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+	// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57207,7 +57213,7 @@ type ClientWithResponsesInterface interface {
 
 	// ComparePipelineDeploymentWithBodyWithResponse Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57216,7 +57222,7 @@ type ClientWithResponsesInterface interface {
 
 	// ComparePipelineDeploymentWithResponse Compare a candidate against the deployed pipeline version
 	//
-	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+	// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57225,7 +57231,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57234,7 +57240,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57252,7 +57258,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetPipelineExecutionControlWithBodyWithResponse Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57261,7 +57267,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetPipelineExecutionControlWithResponse Pause or explicitly resume pipeline execution
 	//
-	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+	// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57459,7 +57465,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListProofReceiptsWithResponse List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57486,7 +57492,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetProofReceiptWithResponse Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57585,7 +57591,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListPipelineCreationProposalsWithResponse List recorded first-pipeline proposals
 	//
-	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57611,6 +57617,8 @@ type ClientWithResponsesInterface interface {
 	CreatePipelineProposalWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body CreatePipelineProposalJSONRequestBody, reqEditors ...RequestEditorFn) (*CreatePipelineProposalResponse, error)
 
 	// GetPipelineCreationProposalWithResponse Inspect a new-pipeline proposal
+	//
+	// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57718,7 +57726,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineDraftWithResponse Discard pipeline draft
 	//
-	// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57727,7 +57735,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPipelineDraftWithResponse Get pipeline draft
 	//
-	// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57736,7 +57744,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithBodyWithResponse Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57745,7 +57753,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithResponse Save pipeline draft
 	//
-	// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57844,7 +57852,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57853,7 +57861,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58173,7 +58181,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListSecurityAuditEventsWithResponse List organization security audit events
 	//
-	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+	// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58182,7 +58190,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExportSecurityAuditEventsWithResponse Export organization security audit events
 	//
-	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+	// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -63220,6 +63228,8 @@ type UpdateEnvironmentResponse struct {
 	JSON200 *Environment
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -63232,6 +63242,11 @@ func (r UpdateEnvironmentResponse) GetJSON200() *Environment {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UpdateEnvironmentResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateEnvironmentResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -75116,7 +75131,7 @@ func (c *ClientWithResponses) GetEnvironmentWithResponse(ctx context.Context, sl
 
 // UpdateEnvironmentWithBodyWithResponse Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75131,7 +75146,7 @@ func (c *ClientWithResponses) UpdateEnvironmentWithBodyWithResponse(ctx context.
 
 // UpdateEnvironmentWithResponse Update an environment
 //
-// Updates mutable environment catalog metadata. Full replacement of mutable fields.
+// Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75296,7 +75311,7 @@ func (c *ClientWithResponses) UpsertEnvironmentSecretWithResponse(ctx context.Co
 
 // ListEventsWithResponse List organization events
 //
-// # List tenant-scoped durable event records with optional actor, entity, and action filters
+// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75441,7 +75456,7 @@ func (c *ClientWithResponses) ListOrganizationGitLabRepositoriesWithResponse(ctx
 
 // ListMemberInvitationsWithResponse List organization member invitations
 //
-// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members.
+// Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75486,7 +75501,7 @@ func (c *ClientWithResponses) CreateMemberInvitationWithResponse(ctx context.Con
 
 // GetMemberInvitationWithResponse Get a member invitation
 //
-// Returns one organization member invitation without exposing its raw acceptance token.
+// Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76475,7 +76490,7 @@ func (c *ClientWithResponses) RotatePipelineWebhookSecretWithResponse(ctx contex
 
 // ValidatePipelineWithBodyWithResponse Validate a pipeline spec
 //
-// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76490,7 +76505,7 @@ func (c *ClientWithResponses) ValidatePipelineWithBodyWithResponse(ctx context.C
 
 // ValidatePipelineWithResponse Validate a pipeline spec
 //
-// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata.
+// Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76550,7 +76565,7 @@ func (c *ClientWithResponses) GetPipelineDeploymentWithResponse(ctx context.Cont
 
 // ComparePipelineDeploymentWithBodyWithResponse Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76565,7 +76580,7 @@ func (c *ClientWithResponses) ComparePipelineDeploymentWithBodyWithResponse(ctx 
 
 // ComparePipelineDeploymentWithResponse Compare a candidate against the deployed pipeline version
 //
-// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility.
+// Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76580,7 +76595,7 @@ func (c *ClientWithResponses) ComparePipelineDeploymentWithResponse(ctx context.
 
 // PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76595,7 +76610,7 @@ func (c *ClientWithResponses) PreviewPipelineDeploymentWithBodyWithResponse(ctx 
 
 // PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76625,7 +76640,7 @@ func (c *ClientWithResponses) GetPipelineExecutionControlWithResponse(ctx contex
 
 // SetPipelineExecutionControlWithBodyWithResponse Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76640,7 +76655,7 @@ func (c *ClientWithResponses) SetPipelineExecutionControlWithBodyWithResponse(ct
 
 // SetPipelineExecutionControlWithResponse Pause or explicitly resume pipeline execution
 //
-// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged.
+// Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76970,7 +76985,7 @@ func (c *ClientWithResponses) CompileOperationalProofReceiptWithResponse(ctx con
 
 // ListProofReceiptsWithResponse List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77015,7 +77030,7 @@ func (c *ClientWithResponses) CompileObservedProofReceiptWithResponse(ctx contex
 
 // GetProofReceiptWithResponse Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77180,7 +77195,7 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithResponse(ctx context.
 
 // ListPipelineCreationProposalsWithResponse List recorded first-pipeline proposals
 //
-// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned.
+// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77224,6 +77239,8 @@ func (c *ClientWithResponses) CreatePipelineProposalWithResponse(ctx context.Con
 }
 
 // GetPipelineCreationProposalWithResponse Inspect a new-pipeline proposal
+//
+// Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77403,7 +77420,7 @@ func (c *ClientWithResponses) UpdateDataSourceRefWithResponse(ctx context.Contex
 
 // DeletePipelineDraftWithResponse Discard pipeline draft
 //
-// Deletes the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77418,7 +77435,7 @@ func (c *ClientWithResponses) DeletePipelineDraftWithResponse(ctx context.Contex
 
 // GetPipelineDraftWithResponse Get pipeline draft
 //
-// Retrieves the current draft for a pipeline. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77433,7 +77450,7 @@ func (c *ClientWithResponses) GetPipelineDraftWithResponse(ctx context.Context, 
 
 // SavePipelineDraftWithBodyWithResponse Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77448,7 +77465,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithBodyWithResponse(ctx context.
 
 // SavePipelineDraftWithResponse Save pipeline draft
 //
-// Saves or updates proposal working state for an existing Git-authored pipeline without changing its materialized canonical version. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77613,7 +77630,7 @@ func (c *ClientWithResponses) GetPipelineVersionWithResponse(ctx context.Context
 
 // CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77628,7 +77645,7 @@ func (c *ClientWithResponses) CompilePipelineVersionWithBodyWithResponse(ctx con
 
 // CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted.
+// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78152,7 +78169,7 @@ func (c *ClientWithResponses) UpsertRuntimeVariableDefinitionWithResponse(ctx co
 
 // ListSecurityAuditEventsWithResponse List organization security audit events
 //
-// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint.
+// List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -78167,7 +78184,7 @@ func (c *ClientWithResponses) ListSecurityAuditEventsWithResponse(ctx context.Co
 
 // ExportSecurityAuditEventsWithResponse Export organization security audit events
 //
-// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow.
+// Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -82069,6 +82086,13 @@ func ParseUpdateEnvironmentResponse(rsp *http.Response) (*UpdateEnvironmentRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

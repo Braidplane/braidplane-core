@@ -22,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
@@ -525,10 +526,15 @@ func (s *server) ListQueryExecutions(
 		return mapServiceError(err)
 	}
 
-	apiExecutions, err := queryExecutionsToHTTP(response.Items)
-	if err != nil {
-		slog.Error("failed to map query executions", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	apiExecutions := make([]api.QueryExecutionRecord, 0, len(response.Items))
+	for _, execution := range response.Items {
+		record, err := retainedQueryExecutionResponse(execution, delegated)
+		if err != nil {
+			slog.Error("failed to map query executions", logging.ErrorAttr(err))
+			return apierror.InternalServerError()
+		}
+		apiExecutions = append(apiExecutions, record)
 	}
 
 	return c.JSON(api.QueryExecutionListResponse{
@@ -582,7 +588,7 @@ func (s *server) GetQueryExecution(
 		return mapServiceError(err)
 	}
 
-	apiExecution, err := queryExecutionToHTTP(execution)
+	apiExecution, err := retainedQueryExecutionResponse(execution, authorization.DelegatedSource(c.Context()) != "")
 	if err != nil {
 		slog.Error("failed to map query execution", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
@@ -1014,16 +1020,9 @@ func queryExecutionToHTTP(qe *queriessvc.QueryExecution) (api.QueryExecutionReco
 		return api.QueryExecutionRecord{}, xerror.Unexpected().Detail("query execution is nil")
 	}
 
-	var executionResult api.QueryExecutionResult
-	if isStoredExecutionResultEnvelope(qe.Result) {
-		storedResult, err := storedExecutionResultToHTTP(qe.Result)
-		if err != nil {
-			return api.QueryExecutionRecord{}, xerror.Unexpected().With(err)
-		}
-
-		executionResult = storedResult
-	} else if err := json.Unmarshal(qe.Result, &executionResult); err != nil {
-		return api.QueryExecutionRecord{}, xerror.Unexpected().With(err)
+	executionResult, err := storedExecutionResultToHTTP(qe.Result)
+	if err != nil {
+		return api.QueryExecutionRecord{}, err
 	}
 
 	return api.QueryExecutionRecord{
@@ -1032,37 +1031,6 @@ func queryExecutionToHTTP(qe *queriessvc.QueryExecution) (api.QueryExecutionReco
 		Result:     executionResult,
 		ExecutedAt: qe.ExecutedAt,
 	}, nil
-}
-
-func isStoredExecutionResultEnvelope(raw json.RawMessage) bool {
-	if len(raw) == 0 {
-		return false
-	}
-
-	probe := struct {
-		VendorType    *json.RawMessage `json:"vendor_type"`
-		SQL           *json.RawMessage `json:"sql"`
-		MongoDB       *json.RawMessage `json:"mongodb"`
-		HTTP          *json.RawMessage `json:"http"`
-		ObjectRows    *json.RawMessage `json:"object_rows"`
-		FTP           *json.RawMessage `json:"ftp"`
-		Git           *json.RawMessage `json:"git"`
-		S3            *json.RawMessage `json:"s3"`
-		WorkspaceFile *json.RawMessage `json:"workspace_file"`
-	}{}
-
-	if err := json.Unmarshal(raw, &probe); err != nil {
-		return false
-	}
-
-	return probe.VendorType != nil ||
-		probe.SQL != nil ||
-		probe.MongoDB != nil ||
-		probe.HTTP != nil ||
-		probe.ObjectRows != nil ||
-		probe.FTP != nil ||
-		probe.Git != nil ||
-		probe.S3 != nil || probe.WorkspaceFile != nil
 }
 
 func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult, error) {
@@ -1087,7 +1055,10 @@ func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult,
 		return apiResult, xerror.Unexpected().With(err)
 	}
 
-	vendorType := storedExecutionVendorTypeString(stored.VendorType)
+	if stored.VendorType == model.DataSourceTypeUnknown {
+		return apiResult, xerror.Unexpected().Detail("stored execution result vendor is missing")
+	}
+	vendorType := stored.VendorType.String()
 
 	switch stored.ResultType {
 	case result.ExecutionResultTypeSQL:
@@ -1325,33 +1296,6 @@ func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult,
 			stored.ResultType.String(),
 		)
 	}
-}
-
-func storedExecutionVendorTypeString(vendorType model.DataSourceType) string {
-	if vendorType == model.DataSourceTypeUnknown {
-		return ""
-	}
-
-	return vendorType.String()
-}
-
-// queryExecutionsToHTTP converts service QueryExecution records
-// to API QueryExecutionRecord records.
-func queryExecutionsToHTTP(
-	list []*queriessvc.QueryExecution,
-) ([]api.QueryExecutionRecord, error) {
-	records := make([]api.QueryExecutionRecord, 0, len(list))
-
-	for _, qe := range list {
-		record, err := queryExecutionToHTTP(qe)
-		if err != nil {
-			return nil, err
-		}
-
-		records = append(records, record)
-	}
-
-	return records, nil
 }
 
 func storedExecutionFilePayload(
