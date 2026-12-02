@@ -405,6 +405,28 @@ func (s *Service) ApplyLifecycle(ctx context.Context, event githubprovider.Insta
 }
 
 func (s *Service) Token(ctx context.Context, org slug.Slug, repositoryIDs []int64) (InstallationToken, error) {
+	return s.token(ctx, org, repositoryIDs, nil)
+}
+
+// ProposalTokenScope identifies the saved installation and repository and checks the initiating grant.
+type ProposalTokenScope struct {
+	InstallationID int64
+	AccountID      int64
+	RepositoryID   int64
+	RepositoryName string
+	Authorize      func(context.Context) error
+}
+
+type proposalTokenAuthorizeKey struct{}
+
+func (s *Service) TokenForProposal(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
+	if scope.Authorize == nil || scope.InstallationID <= 0 || scope.AccountID <= 0 || scope.RepositoryID <= 0 || scope.RepositoryName == "" {
+		return InstallationToken{}, ErrInvalidInstall
+	}
+	return s.token(ctx, org, []int64{scope.RepositoryID}, &scope)
+}
+
+func (s *Service) token(ctx context.Context, org slug.Slug, repositoryIDs []int64, proposal *ProposalTokenScope) (InstallationToken, error) {
 	connection, err := s.Get(ctx, org)
 	if err != nil {
 		return InstallationToken{}, err
@@ -420,9 +442,9 @@ func (s *Service) Token(ctx context.Context, org slug.Slug, repositoryIDs []int6
 		_ = s.recordTokenUse(ctx, connection, repositoryIDs, "denied")
 		return InstallationToken{}, ErrInvalidInstall.Detail("at least one bound repository is required")
 	}
-	bound := make(map[int64]struct{}, len(connection.Repositories))
+	bound := make(map[int64]string, len(connection.Repositories))
 	for _, repository := range connection.Repositories {
-		bound[repository.ID] = struct{}{}
+		bound[repository.ID] = repository.FullName
 	}
 	for _, repositoryID := range repositoryIDs {
 		if _, ok := bound[repositoryID]; !ok {
@@ -430,9 +452,24 @@ func (s *Service) Token(ctx context.Context, org slug.Slug, repositoryIDs []int6
 			return InstallationToken{}, ErrInvalidInstall.Detail("repository is not bound to the organization")
 		}
 	}
+	if proposal != nil {
+		if connection.InstallationID != proposal.InstallationID || connection.AccountID != proposal.AccountID ||
+			bound[proposal.RepositoryID] != proposal.RepositoryName {
+			return InstallationToken{}, ErrInvalidInstall
+		}
+		if err := proposal.Authorize(ctx); err != nil {
+			return InstallationToken{}, err
+		}
+		ctx = context.WithValue(ctx, proposalTokenAuthorizeKey{}, proposal.Authorize)
+	}
 	token, err := s.provider.InstallationToken(ctx, connection.InstallationID, repositoryIDs)
 	if err != nil {
 		return InstallationToken{}, err
+	}
+	if proposal != nil {
+		if err := proposal.Authorize(ctx); err != nil {
+			return InstallationToken{}, err
+		}
 	}
 	if err := s.recordTokenUse(ctx, connection, repositoryIDs, "released"); err != nil {
 		return InstallationToken{}, err

@@ -1865,6 +1865,9 @@ func (s *service) ResolveGitExecutionAuth(
 	if err != nil {
 		return nil, err
 	}
+	if expected, ok := ctx.Value(githubProposalCredentialKey{}).(githubProposalCredential); ok {
+		return s.resolveGitHubProposalAuth(ctx, orgSlug, repoDS, expected)
+	}
 	if repoDS.Type != model.DataSourceTypeGit &&
 		repoDS.Type != model.DataSourceTypeGithub &&
 		repoDS.Type != model.DataSourceTypeGitlab {
@@ -2874,14 +2877,12 @@ func (s *service) resolveManagedProviderGitConfig(
 		if err != nil {
 			return nil, nil, xerror.Wrapf("mint GitHub repository token: %w", err)
 		}
-		cloneURL := url.URL{Scheme: "https", Host: "github.com", Path: "/" + repository.FullName + ".git"}
-		runtimeConfig, err := json.Marshal(gitconnector.Config{RepoURL: cloneURL.String(), BasePath: managed.BasePath})
+		runtimeConfig, credentialsJSON, err := managedGitHubPayload(managed.BasePath, repository.FullName, token.Token)
 		if err != nil {
-			return nil, nil, xerror.Unexpected().With(err)
+			return nil, nil, err
 		}
 		ds.Config = runtimeConfig
-		credentialsJSON, err := json.Marshal(gitconnector.Credentials{AuthType: gitconnector.AuthTypeHTTPS, Username: "x-access-token", Token: token.Token})
-		return credentialsJSON, &token, err
+		return credentialsJSON, &token, nil
 	}
 	var repository credentialssvc.ProviderRepository
 	var err error

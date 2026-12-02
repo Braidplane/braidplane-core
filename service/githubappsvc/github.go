@@ -266,8 +266,12 @@ func (p *GitHubProvider) InstallationToken(ctx context.Context, installationID i
 
 //nolint:nilerr // Bot metadata is optional for Git reads; missing metadata blocks proposal publishing.
 func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64) (InstallationToken, error) {
+	authorize, guarded := ctx.Value(proposalTokenAuthorizeKey{}).(func(context.Context) error)
 	token, _, err := client.Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{RepositoryIDs: repositoryIDs})
 	if err != nil {
+		if guarded {
+			return InstallationToken{}, xerror.Unavailable(xerror.Organization).Detail("GitHub did not issue a proposal token")
+		}
 		return InstallationToken{}, xerror.Unavailable(xerror.Organization).With(err)
 	}
 	result := InstallationToken{
@@ -276,6 +280,11 @@ func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub
 		PullRequestsPermission: token.GetPermissions().GetPullRequests(),
 	}
 	if result.ContentsPermission == "write" && result.PullRequestsPermission == "write" {
+		if guarded {
+			if err := authorize(ctx); err != nil {
+				return InstallationToken{}, err
+			}
+		}
 		app, _, err := client.Apps.Get(ctx, "")
 		if err != nil {
 			return result, nil
@@ -287,6 +296,11 @@ func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub
 		// Reusing the App JWT transport would overwrite the installation token header.
 		installationClient := gogithub.NewClient(&http.Client{Timeout: githubRequestTimeout}).WithAuthToken(result.Token)
 		installationClient.BaseURL = client.BaseURL
+		if guarded {
+			if err := authorize(ctx); err != nil {
+				return InstallationToken{}, err
+			}
+		}
 		bot, _, err := installationClient.Users.Get(ctx, botLogin)
 		if err != nil {
 			return result, nil

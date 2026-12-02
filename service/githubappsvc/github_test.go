@@ -149,6 +149,45 @@ func requireTokenWithoutPublishingIdentity(t *testing.T, token InstallationToken
 	require.Empty(t, token.PrincipalLogin)
 }
 
+func TestInstallationTokenRechecksAuthorityBeforePublishingIdentityLookups(t *testing.T) {
+	t.Parallel()
+	for _, step := range []struct {
+		name string
+		stop int
+	}{{"app lookup", 1}, {"bot lookup", 2}} {
+		t.Run(step.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/app/installations/9/access_tokens":
+					_, _ = io.WriteString(w, `{"token":"synthetic","permissions":{"contents":"write","pull_requests":"write"}}`)
+				case "/app":
+					assert.Equal(t, 2, step.stop, "app lookup after revocation")
+					_, _ = io.WriteString(w, `{"id":3,"slug":"braidplane"}`)
+				default:
+					t.Errorf("unexpected follow-up request %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			client := gogithub.NewClient(server.Client())
+			client.BaseURL, _ = url.Parse(server.URL + "/")
+			checks := 0
+			ctx := context.WithValue(t.Context(), proposalTokenAuthorizeKey{}, func(context.Context) error {
+				checks++
+				if checks == step.stop {
+					return ErrInvalidInstall
+				}
+				return nil
+			})
+			token, err := (&GitHubProvider{appID: 3}).installationToken(ctx, client, 9, []int64{42})
+			require.ErrorIs(t, err, ErrInvalidInstall)
+			require.Empty(t, token)
+			require.Equal(t, step.stop, checks)
+		})
+	}
+}
+
 type fakeRepositoryBootstrapper struct {
 	result *gitprovider.RepositoryBootstrapResult
 	err    error

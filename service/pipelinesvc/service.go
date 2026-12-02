@@ -1871,6 +1871,12 @@ func (s *service) PublishDraft(
 			PublishAttemptID: publishReq.PublishAttemptID,
 			Authority:        publishReq.Authority.Payload(),
 		}
+		if args.IsDelegatedGitHubDraft() {
+			if publishReq.Authority.GitHubBinding == nil {
+				return ErrPipelineProposalAuthorityDenied
+			}
+			args.GitHubBinding = publishReq.Authority.GitHubBinding
+		}
 		queued, err := s.pipelineGitProducer.EnqueuePublishProposal(ctx, tx, args)
 		if err != nil {
 			return err
@@ -1948,6 +1954,10 @@ func (s *service) AuthorizeProposalPublish(
 	}
 	if authority.Payload() != args.Authority {
 		return ErrPipelineProposalAuthorityDenied.Detail("provider authority changed or was revoked")
+	}
+	if args.IsDelegatedGitHubDraft() && (args.GitHubBinding == nil || authority.GitHubBinding == nil ||
+		*args.GitHubBinding != *authority.GitHubBinding) {
+		return ErrPipelineProposalAuthorityDenied.Detail("GitHub repository configuration or credential changed")
 	}
 	draft, err := s.pipelineStore.FindDraft(
 		ctx,

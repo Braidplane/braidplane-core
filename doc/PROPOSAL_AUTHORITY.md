@@ -61,10 +61,21 @@ opening the repository, pushing a branch and creating or updating a PR/MR.
 Each check resolves current bindings for that exact operation and applies OPA.
 A revocation after the push can leave a proposal branch with no review object.
 
+For delegated GitHub draft publication, the saved request pins the installation,
+repository, connection configuration and provider credential revision. The
+control worker rechecks the original grant before token mint and release. The
+isolated executor uses the original River request and its current claim to
+reauthorize GitHub calls, including the proposal lookup and subsequent write.
+If the write cannot be confirmed, the attempt stops and asks the operator to
+inspect the branch and pull request before retrying.
+
 Before adopting this schema, drain old executors and coordinate the runtime
 and executor upgrade. Old encrypted proposal requests lack a bound target.
 The new executor refuses them. A retained control-queue job can reauthorize
 and submit a fresh request using its original proposal attempt.
+For delegated GitHub drafts, apply migration 21 and upgrade both worker roles
+before admitting new requests. A queued draft from before this change needs a
+fresh publication request to capture the provider credential revision.
 
 Provider calls remain confined to the retained proposal branch and its PR/MR
 lifecycle. No merge, repository administration, protection bypass, secret
@@ -90,3 +101,12 @@ Test tenant mismatch, immutable binding changes, revocation while queued,
 provider denial, retries without fallback, creation conflicts and safe results.
 Use hermetic fakes for units and explicitly owned provider fixtures for
 integration; tests must not require private source or credentials.
+
+## Separate provider acceptance checks
+
+| Workflow | Acceptance evidence required |
+|---|---|
+| Delegated GitHub draft publication | Use the draft publish route and a synthetic GitHub repository. Verify the exact installation, token scope and proposal request. Cover revocation before credential release, changed authority before write and an unconfirmed response. |
+| Data source schema refresh | Verify the provider calls used for schema discovery, including credential renewal, pagination and revocation during discovery. Check partial or uncertain results before writing the cache. |
+| Saved-query execution | Verify the saved query, data source, parameter and credential scope at dispatch and follow-up calls. Test expiry or revocation and distinguish an unconfirmed outcome from a confirmed refusal. |
+| Other provider effects | Record the destination, credential revision, operation and outcome for each effect. Cover revocation at its provider boundary and the recovery path if the effect cannot be confirmed. |

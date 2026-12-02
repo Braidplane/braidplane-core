@@ -349,6 +349,7 @@ func proposalAuthorityFromRepository(authority *pipelinesrepo.ProposalAuthority)
 		GitDataSourceSlug:         authority.GitDataSourceSlug,
 		GitCredentialSlug:         authority.GitCredentialSlug,
 		GitCredentialRevision:     authority.GitCredentialRevision,
+		GitHubBinding:             authority.GitHubBinding,
 	}
 }
 

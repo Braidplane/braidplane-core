@@ -2498,6 +2498,10 @@ func (r *fakeRequestRepo) BindProposal(context.Context, postgres.DBTX, uuid.UUID
 	return !r.rejectProposal, nil
 }
 
+func (r *fakeRequestRepo) BindDelegatedGitHubDraft(context.Context, postgres.DBTX, uuid.UUID, int64, string, []byte) (bool, error) {
+	return !r.rejectProposal, nil
+}
+
 func (*fakeRequestRepo) ClaimedProposalAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID) (model.AuthorizationFacts, error) {
 	return model.AuthorizationFacts{}, nil
 }

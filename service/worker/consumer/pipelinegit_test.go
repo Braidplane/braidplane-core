@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
+	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -349,6 +350,21 @@ func TestPipelineProposalWorkerCancelsInvalidPublicationResult(t *testing.T) {
 	require.ErrorAs(t, err, &cancelled)
 	require.Equal(t, 1, recorder.failureCalls)
 	require.Zero(t, recorder.calls)
+}
+
+func TestUncertainProposalCancelsEvenIfWritingFailureStateFails(t *testing.T) {
+	t.Parallel()
+	recorder := &recordingPipelineGitProposalRecorder{err: xerror.Unavailable(xerror.PipelineDraft)}
+	worker := pipelineGitPublishProposalWorker{
+		pipelineGit: &recordingPipelineGitExecutor{publishErr: gitprovider.ErrProposalWriteUncertain},
+		authorizer:  recorder, recorder: recorder, logger: slog.New(slog.DiscardHandler),
+	}
+	err := worker.Work(t.Context(), &river.Job[jobs.PipelineGitPublishProposalArgs]{
+		Args: jobs.PipelineGitPublishProposalArgs{MemberSlug: "alice", PublishAttemptID: "attempt-1"},
+	})
+	require.ErrorIs(t, err, gitprovider.ErrProposalWriteUncertain)
+	require.ErrorAs(t, err, new(*river.JobCancelError))
+	require.Equal(t, pipelinegit.ProposalWriteUncertainCode, recorder.failed.FailureCode)
 }
 
 func TestRevokedProposalRetriesUntilFailureIsRecorded(t *testing.T) {

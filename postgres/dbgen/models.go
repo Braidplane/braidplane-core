@@ -488,6 +488,7 @@ type ExecutionProposalTarget struct {
 	AttemptID      string
 	AuthorityID    int64
 	ProviderDigest []byte
+	DelegatedJobID pgtype.Int8
 }
 
 type ExecutionRequest struct {

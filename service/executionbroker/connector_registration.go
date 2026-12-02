@@ -35,7 +35,7 @@ func (b *Broker) checkQueuedGitConnector(kind string, plaintext []byte) error {
 		return nil
 	}
 	switch kind {
-	case kindGitWrite, kindGitDelete, kindGitProposal, kindGitCreationProposal, kindGitProposalRefresh, kindGitRepository, kindGitSource, kindGitBranchList:
+	case kindGitWrite, kindGitDelete, kindGitProposal, kindGitCreationProposal, kindDelegatedGitHubDraft, kindGitProposalRefresh, kindGitRepository, kindGitSource, kindGitBranchList:
 		var request struct {
 			Auth struct {
 				DataSourceType model.DataSourceType `json:"data_source_type"`

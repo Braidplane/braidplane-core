@@ -525,3 +525,13 @@ func (Repository) ClaimedProposalAuthorization(ctx context.Context, tx postgres.
 	}
 	return facts, nil
 }
+
+func (Repository) BindDelegatedGitHubDraft(ctx context.Context, tx postgres.DBTX, id uuid.UUID, jobID int64, scope string, args []byte) (bool, error) {
+	rows, err := dbgen.New(tx).BindDelegatedGitHubDraft(ctx, dbgen.BindDelegatedGitHubDraftParams{
+		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, JobID: jobID, OperationScopeKey: scope, ProposalArgs: args,
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return rows == 1, nil
+}

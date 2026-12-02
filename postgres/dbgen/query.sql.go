@@ -1182,6 +1182,43 @@ func (q *Queries) BindAlertPolicyDestination(ctx context.Context, arg BindAlertP
 	return i, err
 }
 
+const bindDelegatedGitHubDraft = `-- name: BindDelegatedGitHubDraft :execrows
+UPDATE execution_proposal_targets b SET delegated_job_id = q.job_id
+FROM execution_requests req, queued_delegated_authorizations q
+JOIN river_job j ON j.id = q.job_id
+WHERE b.request_id = $1::uuid AND req.id = b.request_id
+    AND req.kind = 'git_scoped_delegated_github_draft' AND req.state = 'pending'
+    AND q.job_id = $2::bigint AND b.delegated_job_id IS NULL
+    AND q.organization_id = req.organization_id::text AND q.project_id = b.project_id::text
+    AND q.principal_id = 'member:' || b.member_id::text AND q.target_id = 'pipelines:' || b.pipeline_id::text
+    AND q.operation_scope_key = $3::text
+    AND j.kind = 'pipeline_git_publish_proposal' AND j.queue = 'pipeline_git_delegated' AND j.args->>'delegated' = 'true'
+    AND j.args #>> '{authority,authority_source}' = 'github_app_installation'
+    AND q.request_digest = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
+    AND encode(b.provider_digest, 'hex') = j.args #>> '{github_binding,authority_digest}'
+    AND j.args - ARRAY['delegated', 'member_slug', 'draft_spec_hash', 'github_binding'] = jsonb_strip_nulls($4::jsonb)
+`
+
+type BindDelegatedGitHubDraftParams struct {
+	RequestID         pgtype.UUID
+	JobID             int64
+	OperationScopeKey string
+	ProposalArgs      []byte
+}
+
+func (q *Queries) BindDelegatedGitHubDraft(ctx context.Context, arg BindDelegatedGitHubDraftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedGitHubDraft,
+		arg.RequestID,
+		arg.JobID,
+		arg.OperationScopeKey,
+		arg.ProposalArgs,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindDelegatedProofPublication = `-- name: BindDelegatedProofPublication :execrows
 UPDATE proof_receipts receipt
 SET delegated_publication_job_id = $1
@@ -1466,7 +1503,7 @@ func (q *Queries) BindProjectGitHubProposalAuthority(ctx context.Context, arg Bi
 
 const bindProposalExecutionTarget = `-- name: BindProposalExecutionTarget :execrows
 INSERT INTO execution_proposal_targets (request_id, member_id, project_id, pipeline_id, pipeline_slug, attempt_id, authority_id, provider_digest)
-SELECT req.id, m.id, a.project_id, CASE WHEN req.kind = 'git_scoped_proposal' THEN s.id ELSE NULL END,
+SELECT req.id, m.id, a.project_id, CASE WHEN req.kind <> 'git_scoped_creation_proposal' THEN s.id ELSE NULL END,
     $1::text, $2::text, a.id, proposal_authority_digest(a)
 FROM execution_requests req
 JOIN organization_members m ON (m.organization_id,m.user_id) = (req.organization_id,req.initiating_user_id)
@@ -1475,7 +1512,7 @@ LEFT JOIN pipeline_specs s ON s.project_id = a.project_id AND s.slug = $1 AND s.
 WHERE req.id = $4::uuid AND req.state = 'pending'
     AND a.project_slug = $5 AND a.git_data_source_slug = $6
     AND $2::text <> ''
-    AND ((req.kind = 'git_scoped_proposal' AND s.id IS NOT NULL)
+    AND ((req.kind IN ('git_scoped_proposal', 'git_scoped_delegated_github_draft') AND s.id IS NOT NULL)
         OR (req.kind = 'git_scoped_creation_proposal' AND s.id IS NULL))
 `
 
@@ -14151,8 +14188,9 @@ func (q *Queries) FindPipelineDraftBySlug(ctx context.Context, arg FindPipelineD
 const findPipelineProposalAuthority = `-- name: FindPipelineProposalAuthority :one
 SELECT id, publication_mode, provider_host, provider_account_id, provider_repository_id, provider_credential_id,
     executing_principal_id, executing_principal_display, authority_source, git_configuration,
-    git_repository, git_base_branch, git_data_source_slug, git_credential_slug, git_credential_updated_at
-FROM active_pipeline_proposal_authorities
+    git_repository, git_base_branch, git_data_source_slug, git_credential_slug, git_credential_updated_at,
+    encode(proposal_authority_digest(a), 'hex')::text AS authority_digest
+FROM active_pipeline_proposal_authorities a
 WHERE org_slug = $1 AND project_slug = $2
 `
 
@@ -14177,6 +14215,7 @@ type FindPipelineProposalAuthorityRow struct {
 	GitDataSourceSlug         string
 	GitCredentialSlug         string
 	GitCredentialUpdatedAt    pgtype.Timestamptz
+	AuthorityDigest           string
 }
 
 func (q *Queries) FindPipelineProposalAuthority(ctx context.Context, arg FindPipelineProposalAuthorityParams) (FindPipelineProposalAuthorityRow, error) {
@@ -14198,6 +14237,7 @@ func (q *Queries) FindPipelineProposalAuthority(ctx context.Context, arg FindPip
 		&i.GitDataSourceSlug,
 		&i.GitCredentialSlug,
 		&i.GitCredentialUpdatedAt,
+		&i.AuthorityDigest,
 	)
 	return i, err
 }
