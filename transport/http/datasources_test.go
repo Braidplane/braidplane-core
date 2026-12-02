@@ -922,12 +922,15 @@ func TestTestExistingDataSourceConnection(t *testing.T) {
 			wantErr:    apierror.New(400, "PROVIDER_GRANT_REVOKED", "Provider grant revoked. Reconnect the provider."),
 		},
 		{
-			name: "ReturnsRetryInstructionWhenProviderRefreshFails",
+			name: "ReturnsProviderDetailWhenRefreshFails",
 			testFn: func(_ context.Context, _, _ slug.Slug) error {
-				return credentialssvc.ErrProviderRefreshUnavailable.With(xerror.Unavailable(xerror.DataSource))
+				return credentialssvc.ErrProviderRefreshUnavailable.With(
+					xerror.Unavailable(xerror.DataSource).WithPublicDetail("HubSpot OAuth returned HTTP 503."),
+				)
 			},
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErr:    apierror.New(422, "PROVIDER_REFRESH_UNAVAILABLE", "Could not refresh provider authorization. Try again later."),
+			wantErr: apierror.New(422, "PROVIDER_REFRESH_UNAVAILABLE", "Could not refresh provider authorization. Try again later.").
+				WithDetailedError("HubSpot OAuth returned HTTP 503."),
 		},
 		{
 			name: "Returns403WhenAuthorizationDenied",

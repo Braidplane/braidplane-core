@@ -791,7 +791,12 @@ func (s *service) TestConnection(
 func (s *service) TestExistingConnection(ctx context.Context, orgSlug, dsSlug slug.Slug) error {
 	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug, true)
 	if err != nil {
-		return xerror.Wrapf("prepare data source connection test: %w", err)
+		err = xerror.Wrapf("prepare data source connection test: %w", err)
+		// Revocation already updates the source and advances its test revision.
+		if repoDS != nil && xerror.Is(err, credentialssvc.ErrProviderRefreshUnavailable) {
+			_, err = s.finalizeConnectionTest(ctx, orgSlug, repoDS, err)
+		}
+		return err
 	}
 
 	_, err = s.testConnection(ctx, orgSlug, repoDS, credentialsJSON)
@@ -2503,7 +2508,15 @@ func (s *service) testConnection(
 	if executiondelivery.IsNotExecuted(testErr) {
 		return ds, testErr
 	}
+	return s.finalizeConnectionTest(ctx, orgSlug, ds, testErr)
+}
 
+func (s *service) finalizeConnectionTest(
+	ctx context.Context,
+	orgSlug slug.Slug,
+	ds *repods.DataSource,
+	testErr error,
+) (*repods.DataSource, error) {
 	finalizeBase := postgres.WithoutTransaction(context.WithoutCancel(ctx))
 	finalizeCtx, cancel := context.WithTimeout(finalizeBase, connectionTestFinalizeTimeout)
 	defer cancel()
@@ -2762,7 +2775,7 @@ func (s *service) snapshotDataSourceAndCredentials(
 			before,
 		)
 		if err != nil {
-			return nil, nil, err
+			return before, nil, err
 		}
 		after, err := readDataSource()
 		if err != nil {

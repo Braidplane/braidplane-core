@@ -83,8 +83,11 @@ inactive pending source, then verifies the exchanged token during the callback
 before activating that source.
 
 If a connection test or refresh reports `PROVIDER_GRANT_REVOKED`, reconnect
-HubSpot. For `PROVIDER_REFRESH_UNAVAILABLE`, retry later. Braidplane preserves
-the stored grant when the refresh failure does not establish revocation.
+HubSpot. For `PROVIDER_REFRESH_UNAVAILABLE`, check the HubSpot response status
+in the error when available, then recheck after resolving the issue.
+Rechecking access records these failures against the source. A transient
+failure preserves the stored OAuth grant, so you can recheck without
+reconnecting once HubSpot is reachable again.
 
 Revoking a HubSpot grant in Braidplane immediately blocks local access. If
 HubSpot revocation cannot be confirmed, the API reports

@@ -2588,6 +2588,74 @@ func TestTestExistingConnectionRejectsPendingProviderRepositorySelection(t *test
 	require.False(t, connectorCreated)
 }
 
+func TestTestExistingHubSpotConnectionRecordsCredentialFailures(t *testing.T) {
+	t.Parallel()
+
+	const revision = int64(7)
+	org := must.Slug("acme-corp")
+	source := must.Slug("hubspot-source")
+	for _, tc := range []struct {
+		name       string
+		resolveErr error
+		diagnostic string
+	}{
+		{
+			name:       "revoked",
+			resolveErr: credentialssvc.ErrProviderGrantRevoked,
+		},
+		{
+			name: "unavailable",
+			resolveErr: credentialssvc.ErrProviderRefreshUnavailable.With(
+				xerror.Unavailable(xerror.DataSource).WithPublicDetail("HubSpot OAuth returned HTTP 503."),
+			),
+			diagnostic: "HubSpot OAuth returned HTTP 503.",
+		},
+		{
+			name:       "audit blocked",
+			resolveErr: credentialssvc.ErrCredentialAuditUnavailable,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			repo := testutil.NewFakeDataSourceRepo()
+			repo.FindBySlugFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*repods.DataSource, error) {
+				return &repods.DataSource{
+					Slug: source, Type: model.DataSourceTypeHubSpot,
+					ConnectionTestRevision: revision, IsActive: true,
+				}, nil
+			}
+			recorded := false
+			repo.MarkTestFailureFn = func(_ context.Context, _ postgres.DBTX, gotOrg, gotSource slug.Slug, gotRevision int64, diagnostic string, _ json.RawMessage) (*repods.DataSource, error) {
+				require.Equal(t, org, gotOrg)
+				require.Equal(t, source, gotSource)
+				require.Equal(t, revision, gotRevision)
+				require.Equal(t, tc.diagnostic, diagnostic)
+				recorded = true
+				return &repods.DataSource{Slug: source}, nil
+			}
+			credentials := newFakeCredentialService()
+			credentials.resolveRuntimeFn = func(context.Context, credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
+				return credentialssvc.RuntimeCredential{}, tc.resolveErr
+			}
+			executor := connectionTestExecutorFunc(func(context.Context, ConnectionTestRequest) error {
+				t.Fatal("connector must not run when credentials are unavailable")
+				return nil
+			})
+			svc, err := New(
+				testutil.FakeTransactionManager{}, repo, testutil.NewFakeSchemaMetadataRepo(), nil,
+				credentials, NewNoopGitHubAppManager(), NewNoopGitLabWebhookManager(), testAdmissionService(),
+				nil, eventtest.NewProducer(&fakeDataSourceEventRecorder{}), &fakeDataSourceSchemaImportProducer{},
+				ServiceConfig{ConnectionTestExecutor: executor},
+			)
+			require.NoError(t, err)
+
+			require.ErrorIs(t, svc.TestExistingConnection(t.Context(), org, source), tc.resolveErr)
+			require.Equal(t, tc.diagnostic != "", recorded)
+		})
+	}
+}
+
 func TestTestExistingConnectionRetriesSnapshotAfterCredentialRefresh(t *testing.T) {
 	t.Parallel()
 

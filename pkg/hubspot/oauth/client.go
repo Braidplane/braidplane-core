@@ -4,6 +4,7 @@ package oauth
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -175,7 +176,7 @@ func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return providerError(resp.StatusCode, resp.Body)
+		return providerError(resp.StatusCode, resp.Body, false)
 	}
 	return nil
 }
@@ -195,7 +196,7 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {
-		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
+		return TokenSet{}, providerError(resp.StatusCode, resp.Body, form.Get("grant_type") == "refresh_token")
 	}
 
 	var response tokenResponse
@@ -215,25 +216,38 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 	}, nil
 }
 
-// providerError maps only HubSpot's invalid_grant response to the grant sentinel.
-func providerError(status int, body io.Reader) error {
+func providerError(status int, body io.Reader, refreshing bool) error {
 	var response struct {
-		Error string `json:"error"`
+		Error  string `json:"error"`
+		Status string `json:"status"`
 	}
-	_ = json.NewDecoder(io.LimitReader(body, 64*1024)).Decode(&response)
-	if strings.TrimSpace(response.Error) == "invalid_grant" {
-		return ErrInvalidGrant
+	detail := fmt.Sprintf("HubSpot OAuth returned HTTP %d.", status)
+	if json.NewDecoder(io.LimitReader(body, 64*1024)).Decode(&response) == nil {
+		oauthError := strings.TrimSpace(response.Error)
+		if oauthError == "invalid_grant" {
+			return ErrInvalidGrant
+		}
+		// HubSpot can pair its specific refresh-token rejection with a generic invalid_request.
+		if refreshing && status == http.StatusBadRequest && response.Status == "BAD_REFRESH_TOKEN" &&
+			(oauthError == "" || oauthError == "invalid_request") {
+			return ErrInvalidGrant
+		}
+		switch oauthError {
+		case "invalid_request", "invalid_client", "unauthorized_client", "unsupported_grant_type",
+			"invalid_scope", "access_denied", "server_error", "temporarily_unavailable":
+			detail = fmt.Sprintf("HubSpot OAuth returned HTTP %d (%s).", status, oauthError)
+		}
 	}
 
 	switch status {
 	case http.StatusBadRequest:
-		return xerror.InvalidInput(xerror.DataSource).Detail("HubSpot OAuth provider rejected request")
+		return xerror.InvalidInput(xerror.DataSource).WithPublicDetail(detail)
 	case http.StatusUnauthorized:
-		return xerror.InvalidCredentials().Detail("HubSpot OAuth provider rejected client credentials")
+		return xerror.InvalidCredentials().WithPublicDetail(detail)
 	case http.StatusForbidden:
-		return xerror.Forbidden(xerror.DataSource).Detail("HubSpot OAuth provider forbids request")
+		return xerror.Forbidden(xerror.DataSource).WithPublicDetail(detail)
 	}
-	return xerror.Unavailable(xerror.DataSource).Detail("HubSpot OAuth provider request failed")
+	return xerror.Unavailable(xerror.DataSource).WithPublicDetail(detail)
 }
 
 type tokenResponse struct {
