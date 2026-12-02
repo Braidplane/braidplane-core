@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,16 +48,15 @@ func TestScopedAuthorizationMigrationAndRevocation(t *testing.T) {
 	require.NoError(t, err)
 	files, err := fs.Glob(catalog, "*.up.sql")
 	require.NoError(t, err)
+	scopedMigration := slices.Index(files, "000009_scoped_authorization.up.sql")
+	require.GreaterOrEqual(t, scopedMigration, 0)
 	apply := func(name string) {
 		t.Helper()
 		data, err := fs.ReadFile(catalog, name)
 		require.NoError(t, err)
 		exec(string(data))
 	}
-	for _, name := range files {
-		if name >= "000009" {
-			break
-		}
+	for _, name := range files[:scopedMigration] {
 		apply(name)
 	}
 	exec(`
@@ -72,7 +72,7 @@ INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (19
 INSERT INTO api_keys (id,organization_id,name,slug,token_hash,token_prefix,role_id)
 VALUES (30,10,'Key','machine','synthetic','example',13);
 `)
-	apply("000009_scoped_authorization.up.sql")
+	apply(files[scopedMigration])
 	project := model.AuthorizationTarget{Kind: "projects", Slug: "primary"}
 	read := func(org, user, key slug.Slug, target model.AuthorizationTarget) model.AuthorizationFacts {
 		t.Helper()
@@ -95,6 +95,10 @@ VALUES (30,10,'Key','machine','synthetic','example',13);
 	require.Equal(t, "api_key:30", machineInitial.PrincipalID)
 	require.Equal(t, slug.Slug("broad"), machineInitial.APIKeyRoleSlug)
 	require.Equal(t, initial.Bindings, machineInitial.Bindings)
+	// The remaining assertions use repositories compiled against the current schema.
+	for _, name := range files[scopedMigration+1:] {
+		apply(name)
+	}
 	keyTarget := model.AuthorizationTarget{Kind: "api_keys", Slug: "machine"}
 	require.False(t, read("example", "", "machine", keyTarget).CanManageAPIKeys)
 	exec(`UPDATE api_keys SET can_manage_api_keys=true WHERE id=30;
