@@ -1818,6 +1818,14 @@ type noopPipelineGitProposalRecorder struct{}
 
 type noopPipelineGitProposalAuthorizer struct{}
 
+func (noopPipelineGitProposalAuthorizer) RunQueuedProposal(ctx context.Context, _ int64, _ jobs.PipelineGitPublishProposalArgs, run func(context.Context) error) error {
+	return run(ctx)
+}
+
+func (noopPipelineGitProposalAuthorizer) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+	return run(ctx)
+}
+
 func (noopPipelineGitProposalAuthorizer) AuthorizeProposalPublish(
 	context.Context, jobs.PipelineGitPublishProposalArgs,
 ) error {

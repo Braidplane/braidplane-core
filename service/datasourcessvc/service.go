@@ -29,6 +29,7 @@ import (
 	driftimpactrepo "github.com/Braidplane/braidplane-core/postgres/driftimpact"
 	"github.com/Braidplane/braidplane-core/postgres/githubapps"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -2094,19 +2095,22 @@ func (s *service) RefreshSchema(
 			return nil
 		}
 
-		queued, err := s.schemaImportProducer.EnqueueDataSourceSchemaImport(
-			ctx,
-			tx,
-			jobs.DataSourceSchemaImportArgs{
-				OrganizationSlug: orgSlug,
-				DataSourceSlug:   dsSlug,
-				AttemptID:        attemptID,
-				RequestedAt:      requestedAt,
-				Actor:            actor,
-			},
-		)
+		args := jobs.DataSourceSchemaImportArgs{
+			Delegated:        authorization.DelegatedSource(ctx) != "",
+			OrganizationSlug: orgSlug,
+			DataSourceSlug:   dsSlug,
+			AttemptID:        attemptID,
+			RequestedAt:      requestedAt,
+			Actor:            actor,
+		}
+		queued, err := s.schemaImportProducer.EnqueueDataSourceSchemaImport(ctx, tx, args)
 		if err != nil {
 			return xerror.Wrapf("enqueue data source schema import: %w", err)
+		}
+		if args.Delegated {
+			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, schemaImportAuthorization(args), args); err != nil {
+				return err
+			}
 		}
 		result.Enqueued = true
 		result.Job = &QueuedSchemaImportJob{
@@ -2139,42 +2143,64 @@ func (s *service) ExecuteQueuedSchemaImport(
 	ctx context.Context,
 	args jobs.DataSourceSchemaImportArgs,
 ) (*SchemaImportResult, error) {
-	ds, previous, hasPrevious, err := s.loadSchemaImportInputs(
-		ctx,
-		args.OrganizationSlug,
-		args.DataSourceSlug,
-	)
+	var ds *repods.DataSource
+	var previous SchemaResult
+	var hasPrevious bool
+	jobID := authorization.QueuedJobID(ctx)
+	input := schemaImportAuthorization(args)
+	err := authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(ctx context.Context) error {
+		if args.Delegated {
+			err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
+				_, err := s.schemaRepo.FindCurrentImportAttemptByDataSourceSlug(ctx, db, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID)
+				return err
+			})
+			if err != nil {
+				return err
+			}
+		}
+		var err error
+		ds, previous, hasPrevious, err = s.loadSchemaImportInputs(ctx, args.OrganizationSlug, args.DataSourceSlug)
+		return err
+	})
 	if err != nil {
-		if xerror.Is(err, repods.ErrDataSourceNotFound) {
+		if xerror.Is(err, repods.ErrDataSourceNotFound) || xerror.Is(err, repods.ErrSchemaImportAttemptNotCurrent) {
 			return &SchemaImportResult{Skipped: true}, nil
 		}
-		return nil, err
+		return nil, s.recordSchemaAuthorityLoss(ctx, args, err)
 	}
 
-	schema, err := s.introspectSchema(ctx, args.OrganizationSlug, ds)
-	if err != nil {
-		result, markErr := s.markSchemaImportFailed(
-			ctx,
-			args.OrganizationSlug,
-			args.DataSourceSlug,
-			args.AttemptID,
-			err,
-		)
-		if markErr != nil {
-			return nil, markErr
+	schema, providerErr := s.introspectSchema(ctx, args.OrganizationSlug, ds)
+	var result *SchemaImportResult
+	err = authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(ctx context.Context) error {
+		var err error
+		if providerErr != nil {
+			result, err = s.markSchemaImportFailed(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, providerErr)
+		} else {
+			result, err = s.persistSchemaImportSuccess(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, schema, previous, hasPrevious)
 		}
-		return result, nil
+		return err
+	})
+	if err != nil {
+		return nil, s.recordSchemaAuthorityLoss(ctx, args, err)
 	}
+	return result, nil
+}
 
-	return s.persistSchemaImportSuccess(
-		ctx,
-		args.OrganizationSlug,
-		args.DataSourceSlug,
-		args.AttemptID,
-		schema,
-		previous,
-		hasPrevious,
-	)
+func schemaImportAuthorization(args jobs.DataSourceSchemaImportArgs) authorization.Input {
+	return authorization.QueuedActorInput(authorization.Input{
+		Operation: "refreshDataSourceSchema", OrgSlug: &args.OrganizationSlug,
+		Action: model.Update, Resource: model.ResourceDataSources,
+		Target: model.AuthorizationTarget{Kind: "datasources", Slug: args.DataSourceSlug},
+	}, args.Actor)
+}
+
+func (s *service) recordSchemaAuthorityLoss(ctx context.Context, args jobs.DataSourceSchemaImportArgs, cause error) error {
+	if xerror.Is(cause, authorization.ErrQueuedAuthorityLost) {
+		if _, err := s.markSchemaImportFailed(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, cause); err != nil {
+			return err
+		}
+	}
+	return cause
 }
 
 // loadSchemaImportInputs reads the data source and prior cached schema snapshot needed for one queued import.

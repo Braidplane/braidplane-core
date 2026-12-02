@@ -30,3 +30,9 @@ func (p *ProofPublicationProducer) EnqueueProofReceipt(ctx context.Context, tx p
 	}
 	return nil
 }
+
+func (p *ProofPublicationProducer) EnqueueDelegatedProofReceipt(ctx context.Context, tx postgres.DBTX, args jobs.ProofPublicationArgs) (queue.QueuedJob, error) {
+	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
+		Args: args, Queue: jobs.DelegatedPipelineGitQueue, InitiatingAccount: args.Actor,
+	})
+}

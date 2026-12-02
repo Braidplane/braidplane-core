@@ -12,6 +12,7 @@ import (
 type MachinePrincipal struct {
 	APIKey, Organization slug.Slug
 	APIKeyID             int64
+	GrantID              int64
 	ClientID             string
 	ScopeKeys            []string
 }
@@ -48,7 +49,7 @@ func AuthenticateMachineAccessToken(ctx context.Context, db postgres.DBTX, issua
 	}
 	return MachinePrincipal{
 		APIKey: slug.Slug(row.ApiKeySlug), Organization: slug.Slug(row.OrganizationSlug), APIKeyID: row.ApiKeyID, ClientID: row.ClientID,
-		ScopeKeys: row.OperationScopeKeys,
+		GrantID: row.GrantID, ScopeKeys: row.OperationScopeKeys,
 	}, nil
 }
 

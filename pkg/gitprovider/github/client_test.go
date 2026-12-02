@@ -94,30 +94,42 @@ func TestClient_PublishProofCheckUpdatesMatchingExternalID(t *testing.T) {
 
 func TestClient_PublishProofCheckActionLimits(t *testing.T) {
 	t.Parallel()
-	for _, method := range []string{http.MethodPost, http.MethodPatch} {
-		t.Run(method, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, method string
+		hideRerun    bool
+	}{
+		{name: "native create", method: http.MethodPost},
+		{name: "native update", method: http.MethodPatch},
+		{name: "delegated create", method: http.MethodPost, hideRerun: true},
+		{name: "delegated update", method: http.MethodPatch, hideRerun: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			var payload struct {
 				Actions []struct{ Label, Description, Identifier string }
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodGet {
 					runs := []map[string]any{}
-					if method == http.MethodPatch {
+					if tc.method == http.MethodPatch {
 						runs = append(runs, map[string]any{"id": 9, "external_id": "proof-1"})
 					}
 					writeJSON(t, w, map[string]any{"check_runs": runs})
 					return
 				}
-				assert.Equal(t, method, r.Method)
+				assert.Equal(t, tc.method, r.Method)
 				assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 				writeJSON(t, w, map[string]any{"id": 9})
 			}))
 			t.Cleanup(server.Close)
 
 			err := newClient(t, server.URL).PublishProofCheck(transportsecurity.WithPlaintext(t.Context()), gitprovider.ProofCheck{
-				HeadSHA: "abc123", ExternalID: "proof-1", Conclusion: "neutral",
+				HeadSHA: "abc123", ExternalID: "proof-1", Conclusion: "neutral", HideRerunAction: tc.hideRerun,
 			})
 			require.NoError(t, err)
+			if tc.hideRerun {
+				require.Empty(t, payload.Actions)
+				return
+			}
 			require.Len(t, payload.Actions, 1)
 			action := payload.Actions[0]
 			// GitHub limits action labels and identifiers to 20 characters, descriptions to 40.

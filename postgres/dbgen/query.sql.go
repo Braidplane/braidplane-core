@@ -1182,6 +1182,36 @@ func (q *Queries) BindAlertPolicyDestination(ctx context.Context, arg BindAlertP
 	return i, err
 }
 
+const bindDelegatedProofPublication = `-- name: BindDelegatedProofPublication :execrows
+UPDATE proof_receipts receipt
+SET delegated_publication_job_id = $1
+FROM organizations organization
+WHERE organization.id = receipt.organization_id AND organization.slug = $2
+    AND receipt.slug = $3
+    AND receipt.delegated_publication_job_id = $4::bigint
+`
+
+type BindDelegatedProofPublicationParams struct {
+	JobID         pgtype.Int8
+	OrgSlug       slug.Slug
+	ReceiptSlug   slug.Slug
+	PreviousJobID int64
+}
+
+// NULL means native. Zero preserves delegated origin until a job is bound.
+func (q *Queries) BindDelegatedProofPublication(ctx context.Context, arg BindDelegatedProofPublicationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedProofPublication,
+		arg.JobID,
+		arg.OrgSlug,
+		arg.ReceiptSlug,
+		arg.PreviousJobID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindExecutionRequestSource = `-- name: BindExecutionRequestSource :execrows
 UPDATE execution_requests r SET scope_data_source_id = d.id
 FROM organizations o, data_sources d
@@ -1263,6 +1293,64 @@ func (q *Queries) BindPipelineRunWorkerJob(ctx context.Context, arg BindPipeline
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
 		arg.RunSlug,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bindPipelineWebhookFinalization = `-- name: BindPipelineWebhookFinalization :execrows
+UPDATE pipeline_webhook_deliveries
+SET delegated_finalization_job_id = $1
+WHERE receiver_id = $2 AND delivery_id = $3
+    AND attempt_number = $4 AND status = 'running'
+    AND delegated_replay_job_id IS NOT NULL
+`
+
+type BindPipelineWebhookFinalizationParams struct {
+	JobID         pgtype.Int8
+	ReceiverID    string
+	DeliveryID    string
+	AttemptNumber int32
+}
+
+func (q *Queries) BindPipelineWebhookFinalization(ctx context.Context, arg BindPipelineWebhookFinalizationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindPipelineWebhookFinalization,
+		arg.JobID,
+		arg.ReceiverID,
+		arg.DeliveryID,
+		arg.AttemptNumber,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bindPipelineWebhookReplay = `-- name: BindPipelineWebhookReplay :execrows
+UPDATE pipeline_webhook_deliveries
+SET delegated_replay_job_id = $1, delegated_replay_actor = $2
+WHERE receiver_id = $3 AND delivery_id = $4
+    AND attempt_number = $5 AND status = 'accepted'
+    AND delegated_replay_job_id IS NULL
+`
+
+type BindPipelineWebhookReplayParams struct {
+	JobID         pgtype.Int8
+	Actor         []byte
+	ReceiverID    string
+	DeliveryID    string
+	AttemptNumber int32
+}
+
+func (q *Queries) BindPipelineWebhookReplay(ctx context.Context, arg BindPipelineWebhookReplayParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindPipelineWebhookReplay,
+		arg.JobID,
+		arg.Actor,
+		arg.ReceiverID,
+		arg.DeliveryID,
+		arg.AttemptNumber,
 	)
 	if err != nil {
 		return 0, err
@@ -7809,6 +7897,7 @@ WITH inserted AS (
         policy_version,
         aggregate_verdict,
         receipt,
+        delegated_publication_job_id,
         supersedes_receipt_id,
         created_at,
         retain_until
@@ -7828,9 +7917,10 @@ WITH inserted AS (
         $13,
         $14,
         $15::jsonb,
-        $16,
+        CASE WHEN $16::boolean THEN 0::bigint END,
         $17,
-        $18
+        $18,
+        $19
     WHERE NOT EXISTS (
         SELECT 1 FROM events event
         WHERE event.organization_id = $1
@@ -7838,12 +7928,12 @@ WITH inserted AS (
             AND event.metadata->>'proof_receipt_key' = $8
     )
     ON CONFLICT (organization_id, receipt_key) DO NOTHING
-    RETURNING id, organization_id, project_id, project_environment_id, mapping_id, candidate_id, evidence_id, slug, receipt_key, spec_hash, binding_fingerprint, capability_fingerprint, compiler_version, policy_version, aggregate_verdict, receipt, supersedes_receipt_id, created_at, retain_until
+    RETURNING id, organization_id, project_id, project_environment_id, mapping_id, candidate_id, evidence_id, slug, receipt_key, spec_hash, binding_fingerprint, capability_fingerprint, compiler_version, policy_version, aggregate_verdict, receipt, supersedes_receipt_id, created_at, retain_until, delegated_publication_job_id
 )
-SELECT id, organization_id, project_id, project_environment_id, mapping_id, candidate_id, evidence_id, slug, receipt_key, spec_hash, binding_fingerprint, capability_fingerprint, compiler_version, policy_version, aggregate_verdict, receipt, supersedes_receipt_id, created_at, retain_until, FALSE AS superseded
+SELECT id, organization_id, project_id, project_environment_id, mapping_id, candidate_id, evidence_id, slug, receipt_key, spec_hash, binding_fingerprint, capability_fingerprint, compiler_version, policy_version, aggregate_verdict, receipt, supersedes_receipt_id, created_at, retain_until, delegated_publication_job_id, FALSE AS superseded
 FROM inserted
 UNION ALL
-SELECT existing.id, existing.organization_id, existing.project_id, existing.project_environment_id, existing.mapping_id, existing.candidate_id, existing.evidence_id, existing.slug, existing.receipt_key, existing.spec_hash, existing.binding_fingerprint, existing.capability_fingerprint, existing.compiler_version, existing.policy_version, existing.aggregate_verdict, existing.receipt, existing.supersedes_receipt_id, existing.created_at, existing.retain_until, EXISTS (
+SELECT existing.id, existing.organization_id, existing.project_id, existing.project_environment_id, existing.mapping_id, existing.candidate_id, existing.evidence_id, existing.slug, existing.receipt_key, existing.spec_hash, existing.binding_fingerprint, existing.capability_fingerprint, existing.compiler_version, existing.policy_version, existing.aggregate_verdict, existing.receipt, existing.supersedes_receipt_id, existing.created_at, existing.retain_until, existing.delegated_publication_job_id, EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = existing.organization_id
         AND newer.supersedes_receipt_id = existing.id
@@ -7872,32 +7962,34 @@ type CreateProofReceiptParams struct {
 	PolicyVersion         string
 	AggregateVerdict      string
 	Receipt               []byte
+	DelegatedPublication  bool
 	SupersedesReceiptID   pgtype.Int8
 	CreatedAt             pgtype.Timestamptz
 	RetainUntil           pgtype.Timestamptz
 }
 
 type CreateProofReceiptRow struct {
-	ID                    int
-	OrganizationID        int32
-	ProjectID             int64
-	ProjectEnvironmentID  int64
-	MappingID             int64
-	CandidateID           int64
-	EvidenceID            int64
-	Slug                  slug.Slug
-	ReceiptKey            string
-	SpecHash              string
-	BindingFingerprint    string
-	CapabilityFingerprint string
-	CompilerVersion       string
-	PolicyVersion         string
-	AggregateVerdict      string
-	Receipt               []byte
-	SupersedesReceiptID   pgtype.Int8
-	CreatedAt             pgtype.Timestamptz
-	RetainUntil           pgtype.Timestamptz
-	Superseded            bool
+	ID                        int
+	OrganizationID            int32
+	ProjectID                 int64
+	ProjectEnvironmentID      int64
+	MappingID                 int64
+	CandidateID               int64
+	EvidenceID                int64
+	Slug                      slug.Slug
+	ReceiptKey                string
+	SpecHash                  string
+	BindingFingerprint        string
+	CapabilityFingerprint     string
+	CompilerVersion           string
+	PolicyVersion             string
+	AggregateVerdict          string
+	Receipt                   []byte
+	SupersedesReceiptID       pgtype.Int8
+	CreatedAt                 pgtype.Timestamptz
+	RetainUntil               pgtype.Timestamptz
+	DelegatedPublicationJobID pgtype.Int8
+	Superseded                bool
 }
 
 func (q *Queries) CreateProofReceipt(ctx context.Context, arg CreateProofReceiptParams) (CreateProofReceiptRow, error) {
@@ -7917,6 +8009,7 @@ func (q *Queries) CreateProofReceipt(ctx context.Context, arg CreateProofReceipt
 		arg.PolicyVersion,
 		arg.AggregateVerdict,
 		arg.Receipt,
+		arg.DelegatedPublication,
 		arg.SupersedesReceiptID,
 		arg.CreatedAt,
 		arg.RetainUntil,
@@ -7942,6 +8035,7 @@ func (q *Queries) CreateProofReceipt(ctx context.Context, arg CreateProofReceipt
 		&i.SupersedesReceiptID,
 		&i.CreatedAt,
 		&i.RetainUntil,
+		&i.DelegatedPublicationJobID,
 		&i.Superseded,
 	)
 	return i, err
@@ -10648,7 +10742,11 @@ func (q *Queries) ExpirePendingOrganizationMemberInvitations(ctx context.Context
 
 const expirePipelineWebhookDelivery = `-- name: ExpirePipelineWebhookDelivery :execrows
 UPDATE pipeline_webhook_deliveries
-SET status = CASE WHEN status IN ('accepted', 'running') THEN 'failed' ELSE status END,
+SET status = CASE
+        WHEN status IN ('accepted', 'running') AND delegated_replay_job_id IS NOT NULL THEN 'rejected'
+        WHEN status IN ('accepted', 'running') THEN 'failed'
+        ELSE status
+    END,
     failure_kind = CASE WHEN status IN ('accepted', 'running') THEN 'platform' ELSE failure_kind END,
     decision_reason = CASE WHEN status IN ('accepted', 'running') THEN 'execution_envelope_expired' ELSE decision_reason END,
     next_retry_at = NULL,
@@ -12292,6 +12390,7 @@ FROM proof_receipts r
 JOIN proof_change_candidates c ON c.id = r.candidate_id AND c.organization_id = r.organization_id
 JOIN organizations o ON o.id = r.organization_id
 WHERE r.receipt->'operational' IS NULL
+    AND r.delegated_publication_job_id IS NULL
     AND LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_timestamp()
     AND o.slug = $1 AND c.slug = $2
 ORDER BY r.created_at DESC, r.id DESC
@@ -12310,6 +12409,7 @@ type FindLatestProofReceiptForCandidateRow struct {
 	Superseded bool
 }
 
+// Native compilation and signed Git re-requests cannot reuse delegated evidence.
 func (q *Queries) FindLatestProofReceiptForCandidate(ctx context.Context, arg FindLatestProofReceiptForCandidateParams) (FindLatestProofReceiptForCandidateRow, error) {
 	row := q.db.QueryRow(ctx, findLatestProofReceiptForCandidate, arg.OrgSlug, arg.CandidateSlug)
 	var i FindLatestProofReceiptForCandidateRow
@@ -12328,20 +12428,22 @@ FROM proof_receipts r
 JOIN proof_change_candidates prior ON prior.id = r.candidate_id
     AND prior.organization_id = r.organization_id
 WHERE r.receipt->'operational' IS NULL
+    AND (r.delegated_publication_job_id IS NOT NULL) = $1::boolean
     AND LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_timestamp()
-    AND r.organization_id = $1
-    AND r.mapping_id = $2
-    AND prior.change_request_id = $3
+    AND r.organization_id = $2
+    AND r.mapping_id = $3
+    AND prior.change_request_id = $4
     AND (
-        prior.id = $4
-        OR prior.id = $5
+        prior.id = $5
+        OR prior.id = $6
     )
-    AND r.receipt_key <> $6
-ORDER BY (prior.id = $4) DESC, r.created_at DESC, r.id DESC
+    AND r.receipt_key <> $7
+ORDER BY (prior.id = $5) DESC, r.created_at DESC, r.id DESC
 LIMIT 1
 `
 
 type FindLatestProofReceiptForChangeParams struct {
+	DelegatedPublication  bool
 	OrganizationID        int32
 	MappingID             int64
 	ChangeRequestID       string
@@ -12357,6 +12459,7 @@ type FindLatestProofReceiptForChangeRow struct {
 
 func (q *Queries) FindLatestProofReceiptForChange(ctx context.Context, arg FindLatestProofReceiptForChangeParams) (FindLatestProofReceiptForChangeRow, error) {
 	row := q.db.QueryRow(ctx, findLatestProofReceiptForChange,
+		arg.DelegatedPublication,
 		arg.OrganizationID,
 		arg.MappingID,
 		arg.ChangeRequestID,
@@ -14099,6 +14202,31 @@ func (q *Queries) FindPipelineProposalAuthority(ctx context.Context, arg FindPip
 	return i, err
 }
 
+const findPipelineProposalRefreshBinding = `-- name: FindPipelineProposalRefreshBinding :one
+SELECT encode(sha256(convert_to(jsonb_build_array(
+    ds.id, ds.type, ds.config, p.pipeline_backend_repo,
+    p.pipeline_backend_tracked_branch, p.pipeline_backend_pipeline_dir
+)::text, 'UTF8')), 'hex')::text AS binding
+FROM projects p
+JOIN organizations o ON o.id = p.organization_id
+JOIN data_sources ds ON ds.organization_id = o.id AND ds.id = p.pipeline_backend_data_source_id
+WHERE o.slug = $1 AND p.slug = $2
+    AND ds.slug = $3 AND ds.deleted_at IS NULL AND ds.is_active
+`
+
+type FindPipelineProposalRefreshBindingParams struct {
+	OrgSlug        slug.Slug
+	ProjectSlug    slug.Slug
+	DataSourceSlug slug.Slug
+}
+
+func (q *Queries) FindPipelineProposalRefreshBinding(ctx context.Context, arg FindPipelineProposalRefreshBindingParams) (string, error) {
+	row := q.db.QueryRow(ctx, findPipelineProposalRefreshBinding, arg.OrgSlug, arg.ProjectSlug, arg.DataSourceSlug)
+	var binding string
+	err := row.Scan(&binding)
+	return binding, err
+}
+
 const findPipelineReferenceBySlug = `-- name: FindPipelineReferenceBySlug :one
 SELECT pr.id, pr.project_id, pr.slug, pr.name, pr.current_version_id, pr.has_draft, pr.created_at, pr.updated_at
 FROM pipeline_references pr
@@ -15471,7 +15599,7 @@ func (q *Queries) FindProofOperationalRun(ctx context.Context, arg FindProofOper
 }
 
 const findProofReceiptBySlug = `-- name: FindProofReceiptBySlug :one
-SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
+SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, r.delegated_publication_job_id, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -15518,28 +15646,29 @@ type FindProofReceiptBySlugParams struct {
 }
 
 type FindProofReceiptBySlugRow struct {
-	ID                    int
-	OrganizationID        int32
-	ProjectID             int64
-	ProjectEnvironmentID  int64
-	MappingID             int64
-	CandidateID           int64
-	EvidenceID            int64
-	Slug                  slug.Slug
-	ReceiptKey            string
-	SpecHash              string
-	BindingFingerprint    string
-	CapabilityFingerprint string
-	CompilerVersion       string
-	PolicyVersion         string
-	AggregateVerdict      string
-	Receipt               []byte
-	SupersedesReceiptID   pgtype.Int8
-	CreatedAt             pgtype.Timestamptz
-	RetainUntil           pgtype.Timestamptz
-	DataSourceID          int64
-	SourceSlug            pgtype.Text
-	Superseded            pgtype.Bool
+	ID                        int
+	OrganizationID            int32
+	ProjectID                 int64
+	ProjectEnvironmentID      int64
+	MappingID                 int64
+	CandidateID               int64
+	EvidenceID                int64
+	Slug                      slug.Slug
+	ReceiptKey                string
+	SpecHash                  string
+	BindingFingerprint        string
+	CapabilityFingerprint     string
+	CompilerVersion           string
+	PolicyVersion             string
+	AggregateVerdict          string
+	Receipt                   []byte
+	SupersedesReceiptID       pgtype.Int8
+	CreatedAt                 pgtype.Timestamptz
+	RetainUntil               pgtype.Timestamptz
+	DelegatedPublicationJobID pgtype.Int8
+	DataSourceID              int64
+	SourceSlug                pgtype.Text
+	Superseded                pgtype.Bool
 }
 
 func (q *Queries) FindProofReceiptBySlug(ctx context.Context, arg FindProofReceiptBySlugParams) (FindProofReceiptBySlugRow, error) {
@@ -15570,6 +15699,7 @@ func (q *Queries) FindProofReceiptBySlug(ctx context.Context, arg FindProofRecei
 		&i.SupersedesReceiptID,
 		&i.CreatedAt,
 		&i.RetainUntil,
+		&i.DelegatedPublicationJobID,
 		&i.DataSourceID,
 		&i.SourceSlug,
 		&i.Superseded,
@@ -15763,6 +15893,33 @@ func (q *Queries) FindQueryExecutionBySlug(ctx context.Context, arg FindQueryExe
 		&i.Status,
 		&i.Result,
 		&i.ExecutedAt,
+	)
+	return i, err
+}
+
+const findQueuedDelegatedAuthorization = `-- name: FindQueuedDelegatedAuthorization :one
+SELECT job_id, cleanup_job_id, webhook_delivery_id, grant_id, credential_hash, issuer, audience, principal_id, organization_id, target_id, project_id, environment_id, additional_targets_digest, operation_scope_key, request_digest FROM queued_delegated_authorizations WHERE job_id = $1
+`
+
+func (q *Queries) FindQueuedDelegatedAuthorization(ctx context.Context, jobID int64) (QueuedDelegatedAuthorization, error) {
+	row := q.db.QueryRow(ctx, findQueuedDelegatedAuthorization, jobID)
+	var i QueuedDelegatedAuthorization
+	err := row.Scan(
+		&i.JobID,
+		&i.CleanupJobID,
+		&i.WebhookDeliveryID,
+		&i.GrantID,
+		&i.CredentialHash,
+		&i.Issuer,
+		&i.Audience,
+		&i.PrincipalID,
+		&i.OrganizationID,
+		&i.TargetID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.AdditionalTargetsDigest,
+		&i.OperationScopeKey,
+		&i.RequestDigest,
 	)
 	return i, err
 }
@@ -16992,7 +17149,7 @@ func (q *Queries) GetPipelineCreationProposal(ctx context.Context, arg GetPipeli
 
 const getPipelineWebhookDeliveryForTrigger = `-- name: GetPipelineWebhookDeliveryForTrigger :one
 SELECT
-    pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at,
+    pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at, pwd.delegated_replay_job_id, pwd.delegated_replay_actor, pwd.delegated_finalization_job_id,
     pt.slug AS trigger_slug,
     COALESCE(latest_run.run_slug, '') AS linked_run_slug
 FROM pipeline_webhook_deliveries pwd
@@ -17029,47 +17186,50 @@ type GetPipelineWebhookDeliveryForTriggerParams struct {
 }
 
 type GetPipelineWebhookDeliveryForTriggerRow struct {
-	ID                       int
-	OrganizationID           int32
-	ProjectID                int64
-	ProjectEnvironmentID     int64
-	PipelineTriggerID        int64
-	ReceiverID               string
-	DeliveryID               string
-	PayloadDigest            string
-	PayloadSizeBytes         int64
-	KeyVersion               int32
-	TriggerRevision          int64
-	PipelineSlug             string
-	VersionPolicy            string
-	PinnedVersionHash        pgtype.Text
-	RuntimeInputKeys         []string
-	RetryEnabled             bool
-	RetryMaxAttempts         int32
-	RetryBackoffStrategy     string
-	RetryInitialDelaySeconds int32
-	RetryMaxDelaySeconds     int32
-	RetryJitter              bool
-	RetryableFailureKinds    []string
-	RetryMaxElapsedSeconds   pgtype.Int4
-	PipelineVersionSpecHash  pgtype.Text
-	RunSlug                  string
-	AttemptNumber            int32
-	Status                   string
-	FailureKind              pgtype.Text
-	DecisionReason           pgtype.Text
-	NextRetryAt              pgtype.Timestamptz
-	EncryptedEnvelope        []byte
-	EnvelopeExpiresAt        pgtype.Timestamptz
-	ReceivedAt               pgtype.Timestamptz
-	StartedAt                pgtype.Timestamptz
-	CompletedAt              pgtype.Timestamptz
-	CreatedAt                pgtype.Timestamptz
-	UpdatedAt                pgtype.Timestamptz
-	DuplicateCount           int32
-	LastDuplicateAt          pgtype.Timestamptz
-	TriggerSlug              slug.Slug
-	LinkedRunSlug            string
+	ID                         int
+	OrganizationID             int32
+	ProjectID                  int64
+	ProjectEnvironmentID       int64
+	PipelineTriggerID          int64
+	ReceiverID                 string
+	DeliveryID                 string
+	PayloadDigest              string
+	PayloadSizeBytes           int64
+	KeyVersion                 int32
+	TriggerRevision            int64
+	PipelineSlug               string
+	VersionPolicy              string
+	PinnedVersionHash          pgtype.Text
+	RuntimeInputKeys           []string
+	RetryEnabled               bool
+	RetryMaxAttempts           int32
+	RetryBackoffStrategy       string
+	RetryInitialDelaySeconds   int32
+	RetryMaxDelaySeconds       int32
+	RetryJitter                bool
+	RetryableFailureKinds      []string
+	RetryMaxElapsedSeconds     pgtype.Int4
+	PipelineVersionSpecHash    pgtype.Text
+	RunSlug                    string
+	AttemptNumber              int32
+	Status                     string
+	FailureKind                pgtype.Text
+	DecisionReason             pgtype.Text
+	NextRetryAt                pgtype.Timestamptz
+	EncryptedEnvelope          []byte
+	EnvelopeExpiresAt          pgtype.Timestamptz
+	ReceivedAt                 pgtype.Timestamptz
+	StartedAt                  pgtype.Timestamptz
+	CompletedAt                pgtype.Timestamptz
+	CreatedAt                  pgtype.Timestamptz
+	UpdatedAt                  pgtype.Timestamptz
+	DuplicateCount             int32
+	LastDuplicateAt            pgtype.Timestamptz
+	DelegatedReplayJobID       pgtype.Int8
+	DelegatedReplayActor       []byte
+	DelegatedFinalizationJobID pgtype.Int8
+	TriggerSlug                slug.Slug
+	LinkedRunSlug              string
 }
 
 func (q *Queries) GetPipelineWebhookDeliveryForTrigger(ctx context.Context, arg GetPipelineWebhookDeliveryForTriggerParams) (GetPipelineWebhookDeliveryForTriggerRow, error) {
@@ -17121,6 +17281,9 @@ func (q *Queries) GetPipelineWebhookDeliveryForTrigger(ctx context.Context, arg 
 		&i.UpdatedAt,
 		&i.DuplicateCount,
 		&i.LastDuplicateAt,
+		&i.DelegatedReplayJobID,
+		&i.DelegatedReplayActor,
+		&i.DelegatedFinalizationJobID,
 		&i.TriggerSlug,
 		&i.LinkedRunSlug,
 	)
@@ -21021,7 +21184,10 @@ func (q *Queries) ListGitHubAppRepositoriesByOrg(ctx context.Context, organizati
 
 const listInterruptedPipelineRunsForSystem = `-- name: ListInterruptedPipelineRunsForSystem :many
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
-    pr.run_slug, job.state::text AS job_state
+    pr.run_slug, job.state::text AS job_state,
+    (job.queue IN ('pipeline_run_delegated', 'pipeline_webhook_replay_delegated') OR EXISTS (
+        SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
+    ))::boolean AS delegated
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
 JOIN project_environments pe ON pe.id = pr.project_environment_id
@@ -21043,6 +21209,7 @@ type ListInterruptedPipelineRunsForSystemRow struct {
 	EnvironmentSlug slug.Slug
 	RunSlug         string
 	JobState        string
+	Delegated       bool
 }
 
 // Queue state fences recovery; silence or an absent queue row never proves worker loss.
@@ -21061,6 +21228,7 @@ func (q *Queries) ListInterruptedPipelineRunsForSystem(ctx context.Context, cuto
 			&i.EnvironmentSlug,
 			&i.RunSlug,
 			&i.JobState,
+			&i.Delegated,
 		); err != nil {
 			return nil, err
 		}
@@ -22706,22 +22874,24 @@ const listPendingRunFinalizationsForSystem = `-- name: ListPendingRunFinalizatio
 WITH owners AS (
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, fire_slug AS run_slug,
         trigger_revision, scheduled_fire_at AS scheduled_at, ''::text AS retry_attempt_slug,
-        ''::text AS receiver_id, ''::text AS delivery_id, 0::integer AS attempt_number
+        ''::text AS receiver_id, ''::text AS delivery_id, 0::integer AS attempt_number,
+        false AS delegated_replay
     FROM pipeline_schedule_fires WHERE status = 'running'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, run_slug,
-        trigger_revision, scheduled_at, attempt_slug, '', '', 0
+        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false
     FROM pipeline_trigger_retry_attempts WHERE status = 'running' AND source_type <> 'completion'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug,
         CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
-        trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number
+        trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number,
+        delegated_replay_job_id IS NOT NULL
     FROM pipeline_webhook_deliveries WHERE status = 'running'
         AND encrypted_envelope IS NOT NULL AND envelope_expires_at > NOW()
 )
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pt.slug AS trigger_slug, owners.trigger_revision, owners.scheduled_at,
-    owners.retry_attempt_slug, owners.receiver_id, owners.delivery_id, owners.attempt_number
+    owners.retry_attempt_slug, owners.receiver_id, owners.delivery_id, owners.attempt_number, owners.delegated_replay
 FROM owners
 JOIN pipeline_run_terminal_obligations obligation
     ON obligation.project_environment_id = owners.project_environment_id
@@ -22749,6 +22919,7 @@ type ListPendingRunFinalizationsForSystemRow struct {
 	ReceiverID       string
 	DeliveryID       string
 	AttemptNumber    int32
+	DelegatedReplay  bool
 }
 
 func (q *Queries) ListPendingRunFinalizationsForSystem(ctx context.Context) ([]ListPendingRunFinalizationsForSystemRow, error) {
@@ -22771,6 +22942,7 @@ func (q *Queries) ListPendingRunFinalizationsForSystem(ctx context.Context) ([]L
 			&i.ReceiverID,
 			&i.DeliveryID,
 			&i.AttemptNumber,
+			&i.DelegatedReplay,
 		); err != nil {
 			return nil, err
 		}
@@ -24144,7 +24316,7 @@ func (q *Queries) ListPipelineVersionsByPipeline(ctx context.Context, arg ListPi
 
 const listPipelineWebhookDeliveriesForTrigger = `-- name: ListPipelineWebhookDeliveriesForTrigger :many
 SELECT
-    pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at,
+    pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at, pwd.delegated_replay_job_id, pwd.delegated_replay_actor, pwd.delegated_finalization_job_id,
     pt.slug AS trigger_slug,
     COALESCE(latest_run.run_slug, '') AS linked_run_slug
 FROM pipeline_webhook_deliveries pwd
@@ -24199,47 +24371,50 @@ type ListPipelineWebhookDeliveriesForTriggerParams struct {
 }
 
 type ListPipelineWebhookDeliveriesForTriggerRow struct {
-	ID                       int
-	OrganizationID           int32
-	ProjectID                int64
-	ProjectEnvironmentID     int64
-	PipelineTriggerID        int64
-	ReceiverID               string
-	DeliveryID               string
-	PayloadDigest            string
-	PayloadSizeBytes         int64
-	KeyVersion               int32
-	TriggerRevision          int64
-	PipelineSlug             string
-	VersionPolicy            string
-	PinnedVersionHash        pgtype.Text
-	RuntimeInputKeys         []string
-	RetryEnabled             bool
-	RetryMaxAttempts         int32
-	RetryBackoffStrategy     string
-	RetryInitialDelaySeconds int32
-	RetryMaxDelaySeconds     int32
-	RetryJitter              bool
-	RetryableFailureKinds    []string
-	RetryMaxElapsedSeconds   pgtype.Int4
-	PipelineVersionSpecHash  pgtype.Text
-	RunSlug                  string
-	AttemptNumber            int32
-	Status                   string
-	FailureKind              pgtype.Text
-	DecisionReason           pgtype.Text
-	NextRetryAt              pgtype.Timestamptz
-	EncryptedEnvelope        []byte
-	EnvelopeExpiresAt        pgtype.Timestamptz
-	ReceivedAt               pgtype.Timestamptz
-	StartedAt                pgtype.Timestamptz
-	CompletedAt              pgtype.Timestamptz
-	CreatedAt                pgtype.Timestamptz
-	UpdatedAt                pgtype.Timestamptz
-	DuplicateCount           int32
-	LastDuplicateAt          pgtype.Timestamptz
-	TriggerSlug              slug.Slug
-	LinkedRunSlug            string
+	ID                         int
+	OrganizationID             int32
+	ProjectID                  int64
+	ProjectEnvironmentID       int64
+	PipelineTriggerID          int64
+	ReceiverID                 string
+	DeliveryID                 string
+	PayloadDigest              string
+	PayloadSizeBytes           int64
+	KeyVersion                 int32
+	TriggerRevision            int64
+	PipelineSlug               string
+	VersionPolicy              string
+	PinnedVersionHash          pgtype.Text
+	RuntimeInputKeys           []string
+	RetryEnabled               bool
+	RetryMaxAttempts           int32
+	RetryBackoffStrategy       string
+	RetryInitialDelaySeconds   int32
+	RetryMaxDelaySeconds       int32
+	RetryJitter                bool
+	RetryableFailureKinds      []string
+	RetryMaxElapsedSeconds     pgtype.Int4
+	PipelineVersionSpecHash    pgtype.Text
+	RunSlug                    string
+	AttemptNumber              int32
+	Status                     string
+	FailureKind                pgtype.Text
+	DecisionReason             pgtype.Text
+	NextRetryAt                pgtype.Timestamptz
+	EncryptedEnvelope          []byte
+	EnvelopeExpiresAt          pgtype.Timestamptz
+	ReceivedAt                 pgtype.Timestamptz
+	StartedAt                  pgtype.Timestamptz
+	CompletedAt                pgtype.Timestamptz
+	CreatedAt                  pgtype.Timestamptz
+	UpdatedAt                  pgtype.Timestamptz
+	DuplicateCount             int32
+	LastDuplicateAt            pgtype.Timestamptz
+	DelegatedReplayJobID       pgtype.Int8
+	DelegatedReplayActor       []byte
+	DelegatedFinalizationJobID pgtype.Int8
+	TriggerSlug                slug.Slug
+	LinkedRunSlug              string
 }
 
 func (q *Queries) ListPipelineWebhookDeliveriesForTrigger(ctx context.Context, arg ListPipelineWebhookDeliveriesForTriggerParams) ([]ListPipelineWebhookDeliveriesForTriggerRow, error) {
@@ -24301,6 +24476,9 @@ func (q *Queries) ListPipelineWebhookDeliveriesForTrigger(ctx context.Context, a
 			&i.UpdatedAt,
 			&i.DuplicateCount,
 			&i.LastDuplicateAt,
+			&i.DelegatedReplayJobID,
+			&i.DelegatedReplayActor,
+			&i.DelegatedFinalizationJobID,
 			&i.TriggerSlug,
 			&i.LinkedRunSlug,
 		); err != nil {
@@ -24887,7 +25065,7 @@ func (q *Queries) ListProofReceiptMaintenanceOrganizations(ctx context.Context, 
 }
 
 const listProofReceipts = `-- name: ListProofReceipts :many
-SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
+SELECT r.id, r.organization_id, r.project_id, r.project_environment_id, r.mapping_id, r.candidate_id, r.evidence_id, r.slug, r.receipt_key, r.spec_hash, r.binding_fingerprint, r.capability_fingerprint, r.compiler_version, r.policy_version, r.aggregate_verdict, r.receipt, r.supersedes_receipt_id, r.created_at, r.retain_until, r.delegated_publication_job_id, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
     SELECT 1 FROM proof_receipts newer
     WHERE newer.organization_id = r.organization_id
         AND newer.supersedes_receipt_id = r.id
@@ -24958,28 +25136,29 @@ type ListProofReceiptsParams struct {
 }
 
 type ListProofReceiptsRow struct {
-	ID                    int
-	OrganizationID        int32
-	ProjectID             int64
-	ProjectEnvironmentID  int64
-	MappingID             int64
-	CandidateID           int64
-	EvidenceID            int64
-	Slug                  slug.Slug
-	ReceiptKey            string
-	SpecHash              string
-	BindingFingerprint    string
-	CapabilityFingerprint string
-	CompilerVersion       string
-	PolicyVersion         string
-	AggregateVerdict      string
-	Receipt               []byte
-	SupersedesReceiptID   pgtype.Int8
-	CreatedAt             pgtype.Timestamptz
-	RetainUntil           pgtype.Timestamptz
-	DataSourceID          int64
-	SourceSlug            pgtype.Text
-	Superseded            pgtype.Bool
+	ID                        int
+	OrganizationID            int32
+	ProjectID                 int64
+	ProjectEnvironmentID      int64
+	MappingID                 int64
+	CandidateID               int64
+	EvidenceID                int64
+	Slug                      slug.Slug
+	ReceiptKey                string
+	SpecHash                  string
+	BindingFingerprint        string
+	CapabilityFingerprint     string
+	CompilerVersion           string
+	PolicyVersion             string
+	AggregateVerdict          string
+	Receipt                   []byte
+	SupersedesReceiptID       pgtype.Int8
+	CreatedAt                 pgtype.Timestamptz
+	RetainUntil               pgtype.Timestamptz
+	DelegatedPublicationJobID pgtype.Int8
+	DataSourceID              int64
+	SourceSlug                pgtype.Text
+	Superseded                pgtype.Bool
 }
 
 func (q *Queries) ListProofReceipts(ctx context.Context, arg ListProofReceiptsParams) ([]ListProofReceiptsRow, error) {
@@ -25020,6 +25199,7 @@ func (q *Queries) ListProofReceipts(ctx context.Context, arg ListProofReceiptsPa
 			&i.SupersedesReceiptID,
 			&i.CreatedAt,
 			&i.RetainUntil,
+			&i.DelegatedPublicationJobID,
 			&i.DataSourceID,
 			&i.SourceSlug,
 			&i.Superseded,
@@ -27149,11 +27329,20 @@ func (q *Queries) LoadPipelineCompletionSnapshot(ctx context.Context, arg LoadPi
 
 const loadPipelineWebhookDelivery = `-- name: LoadPipelineWebhookDelivery :one
 SELECT
-    pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at,
+    pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at, pwd.delegated_replay_job_id, pwd.delegated_replay_actor, pwd.delegated_finalization_job_id,
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
-    pt.slug AS trigger_slug
+    pt.slug AS trigger_slug,
+    COALESCE((
+        SELECT pr.worker_job_id FROM pipeline_runs pr
+        WHERE pr.project_environment_id = pwd.project_environment_id
+            AND pr.source_webhook_delivery_id = pwd.id
+            AND pr.source_attempt_number = pwd.attempt_number
+            AND pr.pipeline_slug = pwd.pipeline_slug
+            AND pr.run_slug = CASE WHEN pwd.attempt_number = 1 THEN pwd.run_slug
+                ELSE pwd.run_slug || '-retry-' || pwd.attempt_number::text END
+    ), 0)::bigint AS replay_worker_job_id
 FROM pipeline_webhook_deliveries pwd
 JOIN organizations o ON o.id = pwd.organization_id
 JOIN projects p ON p.id = pwd.project_id
@@ -27179,49 +27368,53 @@ type LoadPipelineWebhookDeliveryParams struct {
 }
 
 type LoadPipelineWebhookDeliveryRow struct {
-	ID                       int
-	OrganizationID           int32
-	ProjectID                int64
-	ProjectEnvironmentID     int64
-	PipelineTriggerID        int64
-	ReceiverID               string
-	DeliveryID               string
-	PayloadDigest            string
-	PayloadSizeBytes         int64
-	KeyVersion               int32
-	TriggerRevision          int64
-	PipelineSlug             string
-	VersionPolicy            string
-	PinnedVersionHash        pgtype.Text
-	RuntimeInputKeys         []string
-	RetryEnabled             bool
-	RetryMaxAttempts         int32
-	RetryBackoffStrategy     string
-	RetryInitialDelaySeconds int32
-	RetryMaxDelaySeconds     int32
-	RetryJitter              bool
-	RetryableFailureKinds    []string
-	RetryMaxElapsedSeconds   pgtype.Int4
-	PipelineVersionSpecHash  pgtype.Text
-	RunSlug                  string
-	AttemptNumber            int32
-	Status                   string
-	FailureKind              pgtype.Text
-	DecisionReason           pgtype.Text
-	NextRetryAt              pgtype.Timestamptz
-	EncryptedEnvelope        []byte
-	EnvelopeExpiresAt        pgtype.Timestamptz
-	ReceivedAt               pgtype.Timestamptz
-	StartedAt                pgtype.Timestamptz
-	CompletedAt              pgtype.Timestamptz
-	CreatedAt                pgtype.Timestamptz
-	UpdatedAt                pgtype.Timestamptz
-	DuplicateCount           int32
-	LastDuplicateAt          pgtype.Timestamptz
-	OrgSlug                  slug.Slug
-	ProjectSlug              slug.Slug
-	EnvironmentSlug          slug.Slug
-	TriggerSlug              slug.Slug
+	ID                         int
+	OrganizationID             int32
+	ProjectID                  int64
+	ProjectEnvironmentID       int64
+	PipelineTriggerID          int64
+	ReceiverID                 string
+	DeliveryID                 string
+	PayloadDigest              string
+	PayloadSizeBytes           int64
+	KeyVersion                 int32
+	TriggerRevision            int64
+	PipelineSlug               string
+	VersionPolicy              string
+	PinnedVersionHash          pgtype.Text
+	RuntimeInputKeys           []string
+	RetryEnabled               bool
+	RetryMaxAttempts           int32
+	RetryBackoffStrategy       string
+	RetryInitialDelaySeconds   int32
+	RetryMaxDelaySeconds       int32
+	RetryJitter                bool
+	RetryableFailureKinds      []string
+	RetryMaxElapsedSeconds     pgtype.Int4
+	PipelineVersionSpecHash    pgtype.Text
+	RunSlug                    string
+	AttemptNumber              int32
+	Status                     string
+	FailureKind                pgtype.Text
+	DecisionReason             pgtype.Text
+	NextRetryAt                pgtype.Timestamptz
+	EncryptedEnvelope          []byte
+	EnvelopeExpiresAt          pgtype.Timestamptz
+	ReceivedAt                 pgtype.Timestamptz
+	StartedAt                  pgtype.Timestamptz
+	CompletedAt                pgtype.Timestamptz
+	CreatedAt                  pgtype.Timestamptz
+	UpdatedAt                  pgtype.Timestamptz
+	DuplicateCount             int32
+	LastDuplicateAt            pgtype.Timestamptz
+	DelegatedReplayJobID       pgtype.Int8
+	DelegatedReplayActor       []byte
+	DelegatedFinalizationJobID pgtype.Int8
+	OrgSlug                    slug.Slug
+	ProjectSlug                slug.Slug
+	EnvironmentSlug            slug.Slug
+	TriggerSlug                slug.Slug
+	ReplayWorkerJobID          int64
 }
 
 func (q *Queries) LoadPipelineWebhookDelivery(ctx context.Context, arg LoadPipelineWebhookDeliveryParams) (LoadPipelineWebhookDeliveryRow, error) {
@@ -27272,10 +27465,14 @@ func (q *Queries) LoadPipelineWebhookDelivery(ctx context.Context, arg LoadPipel
 		&i.UpdatedAt,
 		&i.DuplicateCount,
 		&i.LastDuplicateAt,
+		&i.DelegatedReplayJobID,
+		&i.DelegatedReplayActor,
+		&i.DelegatedFinalizationJobID,
 		&i.OrgSlug,
 		&i.ProjectSlug,
 		&i.EnvironmentSlug,
 		&i.TriggerSlug,
+		&i.ReplayWorkerJobID,
 	)
 	return i, err
 }
@@ -28143,6 +28340,27 @@ func (q *Queries) LockPipelineWebhookCredentialOwner(ctx context.Context, arg Lo
 		arg.EnvironmentSlug,
 		arg.TriggerSlug,
 	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockPipelineWebhookReplayAttempt = `-- name: LockPipelineWebhookReplayAttempt :one
+SELECT id FROM pipeline_webhook_deliveries
+WHERE receiver_id = $1 AND delivery_id = $2
+    AND attempt_number = $3 AND status IN ('accepted', 'running')
+    AND delegated_replay_job_id IS NOT NULL
+FOR UPDATE
+`
+
+type LockPipelineWebhookReplayAttemptParams struct {
+	ReceiverID    string
+	DeliveryID    string
+	AttemptNumber int32
+}
+
+func (q *Queries) LockPipelineWebhookReplayAttempt(ctx context.Context, arg LockPipelineWebhookReplayAttemptParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockPipelineWebhookReplayAttempt, arg.ReceiverID, arg.DeliveryID, arg.AttemptNumber)
 	var id int
 	err := row.Scan(&id)
 	return id, err
@@ -29610,6 +29828,17 @@ func (q *Queries) NarrowMCPOAuthUserGrantScopes(ctx context.Context, arg NarrowM
 	return result.RowsAffected(), nil
 }
 
+const normalizeQueuedDelegatedRequest = `-- name: NormalizeQueuedDelegatedRequest :one
+SELECT $1::jsonb::text AS normalized
+`
+
+func (q *Queries) NormalizeQueuedDelegatedRequest(ctx context.Context, queuedRequest []byte) (string, error) {
+	row := q.db.QueryRow(ctx, normalizeQueuedDelegatedRequest, queuedRequest)
+	var normalized string
+	err := row.Scan(&normalized)
+	return normalized, err
+}
+
 const observePipelineRunWorker = `-- name: ObservePipelineRunWorker :execrows
 UPDATE pipeline_runs pr
 SET timeline = jsonb_set(pr.timeline, '{worker_observed_at}', to_jsonb(GREATEST(
@@ -30116,18 +30345,20 @@ SELECT EXISTS (
     JOIN active_proof_candidate_mappings mapping ON mapping.organization_id=receipt.organization_id AND mapping.id=receipt.mapping_id
     JOIN data_sources ds ON ds.organization_id=mapping.organization_id AND ds.id=mapping.data_source_id
     WHERE organization.slug=$1 AND receipt.slug=$2 AND ds.proof_checks_enabled
+        AND receipt.delegated_publication_job_id IS NOT DISTINCT FROM $3::bigint
         AND receipt.receipt->'operational' IS NULL
         AND LEAST(receipt.retain_until, receipt.created_at + interval '168 hours') > statement_timestamp()
 )::boolean
 `
 
 type ProofReceiptPublicationEnabledParams struct {
-	OrgSlug     slug.Slug
-	ReceiptSlug slug.Slug
+	OrgSlug        slug.Slug
+	ReceiptSlug    slug.Slug
+	DelegatedJobID pgtype.Int8
 }
 
 func (q *Queries) ProofReceiptPublicationEnabled(ctx context.Context, arg ProofReceiptPublicationEnabledParams) (bool, error) {
-	row := q.db.QueryRow(ctx, proofReceiptPublicationEnabled, arg.OrgSlug, arg.ReceiptSlug)
+	row := q.db.QueryRow(ctx, proofReceiptPublicationEnabled, arg.OrgSlug, arg.ReceiptSlug, arg.DelegatedJobID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -30598,6 +30829,7 @@ SET status = 'accepted',
     failure_kind = $3,
     decision_reason = 'retryable_failure_kind',
     next_retry_at = $4,
+    delegated_finalization_job_id = NULL,
     updated_at = $5
 WHERE receiver_id = $6
     AND delivery_id = $7
@@ -31728,6 +31960,9 @@ SET status = 'accepted',
     next_retry_at = NULL,
     started_at = NULL,
     completed_at = NULL,
+    delegated_replay_job_id = NULL,
+    delegated_replay_actor = NULL,
+    delegated_finalization_job_id = NULL,
     updated_at = $1
 FROM pipeline_triggers pt, project_environments pe, projects p, organizations o, environments e
 WHERE pt.id = pwd.pipeline_trigger_id
@@ -33346,6 +33581,65 @@ func (q *Queries) SaveProofObservationPolicy(ctx context.Context, arg SaveProofO
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const saveQueuedDelegatedAuthorization = `-- name: SaveQueuedDelegatedAuthorization :execrows
+INSERT INTO queued_delegated_authorizations (
+    job_id, cleanup_job_id, webhook_delivery_id, grant_id, credential_hash, issuer, audience, principal_id,
+    organization_id, target_id, project_id, environment_id,
+    additional_targets_digest, operation_scope_key, request_digest
+) SELECT
+    j.id, CASE WHEN delivery.id IS NULL THEN j.id END, delivery.id,
+    $1, $2,
+    $3, $4, $5,
+    $6, $7, $8,
+    $9, $10, $11,
+    $12
+FROM river_job j
+LEFT JOIN pipeline_webhook_deliveries delivery
+    ON j.kind = 'pipeline_webhook_delivery' AND delivery.receiver_id = j.args->>'receiver_id'
+    AND delivery.delivery_id = j.args->>'delivery_id' AND delivery.delegated_replay_job_id = j.id
+WHERE j.id = $13::bigint AND j.args->>'delegated' = 'true'
+    AND (j.kind <> 'pipeline_webhook_delivery' OR delivery.id IS NOT NULL)
+ON CONFLICT (job_id) DO NOTHING
+`
+
+type SaveQueuedDelegatedAuthorizationParams struct {
+	GrantID                 int64
+	CredentialHash          string
+	Issuer                  string
+	Audience                string
+	PrincipalID             string
+	OrganizationID          string
+	TargetID                string
+	ProjectID               string
+	EnvironmentID           string
+	AdditionalTargetsDigest string
+	OperationScopeKey       string
+	RequestDigest           string
+	JobID                   int64
+}
+
+func (q *Queries) SaveQueuedDelegatedAuthorization(ctx context.Context, arg SaveQueuedDelegatedAuthorizationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveQueuedDelegatedAuthorization,
+		arg.GrantID,
+		arg.CredentialHash,
+		arg.Issuer,
+		arg.Audience,
+		arg.PrincipalID,
+		arg.OrganizationID,
+		arg.TargetID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.AdditionalTargetsDigest,
+		arg.OperationScopeKey,
+		arg.RequestDigest,
+		arg.JobID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveSchedulePreflight = `-- name: SaveSchedulePreflight :execrows

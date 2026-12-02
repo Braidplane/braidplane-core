@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -54,6 +55,12 @@ func (w *dataSourceSchemaImportWorker) Work(
 	}
 	attrs = append(attrs, logging.ContextAttrs(ctx)...)
 
+	if job.JobRow != nil {
+		if job.Queue == jobs.DelegatedDataSourceSchemaImportQueue && !job.Args.Delegated {
+			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+		}
+		ctx = authorization.WithQueuedJobID(ctx, job.ID)
+	}
 	result, err := w.service.ExecuteQueuedSchemaImport(ctx, job.Args)
 	if err != nil {
 		attrs = append(attrs,
@@ -61,6 +68,9 @@ func (w *dataSourceSchemaImportWorker) Work(
 			slog.String("error.category", "schema_import_execution"),
 		)
 		w.logger.LogAttrs(ctx, slog.LevelError, "data source schema import failed", attrs...)
+		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			return cancelQueuedOperation(err)
+		}
 		return err
 	}
 

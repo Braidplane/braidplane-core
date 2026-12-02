@@ -587,6 +587,14 @@ type recordingPipelineGitProposalRecorder struct{}
 
 type recordingPipelineGitProposalAuthorizer struct{}
 
+func (*recordingPipelineGitProposalAuthorizer) RunQueuedProposal(ctx context.Context, _ int64, _ jobs.PipelineGitPublishProposalArgs, run func(context.Context) error) error {
+	return run(ctx)
+}
+
+func (*recordingPipelineGitProposalAuthorizer) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+	return run(ctx)
+}
+
 func (*recordingPipelineGitProposalAuthorizer) AuthorizeProposalPublish(
 	context.Context,
 	jobs.PipelineGitPublishProposalArgs,

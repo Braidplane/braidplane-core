@@ -7,8 +7,11 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
+const DelegatedWebhookReplayQueue = "pipeline_webhook_replay_delegated"
+
 // PipelineWebhookDeliveryArgs identifies one encrypted accepted delivery.
 type PipelineWebhookDeliveryArgs struct {
+	Delegated    bool      `json:"delegated,omitempty"`
 	WorkerJobID  int64     `json:"-"`
 	FinalizeOnly bool      `json:"finalize_only,omitempty" river:"unique"`
 	ReceiverID   string    `json:"receiver_id" river:"unique"`

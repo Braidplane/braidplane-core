@@ -22,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/incrementalcheckpoints"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/retainedfiles"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
@@ -117,7 +118,7 @@ func (s *runStore) SaveCheckpoint(
 	runSlug string,
 	checkpoint pipelinerun.ReplayCheckpoint,
 ) error {
-	return s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) error {
 		if err := checkpoints.New(db).SaveCheckpoint(ctx, orgSlug, projectSlug, environmentSlug, runSlug, checkpoint); err != nil {
 			return err
 		}
@@ -207,7 +208,7 @@ func (p *runWriter) PersistRun(
 		return xerror.Unexpected().With(err)
 	}
 
-	return p.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return authorization.RunQueuedPublication(ctx, p.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		var errorSummary *string
 		var failureKind *string
 		var failureSide *string

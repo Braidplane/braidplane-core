@@ -26,6 +26,7 @@ func TestAccountDeletionBoundary(t *testing.T) {
 	}{
 		{"Anonymous", map[string]string{"confirmation": "DELETE MY ACCOUNT"}, "", true, http.StatusUnauthorized},
 		{"PAT", map[string]string{"confirmation": "DELETE MY ACCOUNT"}, "pat", true, http.StatusForbidden},
+		{"Delegated", map[string]string{"confirmation": "DELETE MY ACCOUNT"}, "delegated", true, http.StatusForbidden},
 		{"APIKey", map[string]string{"confirmation": "DELETE MY ACCOUNT"}, "key", true, http.StatusForbidden},
 		{"Denied", map[string]string{"confirmation": "DELETE MY ACCOUNT"}, "session", false, http.StatusForbidden},
 		{"MissingConfirmation", map[string]string{}, "session", true, http.StatusBadRequest},
@@ -46,6 +47,9 @@ func TestAccountDeletionBoundary(t *testing.T) {
 				middleware: []fiber.Handler{func(c fiber.Ctx) error {
 					if tc.principal == "pat" {
 						reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: "alice", Source: reqctx.UserPrincipalSourcePersonalAccessToken})
+					}
+					if tc.principal == "delegated" {
+						reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: "alice", Source: reqctx.UserPrincipalSourceDelegated})
 					}
 					if tc.principal == "key" {
 						reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "key", OrgSlug: "org", Role: "admin"})

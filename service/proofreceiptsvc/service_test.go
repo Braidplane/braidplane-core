@@ -323,7 +323,7 @@ func (r *fakeReceiptRepository) CreateEvidence(_ context.Context, _ postgres.DBT
 	return &proofreceipts.Evidence{ID: 6, Digest: params.Digest, ObservedAt: params.ObservedAt, ExpiresAt: params.ExpiresAt}, nil
 }
 
-func (r *fakeReceiptRepository) FindLatest(context.Context, postgres.DBTX, *proofreceipts.CandidateTarget, string) (*proofreceipts.LatestReceipt, error) {
+func (r *fakeReceiptRepository) FindLatest(context.Context, postgres.DBTX, *proofreceipts.CandidateTarget, string, bool) (*proofreceipts.LatestReceipt, error) {
 	return nil, proofreceipts.ErrReceiptNotFound
 }
 

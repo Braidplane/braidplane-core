@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
 	"github.com/Braidplane/braidplane-core/service/internal/triggerretry"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -239,14 +240,20 @@ func (s *Service) DispatchDueSchedules(ctx context.Context, now time.Time) (Disp
 			var args queue.JobArgs
 			switch {
 			case item.ReceiverID != "":
-				args = jobs.PipelineWebhookDeliveryArgs{FinalizeOnly: true, ReceiverID: item.ReceiverID, DeliveryID: item.DeliveryID, RunAttempt: item.AttemptNumber}
+				args = jobs.PipelineWebhookDeliveryArgs{Delegated: item.DelegatedReplay, FinalizeOnly: true, ReceiverID: item.ReceiverID, DeliveryID: item.DeliveryID, RunAttempt: item.AttemptNumber}
 			case item.RetryAttemptSlug != "":
 				args = jobs.PipelineTriggerRetryExecutionArgs{FinalizeOnly: true, OrganizationSlug: item.OrgSlug, ProjectSlug: item.ProjectSlug, EnvironmentSlug: item.EnvironmentSlug, RetryAttemptSlug: slug.FromString(item.RetryAttemptSlug)}
 			default:
 				args = jobs.PipelineScheduleFireExecutionArgs{FinalizeOnly: true, OrganizationSlug: item.OrgSlug, ProjectSlug: item.ProjectSlug, EnvironmentSlug: item.EnvironmentSlug, TriggerSlug: item.TriggerSlug, TriggerRevision: item.TriggerRevision, ScheduledFireAt: item.ScheduledAt}
 			}
-			if _, err := s.producer.EnqueueRunFinalization(ctx, tx, args); err != nil {
+			job, err := s.producer.EnqueueRunFinalization(ctx, tx, args)
+			if err != nil {
 				return err
+			}
+			if item.DelegatedReplay {
+				if err := pipelinewebhooks.BindDelegatedFinalization(ctx, tx, item.ReceiverID, item.DeliveryID, item.AttemptNumber, job.ID); err != nil {
+					return err
+				}
 			}
 		}
 		if s.notifier != nil {

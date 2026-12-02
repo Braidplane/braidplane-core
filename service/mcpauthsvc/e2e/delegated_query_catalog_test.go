@@ -17,16 +17,14 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
-type unavailableConnector struct{ queriessvc.ConnectorExecutor }
-
-func newQueryCatalog(t *testing.T, stack *datasourcee2e.Stack, sources datasourcessvc.Service) queriessvc.Service {
+func newQueryCatalog(t *testing.T, stack *datasourcee2e.Stack, sources datasourcessvc.Service, executor queriessvc.ConnectorExecutor) queriessvc.Service {
 	t.Helper()
 	limits := queriessvc.ExecutionLimits{
 		QueryTimeout: time.Second, ConnectorTimeout: time.Second, MaxResultRows: 10, MaxFileBytes: 1024,
 		MaxResponseBytes: 1024, ConnectorConcurrencyPerDataSource: 1, HTTPTimeout: time.Second,
 		HTTPMaxRedirects: 1, HTTPMaxRequestBytes: 1024, HTTPMaxResponseBytes: 1024, HTTPRetryAttempts: 1,
 	}
-	svc, err := queriessvc.NewWithExecutionLimits(stack.Txm, queries.New(), sources, unavailableConnector{}, stack.Credentials, clock.New(), limits, eventtest.NewProducer(nil))
+	svc, err := queriessvc.NewWithExecutionLimits(stack.Txm, queries.New(), sources, executor, stack.Credentials, clock.New(), limits, eventtest.NewProducer(nil))
 	require.NoError(t, err)
 	return svc
 }

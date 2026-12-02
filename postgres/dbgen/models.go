@@ -1412,45 +1412,48 @@ type PipelineVersion struct {
 }
 
 type PipelineWebhookDelivery struct {
-	ID                       int
-	OrganizationID           int32
-	ProjectID                int64
-	ProjectEnvironmentID     int64
-	PipelineTriggerID        int64
-	ReceiverID               string
-	DeliveryID               string
-	PayloadDigest            string
-	PayloadSizeBytes         int64
-	KeyVersion               int32
-	TriggerRevision          int64
-	PipelineSlug             string
-	VersionPolicy            string
-	PinnedVersionHash        pgtype.Text
-	RuntimeInputKeys         []string
-	RetryEnabled             bool
-	RetryMaxAttempts         int32
-	RetryBackoffStrategy     string
-	RetryInitialDelaySeconds int32
-	RetryMaxDelaySeconds     int32
-	RetryJitter              bool
-	RetryableFailureKinds    []string
-	RetryMaxElapsedSeconds   pgtype.Int4
-	PipelineVersionSpecHash  pgtype.Text
-	RunSlug                  string
-	AttemptNumber            int32
-	Status                   string
-	FailureKind              pgtype.Text
-	DecisionReason           pgtype.Text
-	NextRetryAt              pgtype.Timestamptz
-	EncryptedEnvelope        []byte
-	EnvelopeExpiresAt        pgtype.Timestamptz
-	ReceivedAt               pgtype.Timestamptz
-	StartedAt                pgtype.Timestamptz
-	CompletedAt              pgtype.Timestamptz
-	CreatedAt                pgtype.Timestamptz
-	UpdatedAt                pgtype.Timestamptz
-	DuplicateCount           int32
-	LastDuplicateAt          pgtype.Timestamptz
+	ID                         int
+	OrganizationID             int32
+	ProjectID                  int64
+	ProjectEnvironmentID       int64
+	PipelineTriggerID          int64
+	ReceiverID                 string
+	DeliveryID                 string
+	PayloadDigest              string
+	PayloadSizeBytes           int64
+	KeyVersion                 int32
+	TriggerRevision            int64
+	PipelineSlug               string
+	VersionPolicy              string
+	PinnedVersionHash          pgtype.Text
+	RuntimeInputKeys           []string
+	RetryEnabled               bool
+	RetryMaxAttempts           int32
+	RetryBackoffStrategy       string
+	RetryInitialDelaySeconds   int32
+	RetryMaxDelaySeconds       int32
+	RetryJitter                bool
+	RetryableFailureKinds      []string
+	RetryMaxElapsedSeconds     pgtype.Int4
+	PipelineVersionSpecHash    pgtype.Text
+	RunSlug                    string
+	AttemptNumber              int32
+	Status                     string
+	FailureKind                pgtype.Text
+	DecisionReason             pgtype.Text
+	NextRetryAt                pgtype.Timestamptz
+	EncryptedEnvelope          []byte
+	EnvelopeExpiresAt          pgtype.Timestamptz
+	ReceivedAt                 pgtype.Timestamptz
+	StartedAt                  pgtype.Timestamptz
+	CompletedAt                pgtype.Timestamptz
+	CreatedAt                  pgtype.Timestamptz
+	UpdatedAt                  pgtype.Timestamptz
+	DuplicateCount             int32
+	LastDuplicateAt            pgtype.Timestamptz
+	DelegatedReplayJobID       pgtype.Int8
+	DelegatedReplayActor       []byte
+	DelegatedFinalizationJobID pgtype.Int8
 }
 
 type PipelineWebhookSecretVersion struct {
@@ -1619,25 +1622,26 @@ type ProofObservationPolicy struct {
 }
 
 type ProofReceipt struct {
-	ID                    int
-	OrganizationID        int32
-	ProjectID             int64
-	ProjectEnvironmentID  int64
-	MappingID             int64
-	CandidateID           int64
-	EvidenceID            int64
-	Slug                  slug.Slug
-	ReceiptKey            string
-	SpecHash              string
-	BindingFingerprint    string
-	CapabilityFingerprint string
-	CompilerVersion       string
-	PolicyVersion         string
-	AggregateVerdict      string
-	Receipt               []byte
-	SupersedesReceiptID   pgtype.Int8
-	CreatedAt             pgtype.Timestamptz
-	RetainUntil           pgtype.Timestamptz
+	ID                        int
+	OrganizationID            int32
+	ProjectID                 int64
+	ProjectEnvironmentID      int64
+	MappingID                 int64
+	CandidateID               int64
+	EvidenceID                int64
+	Slug                      slug.Slug
+	ReceiptKey                string
+	SpecHash                  string
+	BindingFingerprint        string
+	CapabilityFingerprint     string
+	CompilerVersion           string
+	PolicyVersion             string
+	AggregateVerdict          string
+	Receipt                   []byte
+	SupersedesReceiptID       pgtype.Int8
+	CreatedAt                 pgtype.Timestamptz
+	RetainUntil               pgtype.Timestamptz
+	DelegatedPublicationJobID pgtype.Int8
 }
 
 type ProofWebhookDelivery struct {
@@ -1683,6 +1687,24 @@ type QueryParameter struct {
 	DefaultValue pgtype.Text
 	Description  pgtype.Text
 	CreatedAt    pgtype.Timestamptz
+}
+
+type QueuedDelegatedAuthorization struct {
+	JobID                   int64
+	CleanupJobID            pgtype.Int8
+	WebhookDeliveryID       pgtype.Int8
+	GrantID                 int64
+	CredentialHash          string
+	Issuer                  string
+	Audience                string
+	PrincipalID             string
+	OrganizationID          string
+	TargetID                string
+	ProjectID               string
+	EnvironmentID           string
+	AdditionalTargetsDigest string
+	OperationScopeKey       string
+	RequestDigest           string
 }
 
 type RetainedFileChunk struct {

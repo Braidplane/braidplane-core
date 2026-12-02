@@ -54,19 +54,21 @@ type LatestReceipt struct {
 }
 
 type CreateReceiptParams struct {
-	EvidenceID int64
-	ReceiptKey string
-	Receipt    model.ProofReceipt
-	Supersedes *LatestReceipt
+	EvidenceID           int64
+	ReceiptKey           string
+	Receipt              model.ProofReceipt
+	Supersedes           *LatestReceipt
+	DelegatedPublication bool
 }
 
 type Receipt struct {
-	Value      model.ProofReceipt
-	Superseded bool
-	Key        string
-	EvidenceID int64
-	SourceID   int64
-	SourceSlug slug.Slug
+	Value            model.ProofReceipt
+	Superseded       bool
+	Key              string
+	EvidenceID       int64
+	SourceID         int64
+	SourceSlug       slug.Slug
+	PublicationJobID int64
 }
 
 type LifecycleLink struct {

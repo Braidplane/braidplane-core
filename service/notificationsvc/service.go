@@ -131,6 +131,18 @@ type service struct {
 	emailProducer       NotificationEmailProducer
 	eventProducer       LifecycleEventProducer
 	connectionProviders ConnectionProviders
+	alertTestQueue      queue.Enqueuer
+}
+
+type ServiceOption func(*service)
+
+func WithDelegatedAlertTestQueue(enqueuer queue.Enqueuer) ServiceOption {
+	return func(s *service) {
+		if enqueuer == nil {
+			panic("nil delegated alert test queue passed to notificationsvc.New")
+		}
+		s.alertTestQueue = enqueuer
+	}
 }
 
 // New creates a notification service with repository-backed persistence.
@@ -143,6 +155,7 @@ func New(
 	eventProducer LifecycleEventProducer,
 	connectionProviders ConnectionProviders,
 	frontendURL string,
+	options ...ServiceOption,
 ) Service {
 	if txm == nil {
 		panic("nil TransactionManager passed to notificationsvc.New")
@@ -171,7 +184,7 @@ func New(
 		panic("nil EventProducer passed to notificationsvc.New")
 	}
 
-	return &service{
+	s := &service{
 		frontendURL:         frontendURL,
 		txm:                 txm,
 		repo:                repo,
@@ -181,4 +194,10 @@ func New(
 		eventProducer:       eventProducer,
 		connectionProviders: connectionProviders,
 	}
+	for _, option := range options {
+		if option != nil {
+			option(s)
+		}
+	}
+	return s
 }

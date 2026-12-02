@@ -175,6 +175,9 @@ func (s *CompletionDispatcher) repair(ctx context.Context, ref pipelinetriggers.
 }
 
 func (s *CompletionDispatcher) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs) error {
+	if args.Delegated {
+		return s.executor.ExecuteQueuedPipelineRun(ctx, args)
+	}
 	if args.CompletionSnapshotID == 0 {
 		return s.executor.ExecuteQueuedPipelineRun(ctx, args)
 	}

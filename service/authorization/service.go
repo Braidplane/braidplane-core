@@ -12,7 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
-	"github.com/Braidplane/braidplane-core/service/userssvc"
+	"github.com/Braidplane/braidplane-core/postgres/users"
 )
 
 type Service interface {
@@ -44,9 +44,13 @@ func (input Input) validPermission() bool {
 
 type ResolveFacts func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.AuthorizationTarget) (model.AuthorizationFacts, error)
 
+type userLookup interface {
+	GetUserBySlug(context.Context, slug.Slug) (*model.User, error)
+}
+
 type service struct {
 	query        rego.PreparedEvalQuery
-	usersService userssvc.UsersService
+	usersService userLookup
 	resolve      ResolveFacts
 }
 
@@ -68,7 +72,7 @@ type opaAuthorizationInput struct {
 //go:embed authz.rego
 var authzModule string
 
-func New(usersService userssvc.UsersService, resolve ResolveFacts) (Service, error) {
+func New(usersService userLookup, resolve ResolveFacts) (Service, error) {
 	query, err := preparedPolicy()
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
@@ -112,7 +116,7 @@ func (s *service) Can(ctx context.Context, input Input) (bool, error) {
 	}
 	user, err := s.usersService.GetUserBySlug(ctx, input.UserSlug)
 	if err != nil {
-		if xerror.Is(err, userssvc.ErrUserNotFound) {
+		if xerror.Is(err, users.ErrUserNotFound) {
 			return false, nil
 		}
 		return false, xerror.Wrapf("fetch authorization user: %w", err)

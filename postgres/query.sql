@@ -7878,22 +7878,24 @@ WHERE pr.project_environment_id = pe.id
 WITH owners AS (
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, fire_slug AS run_slug,
         trigger_revision, scheduled_fire_at AS scheduled_at, ''::text AS retry_attempt_slug,
-        ''::text AS receiver_id, ''::text AS delivery_id, 0::integer AS attempt_number
+        ''::text AS receiver_id, ''::text AS delivery_id, 0::integer AS attempt_number,
+        false AS delegated_replay
     FROM pipeline_schedule_fires WHERE status = 'running'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, run_slug,
-        trigger_revision, scheduled_at, attempt_slug, '', '', 0
+        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false
     FROM pipeline_trigger_retry_attempts WHERE status = 'running' AND source_type <> 'completion'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug,
         CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
-        trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number
+        trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number,
+        delegated_replay_job_id IS NOT NULL
     FROM pipeline_webhook_deliveries WHERE status = 'running'
         AND encrypted_envelope IS NOT NULL AND envelope_expires_at > NOW()
 )
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pt.slug AS trigger_slug, owners.trigger_revision, owners.scheduled_at,
-    owners.retry_attempt_slug, owners.receiver_id, owners.delivery_id, owners.attempt_number
+    owners.retry_attempt_slug, owners.receiver_id, owners.delivery_id, owners.attempt_number, owners.delegated_replay
 FROM owners
 JOIN pipeline_run_terminal_obligations obligation
     ON obligation.project_environment_id = owners.project_environment_id
@@ -9748,7 +9750,11 @@ RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS i
 
 -- name: ExpirePipelineWebhookDelivery :execrows
 UPDATE pipeline_webhook_deliveries
-SET status = CASE WHEN status IN ('accepted', 'running') THEN 'failed' ELSE status END,
+SET status = CASE
+        WHEN status IN ('accepted', 'running') AND delegated_replay_job_id IS NOT NULL THEN 'rejected'
+        WHEN status IN ('accepted', 'running') THEN 'failed'
+        ELSE status
+    END,
     failure_kind = CASE WHEN status IN ('accepted', 'running') THEN 'platform' ELSE failure_kind END,
     decision_reason = CASE WHEN status IN ('accepted', 'running') THEN 'execution_envelope_expired' ELSE decision_reason END,
     next_retry_at = NULL,
@@ -9767,7 +9773,16 @@ SELECT
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
-    pt.slug AS trigger_slug
+    pt.slug AS trigger_slug,
+    COALESCE((
+        SELECT pr.worker_job_id FROM pipeline_runs pr
+        WHERE pr.project_environment_id = pwd.project_environment_id
+            AND pr.source_webhook_delivery_id = pwd.id
+            AND pr.source_attempt_number = pwd.attempt_number
+            AND pr.pipeline_slug = pwd.pipeline_slug
+            AND pr.run_slug = CASE WHEN pwd.attempt_number = 1 THEN pwd.run_slug
+                ELSE pwd.run_slug || '-retry-' || pwd.attempt_number::text END
+    ), 0)::bigint AS replay_worker_job_id
 FROM pipeline_webhook_deliveries pwd
 JOIN organizations o ON o.id = pwd.organization_id
 JOIN projects p ON p.id = pwd.project_id
@@ -9783,6 +9798,13 @@ WHERE pwd.receiver_id = sqlc.arg('receiver_id')
     AND pwd.attempt_number = sqlc.arg('attempt_number')
     AND pwd.encrypted_envelope IS NOT NULL
     AND pwd.envelope_expires_at > sqlc.arg('now');
+
+-- name: LockPipelineWebhookReplayAttempt :one
+SELECT id FROM pipeline_webhook_deliveries
+WHERE receiver_id = sqlc.arg('receiver_id') AND delivery_id = sqlc.arg('delivery_id')
+    AND attempt_number = sqlc.arg('attempt_number') AND status IN ('accepted', 'running')
+    AND delegated_replay_job_id IS NOT NULL
+FOR UPDATE;
 
 -- name: MarkPipelineWebhookDeliveryRunning :execrows
 UPDATE pipeline_webhook_deliveries
@@ -9935,6 +9957,9 @@ SET status = 'accepted',
     next_retry_at = NULL,
     started_at = NULL,
     completed_at = NULL,
+    delegated_replay_job_id = NULL,
+    delegated_replay_actor = NULL,
+    delegated_finalization_job_id = NULL,
     updated_at = sqlc.arg('replayed_at')
 FROM pipeline_triggers pt, project_environments pe, projects p, organizations o, environments e
 WHERE pt.id = pwd.pipeline_trigger_id
@@ -9961,6 +9986,20 @@ WHERE pt.id = pwd.pipeline_trigger_id
     )
 RETURNING pwd.receiver_id, pwd.delivery_id, pwd.attempt_number;
 
+-- name: BindPipelineWebhookReplay :execrows
+UPDATE pipeline_webhook_deliveries
+SET delegated_replay_job_id = sqlc.arg('job_id'), delegated_replay_actor = sqlc.arg('actor')
+WHERE receiver_id = sqlc.arg('receiver_id') AND delivery_id = sqlc.arg('delivery_id')
+    AND attempt_number = sqlc.arg('attempt_number') AND status = 'accepted'
+    AND delegated_replay_job_id IS NULL;
+
+-- name: BindPipelineWebhookFinalization :execrows
+UPDATE pipeline_webhook_deliveries
+SET delegated_finalization_job_id = sqlc.arg('job_id')
+WHERE receiver_id = sqlc.arg('receiver_id') AND delivery_id = sqlc.arg('delivery_id')
+    AND attempt_number = sqlc.arg('attempt_number') AND status = 'running'
+    AND delegated_replay_job_id IS NOT NULL;
+
 -- name: RecordPipelineWebhookDeliveryRetry :execrows
 UPDATE pipeline_webhook_deliveries
 SET status = 'accepted',
@@ -9969,6 +10008,7 @@ SET status = 'accepted',
     failure_kind = sqlc.arg('failure_kind'),
     decision_reason = 'retryable_failure_kind',
     next_retry_at = sqlc.arg('next_retry_at'),
+    delegated_finalization_job_id = NULL,
     updated_at = sqlc.arg('updated_at')
 WHERE receiver_id = sqlc.arg('receiver_id')
     AND delivery_id = sqlc.arg('delivery_id')
@@ -11077,6 +11117,7 @@ FROM proof_receipts r
 JOIN proof_change_candidates prior ON prior.id = r.candidate_id
     AND prior.organization_id = r.organization_id
 WHERE r.receipt->'operational' IS NULL
+    AND (r.delegated_publication_job_id IS NOT NULL) = sqlc.arg('delegated_publication')::boolean
     AND LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_timestamp()
     AND r.organization_id = sqlc.arg('organization_id')
     AND r.mapping_id = sqlc.arg('mapping_id')
@@ -11107,6 +11148,7 @@ WITH inserted AS (
         policy_version,
         aggregate_verdict,
         receipt,
+        delegated_publication_job_id,
         supersedes_receipt_id,
         created_at,
         retain_until
@@ -11126,6 +11168,7 @@ WITH inserted AS (
         sqlc.arg('policy_version'),
         sqlc.arg('aggregate_verdict'),
         sqlc.arg('receipt')::jsonb,
+        CASE WHEN sqlc.arg('delegated_publication')::boolean THEN 0::bigint END,
         sqlc.narg('supersedes_receipt_id'),
         sqlc.arg('created_at'),
         sqlc.arg('retain_until')
@@ -11252,11 +11295,13 @@ ORDER BY
 LIMIT sqlc.arg('limit_count');
 
 -- name: FindLatestProofReceiptForCandidate :one
+-- Native compilation and signed Git re-requests cannot reuse delegated evidence.
 SELECT r.receipt, r.receipt_key, r.evidence_id, FALSE AS superseded
 FROM proof_receipts r
 JOIN proof_change_candidates c ON c.id = r.candidate_id AND c.organization_id = r.organization_id
 JOIN organizations o ON o.id = r.organization_id
 WHERE r.receipt->'operational' IS NULL
+    AND r.delegated_publication_job_id IS NULL
     AND LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_timestamp()
     AND o.slug = sqlc.arg('org_slug') AND c.slug = sqlc.arg('candidate_slug')
 ORDER BY r.created_at DESC, r.id DESC
@@ -12457,9 +12502,19 @@ SELECT EXISTS (
     JOIN active_proof_candidate_mappings mapping ON mapping.organization_id=receipt.organization_id AND mapping.id=receipt.mapping_id
     JOIN data_sources ds ON ds.organization_id=mapping.organization_id AND ds.id=mapping.data_source_id
     WHERE organization.slug=sqlc.arg('org_slug') AND receipt.slug=sqlc.arg('receipt_slug') AND ds.proof_checks_enabled
+        AND receipt.delegated_publication_job_id IS NOT DISTINCT FROM sqlc.narg('delegated_job_id')::bigint
         AND receipt.receipt->'operational' IS NULL
         AND LEAST(receipt.retain_until, receipt.created_at + interval '168 hours') > statement_timestamp()
 )::boolean;
+
+-- name: BindDelegatedProofPublication :execrows
+-- NULL means native. Zero preserves delegated origin until a job is bound.
+UPDATE proof_receipts receipt
+SET delegated_publication_job_id = sqlc.arg('job_id')
+FROM organizations organization
+WHERE organization.id = receipt.organization_id AND organization.slug = sqlc.arg('org_slug')
+    AND receipt.slug = sqlc.arg('receipt_slug')
+    AND receipt.delegated_publication_job_id = sqlc.arg('previous_job_id')::bigint;
 
 -- name: FindOrganizationGitLabOAuthGrant :one
 SELECT c.*, g.id AS grant_id, g.provider, g.encrypted_token_set, g.access_token_expires_at, g.scopes, g.account, g.last_refreshed_at, g.created_at AS grant_created_at, g.updated_at AS grant_updated_at
@@ -13746,7 +13801,10 @@ WHERE pr.project_environment_id = pe.id
 -- name: ListInterruptedPipelineRunsForSystem :many
 -- Queue state fences recovery; silence or an absent queue row never proves worker loss.
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
-    pr.run_slug, job.state::text AS job_state
+    pr.run_slug, job.state::text AS job_state,
+    (job.queue IN ('pipeline_run_delegated', 'pipeline_webhook_replay_delegated') OR EXISTS (
+        SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
+    ))::boolean AS delegated
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
 JOIN project_environments pe ON pe.id = pr.project_environment_id
@@ -14171,6 +14229,43 @@ WHERE c.credential_hash = sqlc.arg('credential_hash') AND c.kind = 'access'
 -- name: RevokeMCPOAuthGrant :exec
 UPDATE mcp_oauth_grants SET revoked_at = clock_timestamp()
 WHERE grant_id = sqlc.arg('grant_id') AND revoked_at IS NULL;
+
+-- name: SaveQueuedDelegatedAuthorization :execrows
+INSERT INTO queued_delegated_authorizations (
+    job_id, cleanup_job_id, webhook_delivery_id, grant_id, credential_hash, issuer, audience, principal_id,
+    organization_id, target_id, project_id, environment_id,
+    additional_targets_digest, operation_scope_key, request_digest
+) SELECT
+    j.id, CASE WHEN delivery.id IS NULL THEN j.id END, delivery.id,
+    sqlc.arg('grant_id'), sqlc.arg('credential_hash'),
+    sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.arg('principal_id'),
+    sqlc.arg('organization_id'), sqlc.arg('target_id'), sqlc.arg('project_id'),
+    sqlc.arg('environment_id'), sqlc.arg('additional_targets_digest'), sqlc.arg('operation_scope_key'),
+    sqlc.arg('request_digest')
+FROM river_job j
+LEFT JOIN pipeline_webhook_deliveries delivery
+    ON j.kind = 'pipeline_webhook_delivery' AND delivery.receiver_id = j.args->>'receiver_id'
+    AND delivery.delivery_id = j.args->>'delivery_id' AND delivery.delegated_replay_job_id = j.id
+WHERE j.id = sqlc.arg('job_id')::bigint AND j.args->>'delegated' = 'true'
+    AND (j.kind <> 'pipeline_webhook_delivery' OR delivery.id IS NOT NULL)
+ON CONFLICT (job_id) DO NOTHING;
+
+-- name: FindQueuedDelegatedAuthorization :one
+SELECT * FROM queued_delegated_authorizations WHERE job_id = sqlc.arg('job_id');
+
+-- name: NormalizeQueuedDelegatedRequest :one
+SELECT sqlc.arg('queued_request')::jsonb::text AS normalized;
+
+-- name: FindPipelineProposalRefreshBinding :one
+SELECT encode(sha256(convert_to(jsonb_build_array(
+    ds.id, ds.type, ds.config, p.pipeline_backend_repo,
+    p.pipeline_backend_tracked_branch, p.pipeline_backend_pipeline_dir
+)::text, 'UTF8')), 'hex')::text AS binding
+FROM projects p
+JOIN organizations o ON o.id = p.organization_id
+JOIN data_sources ds ON ds.organization_id = o.id AND ds.id = p.pipeline_backend_data_source_id
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND ds.slug = sqlc.arg('data_source_slug') AND ds.deleted_at IS NULL AND ds.is_active;
 
 -- name: ListMCPOAuthUserClients :many
 SELECT DISTINCT a.client_id COLLATE "C" AS client_id

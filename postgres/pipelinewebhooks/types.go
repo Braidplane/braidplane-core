@@ -76,6 +76,10 @@ type ReplayRef struct {
 type Delivery struct {
 	Resuming                              bool
 	DatabaseID                            int64
+	DelegatedReplayJobID                  int64
+	DelegatedFinalizationJobID            int64
+	ReplayWorkerJobID                     int64
+	DelegatedReplayActor                  model.EventActor
 	ReceiverID, DeliveryID, PayloadDigest string
 	PayloadSizeBytes                      int64
 	KeyVersion                            int

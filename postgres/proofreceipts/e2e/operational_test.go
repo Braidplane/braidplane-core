@@ -75,7 +75,7 @@ func TestOperationalReceiptsPreserveStaticHistoryAndIndependentRetention(t *test
 	latest, err := repo.FindLatestForCandidate(ctx, pool, org, "candidate-1")
 	require.NoError(t, err)
 	require.Equal(t, static.ID, latest.Value.ID)
-	forChange, err := repo.FindLatest(ctx, pool, target, "next-static-key")
+	forChange, err := repo.FindLatest(ctx, pool, target, "next-static-key", false)
 	require.NoError(t, err)
 	require.Equal(t, static.ID, forChange.Slug)
 	original, err := repo.FindBySlug(ctx, pool, org, "data", "staging", static.ID)

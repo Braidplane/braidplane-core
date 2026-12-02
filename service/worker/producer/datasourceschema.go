@@ -51,8 +51,12 @@ func (p *dataSourceSchemaImportProducer) EnqueueDataSourceSchemaImport(
 	tx postgres.DBTX,
 	args jobs.DataSourceSchemaImportArgs,
 ) (queue.QueuedJob, error) {
+	queueName := p.queue
+	if args.Delegated {
+		queueName = jobs.DelegatedDataSourceSchemaImportQueue
+	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
 		Args:  args,
-		Queue: p.queue,
+		Queue: queueName,
 	})
 }

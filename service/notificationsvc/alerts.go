@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	reponotifications "github.com/Braidplane/braidplane-core/postgres/notifications"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 const (
@@ -82,7 +83,7 @@ func (s *service) GetAlertDestination(
 // TestAlertDestination enqueues an ephemeral notification delivery through one enabled destination.
 func (s *service) TestAlertDestination(
 	ctx context.Context,
-	_ AlertManagementPrincipal,
+	principal AlertManagementPrincipal,
 	params TestAlertDestinationParams,
 ) (*AlertDestinationTestResult, error) {
 	if err := validateTestAlertDestinationInput(params); err != nil {
@@ -97,6 +98,9 @@ func (s *service) TestAlertDestination(
 
 		if !destination.Enabled {
 			return nil, ErrDestinationDisabled
+		}
+		if authorization.DelegatedSource(ctx) != "" {
+			return s.enqueueDelegatedAlertTest(ctx, tx, destination, principal.EventActor())
 		}
 		if destination.Type == model.AlertDestinationTypeSlack {
 			testSlug, err := newAlertDeliveryAttemptSlug()

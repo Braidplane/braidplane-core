@@ -37,7 +37,10 @@ func (c *Client) PublishProofCheck(ctx context.Context, check gitprovider.ProofC
 	}
 	status := "completed"
 	output := &gogithub.CheckRunOutput{Title: gogithub.Ptr(proofCheckName), Summary: &check.Summary}
-	actions := []*gogithub.CheckRunAction{{Label: "Re-run Proof", Description: "Recompile Proof for this commit", Identifier: "rerequest"}}
+	var actions []*gogithub.CheckRunAction
+	if !check.HideRerunAction {
+		actions = []*gogithub.CheckRunAction{{Label: "Re-run Proof", Description: "Recompile Proof for this commit", Identifier: "rerequest"}}
+	}
 	for {
 		runs, response, err := c.client.Checks.ListCheckRunsForRef(ctx, c.repo.Owner, c.repo.Name, check.HeadSHA, opts)
 		if err != nil {

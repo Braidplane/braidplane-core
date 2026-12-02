@@ -260,6 +260,20 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 	if err != nil {
 		return nil, err
 	}
+	delegatedPublication := live != nil && authorization.DelegatedSource(ctx) != ""
+	if delegatedPublication {
+		revision, err := authorization.QueuedCredentialRevision(ctx)
+		if err != nil {
+			return nil, err
+		}
+		receiptKey, err = digestJSON(struct {
+			Receipt, Revision string
+			Observations      []slug.Slug
+		}{receiptKey, revision, live.jobs})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*proofreceipts.Receipt, error) {
 		// Retention audits reference the organization; do not hold source/organization
 		// row locks while waiting for cleanup's tenant lock.
@@ -318,7 +332,7 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 			return nil, err
 		}
 		createdAt := now
-		if state.Compatibility != nil {
+		if state.Compatibility != nil && !delegatedPublication {
 			prior, err := s.repo.FindLatestForCandidate(ctx, tx, orgSlug, candidateSlug)
 			if err != nil && !xerror.Is(err, proofreceipts.ErrReceiptNotFound) {
 				return nil, err
@@ -334,6 +348,8 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 					}
 				}
 			}
+		}
+		if state.Compatibility != nil {
 			createdAt = s.clock.Now().UTC()
 		}
 		receiptSlug := slug.Slug("proof-" + strings.TrimPrefix(receiptKey, "sha256:")[:32])
@@ -349,7 +365,7 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 				return nil, err
 			}
 		}
-		latest, err := s.repo.FindLatest(ctx, tx, target, receiptKey)
+		latest, err := s.repo.FindLatest(ctx, tx, target, receiptKey, delegatedPublication)
 		if xerror.Is(err, proofreceipts.ErrReceiptNotFound) {
 			latest, err = nil, nil
 		}
@@ -364,12 +380,18 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 			return nil, err
 		}
 		stored, err := s.repo.Create(ctx, tx, target, proofreceipts.CreateReceiptParams{
-			EvidenceID: evidence.ID, ReceiptKey: receiptKey, Receipt: receipt, Supersedes: latest,
+			EvidenceID: evidence.ID, ReceiptKey: receiptKey, Receipt: receipt, Supersedes: latest, DelegatedPublication: delegatedPublication,
 		})
 		if err != nil {
 			return nil, err
 		}
 		if live != nil && live.compiler.gitChecksEnabled {
+			if delegatedPublication {
+				if err := live.enqueueDelegatedPublication(ctx, tx, target.CandidateSlug, stored); err != nil {
+					return nil, xerror.Wrapf("enqueue delegated live Proof publication: %w", err)
+				}
+				return stored, nil
+			}
 			if err := live.compiler.publication.EnqueueProofReceipt(ctx, tx, stored.Value); err != nil {
 				return nil, xerror.Wrapf("enqueue live Proof publication: %w", err)
 			}

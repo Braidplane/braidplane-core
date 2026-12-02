@@ -23,6 +23,7 @@ func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, 
 	type authenticated struct {
 		principal authorization.DelegatedPrincipal
 		scopeKeys []string
+		grantID   int64
 	}
 	read := func(ctx context.Context, db postgres.DBTX) (authenticated, error) {
 		user, err := mcpauth.AuthenticateAccessToken(ctx, db, issuance.Issuer, issuance.Audience, hash)
@@ -33,6 +34,7 @@ func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, 
 			return authenticated{
 				principal: authorization.DelegatedPrincipal{Organization: org, User: user.User, PrincipalID: "member:" + strconv.FormatInt(int64(user.MemberID), 10)},
 				scopeKeys: user.ScopeKeys,
+				grantID:   user.GrantID,
 			}, nil
 		}
 		if !xerror.Is(err, mcpauth.ErrNotFound) {
@@ -50,17 +52,19 @@ func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, 
 				Organization: org, APIKey: machine.APIKey, PrincipalID: "api_key:" + strconv.FormatInt(machine.APIKeyID, 10),
 			},
 			scopeKeys: machine.ScopeKeys,
+			grantID:   machine.GrantID,
 		}, nil
 	}
 	identity, err := postgres.InRead(postgres.WithoutTransactionChecks(ctx), s.txm, read)
 	if err != nil {
 		return ctx, authorization.DelegatedPrincipal{}, err
 	}
-	return authorization.WithDelegatedPrincipal(ctx, identity.principal, identity.scopeKeys, func(ctx context.Context, db postgres.DBTX) error {
+	ctx = authorization.WithDelegatedPrincipal(ctx, identity.principal, identity.scopeKeys, func(ctx context.Context, db postgres.DBTX) error {
 		current, err := read(ctx, db)
-		if xerror.Is(err, ErrInvalidAccessToken) || (err == nil && (current.principal != identity.principal || !slices.Equal(current.scopeKeys, identity.scopeKeys))) {
+		if xerror.Is(err, ErrInvalidAccessToken) || (err == nil && (current.grantID != identity.grantID || current.principal != identity.principal || !slices.Equal(current.scopeKeys, identity.scopeKeys))) {
 			return xerror.New(xerror.KindForbidden, "MCP_DELEGATION_CHANGED", "Delegated authorization changed before the operation")
 		}
 		return err
-	}), identity.principal, nil
+	})
+	return authorization.WithDelegatedCredential(ctx, identity.grantID, issuance.Issuer, issuance.Audience, hash), identity.principal, nil
 }

@@ -801,6 +801,9 @@ func (s *server) PublishPipelineDraft(
 		return apierror.InternalServerError()
 	}
 
+	if authorization.DelegatedSource(c.Context()) != "" && apiPipeline.Draft != nil {
+		redactPipelineDraftDiagnostics(apiPipeline.Draft)
+	}
 	return c.JSON(apiPipeline)
 }
 
@@ -835,6 +838,9 @@ func (s *server) RefreshPipelineDraftProposal(
 	apiPipeline, err := toAPIPipeline(orgSlug, refreshed)
 	if err != nil {
 		return apierror.InternalServerError()
+	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		redactPipelineDraftDiagnostics(apiPipeline.Draft)
 	}
 	return c.JSON(apiPipeline)
 }

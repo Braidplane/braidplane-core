@@ -30558,7 +30558,7 @@ type ClientInterface interface {
 
 	// TestAlertDestination Test an alert destination
 	//
-	// Enqueues a safe test notification through one enabled tenant-scoped alert destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+	// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
 	//
 	// Corresponds with POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test (the `TestAlertDestination` operationId).
 	TestAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31099,7 +31099,7 @@ type ClientInterface interface {
 
 	// RefreshDataSourceSchema Refresh data source schema
 	//
-	// Queues live connector schema refresh/import work. Reads remain cache-only; the worker updates cached schema metadata and import state after provider work completes. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+	// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/schema (the `RefreshDataSourceSchema` operationId).
 	RefreshDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31841,7 +31841,7 @@ type ClientInterface interface {
 
 	// ReplayPipelineWebhookDelivery Replay a retained pipeline webhook delivery
 	//
-	// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Requires pipeline trigger update and pipeline execute permissions.
+	// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay (the `ReplayPipelineWebhookDelivery` operationId).
 	ReplayPipelineWebhookDelivery(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, deliveryId PipelineWebhookDeliveryIDParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32023,7 +32023,7 @@ type ClientInterface interface {
 
 	// ExecutePipelineWithBody Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32032,7 +32032,7 @@ type ClientInterface interface {
 
 	// ExecutePipeline Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32148,7 +32148,7 @@ type ClientInterface interface {
 
 	// CompileObservedProofReceiptWithBody Compile a receipt from selected observations
 	//
-	// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+	// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32157,7 +32157,7 @@ type ClientInterface interface {
 
 	// CompileObservedProofReceipt Compile a receipt from selected observations
 	//
-	// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+	// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32258,7 +32258,7 @@ type ClientInterface interface {
 
 	// CreatePipelineProposalWithBody Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32267,7 +32267,7 @@ type ClientInterface interface {
 
 	// CreatePipelineProposal Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32404,7 +32404,7 @@ type ClientInterface interface {
 
 	// PublishPipelineDraftWithBody Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32413,7 +32413,7 @@ type ClientInterface interface {
 
 	// PublishPipelineDraft Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32422,7 +32422,7 @@ type ClientInterface interface {
 
 	// RefreshPipelineDraftProposal Refresh pipeline draft proposal
 	//
-	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal (the `RefreshPipelineDraftProposal` operationId).
 	RefreshPipelineDraftProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33788,7 +33788,7 @@ func (c *Client) UpdateAlertDestination(ctx context.Context, slug SlugParam, ale
 
 // TestAlertDestination Test an alert destination
 //
-// Enqueues a safe test notification through one enabled tenant-scoped alert destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
 //
 // Corresponds with POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test (the `TestAlertDestination` operationId).
 func (c *Client) TestAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35019,7 +35019,7 @@ func (c *Client) IntrospectDataSourceSchema(ctx context.Context, slug SlugParam,
 
 // RefreshDataSourceSchema Refresh data source schema
 //
-// Queues live connector schema refresh/import work. Reads remain cache-only; the worker updates cached schema metadata and import state after provider work completes. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/schema (the `RefreshDataSourceSchema` operationId).
 func (c *Client) RefreshDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36731,7 +36731,7 @@ func (c *Client) GetPipelineWebhookDelivery(ctx context.Context, slug SlugParam,
 
 // ReplayPipelineWebhookDelivery Replay a retained pipeline webhook delivery
 //
-// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Requires pipeline trigger update and pipeline execute permissions.
+// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay (the `ReplayPipelineWebhookDelivery` operationId).
 func (c *Client) ReplayPipelineWebhookDelivery(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, deliveryId PipelineWebhookDeliveryIDParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37133,7 +37133,7 @@ func (c *Client) DeployPipeline(ctx context.Context, slug SlugParam, projectSlug
 
 // ExecutePipelineWithBody Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37152,7 +37152,7 @@ func (c *Client) ExecutePipelineWithBody(ctx context.Context, slug SlugParam, pr
 
 // ExecutePipeline Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37408,7 +37408,7 @@ func (c *Client) ListProofReceipts(ctx context.Context, slug SlugParam, projectS
 
 // CompileObservedProofReceiptWithBody Compile a receipt from selected observations
 //
-// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37427,7 +37427,7 @@ func (c *Client) CompileObservedProofReceiptWithBody(ctx context.Context, slug S
 
 // CompileObservedProofReceipt Compile a receipt from selected observations
 //
-// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37658,7 +37658,7 @@ func (c *Client) ListPipelineCreationProposals(ctx context.Context, slug SlugPar
 
 // CreatePipelineProposalWithBody Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37677,7 +37677,7 @@ func (c *Client) CreatePipelineProposalWithBody(ctx context.Context, slug SlugPa
 
 // CreatePipelineProposal Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37984,7 +37984,7 @@ func (c *Client) SavePipelineDraft(ctx context.Context, slug SlugParam, projectS
 
 // PublishPipelineDraftWithBody Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38003,7 +38003,7 @@ func (c *Client) PublishPipelineDraftWithBody(ctx context.Context, slug SlugPara
 
 // PublishPipelineDraft Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38022,7 +38022,7 @@ func (c *Client) PublishPipelineDraft(ctx context.Context, slug SlugParam, proje
 
 // RefreshPipelineDraftProposal Refresh pipeline draft proposal
 //
-// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal (the `RefreshPipelineDraftProposal` operationId).
 func (c *Client) RefreshPipelineDraftProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -55670,7 +55670,7 @@ type ClientWithResponsesInterface interface {
 
 	// TestAlertDestinationWithResponse Test an alert destination
 	//
-	// Enqueues a safe test notification through one enabled tenant-scoped alert destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+	// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56289,7 +56289,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshDataSourceSchemaWithResponse Refresh data source schema
 	//
-	// Queues live connector schema refresh/import work. Reads remain cache-only; the worker updates cached schema metadata and import state after provider work completes. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+	// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57141,7 +57141,7 @@ type ClientWithResponsesInterface interface {
 
 	// ReplayPipelineWebhookDeliveryWithResponse Replay a retained pipeline webhook delivery
 	//
-	// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Requires pipeline trigger update and pipeline execute permissions.
+	// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57339,7 +57339,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithBodyWithResponse Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57348,7 +57348,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithResponse Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57474,7 +57474,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompileObservedProofReceiptWithBodyWithResponse Compile a receipt from selected observations
 	//
-	// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+	// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57483,7 +57483,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompileObservedProofReceiptWithResponse Compile a receipt from selected observations
 	//
-	// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+	// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57600,7 +57600,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineProposalWithBodyWithResponse Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57609,7 +57609,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineProposalWithResponse Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57762,7 +57762,7 @@ type ClientWithResponsesInterface interface {
 
 	// PublishPipelineDraftWithBodyWithResponse Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57771,7 +57771,7 @@ type ClientWithResponsesInterface interface {
 
 	// PublishPipelineDraftWithResponse Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57780,7 +57780,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshPipelineDraftProposalWithResponse Refresh pipeline draft proposal
 	//
-	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -73978,7 +73978,7 @@ func (c *ClientWithResponses) UpdateAlertDestinationWithResponse(ctx context.Con
 
 // TestAlertDestinationWithResponse Test an alert destination
 //
-// Enqueues a safe test notification through one enabled tenant-scoped alert destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75011,7 +75011,7 @@ func (c *ClientWithResponses) IntrospectDataSourceSchemaWithResponse(ctx context
 
 // RefreshDataSourceSchemaWithResponse Refresh data source schema
 //
-// Queues live connector schema refresh/import work. Reads remain cache-only; the worker updates cached schema metadata and import state after provider work completes. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76445,7 +76445,7 @@ func (c *ClientWithResponses) GetPipelineWebhookDeliveryWithResponse(ctx context
 
 // ReplayPipelineWebhookDeliveryWithResponse Replay a retained pipeline webhook delivery
 //
-// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Requires pipeline trigger update and pipeline execute permissions.
+// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76775,7 +76775,7 @@ func (c *ClientWithResponses) DeployPipelineWithResponse(ctx context.Context, sl
 
 // ExecutePipelineWithBodyWithResponse Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76790,7 +76790,7 @@ func (c *ClientWithResponses) ExecutePipelineWithBodyWithResponse(ctx context.Co
 
 // ExecutePipelineWithResponse Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77000,7 +77000,7 @@ func (c *ClientWithResponses) ListProofReceiptsWithResponse(ctx context.Context,
 
 // CompileObservedProofReceiptWithBodyWithResponse Compile a receipt from selected observations
 //
-// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77015,7 +77015,7 @@ func (c *ClientWithResponses) CompileObservedProofReceiptWithBodyWithResponse(ct
 
 // CompileObservedProofReceiptWithResponse Compile a receipt from selected observations
 //
-// Requires a user with pipeline execute, pipeline read, and data-source read permissions. Compiles one or two explicitly selected terminal observations for this exact candidate and environment. No provider call is dispatched. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay reuses its existing receipt.
+// Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77210,7 +77210,7 @@ func (c *ClientWithResponses) ListPipelineCreationProposalsWithResponse(ctx cont
 
 // CreatePipelineProposalWithBodyWithResponse Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77225,7 +77225,7 @@ func (c *ClientWithResponses) CreatePipelineProposalWithBodyWithResponse(ctx con
 
 // CreatePipelineProposalWithResponse Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission and a user session or PAT. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77480,7 +77480,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithResponse(ctx context.Context,
 
 // PublishPipelineDraftWithBodyWithResponse Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77495,7 +77495,7 @@ func (c *ClientWithResponses) PublishPipelineDraftWithBodyWithResponse(ctx conte
 
 // PublishPipelineDraftWithResponse Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77510,7 +77510,7 @@ func (c *ClientWithResponses) PublishPipelineDraftWithResponse(ctx context.Conte
 
 // RefreshPipelineDraftProposalWithResponse Refresh pipeline draft proposal
 //
-// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. Requires a user principal from a session or PAT; organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
 //
 // Returns a wrapper object for the known response body format(s).
 //

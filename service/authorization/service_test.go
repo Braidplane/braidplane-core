@@ -12,9 +12,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
-	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/userssvc"
+	"github.com/Braidplane/braidplane-core/postgres/users"
 )
 
 func TestService_Can_SystemLevel(t *testing.T) {
@@ -112,10 +111,10 @@ func TestService_Can_SystemLevel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			fakeUsersService := &fakes.UsersService{
-				GetUserBySlugFn: func(ctx context.Context, userSlug slug.Slug) (*model.User, error) {
+			fakeUsersService := &authorizationTestUsers{
+				get: func(ctx context.Context, userSlug slug.Slug) (*model.User, error) {
 					if userSlug != tt.userSlug {
-						return nil, userssvc.ErrUserNotFound
+						return nil, users.ErrUserNotFound
 					}
 					return &model.User{
 						Slug:       userSlug,
@@ -190,7 +189,7 @@ func TestCompletionSnapshotWithoutBoundEditorIsDenied(t *testing.T) {
 func TestService_AdminIdentityRechecksGlobalRole(t *testing.T) {
 	t.Parallel()
 	role := model.RoleSuperAdmin
-	users := &fakes.UsersService{GetUserBySlugFn: func(context.Context, slug.Slug) (*model.User, error) {
+	users := &authorizationTestUsers{get: func(context.Context, slug.Slug) (*model.User, error) {
 		return &model.User{Slug: "operator", Role: role, VerifiedAt: time.Now()}, nil
 	}}
 	svc, err := New(users, nil)
@@ -203,6 +202,14 @@ func TestService_AdminIdentityRechecksGlobalRole(t *testing.T) {
 	allowed, err = svc.Can(t.Context(), input)
 	require.NoError(t, err)
 	require.False(t, allowed)
+}
+
+type authorizationTestUsers struct {
+	get func(context.Context, slug.Slug) (*model.User, error)
+}
+
+func (s *authorizationTestUsers) GetUserBySlug(ctx context.Context, user slug.Slug) (*model.User, error) {
+	return s.get(ctx, user)
 }
 
 func TestCanResolvesCurrentAuthority(t *testing.T) {

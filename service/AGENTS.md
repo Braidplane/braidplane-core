@@ -21,8 +21,10 @@ This guide applies inside `service/` and supplements the root `AGENTS.md`.
   or similar service APIs to pass transactions between services.
 - Permission checks normally stay in the HTTP layer. The service exceptions are
   pipeline validation history, captured and current completion-trigger authority,
-  and queued proposal-publish reauthorization on the control worker and at
-  each isolated provider mutation
+  and delegated queued reauthorization at claim, retry, and publication for
+  pipeline proposals, schema imports, manually started pipeline runs, webhook
+  replays, alert destination tests, and observed Proof receipt publication.
+  Proposal provider mutations also use their existing isolated checks
   (`doc/PROPOSAL_AUTHORITY.md`). Other exceptions
   require an accepted architecture change.
 - Wrap dependency failures with the existing typed `xerror` constructors and

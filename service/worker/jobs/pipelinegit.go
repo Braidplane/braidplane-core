@@ -9,7 +9,10 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-const PipelineGitQueue = "pipeline_git"
+const (
+	PipelineGitQueue          = "pipeline_git"
+	DelegatedPipelineGitQueue = "pipeline_git_delegated"
+)
 
 var ErrPipelineProposalAuthorityDenied = xerror.New(
 	xerror.KindUnauthorized,
@@ -59,6 +62,7 @@ func (PipelineGitDeleteFileArgs) InsertOpts() river.InsertOpts {
 
 // PipelineGitPublishProposalArgs is the durable River payload for publishing a Git-authored draft proposal.
 type PipelineGitPublishProposalArgs struct {
+	Delegated        bool                                   `json:"delegated,omitempty"`
 	CreationSlug     slug.Slug                              `json:"creation_slug,omitempty"`
 	OrganizationSlug slug.Slug                              `json:"organization_slug"`
 	ProjectSlug      slug.Slug                              `json:"project_slug"`
@@ -81,13 +85,15 @@ type PipelineGitPublishProposalArgs struct {
 
 // PipelineGitRefreshProposalArgs refreshes one exact provider PR/MR into member-scoped draft state.
 type PipelineGitRefreshProposalArgs struct {
-	OrganizationSlug slug.Slug `json:"organization_slug"`
-	ProjectSlug      slug.Slug `json:"project_slug"`
-	DataSourceSlug   slug.Slug `json:"data_source_slug"`
-	PipelineSlug     slug.Slug `json:"pipeline_slug"`
-	MemberSlug       slug.Slug `json:"member_slug"`
-	ProposalID       string    `json:"proposal_id"`
-	RefreshAttemptID string    `json:"refresh_attempt_id"`
+	Delegated         bool      `json:"delegated,omitempty"`
+	OrganizationSlug  slug.Slug `json:"organization_slug"`
+	ProjectSlug       slug.Slug `json:"project_slug"`
+	DataSourceSlug    slug.Slug `json:"data_source_slug"`
+	PipelineSlug      slug.Slug `json:"pipeline_slug"`
+	MemberSlug        slug.Slug `json:"member_slug"`
+	ProposalID        string    `json:"proposal_id"`
+	RefreshAttemptID  string    `json:"refresh_attempt_id"`
+	RepositoryBinding string    `json:"repository_binding,omitempty"`
 }
 
 func (PipelineGitRefreshProposalArgs) Kind() string { return "pipeline_git_refresh_proposal" }

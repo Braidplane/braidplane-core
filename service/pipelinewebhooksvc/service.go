@@ -25,6 +25,7 @@ import (
 	repoevents "github.com/Braidplane/braidplane-core/postgres/events"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
@@ -280,11 +281,27 @@ func (s *Service) ReplayDelivery(ctx context.Context, orgSlug, projectSlug, envi
 		if err != nil {
 			return err
 		}
-		queued, err := s.producer.EnqueuePipelineWebhookDelivery(ctx, tx, jobs.PipelineWebhookDeliveryArgs{
+		args := jobs.PipelineWebhookDeliveryArgs{
+			Delegated:  authorization.DelegatedSource(ctx) != "",
 			ReceiverID: replay.ReceiverID, DeliveryID: replay.DeliveryID, RunAttempt: replay.AttemptNumber,
-		})
+		}
+		queued, err := s.producer.EnqueuePipelineWebhookDelivery(ctx, tx, args)
 		if err != nil {
 			return err
+		}
+		if args.Delegated {
+			retained, err := s.repo.Load(ctx, tx, replay.ReceiverID, replay.DeliveryID, replay.AttemptNumber, now)
+			if err != nil {
+				return err
+			}
+			retained.DelegatedReplayActor = authorization.DelegatedActor(ctx)
+			deliveryInput, pipelineInput := replayAuthorizationInputs(retained)
+			if err := pipelinewebhooks.BindDelegatedReplay(ctx, tx, replay, queued.ID, retained.DelegatedReplayActor); err != nil {
+				return err
+			}
+			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, deliveryInput, replayAuthorizationRequest(retained), pipelineInput); err != nil {
+				return err
+			}
 		}
 		return s.acceptQueuedDelivery(ctx, tx, replay.ReceiverID, replay.DeliveryID, replay.AttemptNumber, now, queued.ID)
 	})
@@ -364,12 +381,15 @@ func safeDecisionReason(value *string) *string {
 	}
 }
 
-func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs) error {
+func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs) (retErr error) {
 	if args.RunAttempt < 1 {
 		return xerror.InvalidInput(xerror.PipelineRun).Detail("pipeline webhook run attempt must be positive")
 	}
 	now := s.clock.Now().UTC()
 	if args.Cleanup {
+		if args.Delegated || args.FinalizeOnly {
+			return authorization.ErrQueuedDelegationDenied
+		}
 		return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 			return s.repo.Expire(ctx, tx, args.ReceiverID, args.DeliveryID, now)
 		})
@@ -389,6 +409,34 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	if args.FinalizeOnly && !delivery.Resuming {
 		return nil
 	}
+	if args.Delegated != (delivery.DelegatedReplayJobID > 0) {
+		return authorization.ErrQueuedDelegationDenied
+	}
+	if args.Delegated {
+		expectedJob := delivery.ReplayWorkerJobID
+		if args.FinalizeOnly {
+			expectedJob = delivery.DelegatedFinalizationJobID
+		}
+		if expectedJob <= 0 || args.WorkerJobID != expectedJob {
+			return authorization.ErrQueuedDelegationDenied
+		}
+		refusalCtx := ctx
+		defer func() {
+			if xerror.Is(retErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(retErr, authorization.ErrQueuedDelegationDenied) {
+				if err := s.refuseReplay(refusalCtx, args, delivery); err != nil {
+					retErr = err
+				}
+			}
+		}()
+		deliveryInput, pipelineInput := replayAuthorizationInputs(delivery)
+		ctx = authorization.WithQueuedPublication(ctx, authorization.QueuedPublication{
+			JobID: delivery.DelegatedReplayJobID, Input: deliveryInput, Request: replayAuthorizationRequest(delivery),
+			Additional: []authorization.Input{pipelineInput},
+			Verify: func(ctx context.Context, tx postgres.DBTX) error {
+				return s.verifyReplayAttempt(ctx, tx, args, delivery)
+			},
+		})
+	}
 	runSlug, err := webhookAttemptRunSlug(delivery.RunSlug, args.RunAttempt)
 	if err != nil {
 		return xerror.Wrapf("derive pipeline webhook attempt run slug: %w", err)
@@ -399,11 +447,13 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		if err != nil {
 			return err
 		}
-		if err := s.executor.EnsureQueuedTriggerRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, delivery.Receiver.PipelineSlug, runSlug, source, delivery.ReceivedAt, args.WorkerJobID); err != nil {
-			return err
+		if !args.Delegated {
+			if err := s.executor.EnsureQueuedTriggerRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, delivery.Receiver.PipelineSlug, runSlug, source, delivery.ReceivedAt, args.WorkerJobID); err != nil {
+				return err
+			}
 		}
 	}
-	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.repo.MarkRunning(ctx, tx, args.ReceiverID, args.DeliveryID, args.RunAttempt, now); err != nil {
 			return err
 		}
@@ -471,6 +521,9 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 
 	}
 	if err != nil && run == nil {
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+			return err
+		}
 		if xerror.Is(err, pipelinesvc.ErrRetryElapsed) {
 			return s.complete(ctx, args, "failed", "", "max_elapsed_exhausted", s.clock.Now().UTC(), delivery.EnvelopeExpiresAt)
 		}
@@ -478,7 +531,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 			return s.complete(ctx, args, "failed", "platform", "execution_rejected", s.clock.Now().UTC(), delivery.EnvelopeExpiresAt)
 		}
 		if xerror.Is(err, pipelinesvc.ErrPipelineExecutionNotStarted) {
-			if resetErr := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if resetErr := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 				return s.repo.ResetPreflight(ctx, tx, args.ReceiverID, args.DeliveryID, args.RunAttempt)
 			}); resetErr != nil {
 				return xerror.Join(err, resetErr)
@@ -506,7 +559,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		}
 		decisionReason = reason
 	}
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.complete(ctx, args, "failed", failureKind, decisionReason, s.clock.Now().UTC(), delivery.EnvelopeExpiresAt); err != nil {
 			return err
 		}
@@ -522,7 +575,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 }
 
 func (s *Service) complete(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs, status, failureKind, decisionReason string, at, envelopeExpiresAt time.Time) error {
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		if status == "failed" {
 			delivery, err := s.repo.GetIntake(ctx, tx, args.ReceiverID, args.DeliveryID)
 			if err != nil {
@@ -554,7 +607,7 @@ func (s *Service) complete(ctx context.Context, args jobs.PipelineWebhookDeliver
 }
 
 func (s *Service) recordRetry(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs, versionHash, failureKind string, scheduledAt time.Time) error {
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		nextAttempt := args.RunAttempt + 1
 		if err := s.repo.RecordRetry(ctx, tx, pipelinewebhooks.RecordRetryParams{
 			ReceiverID: args.ReceiverID, DeliveryID: args.DeliveryID,
@@ -565,6 +618,7 @@ func (s *Service) recordRetry(ctx context.Context, args jobs.PipelineWebhookDeli
 			return err
 		}
 		queued, err := s.producer.EnqueuePipelineWebhookDelivery(ctx, tx, jobs.PipelineWebhookDeliveryArgs{
+			Delegated:  args.Delegated,
 			ReceiverID: args.ReceiverID, DeliveryID: args.DeliveryID,
 			RunAttempt: nextAttempt, ScheduledAt: scheduledAt,
 		})

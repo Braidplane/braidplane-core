@@ -11,13 +11,14 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 )
 
 type publicationProcessor func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (bool, error)
 
-func (f publicationProcessor) Refresh(ctx context.Context, o, p, e, r slug.Slug) (bool, error) {
-	return f(ctx, o, p, e, r)
+func (f publicationProcessor) RefreshQueuedProofPublication(ctx context.Context, _ int64, args jobs.ProofPublicationArgs) (bool, error) {
+	return f(ctx, args.Organization, args.Project, args.Environment, args.Receipt)
 }
 
 func TestProofPublicationRetriesWithoutExposingProviderErrors(t *testing.T) {
@@ -43,7 +44,10 @@ func TestProofPublicationRetriesWithoutExposingProviderErrors(t *testing.T) {
 				return tc.again, tc.err
 			}), slog.New(slog.NewTextHandler(&logs, nil)))
 			require.NoError(t, err)
-			err = worker.Work(t.Context(), &river.Job[jobs.ProofPublicationArgs]{Args: jobs.ProofPublicationArgs{Organization: "acme", Project: "data", Environment: "staging", Receipt: "proof-1"}})
+			err = worker.Work(t.Context(), &river.Job[jobs.ProofPublicationArgs]{
+				JobRow: &rivertype.JobRow{ID: 1, Queue: jobs.PipelineGitQueue},
+				Args:   jobs.ProofPublicationArgs{Organization: "acme", Project: "data", Environment: "staging", Receipt: "proof-1"},
+			})
 			if tc.again {
 				var snooze *river.JobSnoozeError
 				require.ErrorAs(t, err, &snooze)

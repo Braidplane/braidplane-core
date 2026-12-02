@@ -132,6 +132,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View a data source and its connection settings"
 		case "introspectDataSourceSchema":
 			operation = "View a data source's cached schema"
+		case "refreshDataSourceSchema":
+			operation = "Refresh a data source's cached schema from the provider"
 		case "listODCSContracts":
 			operation = "List data contracts in a project"
 		case "getODCSContract":
@@ -226,6 +228,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Save changes to your own pipeline draft"
 		case "deletePipelineDraft":
 			operation = "Discard your own pipeline draft"
+		case "publishPipelineDraft":
+			operation = "Propose your own pipeline draft for review in the linked repository"
+		case "refreshPipelineDraftProposal":
+			operation = "Update your draft's proposal status from the linked repository"
 		case "listPipelineVersions":
 			operation = "List retained versions of a pipeline"
 		case "getPipelineVersion":
@@ -238,10 +244,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List the pipeline creation proposals you initiated in a project"
 		case "getPipelineCreationProposal":
 			operation = "Read a pipeline creation proposal you initiated"
+		case "createPipelineProposal":
+			operation = "Propose a new pipeline for review in a project's linked repository"
 		case "listPipelineDeployments":
 			operation = "List deployments in a project environment"
 		case "getPipelineDeployment":
 			operation = "View a pipeline deployment and its active version"
+		case "executePipeline":
+			operation = "Start a run or backfill of a deployed pipeline"
 		case "comparePipelineDeployment":
 			operation = "Compare a submitted specification with a deployed pipeline version"
 		case "previewPipelineDeployment":
@@ -260,6 +270,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View Proof observation limits in a project environment"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
+		case "compileObservedProofReceipt":
+			operation = "Compile a receipt from selected Proof observations and queue its check when enabled"
 		case "listProofReceipts":
 			operation = "List retained Proof receipts in a project environment"
 		case "getProofReceipt":
@@ -330,6 +342,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List alert destinations and their routing settings"
 		case "getAlertDestination":
 			operation = "View routing settings for the selected alert destination"
+		case "testAlertDestination":
+			operation = "Send a test notification to the selected alert destination"
 		case "listNotificationConnections":
 			operation = "List notification connection status and workspace and channel metadata"
 		case "listAlertPolicySourceMetadata":
@@ -368,6 +382,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List webhook delivery status for a pipeline trigger"
 		case "getPipelineWebhookDelivery":
 			operation = "View a pipeline webhook delivery and its status"
+		case "replayPipelineWebhookDelivery":
+			operation = "Replay a retained pipeline webhook delivery"
 		}
 		descriptions = append(descriptions, operation)
 	}

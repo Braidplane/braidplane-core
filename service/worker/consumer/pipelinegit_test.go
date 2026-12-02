@@ -207,7 +207,7 @@ func TestPipelineGitWorkersCancelUnavailableAccountWithoutCancellingTransientFai
 						Args: jobs.PipelineGitPublishProposalArgs{MemberSlug: "removed"},
 					})
 				case "Refresh":
-					err = NewPipelineGitRefreshProposalWorker(executor, recorder, logger).Work(t.Context(), &river.Job[jobs.PipelineGitRefreshProposalArgs]{})
+					err = NewPipelineGitRefreshProposalWorker(executor, recorder, recorder, logger).Work(t.Context(), &river.Job[jobs.PipelineGitRefreshProposalArgs]{})
 				}
 				require.ErrorIs(t, err, failure.err)
 				var cancelled *rivertype.JobCancelError
@@ -233,7 +233,7 @@ func TestPipelineGitRefreshProposalWorkerPersistsExactProviderState(t *testing.T
 		Provider: "github", ProposalID: "42", ProposalState: "merged", BranchName: "bp/member", BranchHeadSHA: "head",
 	}}
 	recorder := &recordingPipelineGitProposalRecorder{}
-	worker := pipelineGitRefreshProposalWorker{pipelineGit: executor, recorder: recorder, logger: slog.New(slog.DiscardHandler)}
+	worker := pipelineGitRefreshProposalWorker{pipelineGit: executor, authorizer: recorder, recorder: recorder, logger: slog.New(slog.DiscardHandler)}
 	args := jobs.PipelineGitRefreshProposalArgs{
 		OrganizationSlug: slug.Slug("acme"), ProjectSlug: slug.Slug("default"),
 		DataSourceSlug: slug.Slug("pipelines-git"), PipelineSlug: slug.Slug("daily-sync"),
@@ -271,6 +271,7 @@ func TestPipelineGitRefreshProposalWorkerRecordsFailureBeforeReturning(t *testin
 			recorder := &recordingPipelineGitProposalRecorder{}
 			worker := pipelineGitRefreshProposalWorker{
 				pipelineGit: &recordingPipelineGitExecutor{publishResult: tc.result, publishErr: tc.err},
+				authorizer:  recorder,
 				recorder:    recorder,
 				logger:      slog.New(slog.DiscardHandler),
 			}
@@ -625,6 +626,14 @@ type recordingPipelineGitProposalRecorder struct {
 	refreshed     pipelinegit.ProposalRefreshCompletion
 	refreshFailed pipelinegit.ProposalRefreshFailure
 	authorizeErr  error
+}
+
+func (r *recordingPipelineGitProposalRecorder) RunQueuedProposal(ctx context.Context, _ int64, _ jobs.PipelineGitPublishProposalArgs, run func(context.Context) error) error {
+	return run(ctx)
+}
+
+func (r *recordingPipelineGitProposalRecorder) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+	return run(ctx)
 }
 
 func (r *recordingPipelineGitProposalRecorder) AuthorizeProposalPublish(

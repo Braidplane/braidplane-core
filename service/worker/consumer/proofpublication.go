@@ -5,14 +5,14 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	"github.com/riverqueue/river"
 )
 
 type ProofPublicationProcessor interface {
-	Refresh(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (bool, error)
+	RefreshQueuedProofPublication(context.Context, int64, jobs.ProofPublicationArgs) (bool, error)
 }
 
 type proofPublicationWorker struct {
@@ -32,7 +32,17 @@ func (w *proofPublicationWorker) Work(ctx context.Context, job *river.Job[jobs.P
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	a := job.Args
-	again, err := w.processor.Refresh(ctx, a.Organization, a.Project, a.Environment, a.Receipt)
+	expectedQueue := jobs.PipelineGitQueue
+	if a.Delegated {
+		expectedQueue = jobs.DelegatedPipelineGitQueue
+	}
+	if job.JobRow == nil || job.Queue != expectedQueue {
+		return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+	}
+	again, err := w.processor.RefreshQueuedProofPublication(ctx, job.ID, a)
+	if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+		return cancelQueuedOperation(err)
+	}
 	if err != nil {
 		// Provider and database diagnostics must not enter durable queue errors or logs.
 		w.logger.WarnContext(ctx, "Proof check publication unavailable")

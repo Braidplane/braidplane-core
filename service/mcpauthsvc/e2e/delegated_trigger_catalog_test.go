@@ -16,17 +16,13 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinewebhooksvc"
 )
 
-type unavailableWebhookExecution struct {
+type unavailableWebhookSecret struct {
 	pipelinewebhooksvc.SecretResolver
-	pipelinewebhooksvc.Producer
-	pipelinewebhooksvc.PipelineExecutor
-	crypto.CredentialCipher
 }
 
-func newWebhookCatalog(t *testing.T, txm postgres.TransactionManager) *pipelinewebhooksvc.Service {
+func newWebhookCatalog(t *testing.T, txm postgres.TransactionManager, producer pipelinewebhooksvc.Producer, executor pipelinewebhooksvc.PipelineExecutor, cipher crypto.CredentialCipher) *pipelinewebhooksvc.Service {
 	t.Helper()
-	deps := unavailableWebhookExecution{}
-	svc, err := pipelinewebhooksvc.New(txm, pipelinewebhooks.New(), deps, deps, deps, deps, clock.New(), testutil.FakeRunSucceededNotifier{})
+	svc, err := pipelinewebhooksvc.New(txm, pipelinewebhooks.New(), unavailableWebhookSecret{}, producer, executor, cipher, clock.New(), testutil.FakeRunSucceededNotifier{})
 	require.NoError(t, err)
 	return svc
 }

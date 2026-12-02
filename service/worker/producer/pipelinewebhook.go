@@ -27,5 +27,9 @@ func (p *pipelineWebhookProducer) EnqueuePipelineWebhookDelivery(
 	tx postgres.DBTX,
 	args jobs.PipelineWebhookDeliveryArgs,
 ) (queue.QueuedJob, error) {
-	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: jobs.PipelineScheduleQueue})
+	queueName := jobs.PipelineScheduleQueue
+	if args.Delegated {
+		queueName = jobs.DelegatedWebhookReplayQueue
+	}
+	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: queueName})
 }
