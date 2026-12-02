@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
@@ -121,7 +123,10 @@ func TestDataSourceRefCapabilityExpansionSerializesWithRebind(t *testing.T) {
 
 func runConcurrentReferenceWrites(t *testing.T, fixture deploymentPreviewFixture, firstCtx context.Context, first func(context.Context) error, secondCtx context.Context, second func(context.Context) error) error {
 	t.Helper()
+	secondCtx, cancelSecond := context.WithCancel(secondCtx)
+	defer cancelSecond()
 	done := make(chan error, 1)
+	var secondRunning bool
 	firstErr := fixture.txm.RunInTx(firstCtx, func(ctx context.Context, db postgres.DBTX) error {
 		var firstPID int32
 		if err := db.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&firstPID); err != nil {
@@ -131,6 +136,7 @@ func runConcurrentReferenceWrites(t *testing.T, fixture deploymentPreviewFixture
 			return err
 		}
 		started := make(chan int32, 1)
+		secondRunning = true
 		go func() {
 			done <- fixture.txm.RunInTx(secondCtx, func(ctx context.Context, db postgres.DBTX) error {
 				var pid int32
@@ -144,17 +150,41 @@ func runConcurrentReferenceWrites(t *testing.T, fixture deploymentPreviewFixture
 		select {
 		case secondPID := <-started:
 			// Commit only after PostgreSQL reports that the second writer is waiting on the first.
-			require.Eventually(t, func() bool {
+			waitCtx, cancelWait := context.WithTimeout(ctx, 5*time.Second)
+			defer cancelWait()
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
 				var blocked bool
-				return fixture.pool.QueryRow(ctx, "SELECT $1::integer = ANY(pg_blocking_pids($2))", firstPID, secondPID).Scan(&blocked) == nil && blocked
-			}, 5*time.Second, 10*time.Millisecond)
+				if err := fixture.pool.QueryRow(waitCtx, "SELECT $1::integer = ANY(pg_blocking_pids($2))", firstPID, secondPID).Scan(&blocked); err != nil {
+					return fmt.Errorf("check whether the second writer is blocked: %w", err)
+				}
+				if blocked {
+					return nil
+				}
+				select {
+				case <-ticker.C:
+				case <-waitCtx.Done():
+					return fmt.Errorf("second writer did not block: %w", waitCtx.Err())
+				}
+			}
 		case err := <-done:
-			t.Fatalf("second writer exited before the first committed: %v", err)
+			secondRunning = false
+			if err != nil {
+				return fmt.Errorf("second writer exited before the first committed: %w", err)
+			}
+			return xerror.Unexpected().Detail("second writer committed before the first")
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		return nil
 	})
+	if firstErr != nil {
+		cancelSecond()
+	}
+	var secondErr error
+	if secondRunning {
+		secondErr = <-done
+	}
 	require.NoError(t, firstErr)
-	return <-done
+	return secondErr
 }
