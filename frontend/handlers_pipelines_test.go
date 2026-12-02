@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -129,9 +130,156 @@ func TestRouter_LatestPipelineRunsByPipelineViaAPI_ReturnsPartialSuccess(t *test
 	require.NotNil(t, errorResponse)
 	require.Equal(t, "run lookup failed", errorResponse.Error.Message)
 	require.Equal(t, http.StatusInternalServerError, status)
-	require.Len(t, latestRuns, 1)
-	require.Equal(t, "run-001", latestRuns["users-sync"].RunSlug)
-	require.NotContains(t, latestRuns, "orders-export")
+	require.Len(t, latestRuns.summaries, 1)
+	require.Equal(t, "run-001", latestRuns.summaries["users-sync"].RunSlug)
+	require.Equal(t, map[string]bool{"users-sync": false, "orders-export": true}, latestRuns.unavailable)
+}
+
+func TestRouter_HandleProjectPipelinesPage_LooksUpLatestRunsForMatchingRowsAndSelection(t *testing.T) {
+	t.Parallel()
+
+	const projectAPI = "/api/organizations/acme-hq/projects/ops"
+	const page = "/orgs/acme-hq/projects/ops/pipelines?environment_slug=prod&"
+	const filters = "q=Nightly&sync_status=synced&draft=draft&deployment=not_deployed"
+	const latestRunLink = "/orgs/acme-hq/projects/ops/runs/run-001?environment_slug=prod"
+
+	for _, tt := range []struct {
+		name        string
+		query       string
+		target      string
+		runResponse string
+		wantCalls   []string
+		contains    []string
+		excludes    []string
+	}{
+		{
+			name: "use metadata before run status and preserve pagination", target: "pipeline-catalog-results",
+			query:     filters + "&run_status=succeeded&cursor=loaded-page&direction=prev&pipeline_slug=keep",
+			wantCalls: []string{"keep"},
+			contains: []string{
+				"1 visible of 4 loaded definitions", "pipeline-preview-heading", latestRunLink,
+				"cursor=older&amp;deployment=not_deployed&amp;direction=prev&amp;draft=draft",
+				"cursor=newer&amp;deployment=not_deployed&amp;direction=next&amp;draft=draft",
+				"q=Nightly&amp;run_status=succeeded&amp;sync_status=synced",
+			},
+			excludes: []string{"pipeline-preview-other-name", "pipeline-preview-out-of-sync", "pipeline-preview-no-draft"},
+		},
+		{
+			name: "use an empty result in the preview", target: "pipeline-catalog-results",
+			query: filters + "&run_status=none&pipeline_slug=keep", runResponse: "empty",
+			wantCalls: []string{"keep"}, contains: []string{"1 visible of 4 loaded definitions", "pipeline-preview-heading", ">no runs<"},
+			excludes: []string{"runs unavailable"},
+		},
+		{
+			name: "use a failed lookup in the preview", target: "pipeline-catalog-results",
+			query: filters + "&pipeline_slug=keep", runResponse: "failed",
+			wantCalls: []string{"keep"}, contains: []string{"The latest run could not be loaded.", "runs unavailable"},
+			excludes: []string{">no runs<"},
+		},
+		{
+			name: "look up an off-page selection", target: "pipeline-catalog-results",
+			query:     filters + "&pipeline_slug=off-page",
+			wantCalls: []string{"keep", "off-page"}, contains: []string{"pipeline-preview-heading", "Selected definition"},
+		},
+		{
+			name: "look up a filtered-out selection", target: "pipeline-catalog-results",
+			query:     filters + "&pipeline_slug=no-draft",
+			wantCalls: []string{"keep", "no-draft"}, contains: []string{"1 visible of 4 loaded definitions", "pipeline-preview-heading"},
+		},
+		{
+			name: "look up a standalone preview", target: "pipeline-detail-panel-slot",
+			query: "pipeline_slug=keep", runResponse: "empty",
+			wantCalls: []string{"keep"}, contains: []string{"pipeline-preview-heading", ">no runs<"},
+		},
+		{
+			name: "skip runs when metadata excludes the whole page", target: "pipeline-catalog-results",
+			query: "q=never-matches", contains: []string{"No pipelines match these filters", "cursor=older", "cursor=newer"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var calls []string
+			apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/organizations":
+					writeJSON(w, `{"organizations":[{"slug":"acme-hq","name":"Acme HQ","member_role":"admin"}],"has_more":false}`)
+				case projectAPI + "/environments":
+					writeJSON(w, `{"project_environments":[{"environment_slug":"prod","environment_name":"Production","is_default":true}],"has_more":false}`)
+				case projectAPI + "/environments/prod/pipeline-deployments":
+					writeJSON(w, `{"pipeline_deployments":[],"has_more":false}`)
+				case projectAPI + "/pipelines":
+					assert.Equal(t, "pipeline-catalog-results", tt.target)
+					assert.Equal(t, "20", r.URL.Query().Get("limit"))
+					if strings.Contains(tt.query, "cursor=") {
+						assert.Equal(t, "loaded-page", r.URL.Query().Get("cursor"))
+						assert.Equal(t, "prev", r.URL.Query().Get("direction"))
+					}
+					assert.NotContains(t, r.URL.Query(), "q")
+					writeJSON(w, `{"pipelines":[
+						{"slug":"keep","name":"Nightly import","sync_status":"synced","has_draft":true},
+						{"slug":"other-name","name":"Hourly import","sync_status":"synced","has_draft":true},
+						{"slug":"out-of-sync","name":"Nightly export","sync_status":"drifted","has_draft":true},
+						{"slug":"no-draft","name":"Nightly clean-up","sync_status":"synced","has_draft":false}
+					],"has_more":true,"next_cursor":"newer","prev_cursor":"older"}`)
+				case projectAPI + "/pipelines/keep", projectAPI + "/pipelines/off-page", projectAPI + "/pipelines/no-draft":
+					assert.Equal(t, http.MethodGet, r.Method)
+					writeJSON(w, `{"name":"Selected definition","sync_status":"synced","spec":{"steps":[]}}`)
+				case projectAPI + "/environments/prod/runs":
+					assert.Equal(t, http.MethodGet, r.Method)
+					assert.Equal(t, "1", r.URL.Query().Get("limit"))
+					assert.Equal(t, "run_created_at", r.URL.Query().Get("sort_by"))
+					assert.Equal(t, "desc", r.URL.Query().Get("order"))
+					mu.Lock()
+					calls = append(calls, r.URL.Query().Get("pipeline_slug"))
+					mu.Unlock()
+					switch tt.runResponse {
+					case "empty":
+						writeJSON(w, `{"runs":[],"has_more":false}`)
+					case "failed":
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
+					default:
+						writeJSON(w, `{"runs":[{"run_slug":"run-001","environment_slug":"prod","status":"succeeded"}],"has_more":false}`)
+					}
+				default:
+					if !handleTestAdminRolePermissions(w, r) {
+						w.WriteHeader(http.StatusNotFound)
+					}
+				}
+			}))
+			defer apiServer.Close()
+
+			store := session.NewStore()
+			router, err := newHandlerTestRouter(apiServer.URL, slog.New(slog.DiscardHandler), store)
+			require.NoError(t, err)
+			app := fiber.New()
+			registerTestSessionRoute(app, store)
+			router.RegisterRoutes(app, CommunityPresentation{})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, page+tt.query, nil)
+			req.Header.Set("Cookie", getAuthenticatedSessionCookie(t, app))
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", tt.target)
+			addCSRFToken(t, app, req)
+			resp, err := app.Test(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			mu.Lock()
+			assert.ElementsMatch(t, tt.wantCalls, calls)
+			mu.Unlock()
+			for _, text := range tt.contains {
+				require.Contains(t, string(body), text)
+			}
+			for _, text := range tt.excludes {
+				require.NotContains(t, string(body), text)
+			}
+		})
+	}
 }
 
 func TestRouter_ListAllPipelinesViaAPI_ReturnsErrorOnRepeatedCursor(t *testing.T) {
@@ -339,6 +487,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesProjectContext(t *testing.T)
 func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShowsDeploymentLookupFailure(t *testing.T) {
 	t.Parallel()
 	var environmentCalls atomic.Int32
+	var latestRunCalls atomic.Int32
 
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -372,6 +521,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShow
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"error":{"code":"INTERNAL","message":"deployment metadata unavailable"}}`))
 		case "/api/organizations/acme-hq/projects/data-migration/environments/prod/runs":
+			latestRunCalls.Add(1)
 			assert.Equal(t, "1", r.URL.Query().Get("limit"))
 			assert.Equal(t, "customer-sync", r.URL.Query().Get("pipeline_slug"))
 			assert.Equal(t, "run_created_at", r.URL.Query().Get("sort_by"))
@@ -414,6 +564,7 @@ func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShow
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.EqualValues(t, 1, environmentCalls.Load(), "shell and badges share project environments even when deploy status fails")
+	require.EqualValues(t, 1, latestRunCalls.Load(), "catalog and preview share the latest run")
 	require.Contains(t, html, "deployment metadata unavailable")
 	require.Contains(t, html, "deployments unavailable")
 	require.Contains(t, html, "Runtime target")
@@ -430,7 +581,8 @@ func TestRouter_HandleProjectPipelinesPage_PreservesEnvironmentInRunLinksAndShow
 	require.NotContains(t, html, "Deploy version")
 	require.Contains(t, html, `href="/orgs/acme-hq/projects/data-migration/runs?environment_slug=prod"`)
 	require.Contains(t, html, `href="/organizations/acme-hq/environments?environment_slug=prod"`)
-	require.Contains(t, html, `href="/orgs/acme-hq/projects/data-migration/runs/run-prod-001?environment_slug=prod"`)
+	require.Equal(t, 3, strings.Count(html, `href="/orgs/acme-hq/projects/data-migration/runs/run-prod-001?environment_slug=prod"`),
+		"the catalog and both preview sections link to the same run")
 	require.Contains(t, html, `href="/orgs/acme-hq/projects/data-migration/pipelines?catalog=full&amp;cursor=pipeline-page-2&amp;direction=next&amp;environment_slug=prod"`)
 	require.Contains(t, html, `id="pipeline-detail-panel-slot"`)
 	require.Contains(t, html, `hx-target="#pipeline-detail-panel-slot"`)

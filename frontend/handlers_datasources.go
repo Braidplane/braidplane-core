@@ -1373,6 +1373,7 @@ func (r *Router) filterDataSourcesForList(
 		cookieHeader,
 		organizationSlug,
 		dataSources,
+		true,
 	)
 	if err != nil {
 		return nil, status, errorResponse, err

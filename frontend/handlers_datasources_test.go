@@ -1756,6 +1756,7 @@ func TestRouter_HandleDataSourcesPage_RendersList(t *testing.T) {
 
 func TestRouter_HandleDataSourcesPage_FiltersQueryCoverage(t *testing.T) {
 	t.Parallel()
+	var queryLookups atomic.Int32
 
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1770,12 +1771,20 @@ func TestRouter_HandleDataSourcesPage_FiltersQueryCoverage(t *testing.T) {
 				),
 			)
 		case "/api/organizations/acme-hq/data-sources/prod-db/queries":
+			queryLookups.Add(1)
+			assert.Equal(t, "1", r.URL.Query().Get("limit"))
+			if !assert.Empty(t, r.URL.Query().Get("cursor")) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			_, _ = w.Write(
 				[]byte(
-					`{"queries":[{"name":"Recent orders","slug":"recent-orders","data_source_slug":"prod-db","description":"recent orders","parameters":[],"query_statement":{"sql":"select * from orders"},"row_limit":100,"timeout_seconds":30,"created_at":"2026-03-03T08:15:00Z","updated_at":"2026-03-03T08:15:00Z"}],"has_more":false,"next_cursor":null,"prev_cursor":null}`,
+					`{"queries":[{"name":"Recent orders","slug":"recent-orders","data_source_slug":"prod-db","description":"recent orders","parameters":[],"query_statement":{"sql":"select * from orders"},"row_limit":100,"timeout_seconds":30,"created_at":"2026-03-03T08:15:00Z","updated_at":"2026-03-03T08:15:00Z"}],"has_more":true,"next_cursor":"more","prev_cursor":null}`,
 				),
 			)
 		case "/api/organizations/acme-hq/data-sources/archive-export/queries":
+			queryLookups.Add(1)
+			assert.Equal(t, "1", r.URL.Query().Get("limit"))
 			_, _ = w.Write([]byte(`{"queries":[],"has_more":false,"next_cursor":null,"prev_cursor":null}`))
 		case "/api/organizations":
 			_, _ = w.Write(
@@ -1823,6 +1832,7 @@ func TestRouter_HandleDataSourcesPage_FiltersQueryCoverage(t *testing.T) {
 	html := string(body)
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.EqualValues(t, 2, queryLookups.Load())
 	require.Contains(t, html, "Sources without queries")
 	require.Contains(t, html, "1 shown")
 	require.Contains(t, html, "Archive export")
