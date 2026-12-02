@@ -558,7 +558,7 @@ func (r *repository) ListPendingRunFinalizationsForSystem(ctx context.Context, t
 	}
 	result := make([]PendingRunFinalization, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, PendingRunFinalization{OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug, EnvironmentSlug: row.EnvironmentSlug, TriggerSlug: row.TriggerSlug, TriggerRevision: row.TriggerRevision, ScheduledAt: row.ScheduledAt.Time, RetryAttemptSlug: row.RetryAttemptSlug, ReceiverID: row.ReceiverID, DeliveryID: row.DeliveryID, AttemptNumber: int(row.AttemptNumber)})
+		result = append(result, PendingRunFinalization{OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug, EnvironmentSlug: row.EnvironmentSlug, TriggerSlug: row.TriggerSlug, TriggerRevision: row.TriggerRevision, ScheduledAt: row.ScheduledAt.Time, RetryAttemptSlug: row.RetryAttemptSlug, ReceiverID: row.ReceiverID, DeliveryID: row.DeliveryID, AttemptNumber: int(row.AttemptNumber), DelegatedReplay: row.DelegatedReplay})
 	}
 	return result, nil
 }

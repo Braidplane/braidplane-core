@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -122,7 +123,7 @@ func (s sinkEffectLedgerService) beginFTPArtifact(ctx context.Context, input *pi
 	if err != nil {
 		return deploymentplan.ErrInvalid.With(err)
 	}
-	return s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+	return authorization.RunQueuedPublication(postgres.WithoutTransaction(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		query, err := pipelinesinkeffects.FindArtifactQuery(ctx, tx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationRef)
 		if err != nil || !query.UpdatedAt.Time.Equal(writeUpdatedAt) {
 			return deploymentplan.ErrInvalid.With(err)
@@ -151,15 +152,15 @@ func (s sinkEffectLedgerService) beginFTPArtifact(ctx context.Context, input *pi
 }
 
 func (s sinkEffectLedgerService) confirmFTPArtifact(ctx context.Context, org slug.Slug, req executionbroker.FTPArtifactRequest) error {
-	err := s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+	err := authorization.RunQueuedPublication(postgres.WithoutTransaction(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		ok, err := pipelinesinkeffects.ConfirmFTPArtifactDelivery(ctx, tx, org, req.ProjectEnvironmentID, req.DeliveryID, req.PublishRequestID)
 		if err != nil || !ok {
 			return xerror.Unexpected().Detail("artifact receipt confirmation refused").With(err)
 		}
 		return nil
 	})
-	if err == nil {
-		return nil
+	if err == nil || xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+		return err
 	}
 	// A commit reply can be lost. Resolve only the original immutable receipt.
 	receipt, probeErr := s.probeFTPArtifact(ctx, org, req)

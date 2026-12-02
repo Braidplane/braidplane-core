@@ -34,6 +34,15 @@ The synchronous path records the initiating member, repository, selected mode
 and principal. Queue payloads carry opaque references, not provider tokens,
 sessions, email or general-purpose member credentials.
 
+A delegated Core request also binds the River job to the initiating OAuth
+grant, an access credential hash, the stable tenant and resource identities,
+the operation scope revision, and a digest of the saved job arguments. Admission
+stores this binding in the enqueue transaction. Each worker attempt and result
+write rechecks the binding and current authorization. Authorizing a new OAuth
+credential does not extend an existing job's lifetime. Dedicated delegated
+queues keep older workers from claiming these jobs during an upgrade. Apply
+the migration and start consumers for the new queues before admitting work.
+
 Before each provider mutation, reload and revalidate the member's current
 permission, organization policy, repository binding, selected principal and
 active credential/installation. Retries repeat those checks with the same

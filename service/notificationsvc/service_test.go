@@ -768,6 +768,12 @@ func TestService_NewPanicsForMissingRequiredDependencies(t *testing.T) {
 				New(testutil.FakeTransactionManager{}, &fakeNotificationsRepo{}, testutil.FakeClock{}, &fakeNotificationDeliveryProducer{}, &testutil.FakeEmailProducer{}, nil, ConnectionProviders{}, "https://app.example")
 			},
 		},
+		{
+			name: "NilDelegatedAlertTestQueue",
+			run: func() {
+				New(testutil.FakeTransactionManager{}, &fakeNotificationsRepo{}, testutil.FakeClock{}, &fakeNotificationDeliveryProducer{}, &testutil.FakeEmailProducer{}, &fakeNotificationEventRecorder{}, ConnectionProviders{}, "https://app.example", WithDelegatedAlertTestQueue(nil))
+			},
+		},
 	}
 
 	for _, tc := range tests {

@@ -33,6 +33,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repoq "github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
@@ -1606,7 +1607,7 @@ func (s *service) recordExecutionInNewTx(
 	actor model.EventActor,
 	parameterKeys []string,
 ) {
-	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		s.recordExecution(ctx, tx, orgSlug, dsSlug, querySlug, result, actor, parameterKeys)
 		return nil
 	}); err != nil {

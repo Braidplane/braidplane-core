@@ -142,7 +142,8 @@ type ProofCheck struct {
 	HeadSHA, ExternalID, DetailsURL, Summary string
 	Conclusion                               string
 	// ExistingOnly invalidates historical evidence without creating checks on closed or changed candidates.
-	ExistingOnly bool
+	ExistingOnly    bool
+	HideRerunAction bool
 }
 
 // ProofCheckPublisher creates or updates the check identified by its exact head and external ID.

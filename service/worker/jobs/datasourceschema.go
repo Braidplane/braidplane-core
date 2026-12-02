@@ -10,12 +10,16 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
-const DataSourceSchemaImportQueue = "data_source_schema_import"
+const (
+	DataSourceSchemaImportQueue          = "data_source_schema_import"
+	DelegatedDataSourceSchemaImportQueue = "data_source_schema_import_delegated"
+)
 
 // DataSourceSchemaImportArgs is the durable River payload for one schema import.
 // Its unique args make enqueueing the same attempt idempotent; cross-request
 // coalescing for a data source is handled before enqueue by StartImportByDataSourceSlug.
 type DataSourceSchemaImportArgs struct {
+	Delegated        bool             `json:"delegated,omitempty"`
 	OrganizationSlug slug.Slug        `json:"organization_slug" river:"unique"`
 	DataSourceSlug   slug.Slug        `json:"data_source_slug" river:"unique"`
 	AttemptID        string           `json:"attempt_id" river:"unique"`

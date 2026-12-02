@@ -269,6 +269,7 @@ type PendingRunFinalization struct {
 	ScheduledAt                                        time.Time
 	RetryAttemptSlug, ReceiverID, DeliveryID           string
 	AttemptNumber                                      int
+	DelegatedReplay                                    bool
 }
 
 // DelayedScheduleFire is safe scope and timing evidence from an unfinished fire.

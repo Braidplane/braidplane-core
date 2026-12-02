@@ -31,6 +31,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/dbpool"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
+	"github.com/Braidplane/braidplane-core/pkg/gitprovider/providerclient"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/i18n"
 	"github.com/Braidplane/braidplane-core/pkg/lifecycle"
@@ -1051,6 +1052,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		notificationLifecycleEventProducer(eventProducer),
 		notificationsvc.ConnectionProviders{model.AlertDestinationTypeSlack: slacknotifications.New(credentialsService, slack.NewWebhookClient(nil))},
 		cfg.FrontendURL,
+		notificationsvc.WithDelegatedAlertTestQueue(queueEnqueuer),
 	)
 	notificationCandidateProducer, err := workerproducer.NewNotificationCandidateProducer(queueEnqueuer)
 	if err != nil {
@@ -1131,7 +1133,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	if err != nil {
 		return xerror.Unexpected().Detail("initialize pipeline creation service").With(err)
 	}
-	proposalLifecycle, err := pipelinesvc.NewProposalLifecycle(pipelineStore, pipelinesService, pipelineCreationsService)
+	proposalLifecycle, err := pipelinesvc.NewProposalLifecycle(txm, pipelineStore, pipelinesService, pipelineCreationsService)
 	if err != nil {
 		return xerror.Unexpected().Detail("initialize proposal lifecycle").With(err)
 	}
@@ -1186,7 +1188,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		return err
 	}
 
-	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.FrontendURL)
+	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), postgres.NewSessionLocker(pool), datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.FrontendURL, providerclient.NewProofCheckPublisher)
 	if err != nil {
 		return xerror.Wrapf("failed to initialize proof status service: %w", err)
 	}

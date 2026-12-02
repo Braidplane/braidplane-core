@@ -13,10 +13,8 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
-	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
-	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
@@ -47,19 +45,17 @@ type unavailablePipelineExecution struct {
 	pipelinerun.SinkEffectLedger
 }
 
-func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, refs datasourcerefssvc.Service, queries queriessvc.Service, projects pipelinegit.ProjectBackendService, audit workerproducer.EventProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
+func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, refs datasourcerefssvc.Service, queries queriessvc.Service, projects pipelinegit.ProjectBackendService, audit workerproducer.EventProducer, gitJobs workerproducer.PipelineGitProducer, runJobs workerproducer.PipelineRunProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
 	t.Helper()
 	store, err := pipelinesvc.NewPipelineStore(db, txm, pipelines.New(), odcscontracts.NewRepository())
 	require.NoError(t, err)
 	deps := unavailablePipelineExecution{Service: refs}
 	runs := pipelineruns.New()
-	notifier := testutil.FakeRunSucceededNotifier{CandidateFn: func(context.Context, postgres.DBTX, model.NotificationCandidate) error {
-		return xerror.Unexpected().Detail("queued notifications are unavailable in the delegated catalog fixture")
-	}}
+	notifier := testutil.FakeRunSucceededNotifier{}
 	runStore := pipelineruntime.NewRunStore(txm, db, nil, notifier, runs)
 	service, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		store, db, txm, runs, incrementalcheckpoints.New(), runStore, driftimpact.New(), queries, policy, admission,
-		dataSources, projects, deps, nil, deps, deps, audit, deps, deps, proofreceipts.New(), notifier)
+		dataSources, projects, deps, nil, runJobs, gitJobs, audit, deps, deps, proofreceipts.New(), notifier)
 	require.NoError(t, err)
 	return service, store
 }

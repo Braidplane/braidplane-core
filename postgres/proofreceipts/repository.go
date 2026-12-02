@@ -22,7 +22,7 @@ type Repository interface {
 	FindCandidateTarget(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*CandidateTarget, error)
 	LockTarget(context.Context, postgres.DBTX, string) error
 	CreateEvidence(context.Context, postgres.DBTX, *CandidateTarget, EvidenceParams) (*Evidence, error)
-	FindLatest(context.Context, postgres.DBTX, *CandidateTarget, string) (*LatestReceipt, error)
+	FindLatest(context.Context, postgres.DBTX, *CandidateTarget, string, bool) (*LatestReceipt, error)
 	Create(context.Context, postgres.DBTX, *CandidateTarget, CreateReceiptParams) (*Receipt, error)
 	FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*Receipt, error)
 	List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, model.ListRequest, bool) ([]*Receipt, error)
@@ -83,6 +83,7 @@ type FullRepository interface {
 	LifecycleRepository
 	MaintenanceRepository
 	OperationalRepository
+	DelegatedPublicationEnabled(context.Context, postgres.DBTX, slug.Slug, slug.Slug, int64) (bool, error)
 }
 
 type repository struct{}
@@ -155,7 +156,7 @@ func (*repository) CreateEvidence(ctx context.Context, db postgres.DBTX, target 
 	return evidence(row), nil
 }
 
-func (*repository) FindLatest(ctx context.Context, db postgres.DBTX, target *CandidateTarget, receiptKey string) (*LatestReceipt, error) {
+func (*repository) FindLatest(ctx context.Context, db postgres.DBTX, target *CandidateTarget, receiptKey string, delegatedPublication bool) (*LatestReceipt, error) {
 	var supersedesCandidateID int64
 	if target.SupersedesCandidateID != nil {
 		supersedesCandidateID = *target.SupersedesCandidateID
@@ -163,7 +164,7 @@ func (*repository) FindLatest(ctx context.Context, db postgres.DBTX, target *Can
 	row, err := dbgen.New(db).FindLatestProofReceiptForChange(ctx, dbgen.FindLatestProofReceiptForChangeParams{
 		OrganizationID: target.OrganizationID, MappingID: target.MappingID,
 		ChangeRequestID: target.ChangeRequestID, CandidateID: target.CandidateID,
-		SupersedesCandidateID: supersedesCandidateID, ReceiptKey: receiptKey,
+		SupersedesCandidateID: supersedesCandidateID, ReceiptKey: receiptKey, DelegatedPublication: delegatedPublication,
 	})
 	if err != nil {
 		if xerror.Is(err, pgx.ErrNoRows) {
@@ -194,9 +195,10 @@ func (*repository) Create(ctx context.Context, db postgres.DBTX, target *Candida
 		CompilerVersion:       params.Receipt.Candidate.CompilerVersion,
 		PolicyVersion:         params.Receipt.Candidate.PolicyVersion,
 		AggregateVerdict:      params.Receipt.AggregateVerdict.String(), Receipt: raw,
-		SupersedesReceiptID: supersedes,
-		CreatedAt:           postgres.ToTimestamptz(params.Receipt.CreatedAt),
-		RetainUntil:         postgres.ToTimestamptz(params.Receipt.RetainUntil),
+		DelegatedPublication: params.DelegatedPublication,
+		SupersedesReceiptID:  supersedes,
+		CreatedAt:            postgres.ToTimestamptz(params.Receipt.CreatedAt),
+		RetainUntil:          postgres.ToTimestamptz(params.Receipt.RetainUntil),
 	})
 	if err != nil {
 		if xerror.Is(err, pgx.ErrNoRows) {
@@ -204,7 +206,12 @@ func (*repository) Create(ctx context.Context, db postgres.DBTX, target *Candida
 		}
 		return nil, xerror.Unexpected().With(err)
 	}
-	return decodeReceipt(row.Receipt, row.Superseded)
+	receipt, err := decodeReceipt(row.Receipt, row.Superseded)
+	if err != nil {
+		return nil, err
+	}
+	receipt.PublicationJobID = row.DelegatedPublicationJobID.Int64
+	return receipt, nil
 }
 
 func (*repository) FindBySlug(ctx context.Context, db postgres.DBTX, orgSlug, projectSlug, environmentSlug, receiptSlug slug.Slug) (*Receipt, error) {
@@ -350,8 +357,14 @@ func optionalTime(value *time.Time) pgtype.Timestamptz {
 	return postgres.ToTimestamptz(*value)
 }
 
-func (*repository) PublicationEnabled(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug) (bool, error) {
-	enabled, err := dbgen.New(db).ProofReceiptPublicationEnabled(ctx, dbgen.ProofReceiptPublicationEnabledParams{OrgSlug: org, ReceiptSlug: receipt})
+func (r *repository) PublicationEnabled(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug) (bool, error) {
+	return r.DelegatedPublicationEnabled(ctx, db, org, receipt, 0)
+}
+
+func (*repository) DelegatedPublicationEnabled(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug, jobID int64) (bool, error) {
+	enabled, err := dbgen.New(db).ProofReceiptPublicationEnabled(ctx, dbgen.ProofReceiptPublicationEnabledParams{
+		OrgSlug: org, ReceiptSlug: receipt, DelegatedJobID: pgtype.Int8{Int64: jobID, Valid: jobID > 0},
+	})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return false, ErrReceiptNotFound.With(err)
 	}
@@ -359,4 +372,20 @@ func (*repository) PublicationEnabled(ctx context.Context, db postgres.DBTX, org
 		return false, xerror.Unexpected().With(err)
 	}
 	return enabled, nil
+}
+
+func BindDelegatedPublication(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug, previousJobID, jobID int64) error {
+	if jobID <= 0 {
+		return xerror.Unexpected().Detail("invalid delegated Proof publication job")
+	}
+	count, err := dbgen.New(db).BindDelegatedProofPublication(ctx, dbgen.BindDelegatedProofPublicationParams{
+		OrgSlug: org, ReceiptSlug: receipt, PreviousJobID: previousJobID, JobID: pgtype.Int8{Int64: jobID, Valid: true},
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if count != 1 {
+		return ErrReceiptNotFound
+	}
+	return nil
 }

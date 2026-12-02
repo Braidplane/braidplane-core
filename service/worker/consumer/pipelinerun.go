@@ -7,6 +7,8 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Braidplane/braidplane-core/pkg/logging"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
@@ -42,7 +44,16 @@ func (w *pipelineRunExecutionWorker) Work(
 	ctx context.Context,
 	job *river.Job[jobs.PipelineRunExecutionArgs],
 ) error {
+	if job.JobRow != nil {
+		if job.Queue == jobs.DelegatedPipelineRunQueue && !job.Args.Delegated {
+			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+		}
+		ctx = authorization.WithQueuedJobID(ctx, job.ID)
+	}
 	if err := w.service.ExecuteQueuedPipelineRun(ctx, job.Args); err != nil {
+		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			return cancelQueuedOperation(err)
+		}
 		if hold := snoozePausedPipeline(err); hold != nil {
 			return hold
 		}

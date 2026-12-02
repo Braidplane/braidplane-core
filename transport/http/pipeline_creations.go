@@ -79,7 +79,7 @@ func (s *server) CreatePipelineProposal(c fiber.Ctx, orgParam api.SlugParam, pro
 	if err != nil {
 		return mapServiceError(err)
 	}
-	result, err := pipelineCreationToHTTP(proposal, false)
+	result, err := pipelineCreationToHTTP(proposal, authorization.DelegatedSource(c.Context()) != "")
 	if err != nil {
 		return mapServiceError(err)
 	}

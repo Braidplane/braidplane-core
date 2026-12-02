@@ -31,6 +31,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	"github.com/Braidplane/braidplane-core/service/worker/producer"
 	"github.com/stretchr/testify/require"
 )
@@ -38,7 +39,7 @@ import (
 type receiptFixtureServices struct {
 	observationCalls int
 	publications     []model.ProofReceipt
-	publication      proofreceiptsvc.ReceiptPublicationProducer
+	publication      *producer.ProofPublicationProducer
 	publicationErr   error
 	resolutions      []model.ResolvedPipelineDataSourceRef
 }
@@ -52,6 +53,13 @@ func (s *receiptFixtureServices) EnqueueProofReceipt(ctx context.Context, tx pos
 	}
 	s.publications = append(s.publications, receipt)
 	return nil
+}
+
+func (s *receiptFixtureServices) EnqueueDelegatedProofReceipt(ctx context.Context, tx postgres.DBTX, args jobs.ProofPublicationArgs) (queue.QueuedJob, error) {
+	if s.publicationErr != nil {
+		return queue.QueuedJob{}, s.publicationErr
+	}
+	return s.publication.EnqueueDelegatedProofReceipt(ctx, tx, args)
 }
 
 func (s receiptFixtureServices) Validate(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, *pipelinespec.Pipeline) (*pipelinesvc.PipelineValidationResult, error) {

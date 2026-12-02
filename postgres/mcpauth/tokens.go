@@ -24,6 +24,7 @@ type Issuance struct {
 type UserPrincipal struct {
 	User, Organization slug.Slug
 	UserID, MemberID   int32
+	GrantID            int64
 	ClientID           string
 	ScopeKeys          []string
 }
@@ -91,7 +92,7 @@ func AuthenticateAccessToken(ctx context.Context, db postgres.DBTX, issuer, audi
 	}
 	return UserPrincipal{
 		User: slug.Slug(row.UserSlug), Organization: slug.Slug(row.OrganizationSlug), ClientID: row.ClientID,
-		UserID: row.UserID, MemberID: row.MemberID,
+		UserID: row.UserID, MemberID: row.MemberID, GrantID: row.GrantID,
 		ScopeKeys: row.OperationScopeKeys,
 	}, nil
 }

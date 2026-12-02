@@ -383,6 +383,19 @@ func (r *repository) FindAnyDraft(
 	return toDraftFromAnyRow(row), nil
 }
 
+func FindProposalRefreshBinding(ctx context.Context, db postgres.DBTX, org, project, source slug.Slug) (string, error) {
+	binding, err := dbgen.New(db).FindPipelineProposalRefreshBinding(ctx, dbgen.FindPipelineProposalRefreshBindingParams{
+		OrgSlug: org, ProjectSlug: project, DataSourceSlug: source,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return "", ErrPipelineReferenceNotFound.With(err)
+	}
+	if err != nil {
+		return "", xerror.Unexpected().With(err)
+	}
+	return binding, nil
+}
+
 func (r *repository) FindProposalAuthority(
 	ctx context.Context,
 	tx postgres.DBTX,

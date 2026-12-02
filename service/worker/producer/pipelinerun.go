@@ -54,9 +54,13 @@ func (p *pipelineRunProducer) EnqueuePipelineRunExecution(
 	tx postgres.DBTX,
 	args jobs.PipelineRunExecutionArgs,
 ) (queue.QueuedJob, error) {
+	queueName := p.queue
+	if args.Delegated {
+		queueName = jobs.DelegatedPipelineRunQueue
+	}
 	job, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
 		Args:              args,
-		Queue:             p.queue,
+		Queue:             queueName,
 		InitiatingAccount: args.Actor.UserSlugValue(),
 	})
 	if err != nil {

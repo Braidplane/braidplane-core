@@ -17,13 +17,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
+	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
+	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -39,6 +45,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinecreations"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
@@ -61,10 +68,12 @@ import (
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
@@ -206,9 +215,31 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	audit := &projectAudit{}
 	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, audit, admission)
 	projectService := projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)
+	queueClient, err := queue.NewEnqueueOnly(db)
+	require.NoError(t, err)
+	enqueuer := queue.NewEnqueuer(queueClient)
+	schemaJobs, err := workerproducer.NewDataSourceSchemaImportProducer(enqueuer)
+	require.NoError(t, err)
 	sourceStack := datasourcee2e.NewStack(t, db)
-	dataSources := sourceStack.Service(t, nil)
-	queryService := newQueryCatalog(t, sourceStack, dataSources)
+	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
+	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
+		SchemaImportProducer: schemaJobs,
+		ConnectorFactory: func(ctx context.Context, dsType model.DataSourceType, config, credential []byte) (connector.Connector, error) {
+			if dsType == model.DataSourceTypePostgres && strings.Contains(string(config), "queued-schema.example.test") {
+				synthetic := testutil.NewFakeSQLConnector()
+				synthetic.IntrospectSchemaFn = schemaIntrospection
+				return synthetic, nil
+			}
+			return connector.NewConnector(ctx, dsType, config, credential)
+		},
+	})
+	var executePipelineQuery func(context.Context) (*result.ExecutionResult, error)
+	queryService := newQueryCatalog(t, sourceStack, dataSources, queuedRunConnector(func(ctx context.Context, req queriessvc.ConnectorExecutionRequest) (*result.ExecutionResult, error) {
+		if req.DataSourceSlug != "queued-run-source" || executePipelineQuery == nil {
+			return nil, xerror.Unexpected().Detail("unexpected connector execution in delegated API fixture")
+		}
+		return executePipelineQuery(ctx)
+	}))
 	bindingService := datasourcerefssvc.New(txm, datasourcerefs.NewRepository(), dataSources, eventtest.NewProducer(nil))
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
@@ -218,16 +249,28 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
-	notificationService := newNotificationCatalog(txm)
+	slackTest := &queuedSlackTest{}
+	notificationService := newNotificationCatalog(txm, enqueuer, slackTest)
 	eventsService := eventssvc.New(txm, events.New(), nil)
-	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, eventtest.NewProducer(nil))
+	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
+	require.NoError(t, err)
+	runJobs, err := workerproducer.NewPipelineRunProducer(enqueuer, pipelineruns.New())
+	require.NoError(t, err)
+	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, eventtest.NewProducer(nil), gitJobs, runJobs)
 	compiledPlans, err := contractplansvc.New(pipelines.New(), txm, compiledplans.NewRepository(), queries.New(), contractRepo, pipelineStore, bindingService)
 	require.NoError(t, err)
-	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, unavailablePipelineExecution{}, audit)
+	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)
 	require.NoError(t, err)
 	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
-	webhookService := newWebhookCatalog(t, txm)
+	webhookJobs, err := workerproducer.NewPipelineWebhookProducer(enqueuer)
+	require.NoError(t, err)
+	scheduleJobs, err := workerproducer.NewPipelineScheduleProducer(enqueuer)
+	require.NoError(t, err)
+	webhookCipher, err := crypto.NewCredentialKeyring("test", map[string][]byte{"test": []byte("0123456789abcdef0123456789abcdef")}, nil)
+	require.NoError(t, err)
+	webhookExecutor := &queuedWebhookExecutor{PipelineExecutor: pipelineService}
+	webhookService := newWebhookCatalog(t, txm, webhookJobs, webhookExecutor, webhookCipher)
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
 	proofConfigurationService, err := proofconfigsvc.New(txm, proofconfig.New(), dataSources, audit)
 	require.NoError(t, err)
@@ -1168,6 +1211,41 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		})
 	})
 
+	t.Run("queued GitHub draft proposal", func(t *testing.T) {
+		lifecycle, err := pipelinesvc.NewProposalLifecycle(txm, pipelineStore, pipelineService, creations)
+		require.NoError(t, err)
+		checkQueuedDraftProposal(t, db, lifecycle, request, issueUserToken, machineToken, func(t *testing.T, refresh string) string {
+			rotated, err := tokens.RotateUserRefreshToken(t.Context(), refresh, clientID, resource)
+			require.NoError(t, err)
+			return rotated.AccessToken
+		})
+	})
+	t.Run("queued schema refresh", func(t *testing.T) {
+		grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+		require.NoError(t, err)
+		checkQueuedSchemaRefresh(t, db, dataSources, request, issueUserToken, grant.AccessToken, &schemaIntrospection)
+	})
+	t.Run("queued manual pipeline run", func(t *testing.T) {
+		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery)
+	})
+	t.Run("queued webhook replay", func(t *testing.T) {
+		scheduler := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineService, scheduleJobs, nil)
+		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, request, issueUserToken, machineToken)
+	})
+	t.Run("queued alert destination tests", func(t *testing.T) {
+		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken)
+	})
+	t.Run("invitations and remote cleanup require native authority", func(t *testing.T) {
+		token := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		for _, path := range []string{
+			"/member-invitations",
+			"/member-invitations/fixture/resend",
+		} {
+			request(t, http.MethodPost, first+path, token, "{}", http.StatusForbidden)
+		}
+		request(t, http.MethodDelete, first+"/projects/visible?cleanup_remote=true", token, "", http.StatusForbidden)
+		request(t, http.MethodDelete, first+"/projects/visible?cleanup_remote=true", machineToken, "", http.StatusForbidden)
+	})
 	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {
 		const (
 			rolePath = "/roles/editor"

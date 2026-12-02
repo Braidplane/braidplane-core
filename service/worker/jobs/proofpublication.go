@@ -8,12 +8,16 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
-// Only protected receipt selectors enter the queue, never evidence or provider credentials.
+// The job contains receipt, principal and observation selectors. Evidence and credentials stay outside the queue.
 type ProofPublicationArgs struct {
-	Organization slug.Slug `json:"organization"`
-	Project      slug.Slug `json:"project"`
-	Environment  slug.Slug `json:"environment"`
-	Receipt      slug.Slug `json:"receipt"`
+	Organization slug.Slug   `json:"organization"`
+	Project      slug.Slug   `json:"project"`
+	Environment  slug.Slug   `json:"environment"`
+	Receipt      slug.Slug   `json:"receipt"`
+	Delegated    bool        `json:"delegated,omitempty"`
+	Actor        slug.Slug   `json:"actor,omitempty"`
+	Candidate    slug.Slug   `json:"candidate,omitempty"`
+	Observations []slug.Slug `json:"observations,omitempty"`
 }
 
 func (ProofPublicationArgs) Kind() string { return "proof_publication" }

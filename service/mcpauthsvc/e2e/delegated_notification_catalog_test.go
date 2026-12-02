@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/notifications"
@@ -24,10 +25,11 @@ type unavailableNotificationEffects struct {
 	notificationsvc.NotificationEmailProducer
 }
 
-func newNotificationCatalog(txm postgres.TransactionManager) notificationsvc.Service {
+func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqueuer, slack notificationsvc.ConnectionProvider) notificationsvc.Service {
 	effects := unavailableNotificationEffects{}
 	audit := notificationsvc.LifecycleEventProducerFunc(func(context.Context, postgres.DBTX, slug.Slug, model.EventActor, eventrecorder.Event) {})
-	return notificationsvc.New(txm, notifications.New(), clock.New(), effects, effects, audit, notificationsvc.ConnectionProviders{}, "")
+	return notificationsvc.New(txm, notifications.New(), clock.New(), effects, effects, audit,
+		notificationsvc.ConnectionProviders{model.AlertDestinationTypeSlack: slack}, "", notificationsvc.WithDelegatedAlertTestQueue(enqueuer))
 }
 
 func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {

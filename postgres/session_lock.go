@@ -9,11 +9,14 @@ import (
 )
 
 // SessionLocker holds an advisory lock without keeping a transaction open during external work.
+// The callback can open fresh transactions on the locked connection through the same pool.
 type SessionLocker interface {
 	WithLock(context.Context, string, func(context.Context) error) (bool, error)
 }
 
 type sessionLocker struct{ pool *pgxpool.Pool }
+
+type sessionLockConnection struct{ pool *pgxpool.Pool }
 
 func NewSessionLocker(pool *pgxpool.Pool) SessionLocker {
 	if pool == nil {
@@ -52,5 +55,5 @@ func (s *sessionLocker) WithLock(ctx context.Context, key string, execute func(c
 			err = xerror.Join(err, xerror.Wrapf("release session advisory lock: %w", xerror.Unexpected().With(unlockErr)), closeErr)
 		}
 	}()
-	return true, execute(ctx)
+	return true, execute(context.WithValue(ctx, sessionLockConnection{pool: s.pool}, conn))
 }

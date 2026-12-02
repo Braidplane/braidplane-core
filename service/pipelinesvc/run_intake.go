@@ -116,6 +116,7 @@ func (s *service) ReconcileInterruptedRuns(ctx context.Context, now time.Time) e
 				return err
 			}
 			if err := s.completeQueuedRunFailure(ctx, jobs.PipelineRunExecutionArgs{
+				Delegated:        ref.Delegated,
 				OrganizationSlug: ref.OrgSlug, ProjectSlug: ref.ProjectSlug, EnvironmentSlug: ref.EnvironmentSlug,
 				PipelineSlug: slug.FromString(row.PipelineSlug), RunSlug: slug.FromString(row.RunSlug),
 				Actor: model.SystemEventActor(), AcceptedAt: row.StartedAt,

@@ -1,0 +1,314 @@
+package authorization
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"strconv"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
+	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
+)
+
+var ErrQueuedDelegationDenied = xerror.New(
+	xerror.KindForbidden, "QUEUED_DELEGATION_DENIED", "The initiating authorization is unavailable for this queued operation",
+)
+
+// ErrQueuedAuthorityLost identifies a bound request that can safely record a
+// terminal authorization refusal on its own resource.
+var ErrQueuedAuthorityLost = xerror.New(
+	xerror.KindForbidden, "QUEUED_AUTHORITY_LOST", "The initiating authorization expired, changed, or was revoked",
+)
+
+type (
+	delegatedCredentialKey struct{}
+	queuedJobIDKey         struct{}
+	queuedPublicationKey   struct{}
+)
+
+type QueuedPublication struct {
+	JobID      int64
+	Input      Input
+	Request    any
+	Additional []Input
+	Verify     func(context.Context, postgres.DBTX) error
+}
+
+func WithQueuedJobID(ctx context.Context, jobID int64) context.Context {
+	return context.WithValue(ctx, queuedJobIDKey{}, jobID)
+}
+
+func QueuedJobID(ctx context.Context) int64 {
+	id, _ := ctx.Value(queuedJobIDKey{}).(int64)
+	return id
+}
+
+// WithQueuedPublication carries the bound request to its runtime result stores.
+func WithQueuedPublication(ctx context.Context, publication QueuedPublication) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, publication)
+}
+
+func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
+	publication, ok := ctx.Value(queuedPublicationKey{}).(QueuedPublication)
+	if !ok {
+		return txm.RunInTx(ctx, write)
+	}
+	return RunQueuedOperation(ctx, txm, publication.JobID, true, publication.Input, publication.Request, func(ctx context.Context) error {
+		return txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if publication.Verify != nil {
+				if err := publication.Verify(ctx, tx); err != nil {
+					return err
+				}
+			}
+			return write(ctx, tx)
+		})
+	}, publication.Additional...)
+}
+
+// DelegatedActor returns the authenticated actor for a job admitted by the OAuth adapter.
+func DelegatedActor(ctx context.Context) model.EventActor {
+	identity, _ := ctx.Value(delegatedPrincipalKey{}).(delegatedIdentity)
+	if identity.principal.User != "" {
+		return model.UserEventActor(identity.principal.User)
+	}
+	if identity.principal.APIKey != "" {
+		return model.APIKeyEventActor(identity.principal.APIKey)
+	}
+	return model.SystemEventActor()
+}
+
+// WithDelegatedCredential attaches the verified grant and one-way access credential
+// hash for durable admission. Only the issuer's token verifier should call it.
+func WithDelegatedCredential(ctx context.Context, grantID int64, issuer, audience, hash string) context.Context {
+	return context.WithValue(ctx, delegatedCredentialKey{}, mcpauth.QueuedAuthorization{
+		GrantID: grantID, Issuer: issuer, Audience: audience, CredentialHash: hash,
+	})
+}
+
+// QueuedCredentialRevision isolates deduplicated requests from different grants or access credentials.
+func QueuedCredentialRevision(ctx context.Context) (string, error) {
+	binding, ok := ctx.Value(delegatedCredentialKey{}).(mcpauth.QueuedAuthorization)
+	if !ok || binding.GrantID <= 0 {
+		return "", ErrQueuedDelegationDenied
+	}
+	return queuedRequestDigest(binding)
+}
+
+// SaveQueuedDelegation saves the authorization beside the job in the enqueue transaction.
+func SaveQueuedDelegation(ctx context.Context, tx postgres.DBTX, jobID int64, input Input, request any, additional ...Input) error {
+	principal, matches := delegationMatchesInput(ctx, input)
+	binding, ok := ctx.Value(delegatedCredentialKey{}).(mcpauth.QueuedAuthorization)
+	if !matches || !ok || input.OrgSlug == nil || jobID <= 0 || binding.GrantID <= 0 {
+		return ErrQueuedDelegationDenied
+	}
+	facts, err := authstore.Resolve(ctx, tx, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+	if err != nil {
+		return err
+	}
+	if !facts.Valid || facts.PrincipalID != principal.PrincipalID || facts.TargetID == "" || !permitsOperation(input, facts) {
+		return ErrQueuedDelegationDenied
+	}
+	allowed, err := evaluateTenant(ctx, input, facts)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrQueuedDelegationDenied
+	}
+	digest, err := queuedStoredRequestDigest(ctx, tx, request)
+	if err != nil {
+		return err
+	}
+	binding.JobID = jobID
+	binding.PrincipalID = facts.PrincipalID
+	binding.OrganizationID = facts.OrganizationID
+	binding.TargetID = facts.TargetID
+	binding.ProjectID = facts.ProjectID
+	binding.EnvironmentID = facts.EnvironmentID
+	binding.AdditionalTargetsDigest, err = queuedTargetsDigest(ctx, tx, input, binding.PrincipalID, additional)
+	if err != nil {
+		return err
+	}
+	binding.OperationScopeKey = delegatedScopeKeys[input.Source][input.Operation]
+	binding.RequestDigest = digest
+	if err := mcpauth.SaveQueuedAuthorization(ctx, tx, binding); !xerror.Is(err, mcpauth.ErrNotFound) {
+		return err
+	}
+	existing, err := mcpauth.FindQueuedAuthorization(ctx, tx, jobID)
+	if xerror.Is(err, mcpauth.ErrNotFound) || (err == nil && existing != binding) {
+		return ErrQueuedDelegationDenied
+	}
+	return err
+}
+
+// RunQueuedOperation verifies the current authorization in the same snapshot
+// used by run. Call it for each attempt and again when saving a result.
+func RunQueuedOperation(ctx context.Context, txm postgres.TransactionManager, jobID int64, delegated bool, input Input, request any, run func(context.Context) error, additional ...Input) error {
+	if jobID <= 0 {
+		if delegated {
+			return ErrQueuedDelegationDenied
+		}
+		return run(ctx)
+	}
+	return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, db postgres.DBTX) error {
+		binding, err := mcpauth.FindQueuedAuthorization(ctx, db, jobID)
+		if xerror.Is(err, mcpauth.ErrNotFound) {
+			if delegated {
+				return ErrQueuedDelegationDenied
+			}
+			return run(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		if !delegated {
+			return ErrQueuedDelegationDenied
+		}
+		if err := reauthorizeQueuedOperation(ctx, db, binding, input, request, additional); err != nil {
+			return err
+		}
+		return run(ctx)
+	})
+}
+
+func reauthorizeQueuedOperation(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input, request any, additional []Input) error {
+	digest, err := queuedStoredRequestDigest(ctx, db, request)
+	if err != nil {
+		return err
+	}
+	if binding.RequestDigest != digest {
+		return ErrQueuedDelegationDenied
+	}
+	scopeKey := delegatedScopeKeys[input.Source][input.Operation]
+	if input.OrgSlug == nil || *input.OrgSlug == "" || scopeKey == "" || binding.OperationScopeKey != scopeKey {
+		return ErrQueuedAuthorityLost
+	}
+	if err := checkQueuedCredential(ctx, db, binding, input, scopeKey); err != nil {
+		return err
+	}
+	facts, err := authstore.Resolve(ctx, db, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+	if err != nil {
+		return err
+	}
+	input.ExpectedTargetID = binding.TargetID
+	if !facts.Valid || facts.PrincipalID != binding.PrincipalID ||
+		facts.OrganizationID != binding.OrganizationID || facts.ProjectID != binding.ProjectID ||
+		facts.EnvironmentID != binding.EnvironmentID || !permitsOperation(input, facts) {
+		return ErrQueuedAuthorityLost
+	}
+	allowed, err := evaluateTenant(ctx, input, facts)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrQueuedAuthorityLost
+	}
+	targets, err := queuedTargetsDigest(ctx, db, input, binding.PrincipalID, additional)
+	if err != nil {
+		return err
+	}
+	if targets != binding.AdditionalTargetsDigest {
+		return ErrQueuedAuthorityLost
+	}
+	return nil
+}
+
+func queuedTargetsDigest(ctx context.Context, db postgres.DBTX, principal Input, principalID string, additional []Input) (string, error) {
+	if len(additional) == 0 {
+		return "", nil
+	}
+	type target struct {
+		Locator                                                     model.AuthorizationTarget
+		Permission, Purpose, Organization, Project, Environment, ID string
+	}
+	targets := make([]target, 0, len(additional))
+	for _, input := range additional {
+		input.Source, input.Operation, input.OrgSlug = principal.Source, principal.Operation, principal.OrgSlug
+		input.UserSlug, input.APIKeySlug = principal.UserSlug, principal.APIKeySlug
+		facts, err := authstore.Resolve(ctx, db, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+		if err != nil {
+			return "", err
+		}
+		if !facts.Valid || facts.PrincipalID != principalID || facts.OrganizationID == "" ||
+			(facts.TargetID == "" && input.Target != (model.AuthorizationTarget{})) || !permitsOperation(input, facts) {
+			return "", ErrQueuedAuthorityLost
+		}
+		allowed, err := evaluateTenant(ctx, input, facts)
+		if err != nil {
+			return "", err
+		}
+		if !allowed {
+			return "", ErrQueuedAuthorityLost
+		}
+		targets = append(targets, target{
+			input.Target, input.Resource.String() + ":" + input.Action.String(),
+			input.CheckPurpose, facts.OrganizationID, facts.ProjectID, facts.EnvironmentID, facts.TargetID,
+		})
+	}
+	return queuedRequestDigest(targets)
+}
+
+// QueuedActorInput supplies the authenticated principal for delegated user or machine jobs.
+func QueuedActorInput(input Input, actor model.EventActor) Input {
+	actorSlug := ptr.Value(actor.Slug)
+	switch actor.Type {
+	case model.EventActorTypeUser:
+		input.Source, input.UserSlug = SourceDelegatedUser, actorSlug
+	case model.EventActorTypeAPIKey:
+		input.Source, input.APIKeySlug = SourceDelegatedMachine, actorSlug
+	default:
+		return input
+	}
+	return input
+}
+
+func checkQueuedCredential(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input, scopeKey string) error {
+	var matches bool
+	var err error
+	switch input.Source {
+	case SourceDelegatedUser:
+		var user mcpauth.UserPrincipal
+		user, err = mcpauth.AuthenticateAccessToken(ctx, db, binding.Issuer, binding.Audience, binding.CredentialHash)
+		matches = user.GrantID == binding.GrantID && user.Organization == *input.OrgSlug && user.User == input.UserSlug &&
+			"member:"+strconv.FormatInt(int64(user.MemberID), 10) == binding.PrincipalID && slices.Contains(user.ScopeKeys, scopeKey)
+	case SourceDelegatedMachine:
+		var machine mcpauth.MachinePrincipal
+		machine, err = mcpauth.AuthenticateMachineAccessToken(ctx, db, mcpauth.Issuance{Issuer: binding.Issuer, Audience: binding.Audience}, *input.OrgSlug, binding.CredentialHash)
+		matches = machine.GrantID == binding.GrantID && machine.APIKey == input.APIKeySlug &&
+			"api_key:"+strconv.FormatInt(machine.APIKeyID, 10) == binding.PrincipalID && slices.Contains(machine.ScopeKeys, scopeKey)
+	default:
+		return ErrQueuedDelegationDenied
+	}
+	if xerror.Is(err, mcpauth.ErrNotFound) || (err == nil && !matches) {
+		return ErrQueuedAuthorityLost
+	}
+	return err
+}
+
+func queuedRequestDigest(request any) (string, error) {
+	data, err := json.Marshal(request)
+	if err != nil {
+		return "", xerror.Unexpected().With(err)
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func queuedStoredRequestDigest(ctx context.Context, db postgres.DBTX, request any) (string, error) {
+	data, err := json.Marshal(request)
+	if err != nil {
+		return "", xerror.Unexpected().With(err)
+	}
+	normalized, err := mcpauth.NormalizeQueuedRequest(ctx, db, data)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(normalized))
+	return hex.EncodeToString(digest[:]), nil
+}

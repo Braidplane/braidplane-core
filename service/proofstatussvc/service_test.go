@@ -130,7 +130,7 @@ func TestUnsupportedPublicationIsVisibleAndRetries(t *testing.T) {
 	svc.newPublisher = func(context.Context, repostore.Provider, string, []string) (gitprovider.ProofCheckClient, error) {
 		return nil, xerror.InvalidInput(xerror.DataSource).Detail("unsupported publication")
 	}
-	again, err := svc.publish(t.Context(), model.ProofReceipt{})
+	again, err := svc.publish(t.Context(), model.ProofReceipt{}, nil)
 	require.True(t, again)
 	require.ErrorContains(t, err, "unsupported publication")
 }
@@ -366,7 +366,7 @@ func TestDisabledDataSourcePublicationStopsBeforeProviderAccess(t *testing.T) {
 	svc.auth = nil
 	receipt := model.ProofReceipt{ID: "proof-1", Candidate: model.ProofCandidateIdentity{OrganizationSlug: "acme", CompilerVersion: proofreceiptsvc.LiveCompilerVersion}}
 	require.NoError(t, svc.Publish(t.Context(), receipt))
-	again, err := svc.publish(t.Context(), receipt)
+	again, err := svc.publish(t.Context(), receipt, nil)
 	require.NoError(t, err)
 	require.False(t, again)
 	require.Empty(t, client.check.HeadSHA)

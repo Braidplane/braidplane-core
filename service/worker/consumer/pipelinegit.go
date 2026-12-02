@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -33,6 +34,8 @@ type PipelineGitProposalRecorder interface {
 
 type PipelineGitProposalAuthorizer interface {
 	AuthorizeProposalPublish(ctx context.Context, args jobs.PipelineGitPublishProposalArgs) error
+	RunQueuedProposal(context.Context, int64, jobs.PipelineGitPublishProposalArgs, func(context.Context) error) error
+	RunQueuedRefresh(context.Context, int64, jobs.PipelineGitRefreshProposalArgs, func(context.Context) error) error
 }
 
 type pipelineGitExecutorAdapter struct {
@@ -161,10 +164,11 @@ func NewPipelineGitPublishProposalWorker(
 
 func NewPipelineGitRefreshProposalWorker(
 	pipelineGit PipelineGitExecutor,
+	authorizer PipelineGitProposalAuthorizer,
 	recorder PipelineGitProposalRecorder,
 	logger *slog.Logger,
 ) river.Worker[jobs.PipelineGitRefreshProposalArgs] {
-	return &pipelineGitRefreshProposalWorker{pipelineGit: pipelineGit, recorder: recorder, logger: logger}
+	return &pipelineGitRefreshProposalWorker{pipelineGit: pipelineGit, authorizer: authorizer, recorder: recorder, logger: logger}
 }
 
 type pipelineGitWriteFileWorker struct {
@@ -216,6 +220,7 @@ type pipelineGitPublishProposalWorker struct {
 type pipelineGitRefreshProposalWorker struct {
 	river.WorkerDefaults[jobs.PipelineGitRefreshProposalArgs]
 	pipelineGit PipelineGitExecutor
+	authorizer  PipelineGitProposalAuthorizer
 	recorder    PipelineGitProposalRecorder
 	logger      *slog.Logger
 }
@@ -251,8 +256,20 @@ func (w *pipelineGitPublishProposalWorker) Work(
 	if w.authorizer == nil {
 		return xerror.Forbidden(xerror.Pipeline).Detail("pipeline proposal authority recheck is unavailable")
 	}
-	if err := w.authorizer.AuthorizeProposalPublish(ctx, args); err != nil {
-		if xerror.Is(err, jobs.ErrPipelineProposalAuthorityDenied) {
+	var jobID int64
+	if job.JobRow != nil {
+		jobID = job.ID
+		if job.Queue == jobs.DelegatedPipelineGitQueue && !args.Delegated {
+			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+		}
+	}
+	if err := w.authorizer.RunQueuedProposal(ctx, jobID, args, func(ctx context.Context) error {
+		return w.authorizer.AuthorizeProposalPublish(ctx, args)
+	}); err != nil {
+		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+			return cancelQueuedOperation(err)
+		}
+		if xerror.Is(err, jobs.ErrPipelineProposalAuthorityDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 			return w.failPublishJob(ctx, args, err, river.JobCancel(err))
 		}
 		return err
@@ -269,14 +286,20 @@ func (w *pipelineGitPublishProposalWorker) Work(
 	result, err := w.pipelineGit.PublishProposal(ctx, args)
 	if err != nil {
 		w.logger.ErrorContext(ctx, "pipeline git proposal job failed", logging.ErrorAttr(err))
-		return w.failPublishJob(ctx, args, err, pipelineGitJobError(err))
+		jobError := pipelineGitJobError(err)
+		var cancelled *river.JobCancelError
+		if args.Delegated && jobID > 0 && job.Attempt < job.MaxAttempts && !xerror.As(jobError, &cancelled) {
+			// Keep the bound attempt queued until River finishes retrying it.
+			return jobError
+		}
+		return w.failPublishJob(ctx, args, err, jobError)
 	}
 	if err := result.ValidatePublication(args.Authority, args.BranchName); err != nil {
 		return w.failPublishJob(ctx, args, err, river.JobCancel(err))
 	}
 
 	if args.MemberSlug != "" {
-		if err := w.recorder.CompleteProposal(ctx, pipelinegit.ProposalCompletion{
+		completed := pipelinegit.ProposalCompletion{
 			CreationSlug:     args.CreationSlug,
 			OrganizationSlug: args.OrganizationSlug,
 			ProjectSlug:      args.ProjectSlug,
@@ -291,7 +314,21 @@ func (w *pipelineGitPublishProposalWorker) Work(
 			DraftSpecHash:    args.DraftSpecHash,
 			PublishAttemptID: args.PublishAttemptID,
 			Authority:        args.Authority,
+		}
+		if err := w.authorizer.RunQueuedProposal(ctx, jobID, args, func(ctx context.Context) error {
+			if args.Delegated {
+				if err := w.authorizer.AuthorizeProposalPublish(ctx, args); err != nil {
+					return err
+				}
+			}
+			return w.recorder.CompleteProposal(ctx, completed)
 		}); err != nil {
+			if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+				return cancelQueuedOperation(err)
+			}
+			if args.Delegated && (xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, jobs.ErrPipelineProposalAuthorityDenied)) {
+				return w.failPublishJob(ctx, args, err, river.JobCancel(err))
+			}
 			w.logger.ErrorContext(ctx, "pipeline git proposal metadata persistence failed", logging.ErrorAttr(err))
 			return err
 		}
@@ -314,7 +351,8 @@ func (w *pipelineGitPublishProposalWorker) failPublishJob(
 		args.PublishAttemptID, failure,
 	)
 	failed.CreationSlug = args.CreationSlug
-	if xerror.Is(failure, pipelinegit.ErrProposalAuthorityInvalid) || xerror.Is(failure, jobs.ErrPipelineProposalAuthorityDenied) {
+	if xerror.Is(failure, pipelinegit.ErrProposalAuthorityInvalid) || xerror.Is(failure, jobs.ErrPipelineProposalAuthorityDenied) ||
+		xerror.Is(failure, authorization.ErrQueuedAuthorityLost) {
 		failed.FailureCode = pipelinegit.ProposalAuthorityRevokedCode
 		failed.FailureMessage = "Publishing authority was revoked. Check proposal branch " + args.BranchName + " in the repository. If it was pushed, it remains available for manual recovery."
 	}
@@ -333,6 +371,19 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 	job *river.Job[jobs.PipelineGitRefreshProposalArgs],
 ) error {
 	args := job.Args
+	if w.authorizer == nil {
+		return xerror.Forbidden(xerror.Pipeline).Detail("pipeline proposal refresh authorization is unavailable")
+	}
+	var jobID int64
+	if job.JobRow != nil {
+		jobID = job.ID
+		if job.Queue == jobs.DelegatedPipelineGitQueue && !args.Delegated {
+			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+		}
+	}
+	if err := w.authorizer.RunQueuedRefresh(ctx, jobID, args, func(context.Context) error { return nil }); err != nil {
+		return w.handleRefreshAuthorizationError(ctx, args, err)
+	}
 	result, err := w.pipelineGit.RefreshProposal(ctx, args)
 	if err != nil {
 		w.recordRefreshFailure(ctx, args, err)
@@ -349,7 +400,7 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 		w.recordRefreshFailure(ctx, args, err)
 		return err
 	}
-	if err := w.recorder.CompleteProposalRefresh(ctx, pipelinegit.ProposalRefreshCompletion{
+	completed := pipelinegit.ProposalRefreshCompletion{
 		OrganizationSlug: args.OrganizationSlug,
 		ProjectSlug:      args.ProjectSlug,
 		PipelineSlug:     args.PipelineSlug,
@@ -361,14 +412,32 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 		BranchName:       result.BranchName,
 		BranchHeadSHA:    result.BranchHeadSHA,
 		RefreshAttemptID: args.RefreshAttemptID,
+	}
+	if err := w.authorizer.RunQueuedRefresh(ctx, jobID, args, func(ctx context.Context) error {
+		return w.recorder.CompleteProposalRefresh(ctx, completed)
 	}); err != nil {
-		return err
+		return w.handleRefreshAuthorizationError(ctx, args, err)
 	}
 	w.logger.InfoContext(ctx, "pipeline git proposal refresh succeeded",
 		slog.String("organization_slug", args.OrganizationSlug.String()),
 		slog.String("pipeline_slug", args.PipelineSlug.String()),
 		slog.String("proposal_id", args.ProposalID))
 	return nil
+}
+
+func (w *pipelineGitRefreshProposalWorker) handleRefreshAuthorizationError(ctx context.Context, args jobs.PipelineGitRefreshProposalArgs, err error) error {
+	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+		w.recordRefreshFailure(ctx, args, err)
+		return cancelQueuedOperation(err)
+	}
+	if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+		return cancelQueuedOperation(err)
+	}
+	return err
+}
+
+func cancelQueuedOperation(err error) error {
+	return xerror.Wrapf("cancel unauthorized queued operation: %w", river.JobCancel(err))
 }
 
 func (w *pipelineGitRefreshProposalWorker) recordRefreshFailure(
@@ -414,6 +483,10 @@ func proposalFailure(
 	if xerror.Is(failure, executiondelivery.ErrAccountUnavailable) {
 		failureCode = "account_unavailable"
 		failureMessage = "The initiating account is unavailable; this job has been cancelled."
+	}
+	if xerror.Is(failure, authorization.ErrQueuedAuthorityLost) {
+		failureCode = pipelinegit.ProposalAuthorityRevokedCode
+		failureMessage = "Proposal authority expired, changed, or was revoked. Start a new request to try again."
 	}
 	var conflict *pipelinegit.ProposalBranchHeadConflictError
 	if xerror.As(failure, &conflict) {

@@ -66,19 +66,26 @@ func (w *notificationDeliveryWorker) Work(
 		slog.String("alert_policy_slug", args.AlertPolicySlug.String()),
 	)
 	if err := w.service.DeliverNotification(ctx, params); err != nil {
-		var deliveryErr *notificationsvc.DeliveryError
-		if xerror.As(err, &deliveryErr) {
-			if !deliveryErr.Retryable {
-				return xerror.Wrapf("cancel notification delivery: %w", river.JobCancel(err))
-			}
-			if deliveryErr.RetryAfter > 0 {
-				return xerror.Wrapf("snooze notification delivery: %w", river.JobSnooze(deliveryErr.RetryAfter))
-			}
+		if disposition := notificationDeliveryJobDisposition(err); disposition != nil {
+			return disposition
 		}
 		w.logger.ErrorContext(ctx, "notification delivery job failed", logging.ErrorAttr(err))
 		return err
 	}
 
 	w.logger.InfoContext(ctx, "notification delivery job succeeded")
+	return nil
+}
+
+func notificationDeliveryJobDisposition(err error) error {
+	var deliveryErr *notificationsvc.DeliveryError
+	if xerror.As(err, &deliveryErr) {
+		if !deliveryErr.Retryable {
+			return xerror.Wrapf("cancel notification delivery: %w", river.JobCancel(err))
+		}
+		if deliveryErr.RetryAfter > 0 {
+			return xerror.Wrapf("snooze notification delivery: %w", river.JobSnooze(deliveryErr.RetryAfter))
+		}
+	}
 	return nil
 }

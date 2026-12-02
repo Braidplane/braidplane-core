@@ -53,7 +53,11 @@ func (p *pipelineGitProducer) EnqueueRefreshProposal(
 	tx postgres.DBTX,
 	args jobs.PipelineGitRefreshProposalArgs,
 ) (queue.QueuedJob, error) {
-	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: p.queue, InitiatingAccount: args.MemberSlug})
+	queueName := p.queue
+	if args.Delegated {
+		queueName = jobs.DelegatedPipelineGitQueue
+	}
+	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: queueName, InitiatingAccount: args.MemberSlug})
 }
 
 type pipelineGitProducer struct {
@@ -135,9 +139,13 @@ func (p *pipelineGitProducer) EnqueuePublishProposal(
 	tx postgres.DBTX,
 	args jobs.PipelineGitPublishProposalArgs,
 ) (queue.QueuedJob, error) {
+	queueName := p.queue
+	if args.Delegated {
+		queueName = jobs.DelegatedPipelineGitQueue
+	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
 		Args:              args,
-		Queue:             p.queue,
+		Queue:             queueName,
 		InitiatingAccount: args.MemberSlug,
 	})
 }

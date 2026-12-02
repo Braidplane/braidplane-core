@@ -36,10 +36,23 @@ credentials and query strings, and stored connection and import diagnostics.
 The schema endpoint uses the same source permission and diagnostics filtering.
 It reads the cache without connecting to the provider.
 
+Refreshing the schema requires `datasources:update` on that source. Delegated
+users need change consent, and delegated machines need the registered refresh
+scope. Each worker attempt and cache write requires the original grant and
+access credential to remain valid. Start a new refresh after authorization
+expires or changes.
+
 Reading a repository source's Proof configuration also requires
 organization-wide `pipelines:read` because it includes assessment targets
 across projects. Listing Proof configurations requires both permissions
 organization-wide. These reads use saved configuration and connection status.
+
+Compiling a receipt from retained observations requires delegated user change
+consent, pipeline execute and read permissions in the selected project
+environment, and organization-wide data-source read permission. The response
+uses the delegated receipt projection. If check publication is enabled, each
+attempt and the publication itself require the original grant, access
+credential, permissions, and unchanged receipt.
 
 ## Delegated saved query definitions
 
@@ -128,14 +141,22 @@ formatting a submitted specification use organization-wide `pipelines:read`.
 Formatting operates on the submitted text and does not save it.
 
 Reading the authored pipeline uses `pipelines:read` on that pipeline. A delegated
-user can read their own draft with the same permission. Saving or discarding
-that draft requires `pipelines:update` and change consent. Core omits stored
+user can read their own draft with the same permission. Saving, discarding,
+publishing or refreshing that draft requires `pipelines:update` and change
+consent. Proposing a new pipeline requires `pipelines:create` on the project
+and change consent. Each queued attempt and result write rechecks the
+initiating grant, access credential and permission. Core omits stored
 provider failure messages and strips credentials and query strings from proposal
-links in delegated draft responses. Publication has separate authority.
+links in delegated draft responses.
 
 Listing deployments uses `pipelines:read` on the selected project environment.
 Deployment detail and execution control use the pipeline in that environment.
 Successful run recency requires a current deployment there.
+
+Starting a run or backfill requires `pipelines:execute` on the deployment.
+Delegated users need change consent, and delegated machines need the registered
+execution scope. The original grant and access credential must remain valid for
+each worker attempt and publication of run results or checkpoints.
 
 Deployment comparison and preview also require read access to the authored
 pipeline. Preview checks the selected environment, runtime variables, logical
@@ -190,6 +211,10 @@ authority on their upstream and downstream pipelines. A grant inherited
 through the current pipeline covers deliveries from the current revision.
 Reading older deliveries requires authority on the trigger or a containing
 scope. Webhook delivery responses contain status metadata and digests.
+Replaying a retained delivery requires `pipeline_triggers:update` on that
+delivery and `pipelines:execute` on its deployed pipeline. Delegated users
+need change consent, and delegated machines need the replay scope. Retry and
+crash finalization use the original grant and access credential.
 Schedule history requires permission on the trigger or a containing scope
 for delegated callers. It includes occurrence and preflight status. Stored
 diagnostic messages and source event identifiers are omitted.
@@ -221,6 +246,12 @@ destination. Listing destinations and notification connections requires that
 permission organization-wide. Delegated destination reads return the
 documented adapter fields. Connection reads return stored workspace and
 channel metadata without opening the provider connection.
+
+Testing an enabled alert destination requires `alert_destinations:update` on
+that destination. Delegated users need change consent, and delegated machines
+need the test scope. Each send rechecks the grant and the saved destination.
+Test sends create no alert delivery diagnostics.
+
 Viewing the alert source catalog requires organization-wide
 `alert_policies:read`. Delegated requests for event-derived source references
 also require organization-wide `events:read`.

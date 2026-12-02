@@ -13,7 +13,6 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
-	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/postgres"
 )
 
@@ -158,7 +157,7 @@ func TestCanRequiresMappedSourceAndPermission(t *testing.T) {
 	facts := model.AuthorizationFacts{Valid: true, OrganizationID: "1", Bindings: []model.AuthorizationBinding{
 		{Scope: "organization", ScopeID: "1", Permissions: []string{"*:*"}},
 	}}
-	svc, err := New(&fakes.UsersService{GetUserBySlugFn: func(context.Context, slug.Slug) (*model.User, error) {
+	svc, err := New(&authorizationTestUsers{get: func(context.Context, slug.Slug) (*model.User, error) {
 		return &model.User{Slug: "actor", Role: model.RoleUser, VerifiedAt: time.Now()}, nil
 	}}, func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.AuthorizationTarget) (model.AuthorizationFacts, error) {
 		return facts, nil

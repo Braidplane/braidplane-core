@@ -12,10 +12,14 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
-const PipelineRunQueue = "pipeline_run"
+const (
+	PipelineRunQueue          = "pipeline_run"
+	DelegatedPipelineRunQueue = "pipeline_run_delegated"
+)
 
 // PipelineRunExecutionArgs is the durable River payload for one manually started run.
 type PipelineRunExecutionArgs struct {
+	Delegated                  bool                              `json:"delegated,omitempty"`
 	CompletionSnapshotID       int                               `json:"completion_snapshot_id,omitempty"`
 	ScheduledAt                time.Time                         `json:"scheduled_at,omitempty"`
 	DeploymentResolutionDigest *string                           `json:"deployment_resolution_digest,omitempty"`

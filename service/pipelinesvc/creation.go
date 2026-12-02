@@ -140,6 +140,7 @@ func (s *CreationService) Create(ctx context.Context, org, project, member slug.
 		}
 		base := "refs/heads/" + backend.TrackedBranch
 		args := jobs.PipelineGitPublishProposalArgs{CreationSlug: creation, OrganizationSlug: org, ProjectSlug: project, PipelineSlug: spec.Metadata.Slug, MemberSlug: member, DataSourceSlug: backend.DataSourceSlug, BaseRef: &base, BranchName: "braidplane/create/" + creation.String(), Path: sourcePath, Content: content, CommitMessage: "create pipeline " + spec.Metadata.Slug.String(), ProposalTitle: "Create pipeline " + spec.Metadata.Slug.String(), ProposalBody: "New pipeline proposed by Braidplane. Review and merge before syncing it into Braidplane.", DraftSpecHash: fmt.Sprintf("%x", sha256.Sum256(canonicalJSON)), PublishAttemptID: creation.String(), Authority: authority.Payload()}
+		args.Delegated = authorization.DelegatedSource(ctx) != ""
 		request, err := json.Marshal(args)
 		if err != nil {
 			return xerror.Unexpected().With(err)
@@ -166,8 +167,17 @@ func (s *CreationService) Create(ctx context.Context, org, project, member slug.
 		if _, err := s.repo.Update(ctx, tx, org, project, saved); err != nil {
 			return err
 		}
-		if _, err := s.producer.EnqueuePublishProposal(ctx, tx, previous); err != nil {
+		if previous.Delegated != args.Delegated {
+			return ErrPipelineProposalAuthorityDenied.Detail("retry this proposal with the original type of authorization")
+		}
+		queued, err := s.producer.EnqueuePublishProposal(ctx, tx, previous)
+		if err != nil {
 			return err
+		}
+		if args.Delegated {
+			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, draftPublishAuthorization(previous), previous); err != nil {
+				return err
+			}
 		}
 		_, err = s.events.EnqueueRequired(ctx, tx, org, actor, pipelineEvent{securityAudit: true, projectSlug: project, pipelineSlug: spec.Metadata.Slug, action: model.EventActionUpdate, metadata: map[string]any{"mutation": "pipeline_creation_proposed", "creation_slug": saved.Slug.String(), "source_path": previous.Path}})
 		return err
@@ -227,6 +237,9 @@ func (s *CreationService) AuthorizeProposalPublish(ctx context.Context, args job
 	}
 	if row.Status == "proposal_open" || row.Status == "branch_pushed" {
 		return ErrPipelineProposalAuthorityDenied.Detail("pipeline creation was already published")
+	}
+	if args.Delegated && row.Status != "publish_queued" {
+		return ErrPipelineProposalAuthorityDenied.Detail("pipeline creation attempt is no longer queued")
 	}
 	stored, err := creationRequest(row)
 	if err != nil {

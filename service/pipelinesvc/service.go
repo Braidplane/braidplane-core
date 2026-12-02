@@ -123,6 +123,7 @@ const (
 	pipelineRunStatusRunning   = "running"
 	pipelineRunStatusSucceeded = "succeeded"
 	pipelineRunStatusFailed    = "failed"
+	pipelineRunStatusCanceled  = "canceled"
 
 	pipelineRunEventQueued    = "run_queued"
 	pipelineRunEventStarted   = "run_started"
@@ -1850,31 +1851,34 @@ func (s *service) PublishDraft(
 			return err
 		}
 
-		_, err = s.pipelineGitProducer.EnqueuePublishProposal(
-			ctx,
-			tx,
-			jobs.PipelineGitPublishProposalArgs{
-				OrganizationSlug: orgSlug,
-				ProjectSlug:      publishReq.ProjectSlug,
-				DataSourceSlug:   backend.DataSourceSlug,
-				PipelineSlug:     publishReq.PipelineSlug,
-				MemberSlug:       publishReq.MemberSlug,
-				BaseRef:          publishReq.BaseRef,
-				BaseCommitSHA:    publishReq.BaseCommitSHA,
-				ExpectedHeadSHA:  publishReq.ExpectedHeadSHA,
-				BranchName:       publishReq.BranchName,
-				Path:             publishReq.SourcePath,
-				Content:          publishReq.Content,
-				CommitMessage:    publishReq.CommitMessage,
-				ProposalTitle:    publishReq.ProposalTitle,
-				ProposalBody:     publishReq.ProposalBody,
-				DraftSpecHash:    publishReq.DraftSpecHash,
-				PublishAttemptID: publishReq.PublishAttemptID,
-				Authority:        publishReq.Authority.Payload(),
-			},
-		)
+		args := jobs.PipelineGitPublishProposalArgs{
+			Delegated:        authorization.DelegatedSource(ctx) != "",
+			OrganizationSlug: orgSlug,
+			ProjectSlug:      publishReq.ProjectSlug,
+			DataSourceSlug:   backend.DataSourceSlug,
+			PipelineSlug:     publishReq.PipelineSlug,
+			MemberSlug:       publishReq.MemberSlug,
+			BaseRef:          publishReq.BaseRef,
+			BaseCommitSHA:    publishReq.BaseCommitSHA,
+			ExpectedHeadSHA:  publishReq.ExpectedHeadSHA,
+			BranchName:       publishReq.BranchName,
+			Path:             publishReq.SourcePath,
+			Content:          publishReq.Content,
+			CommitMessage:    publishReq.CommitMessage,
+			ProposalTitle:    publishReq.ProposalTitle,
+			ProposalBody:     publishReq.ProposalBody,
+			DraftSpecHash:    publishReq.DraftSpecHash,
+			PublishAttemptID: publishReq.PublishAttemptID,
+			Authority:        publishReq.Authority.Payload(),
+		}
+		queued, err := s.pipelineGitProducer.EnqueuePublishProposal(ctx, tx, args)
 		if err != nil {
 			return err
+		}
+		if args.Delegated {
+			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, draftPublishAuthorization(args), args); err != nil {
+				return err
+			}
 		}
 		return s.recordPipelineEventWithMetadata(
 			ctx,
@@ -1986,6 +1990,7 @@ func (s *service) AuthorizeProposalPublish(
 		return ErrPipelineProposalAuthorityDenied.With(err)
 	}
 	if draft.PublishAttemptID == nil || *draft.PublishAttemptID != args.PublishAttemptID ||
+		(args.Delegated && ptr.Value(draft.DraftState) != pipelineDraftStatePublishQueued) ||
 		draft.BranchName == nil || *draft.BranchName != args.BranchName ||
 		draft.ProposalAuthorityID == nil || *draft.ProposalAuthorityID != args.Authority.ID ||
 		strings.TrimSpace(*spec.SourcePath) != args.Path ||
@@ -2014,7 +2019,8 @@ func (s *service) RefreshDraftProposal(
 		if err != nil {
 			return err
 		}
-		if _, err := s.pipelineGitProducer.EnqueueRefreshProposal(ctx, tx, jobs.PipelineGitRefreshProposalArgs{
+		args := jobs.PipelineGitRefreshProposalArgs{
+			Delegated:        authorization.DelegatedSource(ctx) != "",
 			OrganizationSlug: orgSlug,
 			ProjectSlug:      refreshReq.ProjectSlug,
 			DataSourceSlug:   backend.DataSourceSlug,
@@ -2022,8 +2028,21 @@ func (s *service) RefreshDraftProposal(
 			MemberSlug:       refreshReq.MemberSlug,
 			ProposalID:       refreshReq.ProposalID,
 			RefreshAttemptID: refreshReq.RefreshAttemptID,
-		}); err != nil {
+		}
+		if args.Delegated {
+			args.RepositoryBinding, err = pipelinesrepo.FindProposalRefreshBinding(ctx, tx, orgSlug, projectSlug, args.DataSourceSlug)
+			if err != nil {
+				return err
+			}
+		}
+		queued, err := s.pipelineGitProducer.EnqueueRefreshProposal(ctx, tx, args)
+		if err != nil {
 			return err
+		}
+		if args.Delegated {
+			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, draftRefreshAuthorization(args), args); err != nil {
+				return err
+			}
 		}
 		return s.recordPipelineEventWithMetadata(ctx, tx, orgSlug, projectSlug, actor, pipelineSlug,
 			model.EventActionUpdate, map[string]any{"mutation": "git_proposal_refresh_queued"})
@@ -2581,7 +2600,8 @@ func (s *service) startRun(
 			return err
 		}
 
-		_, err = s.pipelineRunProducer.EnqueuePipelineRunExecution(ctx, tx, jobs.PipelineRunExecutionArgs{
+		args := jobs.PipelineRunExecutionArgs{
+			Delegated:                  authorization.DelegatedSource(ctx) != "",
 			OrganizationSlug:           orgSlug,
 			ProjectSlug:                projectSlug,
 			EnvironmentSlug:            environmentSlug,
@@ -2595,9 +2615,15 @@ func (s *service) startRun(
 			RuntimeInput:               runtimeInput,
 			Incremental:                incremental,
 			ProtectedEnvironment:       protection.Protected,
-		})
+		}
+		queued, err := s.pipelineRunProducer.EnqueuePipelineRunExecution(ctx, tx, args)
 		if err != nil {
 			return err
+		}
+		if args.Delegated {
+			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, manualRunAuthorization(args), args); err != nil {
+				return err
+			}
 		}
 
 		if windows != nil {
@@ -2669,7 +2695,29 @@ func (s *service) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 	if args.CompletionSnapshotID != 0 || args.Source.Type == model.PipelineRunSourceTypeCompletion {
 		return xerror.InvalidInput(xerror.PipelineRun).Detail("completion execution requires authority revalidation")
 	}
-	return s.executeQueuedPipelineRun(ctx, args, nil)
+	jobID := authorization.QueuedJobID(ctx)
+	input := manualRunAuthorization(args)
+	err := authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(context.Context) error { return nil })
+	if err == nil {
+		workCtx := ctx
+		if args.Delegated {
+			workCtx = authorization.WithQueuedPublication(ctx, authorization.QueuedPublication{JobID: jobID, Input: input, Request: args})
+		}
+		err = s.executeQueuedPipelineRun(workCtx, args, nil)
+	}
+	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+		if recordErr := s.completeQueuedRunFailure(ctx, args, s.executionClock.Now().UTC(), authorization.ErrQueuedAuthorityLost); recordErr != nil {
+			return recordErr
+		}
+	}
+	return err
+}
+
+func manualRunAuthorization(args jobs.PipelineRunExecutionArgs) authorization.Input {
+	return authorization.QueuedActorInput(authorization.Input{
+		Operation: "executePipeline", OrgSlug: &args.OrganizationSlug, Action: model.Execute, Resource: model.ResourcePipelines,
+		Target: model.AuthorizationTarget{Kind: "deployed_pipelines", ProjectSlug: args.ProjectSlug, EnvironmentSlug: args.EnvironmentSlug, Slug: args.PipelineSlug},
+	}, args.Actor)
 }
 
 func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs, checker CompletionAuthorityChecker) error {
@@ -2696,7 +2744,7 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 	if checker != nil {
 		claimCtx = postgres.WithConsistentSnapshot(ctx)
 	}
-	if err := s.txm.RunInTx(claimCtx, func(ctx context.Context, tx postgres.DBTX) error {
+	if err := authorization.RunQueuedPublication(claimCtx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		var artifact bool
 		if checker != nil {
 			snapshot, err := checker.CheckCompletionSnapshot(ctx, args.OrganizationSlug, args.ProjectSlug, args.EnvironmentSlug, args.CompletionSnapshotID)
@@ -2800,6 +2848,9 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 		args.DeploymentResolutionDigest,
 	)
 	if err != nil {
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+			return err
+		}
 		if run != nil {
 			// The runtime persisted a terminal failed run. Treat that as completed
 			// worker work so River does not retry an already-observable domain failure.
@@ -3393,8 +3444,10 @@ func (s *service) completeQueuedRunFailure(
 			timeline = previous
 			if admitted {
 				timeline.Revision++
-				summary, requestedDiagnostics = existing.Incremental, existing.IncrementalDiagnostics
 				replayOfRunSlug, replayFromStep = existing.ReplayOfRunSlug, existing.ReplayFromStep
+			}
+			if admitted || (args.Delegated && xerror.Is(runErr, errWorkerOwnershipLost)) {
+				summary, requestedDiagnostics = existing.Incremental, existing.IncrementalDiagnostics
 			}
 			timeline.Status = pipelineRunStatusFailed
 			if timeline.Failure == nil {
@@ -3417,6 +3470,13 @@ func (s *service) completeQueuedRunFailure(
 		return err
 	}
 	errorSummary = timeline.Failure.Error
+	status := pipelineRunStatusFailed
+	// Authorization refusals and abandoned delegated attempts cannot become failure triggers.
+	if args.Delegated && (xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(runErr, errWorkerOwnershipLost)) {
+		status = pipelineRunStatusCanceled
+		timeline.Status = status
+		timeline.Events[len(timeline.Events)-1].Status = status
+	}
 	if timeline.Failure.Kind != "" {
 		failureKind = timeline.Failure.Kind
 	}
@@ -3434,11 +3494,11 @@ func (s *service) completeQueuedRunFailure(
 	}
 
 	var run *PipelineRunDetail
-	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	err = authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		row, err := s.runRepo.CompleteRun(ctx, tx, args.OrganizationSlug, args.ProjectSlug, args.EnvironmentSlug, args.RunSlug.String(), &pipelineruns.CompleteRunParams{
 			PipelineSlug:    args.PipelineSlug.String(),
 			ReplayOfRunSlug: replayOfRunSlug, ReplayFromStep: replayFromStep,
-			Status:                 pipelineRunStatusFailed,
+			Status:                 status,
 			DurationMs:             durationMilliseconds(startedAt, endedAt),
 			StepCount:              stepCount,
 			StepSlug:               stepSlug,
@@ -3456,6 +3516,9 @@ func (s *service) completeQueuedRunFailure(
 		}
 		if err != nil {
 			return err
+		}
+		if status == pipelineRunStatusCanceled {
+			return nil
 		}
 		run, err = pipelineRunDetailFromRecord(row)
 		if err != nil {
@@ -3644,8 +3707,8 @@ func (s *service) recordExecutionValidationFailure(
 	if !ok {
 		return
 	}
-	if _, recordErr := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*PipelineValidationResultRecord, error) {
-		return s.recordValidationResultTx(
+	if recordErr := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
+		_, err := s.recordValidationResultTx(
 			ctx,
 			tx,
 			orgSlug,
@@ -3655,6 +3718,7 @@ func (s *service) recordExecutionValidationFailure(
 			pipeline,
 			result,
 		)
+		return err
 	}); recordErr != nil {
 		pipelineSlug := ""
 		if pipeline != nil {
@@ -3903,6 +3967,9 @@ func (s *service) executeResolvedVersion(
 		return err
 	})
 	if runErr != nil && runOutcome == nil {
+		if xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(runErr, authorization.ErrQueuedDelegationDenied) {
+			return nil, runErr
+		}
 		if xerror.Is(runErr, ErrExecutionPaused) {
 			runtimeStarted = false
 			return nil, ErrExecutionPaused.With(runErr)

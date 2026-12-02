@@ -140,10 +140,20 @@ func (r *repository) Load(ctx context.Context, db postgres.DBTX, receiverID, del
 	if err != nil {
 		return Delivery{}, err
 	}
+	var actor model.EventActor
+	if row.DelegatedReplayJobID.Valid {
+		if err := json.Unmarshal(row.DelegatedReplayActor, &actor); err != nil {
+			return Delivery{}, xerror.Unexpected().With(err)
+		}
+	}
 	return Delivery{
-		Resuming:   row.Status == "running",
-		DatabaseID: int64(row.ID),
-		ReceiverID: row.ReceiverID, DeliveryID: row.DeliveryID, PayloadDigest: row.PayloadDigest,
+		Resuming:                   row.Status == "running",
+		DatabaseID:                 int64(row.ID),
+		DelegatedReplayJobID:       row.DelegatedReplayJobID.Int64,
+		DelegatedFinalizationJobID: row.DelegatedFinalizationJobID.Int64,
+		ReplayWorkerJobID:          row.ReplayWorkerJobID,
+		DelegatedReplayActor:       actor,
+		ReceiverID:                 row.ReceiverID, DeliveryID: row.DeliveryID, PayloadDigest: row.PayloadDigest,
 		PayloadSizeBytes: row.PayloadSizeBytes, KeyVersion: int(row.KeyVersion), RunSlug: slug.FromString(row.RunSlug),
 		PipelineVersionSpecHash: row.PipelineVersionSpecHash.String,
 		AttemptNumber:           int(row.AttemptNumber),
@@ -158,12 +168,60 @@ func (r *repository) Load(ctx context.Context, db postgres.DBTX, receiverID, del
 	}, nil
 }
 
+func BindDelegatedReplay(ctx context.Context, tx postgres.DBTX, replay ReplayRef, jobID int64, actor model.EventActor) error {
+	encoded, err := json.Marshal(actor)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	rows, err := dbgen.New(tx).BindPipelineWebhookReplay(ctx, dbgen.BindPipelineWebhookReplayParams{
+		ReceiverID: replay.ReceiverID, DeliveryID: replay.DeliveryID,
+		AttemptNumber: int32(replay.AttemptNumber), //nolint:gosec // attempts are bounded to 1..10
+		JobID:         pgtype.Int8{Int64: jobID, Valid: true}, Actor: encoded,
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if rows != 1 {
+		return ErrDeliveryNotFound
+	}
+	return nil
+}
+
+func BindDelegatedFinalization(ctx context.Context, tx postgres.DBTX, receiverID, deliveryID string, attempt int, jobID int64) error {
+	rows, err := dbgen.New(tx).BindPipelineWebhookFinalization(ctx, dbgen.BindPipelineWebhookFinalizationParams{
+		ReceiverID: receiverID, DeliveryID: deliveryID,
+		AttemptNumber: int32(attempt), //nolint:gosec // attempts are bounded to 1..10
+		JobID:         pgtype.Int8{Int64: jobID, Valid: true},
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if rows != 1 {
+		return ErrDeliveryNotFound
+	}
+	return nil
+}
+
 func (r *repository) Expire(ctx context.Context, db postgres.DBTX, receiverID, deliveryID string, now time.Time) error {
 	_, err := dbgen.New(db).ExpirePipelineWebhookDelivery(ctx, dbgen.ExpirePipelineWebhookDeliveryParams{
 		ReceiverID: receiverID,
 		DeliveryID: deliveryID,
 		Now:        postgres.ToTimestamptz(now),
 	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}
+
+func LockReplayAttempt(ctx context.Context, tx postgres.DBTX, receiverID, deliveryID string, attempt int) error {
+	_, err := dbgen.New(tx).LockPipelineWebhookReplayAttempt(ctx, dbgen.LockPipelineWebhookReplayAttemptParams{
+		ReceiverID: receiverID, DeliveryID: deliveryID,
+		AttemptNumber: int32(attempt), //nolint:gosec // attempts are bounded to 1..10
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return ErrDeliveryNotFound.With(err)
+	}
 	if err != nil {
 		return xerror.Unexpected().With(err)
 	}

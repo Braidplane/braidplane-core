@@ -83,7 +83,11 @@ func (p *poolTransactionManager) RunInTx(
 	if snapshot, _ := ctx.Value(snapshotContextKey{}).(bool); snapshot {
 		options.IsoLevel = pgx.RepeatableRead
 	}
-	tx, err := p.pool.BeginTx(ctx, options)
+	begin := p.pool.BeginTx
+	if connection, ok := ctx.Value(sessionLockConnection{pool: p.pool}).(*pgxpool.Conn); ok {
+		begin = connection.BeginTx
+	}
+	tx, err := begin(ctx, options)
 	if err != nil {
 		return xerror.Unexpected().With(err)
 	}
@@ -135,6 +139,9 @@ func (p *poolTransactionManager) RunRead(
 
 	if len(checksFromContext(ctx).since(0)) > 0 {
 		return p.RunInTx(ctx, fn)
+	}
+	if connection, ok := ctx.Value(sessionLockConnection{pool: p.pool}).(*pgxpool.Conn); ok {
+		return fn(ctx, connection)
 	}
 	return fn(ctx, p.pool)
 }

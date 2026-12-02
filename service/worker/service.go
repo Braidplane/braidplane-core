@@ -214,7 +214,7 @@ func (s *Service) Register(workers *river.Workers) error {
 	}
 	if err := river.AddWorkerSafely(
 		workers,
-		consumer.NewPipelineGitRefreshProposalWorker(s.pipelineGit, s.proposalRecorder, s.logger),
+		consumer.NewPipelineGitRefreshProposalWorker(s.pipelineGit, s.proposalAuthorizer, s.proposalRecorder, s.logger),
 	); err != nil {
 		return xerror.Wrapf("register pipeline git proposal refresh worker: %w", err)
 	}
@@ -239,6 +239,11 @@ func (s *Service) Register(workers *river.Workers) error {
 	}
 	if err := river.AddWorkerSafely(workers, consumer.NewNotificationCandidateWorker(s.notificationDelivery)); err != nil {
 		return xerror.Wrapf("register notification candidate worker: %w", err)
+	}
+	if tester, ok := s.notificationDelivery.(consumer.DelegatedAlertTester); ok {
+		if err := river.AddWorkerSafely(workers, consumer.NewAlertTestWorker(tester, s.emailSvc.Notification)); err != nil {
+			return xerror.Wrapf("register delegated alert test worker: %w", err)
+		}
 	}
 	if err := river.AddWorkerSafely(
 		workers,
@@ -293,18 +298,26 @@ func (s *Service) Register(workers *river.Workers) error {
 }
 
 func (s *Service) Queues() map[string]river.QueueConfig {
-	return map[string]river.QueueConfig{
-		jobs.PipelineGitQueue:              {MaxWorkers: s.queueConcurrency.PipelineGit},
-		jobs.EmailQueue:                    {MaxWorkers: s.queueConcurrency.Email},
-		jobs.NotificationDeliveryQueue:     {MaxWorkers: s.queueConcurrency.NotificationDelivery},
-		jobs.EventsQueue:                   {MaxWorkers: s.queueConcurrency.Events},
-		jobs.EventMaintenanceQueue:         {MaxWorkers: s.queueConcurrency.EventMaintenance},
-		jobs.PipelineScheduleDispatchQueue: {MaxWorkers: 1},
-		jobs.PipelineScheduleQueue:         {MaxWorkers: s.queueConcurrency.PipelineSchedule},
-		jobs.PipelineRetryQueue:            {MaxWorkers: s.queueConcurrency.PipelineRetry},
-		jobs.PipelineRunQueue:              {MaxWorkers: s.queueConcurrency.PipelineRun},
-		jobs.DataSourceSchemaImportQueue:   {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+	queues := map[string]river.QueueConfig{
+		jobs.PipelineGitQueue:                     {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.DelegatedPipelineGitQueue:            {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.EmailQueue:                           {MaxWorkers: s.queueConcurrency.Email},
+		jobs.NotificationDeliveryQueue:            {MaxWorkers: s.queueConcurrency.NotificationDelivery},
+		jobs.EventsQueue:                          {MaxWorkers: s.queueConcurrency.Events},
+		jobs.EventMaintenanceQueue:                {MaxWorkers: s.queueConcurrency.EventMaintenance},
+		jobs.PipelineScheduleDispatchQueue:        {MaxWorkers: 1},
+		jobs.PipelineScheduleQueue:                {MaxWorkers: s.queueConcurrency.PipelineSchedule},
+		jobs.DelegatedWebhookReplayQueue:          {MaxWorkers: s.queueConcurrency.PipelineSchedule},
+		jobs.PipelineRetryQueue:                   {MaxWorkers: s.queueConcurrency.PipelineRetry},
+		jobs.PipelineRunQueue:                     {MaxWorkers: s.queueConcurrency.PipelineRun},
+		jobs.DelegatedPipelineRunQueue:            {MaxWorkers: s.queueConcurrency.PipelineRun},
+		jobs.DataSourceSchemaImportQueue:          {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedDataSourceSchemaImportQueue: {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 	}
+	if _, ok := s.notificationDelivery.(consumer.DelegatedAlertTester); ok {
+		queues[jobs.DelegatedAlertTestQueue] = river.QueueConfig{MaxWorkers: s.queueConcurrency.NotificationDelivery}
+	}
+	return queues
 }
 
 func (s *Service) PeriodicJobs() ([]*river.PeriodicJob, error) {

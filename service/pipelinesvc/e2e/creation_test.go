@@ -29,6 +29,10 @@ func (s creationE2EProjectService) GetProject(_ context.Context, _, project slug
 
 type creationE2ELifecycleUpdates struct{}
 
+func (creationE2ELifecycleUpdates) FindDraft(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinesrepo.PipelineDraft, error) {
+	return nil, pipelinesvc.ErrPipelineDraftNotFound
+}
+
 func (creationE2ELifecycleUpdates) CompleteProposal(context.Context, pipelinegit.ProposalCompletion) error {
 	return nil
 }
@@ -78,7 +82,7 @@ func TestCreationServicePersistsExactRetryAndImmutableCompletion(t *testing.T) {
 		eventtest.NewProducer(nil),
 	)
 	require.NoError(t, err)
-	lifecycle, err := pipelinesvc.NewProposalLifecycle(creationE2ELifecycleUpdates{}, creations, creations)
+	lifecycle, err := pipelinesvc.NewProposalLifecycle(txm, creationE2ELifecycleUpdates{}, creations, creations)
 	require.NoError(t, err)
 
 	spec := ownershipPipeline(pipeline)

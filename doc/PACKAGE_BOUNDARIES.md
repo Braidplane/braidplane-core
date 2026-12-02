@@ -148,6 +148,39 @@ current resource-level OPA decision. The protected database transaction repeats
 the token and policy checks. New mappings need fresh consent or a new machine
 registration.
 
+#### Delegated queue authorization
+
+The enqueue transaction binds the River job to the initiating grant, its
+original access credential, stable tenant and resource identities, the
+operation scope and the saved request. The worker checks that binding and
+current OPA authority on each attempt and in the transaction that publishes
+the result. Grant expiry and revocation also apply after an attempt starts.
+Dedicated queues prevent older workers from claiming delegated jobs.
+
+| Request path | Queue boundary |
+|---|---|
+| Publish a pipeline draft or propose a new pipeline | The Git proposal worker checks claim and retry authority and gates proposal metadata. |
+| Refresh a draft's existing proposal | The Git worker checks the exact saved proposal and refresh attempt before work and before updating draft state. |
+| Refresh data source schema | The schema worker checks the original grant and current import attempt before work and before writing the cache. |
+| Start a manual or API pipeline run, including backfill intake | The worker checks the captured deployment scope before work. Run results, checkpoints, saved-query history and artifact receipts use the same binding when written. Refused or abandoned runs cannot start downstream failure workflows. |
+| Replay a pipeline webhook delivery | The retained delivery keeps the original authorization through automatic retries and crash finalization, even after River removes the first job. A rejected replay cannot trigger a downstream failure workflow. |
+| Send an alert destination test | The worker checks the saved destination for Slack and for each email recipient. If a send returns before its result can be verified, the worker cancels the job to avoid sending it again. |
+| Create or resend a member invitation | Native principals only. Invitation and credential authority belongs to the sensitive-action review. |
+| Delete a project with remote cleanup | Native principals only. The request deletes the local authorization target when it queues Git cleanup. |
+| Close an account | Session only. Deferred cleanup follows the committed revocation of the account and its credentials. |
+| Compile a live Proof receipt with optional deferred publication | A delegated user binds the selected observations and retained receipt to the original grant. The worker rechecks authority on each attempt and before publishing the check. Native and delegated receipts publish to separate check identities. |
+
+Signed webhook intake, scheduled dispatch, completion triggers and retention
+maintenance use receiver, captured trigger or system authority. Audit and
+notification fan-out from a committed operation records or reports the
+committed outcome. Interactive query execution and connection tests wait for
+the broker response. Their provider-call checks belong at that boundary.
+
+Upgrade schedule dispatch along with the workers before admitting delegated
+webhook replay. A crash finalizer needs the same authorization as its original
+delivery attempt. Upgrade the native Proof webhook and publication workers
+before admitting delegated receipt compilation.
+
 The optional machine administration routes use the configured issuer path.
 `POST /organizations/{org}/api-keys/{key}/machine-clients` requires a current
 browser session, CSRF proof, recent password or MFA authentication, and
