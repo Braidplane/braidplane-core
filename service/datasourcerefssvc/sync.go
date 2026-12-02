@@ -275,11 +275,14 @@ func (s *service) syncPipelineDataSourceRef(
 	group pipelineDataSourceRefRequirementGroup,
 	actor model.EventActor,
 ) (PipelineDataSourceRefSyncItem, error) {
-	repoRef, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, group.refSlug)
-	if err != nil {
+	if err := s.repo.LockDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, group.refSlug); err != nil {
 		if xerror.Is(err, ErrDataSourceRefNotFound) {
 			return s.createSyncedPipelineDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, group, actor)
 		}
+		return PipelineDataSourceRefSyncItem{}, err
+	}
+	repoRef, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, group.refSlug)
+	if err != nil {
 		return PipelineDataSourceRefSyncItem{}, err
 	}
 	existing := toModelRef(repoRef)

@@ -20,6 +20,7 @@ type Repository interface {
 		tx postgres.DBTX,
 		orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
 	) (*DataSourceRef, error)
+	LockDataSourceRef(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug) error
 	ListDataSourceRefs(
 		ctx context.Context,
 		tx postgres.DBTX,
@@ -62,6 +63,7 @@ type Repository interface {
 		tx postgres.DBTX,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 	) (*model.ProjectEnvironmentProtection, error)
+	LockBindingEnvironmentProtection(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, environmentSlug slug.Slug) (*model.ProjectEnvironmentProtection, error)
 	UpsertEnvironmentBinding(
 		ctx context.Context,
 		tx postgres.DBTX,

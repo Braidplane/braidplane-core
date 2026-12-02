@@ -200,6 +200,26 @@ func (r *repository) FindDataSourceRefBySlug(
 	)
 }
 
+func (r *repository) LockDataSourceRef(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
+) error {
+	_, err := dbgen.New(tx).LockDataSourceRef(ctx, dbgen.LockDataSourceRefParams{
+		OrgSlug:           orgSlug,
+		ProjectSlug:       projectSlug,
+		PipelineSlug:      pipelineSlug,
+		DataSourceRefSlug: dataSourceRefSlug,
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return ErrDataSourceRefNotFound.With(err)
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}
+
 func (r *repository) ListDataSourceRefs(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -440,6 +460,25 @@ func (r *repository) FindProjectEnvironmentProtection(
 		EnvironmentSlug: row.EnvironmentSlug,
 		Protected:       row.Protected,
 	}, nil
+}
+
+func (r *repository) LockBindingEnvironmentProtection(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, projectSlug, environmentSlug slug.Slug,
+) (*model.ProjectEnvironmentProtection, error) {
+	row, err := dbgen.New(tx).LockBindingEnvironmentProtection(ctx, dbgen.LockBindingEnvironmentProtectionParams{
+		OrgSlug:         orgSlug,
+		ProjectSlug:     projectSlug,
+		EnvironmentSlug: environmentSlug,
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return nil, ErrProjectEnvironmentNotEnabled.With(err)
+	}
+	if err != nil {
+		return nil, xerror.Unexpected().With(err)
+	}
+	return &model.ProjectEnvironmentProtection{EnvironmentSlug: row.EnvironmentSlug, Protected: row.Protected}, nil
 }
 
 func (r *repository) FindEnvironmentBinding(

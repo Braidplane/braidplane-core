@@ -528,7 +528,7 @@ func deploymentPreviewConfirmationError(err error) error {
 func reviewedDeploymentError(err error) error {
 	var pgErr *pgconn.PgError
 	if xerror.Is(err, ErrPipelineDeploymentConflict) || xerror.Is(err, pgx.ErrNoRows) ||
-		xerror.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01") {
+		xerror.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01" || pgErr.Code == "55P03") {
 		return ErrDeploymentPreviewStale
 	}
 	return err

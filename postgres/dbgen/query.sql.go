@@ -27808,6 +27808,35 @@ func (q *Queries) LockAccountJobs(ctx context.Context, userSlug string) ([]int, 
 	return items, nil
 }
 
+const lockBindingEnvironmentProtection = `-- name: LockBindingEnvironmentProtection :one
+SELECT e.slug AS environment_slug, e.protected
+FROM project_environments pe
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id AND o.id = pe.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = $1 AND p.slug = $2
+    AND e.slug = $3 AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
+FOR SHARE OF pe, e
+`
+
+type LockBindingEnvironmentProtectionParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+}
+
+type LockBindingEnvironmentProtectionRow struct {
+	EnvironmentSlug slug.Slug
+	Protected       bool
+}
+
+func (q *Queries) LockBindingEnvironmentProtection(ctx context.Context, arg LockBindingEnvironmentProtectionParams) (LockBindingEnvironmentProtectionRow, error) {
+	row := q.db.QueryRow(ctx, lockBindingEnvironmentProtection, arg.OrgSlug, arg.ProjectSlug, arg.EnvironmentSlug)
+	var i LockBindingEnvironmentProtectionRow
+	err := row.Scan(&i.EnvironmentSlug, &i.Protected)
+	return i, err
+}
+
 const lockDataSourceForUpdate = `-- name: LockDataSourceForUpdate :one
 SELECT ds.id
 FROM
@@ -27830,6 +27859,36 @@ func (q *Queries) LockDataSourceForUpdate(ctx context.Context, arg LockDataSourc
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockDataSourceRef = `-- name: LockDataSourceRef :one
+SELECT dsr.slug
+FROM data_source_refs dsr
+JOIN pipeline_specs ps ON ps.id = dsr.pipeline_spec_id AND ps.deleted_at IS NULL
+JOIN projects p ON p.id = ps.project_id
+JOIN organizations o ON o.id = p.organization_id
+WHERE o.slug = $1 AND p.slug = $2
+    AND ps.slug = $3 AND dsr.slug = $4
+FOR NO KEY UPDATE OF dsr
+`
+
+type LockDataSourceRefParams struct {
+	OrgSlug           slug.Slug
+	ProjectSlug       slug.Slug
+	PipelineSlug      slug.Slug
+	DataSourceRefSlug slug.Slug
+}
+
+func (q *Queries) LockDataSourceRef(ctx context.Context, arg LockDataSourceRefParams) (slug.Slug, error) {
+	row := q.db.QueryRow(ctx, lockDataSourceRef,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.PipelineSlug,
+		arg.DataSourceRefSlug,
+	)
+	var slug slug.Slug
+	err := row.Scan(&slug)
+	return slug, err
 }
 
 const lockDeletionSubjectByID = `-- name: LockDeletionSubjectByID :one
@@ -27857,35 +27916,42 @@ func (q *Queries) LockDeletionSubjectByID(ctx context.Context, userID int) (Lock
 }
 
 const lockDeploymentPreviewBinding = `-- name: LockDeploymentPreviewBinding :one
+WITH locked_ref AS MATERIALIZED (
+    -- Confirmation visits refs in step order. Waiting could deadlock with sync's slug order.
+    SELECT ref.id, ref.pipeline_spec_id, ps.project_id, p.organization_id
+    FROM data_source_refs ref
+    JOIN pipeline_specs ps ON ps.id = ref.pipeline_spec_id AND ps.deleted_at IS NULL
+    JOIN projects p ON p.id = ps.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    WHERE o.slug = $2 AND p.slug = $3
+        AND ps.slug = $4 AND ref.slug = $5
+    FOR NO KEY UPDATE OF ref NOWAIT
+)
 SELECT ds.slug
-FROM data_source_bindings b
-JOIN organizations o ON o.id = b.organization_id
-JOIN projects p ON p.id = b.project_id AND p.organization_id = o.id
+FROM locked_ref ref
+JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
+    AND b.project_id = ref.project_id AND b.organization_id = ref.organization_id
 JOIN project_environments pe ON pe.id = b.project_environment_id
-    AND pe.project_id = p.id AND pe.organization_id = o.id AND pe.deleted_at IS NULL
-JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
-JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
-JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
-JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.deleted_at IS NULL
-WHERE o.slug = $1 AND p.slug = $2
-    AND e.slug = $3 AND ps.slug = $4
-    AND ref.slug = $5
-FOR SHARE OF b, ds, pe, e, ref
+    AND pe.project_id = ref.project_id AND pe.organization_id = ref.organization_id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = ref.organization_id AND e.deleted_at IS NULL
+JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = ref.organization_id AND ds.deleted_at IS NULL
+WHERE e.slug = $1
+FOR SHARE OF b, ds, pe, e
 `
 
 type LockDeploymentPreviewBindingParams struct {
+	EnvironmentSlug slug.Slug
 	OrgSlug         slug.Slug
 	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
 	PipelineSlug    slug.Slug
 	ReferenceSlug   slug.Slug
 }
 
 func (q *Queries) LockDeploymentPreviewBinding(ctx context.Context, arg LockDeploymentPreviewBindingParams) (slug.Slug, error) {
 	row := q.db.QueryRow(ctx, lockDeploymentPreviewBinding,
+		arg.EnvironmentSlug,
 		arg.OrgSlug,
 		arg.ProjectSlug,
-		arg.EnvironmentSlug,
 		arg.PipelineSlug,
 		arg.ReferenceSlug,
 	)
@@ -27973,30 +28039,38 @@ func (q *Queries) LockExpiredExecutionInputs(ctx context.Context) (LockExpiredEx
 }
 
 const lockFTPArtifactQualificationBinding = `-- name: LockFTPArtifactQualificationBinding :one
+WITH locked_ref AS MATERIALIZED (
+    SELECT ref.id, ref.pipeline_spec_id
+    FROM data_source_refs ref
+    JOIN pipeline_specs ps ON ps.id = ref.pipeline_spec_id AND ps.deleted_at IS NULL
+    JOIN projects p ON p.id = ps.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    WHERE o.slug = $2 AND p.slug = $3
+        AND ps.slug = $4 AND ref.slug = $5
+    FOR SHARE OF ref
+)
 SELECT pe.id AS environment_id, ds.id AS source_id, b.updated_at AS binding_updated_at,
     ds.slug AS source_slug, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
-FROM data_source_bindings b
+FROM locked_ref ref
+JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
 JOIN project_environments pe ON pe.id = b.project_environment_id AND pe.project_id = b.project_id
     AND pe.organization_id = b.organization_id AND pe.deleted_at IS NULL
 JOIN organizations o ON o.id = pe.organization_id
 JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL AND NOT e.protected
 JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
-JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
 JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.type = 'ftp'
     AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = o.id
     AND c.kind = 'static_secret' AND c.status = 'active'
-WHERE o.slug = $1 AND p.slug = $2
-    AND e.slug = $3 AND ps.slug = $4
-    AND ref.slug = $5
-FOR SHARE OF b, pe, p, e, ps, ref, ds, c
+WHERE e.slug = $1
+FOR SHARE OF b, pe, p, e, ps, ds, c
 `
 
 type LockFTPArtifactQualificationBindingParams struct {
+	EnvironmentSlug   slug.Slug
 	OrgSlug           slug.Slug
 	ProjectSlug       slug.Slug
-	EnvironmentSlug   slug.Slug
 	PipelineSlug      slug.Slug
 	DataSourceRefSlug slug.Slug
 }
@@ -28013,9 +28087,9 @@ type LockFTPArtifactQualificationBindingRow struct {
 
 func (q *Queries) LockFTPArtifactQualificationBinding(ctx context.Context, arg LockFTPArtifactQualificationBindingParams) (LockFTPArtifactQualificationBindingRow, error) {
 	row := q.db.QueryRow(ctx, lockFTPArtifactQualificationBinding,
+		arg.EnvironmentSlug,
 		arg.OrgSlug,
 		arg.ProjectSlug,
-		arg.EnvironmentSlug,
 		arg.PipelineSlug,
 		arg.DataSourceRefSlug,
 	)
@@ -35860,6 +35934,13 @@ WITH upserted AS (
             updated_at = NOW()
     RETURNING
         id, project_environment_id, data_source_ref_id, data_source_id, created_at, updated_at, organization_id, project_id, pipeline_spec_id
+), binding_ref AS (
+    -- Give repeatable-read contract checks a new reference row version after a rebind.
+    UPDATE data_source_refs dsr
+    SET updated_at = dsr.updated_at
+    FROM upserted
+    WHERE dsr.id = upserted.data_source_ref_id
+    RETURNING dsr.id, dsr.slug, dsr.name, dsr.data_source_type, dsr.required_capabilities, dsr.created_at, dsr.updated_at, dsr.pipeline_spec_id
 )
 SELECT
     upserted.id, upserted.project_environment_id, upserted.data_source_ref_id, upserted.data_source_id, upserted.created_at, upserted.updated_at, upserted.organization_id, upserted.project_id, upserted.pipeline_spec_id,
@@ -35876,7 +35957,7 @@ SELECT
     ds.read_only AS data_source_read_only
 FROM
     upserted
-    JOIN data_source_refs dsr ON dsr.id = upserted.data_source_ref_id
+    JOIN binding_ref dsr ON dsr.id = upserted.data_source_ref_id
     JOIN pipeline_specs ps ON ps.id = dsr.pipeline_spec_id
     JOIN project_environments pe ON pe.id = upserted.project_environment_id
     JOIN environments e ON e.id = pe.environment_id

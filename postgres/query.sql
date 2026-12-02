@@ -1823,6 +1823,16 @@ WHERE
     AND ps.deleted_at IS NULL
     AND dsr.slug = sqlc.arg ('data_source_ref_slug');
 
+-- name: LockDataSourceRef :one
+SELECT dsr.slug
+FROM data_source_refs dsr
+JOIN pipeline_specs ps ON ps.id = dsr.pipeline_spec_id AND ps.deleted_at IS NULL
+JOIN projects p ON p.id = ps.project_id
+JOIN organizations o ON o.id = p.organization_id
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND ps.slug = sqlc.arg('pipeline_slug') AND dsr.slug = sqlc.arg('data_source_ref_slug')
+FOR NO KEY UPDATE OF dsr;
+
 -- name: ListDataSourceRefs :many
 SELECT
     dsr.*,
@@ -2023,6 +2033,16 @@ SELECT EXISTS (
         AND pe.deleted_at IS NULL
 );
 
+-- name: LockBindingEnvironmentProtection :one
+SELECT e.slug AS environment_slug, e.protected
+FROM project_environments pe
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id AND o.id = pe.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug') AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
+FOR SHARE OF pe, e;
+
 -- name: UpsertDataSourceBinding :one
 WITH upserted AS (
     INSERT INTO
@@ -2067,6 +2087,13 @@ WITH upserted AS (
             updated_at = NOW()
     RETURNING
         *
+), binding_ref AS (
+    -- Give repeatable-read contract checks a new reference row version after a rebind.
+    UPDATE data_source_refs dsr
+    SET updated_at = dsr.updated_at
+    FROM upserted
+    WHERE dsr.id = upserted.data_source_ref_id
+    RETURNING dsr.*
 )
 SELECT
     upserted.*,
@@ -2083,7 +2110,7 @@ SELECT
     ds.read_only AS data_source_read_only
 FROM
     upserted
-    JOIN data_source_refs dsr ON dsr.id = upserted.data_source_ref_id
+    JOIN binding_ref dsr ON dsr.id = upserted.data_source_ref_id
     JOIN pipeline_specs ps ON ps.id = dsr.pipeline_spec_id
     JOIN project_environments pe ON pe.id = upserted.project_environment_id
     JOIN environments e ON e.id = pe.environment_id
@@ -13347,24 +13374,32 @@ UPDATE braidplane_admin.pipeline_artifact_activation SET enabled = sqlc.arg('ena
 WHERE singleton RETURNING enabled;
 
 -- name: LockFTPArtifactQualificationBinding :one
+WITH locked_ref AS MATERIALIZED (
+    SELECT ref.id, ref.pipeline_spec_id
+    FROM data_source_refs ref
+    JOIN pipeline_specs ps ON ps.id = ref.pipeline_spec_id AND ps.deleted_at IS NULL
+    JOIN projects p ON p.id = ps.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+        AND ps.slug = sqlc.arg('pipeline_slug') AND ref.slug = sqlc.arg('data_source_ref_slug')
+    FOR SHARE OF ref
+)
 SELECT pe.id AS environment_id, ds.id AS source_id, b.updated_at AS binding_updated_at,
     ds.slug AS source_slug, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
-FROM data_source_bindings b
+FROM locked_ref ref
+JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
 JOIN project_environments pe ON pe.id = b.project_environment_id AND pe.project_id = b.project_id
     AND pe.organization_id = b.organization_id AND pe.deleted_at IS NULL
 JOIN organizations o ON o.id = pe.organization_id
 JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL AND NOT e.protected
 JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
-JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
 JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.type = 'ftp'
     AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = o.id
     AND c.kind = 'static_secret' AND c.status = 'active'
-WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
-    AND e.slug = sqlc.arg('environment_slug') AND ps.slug = sqlc.arg('pipeline_slug')
-    AND ref.slug = sqlc.arg('data_source_ref_slug')
-FOR SHARE OF b, pe, p, e, ps, ref, ds, c;
+WHERE e.slug = sqlc.arg('environment_slug')
+FOR SHARE OF b, pe, p, e, ps, ds, c;
 
 -- name: SetFTPArtifactQualification :exec
 INSERT INTO braidplane_admin.ftp_artifact_qualifications (project_environment_id, data_source_id,
@@ -14764,20 +14799,27 @@ ORDER BY p.slug, e.slug, pd.pipeline_slug
 LIMIT sqlc.arg('page_limit')::integer;
 
 -- name: LockDeploymentPreviewBinding :one
+WITH locked_ref AS MATERIALIZED (
+    -- Confirmation visits refs in step order. Waiting could deadlock with sync's slug order.
+    SELECT ref.id, ref.pipeline_spec_id, ps.project_id, p.organization_id
+    FROM data_source_refs ref
+    JOIN pipeline_specs ps ON ps.id = ref.pipeline_spec_id AND ps.deleted_at IS NULL
+    JOIN projects p ON p.id = ps.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+        AND ps.slug = sqlc.arg('pipeline_slug') AND ref.slug = sqlc.arg('reference_slug')
+    FOR NO KEY UPDATE OF ref NOWAIT
+)
 SELECT ds.slug
-FROM data_source_bindings b
-JOIN organizations o ON o.id = b.organization_id
-JOIN projects p ON p.id = b.project_id AND p.organization_id = o.id
+FROM locked_ref ref
+JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
+    AND b.project_id = ref.project_id AND b.organization_id = ref.organization_id
 JOIN project_environments pe ON pe.id = b.project_environment_id
-    AND pe.project_id = p.id AND pe.organization_id = o.id AND pe.deleted_at IS NULL
-JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
-JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
-JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
-JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.deleted_at IS NULL
-WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
-    AND e.slug = sqlc.arg('environment_slug') AND ps.slug = sqlc.arg('pipeline_slug')
-    AND ref.slug = sqlc.arg('reference_slug')
-FOR SHARE OF b, ds, pe, e, ref;
+    AND pe.project_id = ref.project_id AND pe.organization_id = ref.organization_id AND pe.deleted_at IS NULL
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = ref.organization_id AND e.deleted_at IS NULL
+JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = ref.organization_id AND ds.deleted_at IS NULL
+WHERE e.slug = sqlc.arg('environment_slug')
+FOR SHARE OF b, ds, pe, e;
 
 -- name: LockDeploymentPreviewOperation :one
 SELECT q.updated_at
