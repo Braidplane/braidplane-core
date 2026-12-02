@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
 // ConnectionTestDiagnostic crosses the worker boundary without exposing provider error text.
@@ -17,6 +18,9 @@ func ConnectionTestDiagnostic(err error) string {
 	}
 	if detail := strings.TrimSpace(xerror.PublicDetail(err)); detail != "" {
 		return detail
+	}
+	if xerror.Is(err, credentialssvc.ErrProviderRefreshUnavailable) {
+		return credentialssvc.ErrProviderRefreshUnavailable.Message()
 	}
 	if xerror.Is(err, xerror.ExecutionUnavailable()) {
 		return "The connection check could not run because the execution service is unavailable. Retry or contact an administrator."

@@ -11,7 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-// TestClientMapsOAuthErrorsByProviderErrorCode verifies only invalid_grant revokes a credential grant.
+// TestClientMapsOAuthErrorsByProviderErrorCode distinguishes rejected grants from other provider failures.
 func TestClientMapsOAuthErrorsByProviderErrorCode(t *testing.T) {
 	t.Parallel()
 
@@ -22,6 +22,7 @@ func TestClientMapsOAuthErrorsByProviderErrorCode(t *testing.T) {
 		body        string
 		want        error
 		wantInvalid bool
+		wantDetail  string
 	}{
 		{
 			name:        "ExchangeInvalidGrant",
@@ -30,6 +31,38 @@ func TestClientMapsOAuthErrorsByProviderErrorCode(t *testing.T) {
 			body:        `{"error":"invalid_grant"}`,
 			want:        ErrInvalidGrant,
 			wantInvalid: true,
+		},
+		{
+			name:        "RefreshLegacyBadToken",
+			path:        "/oauth/2026-03/token",
+			status:      http.StatusBadRequest,
+			body:        `{"status":"BAD_REFRESH_TOKEN"}`,
+			want:        ErrInvalidGrant,
+			wantInvalid: true,
+		},
+		{
+			name:        "RefreshBadTokenWithGenericOAuthError",
+			path:        "/oauth/2026-03/token",
+			status:      http.StatusBadRequest,
+			body:        `{"error":"invalid_request","status":"BAD_REFRESH_TOKEN"}`,
+			want:        ErrInvalidGrant,
+			wantInvalid: true,
+		},
+		{
+			name:       "RefreshConflictingClientError",
+			path:       "/oauth/2026-03/token",
+			status:     http.StatusBadRequest,
+			body:       `{"error":"invalid_client","status":"BAD_REFRESH_TOKEN","message":"synthetic private value"}`,
+			want:       xerror.InvalidInput(xerror.DataSource),
+			wantDetail: "HubSpot OAuth returned HTTP 400 (invalid_client).",
+		},
+		{
+			name:       "RefreshUnavailable",
+			path:       "/oauth/2026-03/token",
+			status:     http.StatusServiceUnavailable,
+			body:       `{"status":"BAD_REFRESH_TOKEN"}`,
+			want:       xerror.Unavailable(xerror.DataSource),
+			wantDetail: "HubSpot OAuth returned HTTP 503.",
 		},
 		{
 			name:   "ExchangeMalformedRequest",
@@ -103,6 +136,9 @@ func TestClientMapsOAuthErrorsByProviderErrorCode(t *testing.T) {
 			require.Error(t, err)
 			assert.True(t, xerror.Is(err, tt.want))
 			assert.Equal(t, tt.wantInvalid, xerror.Is(err, ErrInvalidGrant))
+			if tt.wantDetail != "" {
+				assert.Equal(t, tt.wantDetail, xerror.PublicDetail(err))
+			}
 		})
 	}
 }
