@@ -14,9 +14,11 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
 func TestDataSourceRefCapabilityExpansionSerializesWithRebind(t *testing.T) {
@@ -91,9 +93,11 @@ func TestDataSourceRefCapabilityExpansionSerializesWithRebind(t *testing.T) {
 
 				wantCapabilities, wantTarget := []model.DataSourceRefCapability{read, write}, slug.Slug("prod-warehouse")
 				if first == "expansion" {
-					require.ErrorIs(t, runConcurrentReferenceWrites(t, fixture, expansionCtx, expand, ctx, rebind), datasourcessvc.ErrDataSourceReadOnly)
+					require.ErrorIs(t, runConcurrentReferenceWrites(t, fixture, expansionCtx, expand, ctx, rebind, false), datasourcessvc.ErrDataSourceReadOnly)
 				} else {
-					require.ErrorIs(t, runConcurrentReferenceWrites(t, fixture, ctx, rebind, expansionCtx, expand), expansionError)
+					// Reviewed confirmation rejects held locks. Commit the rebind after
+					// confirmation has taken its snapshot to check the row version guard.
+					require.ErrorIs(t, runConcurrentReferenceWrites(t, fixture, ctx, rebind, expansionCtx, expand, mode == "reviewed"), expansionError)
 					wantCapabilities, wantTarget = []model.DataSourceRefCapability{read}, "read-only"
 				}
 				ref, err := fixture.refs.GetDataSourceRef(ctx, org, project, name, refSlug)
@@ -121,11 +125,49 @@ func TestDataSourceRefCapabilityExpansionSerializesWithRebind(t *testing.T) {
 	}
 }
 
-func runConcurrentReferenceWrites(t *testing.T, fixture deploymentPreviewFixture, firstCtx context.Context, first func(context.Context) error, secondCtx context.Context, second func(context.Context) error) error {
+func TestDataSourceRebindRequiresConfirmationWhenEnvironmentBecomesProtected(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	org, project := slug.Slug("reference-binding-protection"), defaultProjectSlug
+	name, ref, env := slug.Slug("sync"), slug.Slug("acme-postgres"), slug.Slug("prod")
+	fixture := newDeploymentPreviewFixture(t, org, project)
+	pipeline := pipelineDeploymentIntegrationPipeline(name, "Synthetic rebind")
+	materializePipelines(t, ctx, fixture.store, org, project, pipeline)
+	actor := model.SystemEventActor()
+	_, err := fixture.refs.SyncPipelineDataSourceRefs(ctx, org, project, pipeline, actor)
+	require.NoError(t, err)
+	_, err = fixture.refs.UpsertEnvironmentBinding(ctx, org, project, name, env, ref, model.UpsertDataSourceBinding{DataSourceSlug: "prod-warehouse"}, actor)
+	require.NoError(t, err)
+
+	protect := func(ctx context.Context) error {
+		return fixture.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+			if err := datasourcerefs.NewRepository().LockDataSourceRef(ctx, db, org, project, name, ref); err != nil {
+				return err
+			}
+			_, err := db.Exec(ctx, `UPDATE environments e SET protected = true
+				FROM organizations o WHERE e.organization_id = o.id AND o.slug = $1 AND e.slug = $2`, org, env)
+			return err
+		})
+	}
+	rebind := func(ctx context.Context) error {
+		_, err := fixture.refs.UpsertEnvironmentBinding(ctx, org, project, name, env, ref, model.UpsertDataSourceBinding{DataSourceSlug: "replacement"}, actor)
+		return err
+	}
+	require.ErrorIs(t, runConcurrentReferenceWrites(t, fixture, ctx, protect, ctx, rebind, false), protectedenv.ErrConfirmationRequired)
+	binding, err := fixture.refs.GetEnvironmentBinding(ctx, org, project, name, env, ref)
+	require.NoError(t, err)
+	require.Equal(t, slug.Slug("prod-warehouse"), binding.DataSourceSlug)
+}
+
+func runConcurrentReferenceWrites(t *testing.T, fixture deploymentPreviewFixture, firstCtx context.Context, first func(context.Context) error, secondCtx context.Context, second func(context.Context) error, secondAfterCommit bool) error {
 	t.Helper()
 	secondCtx, cancelSecond := context.WithCancel(secondCtx)
 	defer cancelSecond()
 	done := make(chan error, 1)
+	firstFinished := make(chan struct{})
 	var secondRunning bool
 	firstErr := fixture.txm.RunInTx(firstCtx, func(ctx context.Context, db postgres.DBTX) error {
 		var firstPID int32
@@ -144,11 +186,21 @@ func runConcurrentReferenceWrites(t *testing.T, fixture deploymentPreviewFixture
 					return err
 				}
 				started <- pid
+				if secondAfterCommit {
+					select {
+					case <-firstFinished:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
 				return second(ctx)
 			})
 		}()
 		select {
 		case secondPID := <-started:
+			if secondAfterCommit {
+				return nil
+			}
 			// Commit only after PostgreSQL reports that the second writer is waiting on the first.
 			waitCtx, cancelWait := context.WithTimeout(ctx, 5*time.Second)
 			defer cancelWait()
@@ -181,6 +233,7 @@ func runConcurrentReferenceWrites(t *testing.T, fixture deploymentPreviewFixture
 	if firstErr != nil {
 		cancelSecond()
 	}
+	close(firstFinished)
 	var secondErr error
 	if secondRunning {
 		secondErr = <-done

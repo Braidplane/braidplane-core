@@ -27768,6 +27768,35 @@ func (q *Queries) LockAccountJobs(ctx context.Context, userSlug string) ([]int, 
 	return items, nil
 }
 
+const lockBindingEnvironmentProtection = `-- name: LockBindingEnvironmentProtection :one
+SELECT e.slug AS environment_slug, e.protected
+FROM project_environments pe
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id AND o.id = pe.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = $1 AND p.slug = $2
+    AND e.slug = $3 AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
+FOR SHARE OF pe, e
+`
+
+type LockBindingEnvironmentProtectionParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+}
+
+type LockBindingEnvironmentProtectionRow struct {
+	EnvironmentSlug slug.Slug
+	Protected       bool
+}
+
+func (q *Queries) LockBindingEnvironmentProtection(ctx context.Context, arg LockBindingEnvironmentProtectionParams) (LockBindingEnvironmentProtectionRow, error) {
+	row := q.db.QueryRow(ctx, lockBindingEnvironmentProtection, arg.OrgSlug, arg.ProjectSlug, arg.EnvironmentSlug)
+	var i LockBindingEnvironmentProtectionRow
+	err := row.Scan(&i.EnvironmentSlug, &i.Protected)
+	return i, err
+}
+
 const lockDataSourceForUpdate = `-- name: LockDataSourceForUpdate :one
 SELECT ds.id
 FROM
@@ -27848,7 +27877,7 @@ func (q *Queries) LockDeletionSubjectByID(ctx context.Context, userID int) (Lock
 
 const lockDeploymentPreviewBinding = `-- name: LockDeploymentPreviewBinding :one
 WITH locked_ref AS MATERIALIZED (
-    -- Lock the reference before its binding, in the same order as a rebind.
+    -- Confirmation visits refs in step order. Waiting could deadlock with sync's slug order.
     SELECT ref.id, ref.pipeline_spec_id, ps.project_id, p.organization_id
     FROM data_source_refs ref
     JOIN pipeline_specs ps ON ps.id = ref.pipeline_spec_id AND ps.deleted_at IS NULL
@@ -27856,7 +27885,7 @@ WITH locked_ref AS MATERIALIZED (
     JOIN organizations o ON o.id = p.organization_id
     WHERE o.slug = $2 AND p.slug = $3
         AND ps.slug = $4 AND ref.slug = $5
-    FOR SHARE OF ref
+    FOR NO KEY UPDATE OF ref NOWAIT
 )
 SELECT ds.slug
 FROM locked_ref ref
@@ -27970,30 +27999,38 @@ func (q *Queries) LockExpiredExecutionInputs(ctx context.Context) (LockExpiredEx
 }
 
 const lockFTPArtifactQualificationBinding = `-- name: LockFTPArtifactQualificationBinding :one
+WITH locked_ref AS MATERIALIZED (
+    SELECT ref.id, ref.pipeline_spec_id
+    FROM data_source_refs ref
+    JOIN pipeline_specs ps ON ps.id = ref.pipeline_spec_id AND ps.deleted_at IS NULL
+    JOIN projects p ON p.id = ps.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    WHERE o.slug = $2 AND p.slug = $3
+        AND ps.slug = $4 AND ref.slug = $5
+    FOR SHARE OF ref
+)
 SELECT pe.id AS environment_id, ds.id AS source_id, b.updated_at AS binding_updated_at,
     ds.slug AS source_slug, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
-FROM data_source_bindings b
+FROM locked_ref ref
+JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
 JOIN project_environments pe ON pe.id = b.project_environment_id AND pe.project_id = b.project_id
     AND pe.organization_id = b.organization_id AND pe.deleted_at IS NULL
 JOIN organizations o ON o.id = pe.organization_id
 JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL AND NOT e.protected
 JOIN pipeline_specs ps ON ps.id = b.pipeline_spec_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
-JOIN data_source_refs ref ON ref.id = b.data_source_ref_id AND ref.pipeline_spec_id = ps.id
 JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = o.id AND ds.type = 'ftp'
     AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = o.id
     AND c.kind = 'static_secret' AND c.status = 'active'
-WHERE o.slug = $1 AND p.slug = $2
-    AND e.slug = $3 AND ps.slug = $4
-    AND ref.slug = $5
-FOR SHARE OF b, pe, p, e, ps, ref, ds, c
+WHERE e.slug = $1
+FOR SHARE OF b, pe, p, e, ps, ds, c
 `
 
 type LockFTPArtifactQualificationBindingParams struct {
+	EnvironmentSlug   slug.Slug
 	OrgSlug           slug.Slug
 	ProjectSlug       slug.Slug
-	EnvironmentSlug   slug.Slug
 	PipelineSlug      slug.Slug
 	DataSourceRefSlug slug.Slug
 }
@@ -28010,9 +28047,9 @@ type LockFTPArtifactQualificationBindingRow struct {
 
 func (q *Queries) LockFTPArtifactQualificationBinding(ctx context.Context, arg LockFTPArtifactQualificationBindingParams) (LockFTPArtifactQualificationBindingRow, error) {
 	row := q.db.QueryRow(ctx, lockFTPArtifactQualificationBinding,
+		arg.EnvironmentSlug,
 		arg.OrgSlug,
 		arg.ProjectSlug,
-		arg.EnvironmentSlug,
 		arg.PipelineSlug,
 		arg.DataSourceRefSlug,
 	)

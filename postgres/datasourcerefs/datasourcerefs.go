@@ -462,6 +462,25 @@ func (r *repository) FindProjectEnvironmentProtection(
 	}, nil
 }
 
+func (r *repository) LockBindingEnvironmentProtection(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, projectSlug, environmentSlug slug.Slug,
+) (*model.ProjectEnvironmentProtection, error) {
+	row, err := dbgen.New(tx).LockBindingEnvironmentProtection(ctx, dbgen.LockBindingEnvironmentProtectionParams{
+		OrgSlug:         orgSlug,
+		ProjectSlug:     projectSlug,
+		EnvironmentSlug: environmentSlug,
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return nil, ErrProjectEnvironmentNotEnabled.With(err)
+	}
+	if err != nil {
+		return nil, xerror.Unexpected().With(err)
+	}
+	return &model.ProjectEnvironmentProtection{EnvironmentSlug: row.EnvironmentSlug, Protected: row.Protected}, nil
+}
+
 func (r *repository) FindEnvironmentBinding(
 	ctx context.Context,
 	tx postgres.DBTX,

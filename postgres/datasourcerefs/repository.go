@@ -63,6 +63,7 @@ type Repository interface {
 		tx postgres.DBTX,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 	) (*model.ProjectEnvironmentProtection, error)
+	LockBindingEnvironmentProtection(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, environmentSlug slug.Slug) (*model.ProjectEnvironmentProtection, error)
 	UpsertEnvironmentBinding(
 		ctx context.Context,
 		tx postgres.DBTX,

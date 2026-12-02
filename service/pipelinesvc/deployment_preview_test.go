@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,4 +54,5 @@ func TestDeploymentPreviewConfirmationErrors(t *testing.T) {
 	require.ErrorIs(t, deploymentPreviewConfirmationError(unavailable), unavailable)
 	require.ErrorIs(t, deploymentPreviewConfirmationError(ErrDeploymentPreviewDenied), ErrDeploymentPreviewDenied)
 	require.ErrorIs(t, deploymentPreviewConfirmationError(datasourcerefssvc.ErrDataSourceRefNotFound), ErrDeploymentPreviewStale)
+	require.ErrorIs(t, deploymentPreviewConfirmationError(&pgconn.PgError{Code: "55P03"}), ErrDeploymentPreviewStale)
 }

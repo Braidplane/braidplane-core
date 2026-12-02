@@ -259,14 +259,14 @@ func (s *service) UpsertEnvironmentBinding(
 		if !enabled {
 			return ErrProjectEnvironmentNotEnabled
 		}
-		protection, err := s.repo.FindProjectEnvironmentProtection(ctx, tx, orgSlug, projectSlug, environmentSlug)
+		if err := s.repo.LockDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
+			return err
+		}
+		protection, err := s.repo.LockBindingEnvironmentProtection(ctx, tx, orgSlug, projectSlug, environmentSlug)
 		if err != nil {
 			return err
 		}
 		if err := protectedenv.Confirm(protection, binding.ProtectedEnvironmentConfirmation); err != nil {
-			return err
-		}
-		if err := s.repo.LockDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
 			return err
 		}
 		ref, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)
