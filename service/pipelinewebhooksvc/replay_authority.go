@@ -27,6 +27,13 @@ type replayRequest struct {
 }
 
 func (s *Service) verifyReplayAttempt(ctx context.Context, tx postgres.DBTX, args jobs.PipelineWebhookDeliveryArgs, admitted pipelinewebhooks.Delivery) error {
+	// Serialize result publication with expiry or refusal of this delivery.
+	if err := pipelinewebhooks.LockReplayAttempt(ctx, tx, args.ReceiverID, args.DeliveryID, args.RunAttempt); err != nil {
+		if xerror.Is(err, pipelinewebhooks.ErrDeliveryNotFound) {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		return err
+	}
 	current, err := s.repo.Load(ctx, tx, args.ReceiverID, args.DeliveryID, args.RunAttempt, s.clock.Now().UTC())
 	if xerror.Is(err, pipelinewebhooks.ErrDeliveryNotFound) {
 		return authorization.ErrQueuedAuthorityLost

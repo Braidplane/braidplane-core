@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -19,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
@@ -104,6 +106,7 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 		return job
 	}
 	worker := consumer.NewPipelineWebhookDeliveryWorker(service, slog.New(slog.DiscardHandler))
+	txm := postgres.NewTransactionManager(db)
 	for _, name := range []string{"allowed-retry", "revoked-retry", "expired-during-run", "finalize-allowed", "finalize-expired", "permission-lost", "tampered-job", "changed-envelope", "changed-during-run"} {
 		t.Run(name, func(t *testing.T) {
 			seed(t, name)
@@ -125,6 +128,16 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 			executor.execute = func(ctx context.Context, run *slug.Slug, input json.RawMessage) (*pipelinesvc.PipelineRunDetail, error) {
 				require.JSONEq(t, `{"value":"synthetic"}`, string(input))
 				calls++
+				if name == "allowed-retry" {
+					require.NoError(t, authorization.RunQueuedPublication(ctx, txm, func(ctx context.Context, _ postgres.DBTX) error {
+						_, err := db.Exec(ctx, `SELECT id FROM pipeline_webhook_deliveries
+                            WHERE receiver_id='replay-receiver' AND delivery_id=$1 FOR UPDATE NOWAIT`, name)
+						var lockError *pgconn.PgError
+						require.ErrorAs(t, err, &lockError)
+						require.Equal(t, "55P03", lockError.Code, "expiry must wait for result publication")
+						return nil
+					}))
+				}
 				outcome := &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: run.String(), Status: "succeeded", PipelineVersionSpecHash: strings.Repeat("a", 64), StartedAt: time.Now().UTC()}}
 				if strings.HasSuffix(name, "-retry") && calls == 1 {
 					outcome.Metadata.Status = "failed"

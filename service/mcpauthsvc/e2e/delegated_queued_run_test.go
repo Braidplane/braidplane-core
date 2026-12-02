@@ -178,13 +178,15 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 			WHERE run.project_id = 11 AND run.run_slug = 'bounded-backfill'
 		`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
 		require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
-		var lower struct {
+		var lower, upper struct {
 			Value int64 `json:"value"`
 		}
-		require.NoError(t, json.Unmarshal(job.Args.Incremental.SourceWindows["read"].LowerBound, &lower))
-		require.Equal(t, int64(9007199254740993), lower.Value)
-		require.True(t, job.Args.Incremental.SkipCheckpointCommit)
 		window := job.Args.Incremental.SourceWindows["read"]
+		require.NoError(t, json.Unmarshal(window.LowerBound, &lower))
+		require.Equal(t, int64(9007199254740993), lower.Value)
+		require.NoError(t, json.Unmarshal(window.UpperBound, &upper))
+		require.Equal(t, int64(9007199254740995), upper.Value)
+		require.True(t, job.Args.Incremental.SkipCheckpointCommit)
 		window.LowerBound = json.RawMessage(`{"value":9007199254740992}`)
 		job.Args.Incremental.SourceWindows["read"] = window
 		var canceled *river.JobCancelError
