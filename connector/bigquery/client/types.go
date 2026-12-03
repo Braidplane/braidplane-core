@@ -81,6 +81,7 @@ type TableMetadata struct {
 	TableID   string
 	Type      TableType
 	Fields    []Field
+	Native    bool `json:"-"`
 }
 
 // Field describes one BigQuery result or table schema field.

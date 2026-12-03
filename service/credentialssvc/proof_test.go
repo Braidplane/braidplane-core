@@ -39,7 +39,7 @@ func TestResolveProofCredentialRequiresExactActiveStaticVersionBeforeDecrypt(t *
 				Kind: "static_secret", CredentialType: "bigquery", Status: "active", UpdatedAt: now, EncryptedPayload: []byte(`{"service_account_json":"fixture"}`),
 			}}
 			r := testutil.ProofEvidenceRequest()
-			r.CredentialVersion = runtimeCredentialVersion(repo.static.Slug, now)
+			r.CredentialVersion = RuntimeCredentialVersion(repo.static.Slug, now)
 			grant := testutil.AdmitProofEvidence(t, r)
 			switch scenario {
 			case "RotatedVersion":
@@ -115,7 +115,7 @@ func TestResolveProofCredentialNeverRefreshesOrFallsBackFromOAuth(t *testing.T) 
 						r.Target.Host = "sheets.googleapis.com"
 						r.Egress = []proofevidence.Endpoint{r.Target, {Scheme: "https", Host: "www.googleapis.com", Port: 443}}
 					}
-					r.CredentialVersion = runtimeCredentialVersion(repo.grant.Slug, repo.grant.UpdatedAt)
+					r.CredentialVersion = RuntimeCredentialVersion(repo.grant.Slug, repo.grant.UpdatedAt)
 					grant := testutil.AdmitProofEvidence(t, r)
 					switch scenario {
 					case "Expired":
@@ -167,7 +167,7 @@ func TestNativeProofCredentialsCannotUseAnotherConnectorOrTenant(t *testing.T) {
 				r := testutil.ProofEvidenceRequest()
 				r.ConnectorType = kind
 				r.Operation = kind.String() + ".metadata"
-				r.CredentialVersion = runtimeCredentialVersion(repo.static.Slug, now)
+				r.CredentialVersion = RuntimeCredentialVersion(repo.static.Slug, now)
 				grant := testutil.AdmitProofEvidence(t, r)
 				switch mismatch {
 				case "connector":

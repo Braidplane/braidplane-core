@@ -9,6 +9,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -459,6 +460,27 @@ func TestPipelineGitPublishProposalWorkerRechecksAuthorityBeforeProviderMutation
 	require.Equal(t, 1, recorder.failureCalls)
 }
 
+func TestPipelineGitPublishProposalWorkerRetiresUnscopedDelegatedGitLabJob(t *testing.T) {
+	t.Parallel()
+
+	executor := &recordingPipelineGitExecutor{}
+	recorder := &recordingPipelineGitProposalRecorder{}
+	worker := NewPipelineGitPublishProposalWorker(executor, recorder, recorder, slog.New(slog.DiscardHandler))
+	err := worker.Work(t.Context(), &river.Job[jobs.PipelineGitPublishProposalArgs]{
+		JobRow: &rivertype.JobRow{ID: 42, Queue: jobs.DelegatedPipelineGitQueue},
+		Args: jobs.PipelineGitPublishProposalArgs{
+			Delegated: true, MemberSlug: "synthetic-member", PublishAttemptID: "previous-attempt",
+			Authority: model.PipelineProposalAuthorityPayload{
+				ProviderHost: "gitlab.com", AuthoritySource: "gitlab_oauth", PublicationMode: model.PipelineProposalModeOrganizationService,
+			},
+		},
+	})
+	require.ErrorIs(t, err, jobs.ErrPipelineProposalAuthorityDenied)
+	require.ErrorAs(t, err, new(*river.JobCancelError))
+	require.Zero(t, executor.publishCalls)
+	require.Equal(t, pipelinegit.ProposalAuthorityRevokedCode, recorder.failed.FailureCode)
+}
+
 func TestPipelineGitPublishProposalWorkerRetriesTransientAuthorizationFailure(t *testing.T) {
 	t.Parallel()
 
@@ -648,7 +670,7 @@ func (r *recordingPipelineGitProposalRecorder) RunQueuedProposal(ctx context.Con
 	return run(ctx)
 }
 
-func (r *recordingPipelineGitProposalRecorder) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+func (r *recordingPipelineGitProposalRecorder) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, _ string, run func(context.Context) error) error {
 	return run(ctx)
 }
 

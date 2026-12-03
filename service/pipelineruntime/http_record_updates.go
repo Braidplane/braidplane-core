@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 const maxRecordUpdateBytes = 1 << 20
@@ -122,7 +123,13 @@ func (s *sinkRuntime) dispatchRecordUpdate(ctx context.Context, input *SinkRunti
 	}
 	ctx = sinkbinding.WithHTTPRecordUpdate(ctx, update.id, update.properties, reconcile, readback)
 	output, err := executor.ExecuteInline(ctx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationInline, nil)
-	if err != nil || output == nil || output.Error() != nil {
+	if err == nil && output != nil {
+		err = output.Error()
+	}
+	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+		return false, err
+	}
+	if err != nil || output == nil {
 		if ctx.Err() != nil {
 			return false, xerror.Unexpected().With(ctx.Err())
 		}

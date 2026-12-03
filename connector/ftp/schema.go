@@ -9,6 +9,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -19,7 +20,9 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*filedata.Schema, err
 		return nil, xerror.Unexpected().Detail("FTP connector is not initialized")
 	}
 
-	return ftpFileAdapter.IntrospectSchema(ctx, ftpSchemaProvider{connector: c}, remotefile.SchemaOptions{})
+	return ftpFileAdapter.IntrospectSchema(ctx, ftpSchemaProvider{connector: c}, remotefile.SchemaOptions{
+		RequireCompletedReads: providercall.HasCheck(ctx),
+	})
 }
 
 type ftpSchemaProvider struct {

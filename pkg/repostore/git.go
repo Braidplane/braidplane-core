@@ -454,7 +454,11 @@ func runGitWithExitCode(
 
 	cmd := newGitCommand(ctx, args...)
 	cmd.Dir = repoRoot
-	cmd.Env = sanitizedGitEnv(os.Environ(), nil)
+	var env []string
+	if ctx.Value(guardedHTTPSReadKey{}) != nil || ctx.Value(guardedSSHReadKey{}) != nil {
+		env = gitReadRelayEnv()
+	}
+	cmd.Env = sanitizedGitEnv(os.Environ(), env)
 
 	stderr := limitedBuffer{remaining: gitCommandErrorMax}
 	stderrWriter := cancelOnOutputOverflow{writer: &stderr, cancel: cancel}

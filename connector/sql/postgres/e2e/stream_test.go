@@ -13,10 +13,12 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/filestreamfixture"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,7 +32,8 @@ func TestPostgresRetainedSQLStream(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, connector.Close()) })
 	limits := types.ExecutionLimits{StreamMaxRows: 3, MaxResponseBytes: 1024, MaxFileBytes: 4096}
-	execution, err := connector.Execute(ctx, json.RawMessage(`{"type":"postgres","format":"file","sql":"SELECT i::bigint AS id, 123456789.123456789::numeric AS decimal, NULL::text AS nullable, decode('00ff','hex') AS binary FROM generate_series(1,3) i ORDER BY i"}`), nil, limits)
+	allowed := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+	execution, err := connector.Execute(allowed, json.RawMessage(`{"type":"postgres","format":"file","sql":"SELECT i::bigint AS id, 123456789.123456789::numeric AS decimal, NULL::text AS nullable, decode('00ff','hex') AS binary FROM generate_series(1,3) i ORDER BY i"}`), nil, limits)
 	require.NoError(t, err)
 	require.NoError(t, execution.Error())
 	output, ok := execution.SQL()
@@ -69,6 +72,25 @@ func TestPostgresRetainedSQLStream(t *testing.T) {
 		output, _ := execution.SQL()
 		require.Nil(t, output)
 	}
+	// Prior export failures may discard the connection. Seed a healthy pooled session.
+	_, err = connector.ExecuteStatement(ctx, "SELECT 1", nil)
+	require.NoError(t, err)
+	require.Positive(t, connector.SQLPoolStats().Idle)
+	refused := xerror.Forbidden(xerror.DataSource)
+	checks := 0
+	guarded := providercall.WithCheck(ctx, func(context.Context) error {
+		checks++
+		if checks >= 4 {
+			return refused
+		}
+		return nil
+	})
+	execution, err = connector.Execute(guarded, json.RawMessage(`{"type":"postgres","format":"file","sql":"SELECT 1 AS marker"}`), nil, limits)
+	require.NoError(t, err)
+	require.ErrorIs(t, execution.Error(), refused)
+	output, _ = execution.SQL()
+	require.Nil(t, output)
+	require.Equal(t, 4, checks, "the export must recheck after the server prepares the query")
 }
 
 type snapshotGateStore struct {

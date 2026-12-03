@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -102,6 +103,8 @@ type TokenSet struct {
 	LiveMode     *bool  `json:"livemode"`
 }
 
+func ValidAccountID(id string) bool { return accountID.MatchString(id) }
+
 func (c *Client) ExchangeCode(ctx context.Context, code string) (TokenSet, error) {
 	return c.exchange(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code}})
 }
@@ -118,8 +121,14 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 	}
 	req.SetBasicAuth(c.config.DeveloperKey, "")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := c.http.Do(req)
+	client := *c.http
+	client.Transport = providercall.HTTPTransport{Base: c.http.Transport}
+	resp, err := client.Do(req)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return TokenSet{}, denied
+		}
 		if ctx.Err() != nil {
 			return TokenSet{}, ctx.Err()
 		}
@@ -139,7 +148,7 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 	}
 	var tokens TokenSet
 	if json.Unmarshal(body, &tokens) != nil || strings.TrimSpace(tokens.AccessToken) == "" || strings.TrimSpace(tokens.RefreshToken) == "" ||
-		!accountID.MatchString(tokens.AccountID) || tokens.Scope != Scope || !strings.EqualFold(tokens.TokenType, "bearer") ||
+		!ValidAccountID(tokens.AccountID) || tokens.Scope != Scope || !strings.EqualFold(tokens.TokenType, "bearer") ||
 		tokens.LiveMode == nil || *tokens.LiveMode != (c.config.Mode == "live") {
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("Stripe returned an incomplete or mismatched grant")
 	}

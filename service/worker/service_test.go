@@ -591,7 +591,7 @@ func (*recordingPipelineGitProposalAuthorizer) RunQueuedProposal(ctx context.Con
 	return run(ctx)
 }
 
-func (*recordingPipelineGitProposalAuthorizer) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+func (*recordingPipelineGitProposalAuthorizer) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, _ string, run func(context.Context) error) error {
 	return run(ctx)
 }
 

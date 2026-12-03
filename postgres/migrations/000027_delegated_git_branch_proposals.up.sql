@@ -1,0 +1,98 @@
+-- Bind the original delegated grant to plain Git draft and creation operations.
+CREATE OR REPLACE FUNCTION claimed_proposal_authorization(request_id uuid, claim_token uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+WITH allowed_target AS (
+    SELECT b.pipeline_id, b.pipeline_slug, a.org_slug, a.project_slug, u.slug AS user_slug
+    FROM public.execution_requests req
+    JOIN public.execution_proposal_targets b ON b.request_id = req.id
+    JOIN public.organization_members m ON (m.organization_id, m.id) = (req.organization_id, b.member_id)
+    JOIN public.users u ON u.id = req.initiating_user_id AND u.id = m.user_id
+    JOIN public.active_pipeline_proposal_authorities a ON (a.organization_id, a.project_id, a.id) =
+        (req.organization_id, b.project_id, b.authority_id)
+    WHERE req.id = $1 AND req.claim_token = $2 AND req.state = 'running'
+        AND req.cancel_requested_at IS NULL AND req.deadline_at > clock_timestamp() AND req.lease_expires_at > clock_timestamp()
+        AND b.provider_digest = public.proposal_authority_digest(a)
+        AND ((req.kind IN ('git_scoped_proposal', 'git_scoped_delegated_github_draft', 'git_scoped_delegated_git_draft') AND EXISTS (
+            SELECT 1 FROM public.pipeline_specs s JOIN public.pipeline_drafts d
+                ON (d.project_id, d.pipeline_slug) = (s.project_id, s.slug)
+            WHERE s.id = b.pipeline_id AND s.project_id = b.project_id AND s.deleted_at IS NULL AND s.slug = b.pipeline_slug
+                AND d.member_id = b.member_id AND d.publish_attempt_id = b.attempt_id AND d.proposal_authority_id = b.authority_id
+                AND d.draft_state = 'publish_queued'
+                AND (req.kind = 'git_scoped_proposal' OR EXISTS (
+                    SELECT 1
+                    FROM public.queued_delegated_authorizations q
+                    JOIN public.river_job j ON j.id = q.job_id
+                    JOIN public.active_mcp_oauth_user_grants g ON (g.grant_id, g.issuer, g.audience) =
+                        (q.grant_id, q.issuer, q.audience)
+                    JOIN public.mcp_oauth_credentials c ON (c.grant_id, c.credential_hash) =
+                        (g.grant_id, q.credential_hash)
+                    WHERE q.job_id = b.delegated_job_id AND g.member_id = b.member_id AND g.user_id = u.id
+                        AND g.organization_slug = a.org_slug
+                        AND q.principal_id = 'member:' || b.member_id::text
+                        AND q.organization_id = a.organization_id::text
+                        AND q.project_id = b.project_id::text AND q.target_id = 'pipelines:' || b.pipeline_id::text
+                        AND q.operation_scope_key LIKE 'publishPipelineDraft:%'
+                        AND q.operation_scope_key = ANY(g.operation_scope_keys)
+                        AND c.kind = 'access' AND c.expires_at > clock_timestamp()
+                        AND j.kind = 'pipeline_git_publish_proposal'
+                        AND q.request_digest = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
+                        AND ((req.kind = 'git_scoped_delegated_github_draft' AND j.queue = 'pipeline_git_delegated'
+                                AND encode(b.provider_digest, 'hex') = j.args #>> '{github_binding,authority_digest}')
+                            OR (req.kind = 'git_scoped_delegated_git_draft' AND j.queue = 'pipeline_git_branch_delegated_v2'
+                                AND a.authority_source = 'git_data_source_credential' AND a.publication_mode = 'repository_credential'))
+                        AND d.organization_id = a.organization_id
+                        AND encode(sha256(convert_to(d.spec_jsonb::text, 'UTF8')), 'hex') = j.args->>'draft_spec_hash'
+                        AND btrim(s.source_path) = j.args->>'path'
+                        AND d.branch_name = j.args->>'branch_name'
+                        AND coalesce(btrim(d.base_ref), '') = coalesce(btrim(j.args->>'base_ref'), '')
+                        AND coalesce(btrim(d.base_commit_sha), '') = coalesce(btrim(j.args->>'base_commit_sha'), '')
+                        AND coalesce(btrim(d.branch_head_sha), '') = coalesce(btrim(j.args->>'expected_head_sha'), '')
+                ))
+        )) OR (req.kind IN ('git_scoped_creation_proposal', 'git_scoped_delegated_github_creation', 'git_scoped_delegated_git_creation') AND b.pipeline_id IS NULL AND EXISTS (
+            SELECT 1 FROM public.pipeline_creation_proposals c WHERE c.project_id = b.project_id
+                AND c.pipeline_slug = b.pipeline_slug AND c.member_id = b.member_id AND c.publish_attempt_id = b.attempt_id
+                AND c.organization_id = a.organization_id AND c.status = 'publish_queued'
+                AND (req.kind = 'git_scoped_creation_proposal' OR EXISTS (
+                    SELECT 1
+                    FROM public.queued_delegated_authorizations q
+                    JOIN public.river_job j ON j.id = q.job_id
+                    JOIN public.active_mcp_oauth_user_grants g ON (g.grant_id, g.issuer, g.audience) =
+                        (q.grant_id, q.issuer, q.audience)
+                    JOIN public.mcp_oauth_credentials access ON (access.grant_id, access.credential_hash) =
+                        (g.grant_id, q.credential_hash)
+                    WHERE q.job_id = b.delegated_job_id AND g.member_id = b.member_id AND g.user_id = u.id
+                        AND g.organization_slug = a.org_slug
+                        AND q.principal_id = 'member:' || b.member_id::text
+                        AND q.organization_id = a.organization_id::text
+                        AND q.project_id = b.project_id::text AND q.target_id = 'projects:' || b.project_id::text
+                        AND q.operation_scope_key LIKE 'createPipelineProposal:%'
+                        AND q.operation_scope_key = ANY(g.operation_scope_keys)
+                        AND access.kind = 'access' AND access.expires_at > clock_timestamp()
+                        AND j.kind = 'pipeline_git_publish_proposal'
+                        AND q.request_digest = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
+                        AND ((req.kind = 'git_scoped_delegated_github_creation' AND j.queue = 'pipeline_git_creation_delegated_v2'
+                                AND encode(b.provider_digest, 'hex') = j.args #>> '{github_binding,authority_digest}')
+                            OR (req.kind = 'git_scoped_delegated_git_creation' AND j.queue = 'pipeline_git_branch_delegated_v2'
+                                AND a.authority_source = 'git_data_source_credential' AND a.publication_mode = 'repository_credential'))
+                        AND c.slug = j.args->>'creation_slug' AND c.request = j.args
+                ))
+        ) AND NOT EXISTS (SELECT 1 FROM public.pipeline_specs s WHERE s.project_id = b.project_id
+            AND s.slug = b.pipeline_slug AND s.deleted_at IS NULL)))
+), resolved AS MATERIALIZED (
+    SELECT pipeline_id, public.authorization_facts(org_slug::text, user_slug::text, '',
+        CASE WHEN pipeline_id IS NULL THEN 'projects' ELSE 'pipelines' END,
+        CASE WHEN pipeline_id IS NULL THEN project_slug ELSE pipeline_slug END,
+        project_slug::text, '', '') AS facts,
+        CASE WHEN pipeline_id IS NULL THEN 'pipelines:create' ELSE 'pipelines:update' END AS permission
+    FROM allowed_target
+)
+SELECT jsonb_set(facts - 'owner_slug', '{bindings}', COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('scope', b->'scope', 'scope_id', b->'scope_id', 'permissions', jsonb_build_array(p)))
+    FROM jsonb_array_elements(facts->'bindings') b
+    CROSS JOIN LATERAL jsonb_array_elements_text(b->'permissions') p
+    WHERE p IN ('*:*','pipelines:*',permission)
+        AND b->>'scope_id' = CASE b->>'scope' WHEN 'organization' THEN facts->>'organization_id'
+            WHEN 'project' THEN facts->>'project_id' WHEN 'resource' THEN facts->>'target_id' END
+), '[]'::jsonb)) FROM resolved
+WHERE pipeline_id IS NULL OR facts->>'target_id' = 'pipelines:' || pipeline_id::text;
+$$;

@@ -3,11 +3,13 @@ package repostore
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"sort"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -232,6 +234,34 @@ func cloneRemote(ctx context.Context, repoURL, branch string, env []string, chec
 	}
 
 	safeRepoURL := SanitizeRemoteURL(repoURL)
+	var relay *gitReadRelay
+	if policy, ok := ctx.Value(guardedSSHReadKey{}).(hostguard.DestinationPolicy); ok {
+		if strings.TrimSpace(branch) == "" {
+			return nil, "", nil, xerror.ValidationFailed().Detail("guarded Git reads require a saved branch")
+		}
+		var stop func()
+		var err error
+		ctx, env, relay, stop, err = startGitSSHRelay(ctx, repoURL, env, policy)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		defer stop()
+		repoURL = relay.endpoint
+		ctx = context.WithValue(ctx, gitWriteLimitKey{}, gitReadFetchMaxBytes)
+	} else if transport, _ := ctx.Value(guardedHTTPSReadKey{}).(http.RoundTripper); transport != nil {
+		if strings.TrimSpace(branch) == "" {
+			return nil, "", nil, xerror.ValidationFailed().Detail("guarded Git reads require a saved branch")
+		}
+		var stop func()
+		var err error
+		relay, stop, err = startGitReadRelay(ctx, repoURL, env, transport)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		defer stop()
+		repoURL, env = relay.endpoint, gitReadRelayEnv()
+		ctx = context.WithValue(ctx, gitWriteLimitKey{}, gitReadFetchMaxBytes)
+	}
 
 	targetDir, err := os.MkdirTemp("", "braidplane-repostore-clone-*")
 	if err != nil {
@@ -242,19 +272,27 @@ func cloneRemote(ctx context.Context, repoURL, branch string, env []string, chec
 		_ = os.RemoveAll(targetDir)
 	}
 
-	args := []string{"clone", "--depth=1"}
-	if checkout != nil {
-		args = append(args, "--no-checkout", "--no-local", "--no-tags", "--no-recurse-submodules")
-		for _, config := range nativeFileCloneConfig {
-			args = append(args, "--config", config)
+	var stderrMsg string
+	if relay != nil {
+		stderrMsg, err = fetchSavedGitBranch(ctx, targetDir, repoURL, branch, checkout == nil, env)
+		if dispatchErr := relay.err(); dispatchErr != nil {
+			cleanup()
+			return nil, "", nil, dispatchErr
 		}
+	} else {
+		args := []string{"clone", "--depth=1"}
+		if checkout != nil {
+			args = append(args, "--no-checkout", "--no-local", "--no-tags", "--no-recurse-submodules")
+			for _, config := range nativeFileCloneConfig {
+				args = append(args, "--config", config)
+			}
+		}
+		if strings.TrimSpace(branch) != "" {
+			args = append(args, "--branch", branch)
+		}
+		args = append(args, repoURL, targetDir)
+		stderrMsg, err = runGitCommand(ctx, "", env, args...)
 	}
-	if strings.TrimSpace(branch) != "" {
-		args = append(args, "--branch", branch)
-	}
-	args = append(args, repoURL, targetDir)
-
-	stderrMsg, err := runGitCommand(ctx, "", env, args...)
 	if err != nil {
 		cleanup()
 		if stderrMsg == "" {

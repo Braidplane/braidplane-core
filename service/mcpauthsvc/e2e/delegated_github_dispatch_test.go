@@ -47,11 +47,15 @@ const proposalFixtureToken = "synthetic-github-installation-token"
 
 type githubTokenFixture struct {
 	githubappsvc.Provider
-	mint func(int64, []int64)
+	mint     func(int64, []int64)
+	readOnly bool
 }
 
 func (f githubTokenFixture) InstallationToken(_ context.Context, installation int64, repositories []int64) (githubappsvc.InstallationToken, error) {
 	f.mint(installation, repositories)
+	if f.readOnly {
+		return githubappsvc.InstallationToken{Token: proposalFixtureToken, ExpiresAt: time.Now().Add(time.Hour), PullRequestsPermission: "read"}, nil
+	}
 	return githubappsvc.InstallationToken{
 		Token: proposalFixtureToken, ExpiresAt: time.Now().Add(time.Hour), ContentsPermission: "write",
 		PullRequestsPermission: "write", PrincipalID: 939, PrincipalLogin: "synthetic[bot]",
@@ -76,11 +80,11 @@ func (f beforeProposalFixture) PublishProposal(ctx context.Context, args jobs.Pi
 }
 
 func checkDelegatedGitHubProviderCalls(t *testing.T, db *pgxpool.Pool, lifecycle *pipelinesvc.ProposalLifecycle,
-	seedDraft func(*testing.T), enqueue func(*testing.T) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]),
+	seed func(*testing.T), enqueue func(*testing.T, string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]),
 ) {
 	t.Helper()
 	pinProposalFixtureDNS(t)
-	base := installProposalGitFixture(t)
+	base, fixtureGit, fixtureRepo := installProposalGitFixture(t, "https://github.com/synthetic/pipelines.git")
 	_, err := db.Exec(t.Context(), "UPDATE pipeline_specs SET last_applied_commit=$1 WHERE id=940", base)
 	require.NoError(t, err)
 	executorDB := proposalExecutorPool(t, db)
@@ -95,11 +99,12 @@ func checkDelegatedGitHubProviderCalls(t *testing.T, db *pgxpool.Pool, lifecycle
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, isolated.Close()) })
 
-	for _, tc := range []struct {
+	type providerCase struct {
 		name, change      string
 		mint, read, posts int32
 		want              error
-	}{
+	}
+	cases := []providerCase{
 		{name: "allows the exact saved write", mint: 1, read: 1, posts: 1},
 		{name: "revoked after claim before token mint", change: "before-mint", want: pipelinegit.ErrProposalAuthorityInvalid},
 		{name: "installation replaced after claim", change: "installation-before-mint", want: pipelinegit.ErrProposalAuthorityInvalid},
@@ -109,12 +114,18 @@ func checkDelegatedGitHubProviderCalls(t *testing.T, db *pgxpool.Pool, lifecycle
 		{name: "credential changed after GitHub lookup", change: "credential-after-read", mint: 1, read: 1, want: pipelinegit.ErrProposalAuthorityInvalid},
 		{name: "saved request changed after GitHub lookup", change: "request-after-read", mint: 1, read: 1, want: pipelinegit.ErrProposalAuthorityInvalid},
 		{name: "proposal POST has an uncertain outcome", change: "uncertain", mint: 1, read: 1, posts: 1, want: gitprovider.ErrProposalWriteUncertain},
-	} {
+	}
+	if seed == nil {
+		cases = append(cases, providerCase{name: "existing file stays on the base branch", change: "file-exists", mint: 1, want: pipelinegit.ErrCreationTargetExists})
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			seedDraft(t)
-			token, job := enqueue(t)
+			if seed != nil {
+				seed(t)
+			}
+			token, job := enqueue(t, tc.change)
 			require.NotNil(t, job.Args.GitHubBinding)
 			var releasedBefore int
 			const releasedSQL = `SELECT count(*) FROM events WHERE organization_id=10
@@ -177,7 +188,12 @@ func checkDelegatedGitHubProviderCalls(t *testing.T, db *pgxpool.Pool, lifecycle
 					case "credential-after-read":
 						changeCredential()
 					case "request-after-read":
-						_, err := db.Exec(ctx, `UPDATE river_job SET args=jsonb_set(args, '{proposal_body}', '"changed"') WHERE id=$1`, job.ID)
+						var err error
+						if job.Args.CreationSlug == "" {
+							_, err = db.Exec(ctx, `UPDATE river_job SET args=jsonb_set(args, '{proposal_body}', '"changed"') WHERE id=$1`, job.ID)
+						} else {
+							_, err = db.Exec(ctx, `UPDATE pipeline_creation_proposals SET request=jsonb_set(request, '{proposal_body}', '"changed"') WHERE organization_id=10 AND slug=$1`, job.Args.CreationSlug)
+						}
 						assert.NoError(t, err)
 					}
 					_, _ = w.Write([]byte("[]"))
@@ -231,14 +247,39 @@ func checkDelegatedGitHubProviderCalls(t *testing.T, db *pgxpool.Pool, lifecycle
 			require.Equal(t, tc.posts, posts.Load())
 			var releasedAfter int
 			require.NoError(t, db.QueryRow(ctx, releasedSQL).Scan(&releasedAfter))
-			require.EqualValues(t, tc.read, releasedAfter-releasedBefore)
+			releases := tc.read
+			if tc.change == "file-exists" {
+				releases = 1
+			}
+			require.EqualValues(t, releases, releasedAfter-releasedBefore)
 			if tc.change == "installation-before-mint" {
 				_, err := db.Exec(ctx, "UPDATE github_app_installations SET installation_id=943 WHERE id=947")
 				require.NoError(t, err)
 			}
 			var proposal, failure, message string
-			require.NoError(t, db.QueryRow(ctx, `SELECT coalesce(proposal_id,''),coalesce(failure_code,''),coalesce(failure_message,'')
-				FROM pipeline_drafts WHERE organization_id=10 AND pipeline_slug='queued-proposal'`).Scan(&proposal, &failure, &message))
+			if job.Args.CreationSlug == "" {
+				require.NoError(t, db.QueryRow(ctx, `SELECT coalesce(proposal_id,''),coalesce(failure_code,''),coalesce(failure_message,'')
+					FROM pipeline_drafts WHERE organization_id=10 AND pipeline_slug='queued-proposal'`).Scan(&proposal, &failure, &message))
+			} else {
+				var status string
+				require.NoError(t, db.QueryRow(ctx, `SELECT coalesce(result->>'ProposalID',''),failure_code,status
+					FROM pipeline_creation_proposals WHERE organization_id=10 AND slug=$1`, job.Args.CreationSlug).Scan(&proposal, &failure, &status))
+				if tc.want == nil {
+					require.Equal(t, "proposal_open", status)
+				} else {
+					require.Equal(t, "publish_failed", status)
+				}
+				show := exec.CommandContext(ctx, fixtureGit, "--git-dir", fixtureRepo,
+					"show", "--end-of-options", "refs/heads/"+job.Args.BranchName+":"+job.Args.Path)
+				show.Env = repostore.SanitizedGitEnv(os.Environ(), []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"})
+				content, err := show.Output()
+				if tc.read == 0 {
+					require.Error(t, err, "denied authority must leave no proposal branch")
+				} else {
+					require.NoError(t, err, "keep the pushed branch available for recovery")
+					require.Equal(t, job.Args.Content, content)
+				}
+			}
 			switch {
 			case tc.want == nil:
 				require.Equal(t, "123", proposal)
@@ -248,6 +289,9 @@ func checkDelegatedGitHubProviderCalls(t *testing.T, db *pgxpool.Pool, lifecycle
 				require.Equal(t, pipelinegit.ProposalWriteUncertainCode, failure)
 				require.NotContains(t, message, "synthetic private response")
 				require.NotContains(t, message, proposalFixtureToken)
+			case xerror.Is(tc.want, pipelinegit.ErrCreationTargetExists):
+				require.Empty(t, proposal)
+				require.Equal(t, "target_file_exists", failure)
 			default:
 				require.Empty(t, proposal)
 				require.Equal(t, pipelinegit.ProposalAuthorityRevokedCode, failure)
@@ -262,7 +306,14 @@ func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 	CREATE ROLE core_308_fixture_executor NOLOGIN;
 	GRANT USAGE ON SCHEMA public TO core_308_fixture_executor;
 	GRANT EXECUTE ON FUNCTION public.claim_execution_request(uuid), public.heartbeat_execution_request(uuid,uuid),
-		public.complete_execution_request(uuid,uuid,bytea,boolean), public.claimed_proposal_authorization(uuid,uuid)
+		public.complete_execution_request(uuid,uuid,bytea,boolean), public.claimed_proposal_authorization(uuid,uuid),
+		public.claimed_proposal_refresh_authorization(uuid,uuid,text),
+		public.claimed_schema_authorization(uuid,uuid,text,text), public.claimed_saved_query_authorization(uuid,uuid,text,text),
+		public.claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text),
+		public.begin_retained_file(uuid,uuid,text,bigint,timestamptz),
+		public.append_retained_file_chunk(uuid,uuid,text,integer,integer,bytea),
+		public.seal_retained_file(uuid,uuid,text,bigint,text), public.discard_retained_file(uuid,uuid,text),
+		public.read_retained_file(uuid,uuid,text,uuid), public.read_retained_file_chunk(uuid,uuid,text,uuid,integer)
 		TO core_308_fixture_executor;`)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -285,6 +336,11 @@ func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 
 func serveProposalFixture(t *testing.T, handler http.Handler) {
 	t.Helper()
+	serveProposalFixtureForHost(t, "api.github.com", handler)
+}
+
+func serveProposalFixtureForHost(t *testing.T, host string, handler http.Handler) {
+	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	t.Cleanup(server.Close)
 	original := http.DefaultTransport
@@ -292,7 +348,7 @@ func serveProposalFixture(t *testing.T, handler http.Handler) {
 	transport.Proxy = nil
 	dialer := tls.Dialer{Config: server.Client().Transport.(*http.Transport).TLSClientConfig}
 	transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if addr != "api.github.com:443" {
+		if addr != host+":443" {
 			return nil, xerror.Unexpected().Detail("unexpected proposal fixture HTTP destination")
 		}
 		return dialer.DialContext(ctx, network, server.Listener.Addr().String())
@@ -327,7 +383,7 @@ func pinProposalFixtureDNS(t *testing.T) {
 			q := req.Questions[0]
 			reply := dnsmessage.Message{Header: dnsmessage.Header{ID: req.ID, Response: true}, Questions: req.Questions}
 			switch q.Name.String() {
-			case "github.com.", "api.github.com.":
+			case "github.com.", "api.github.com.", "gitlab.com.", "api.hubapi.com.", "bigquery.googleapis.com.", "oauth2.googleapis.com.":
 				if q.Type == dnsmessage.TypeA {
 					reply.Answers = []dnsmessage.Resource{{
 						Header: dnsmessage.ResourceHeader{Name: q.Name, Class: q.Class, Type: dnsmessage.TypeA},
@@ -345,7 +401,7 @@ func pinProposalFixtureDNS(t *testing.T) {
 	}()
 }
 
-func installProposalGitFixture(t *testing.T) string {
+func installProposalGitFixture(t *testing.T, remoteURL string) (string, string, string) {
 	t.Helper()
 	git, err := exec.LookPath("git")
 	require.NoError(t, err)
@@ -361,7 +417,8 @@ func installProposalGitFixture(t *testing.T) string {
 	run("init", "--initial-branch=main")
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "pipelines"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "pipelines", "queued-proposal.json"), []byte("{}"), 0o600))
-	run("add", "pipelines/queued-proposal.json")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "pipelines", "creation-existing.pipeline.yaml"), []byte("# existing pipeline fixture\n"), 0o600))
+	run("add", "pipelines")
 	run("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "commit", "-m", "synthetic base")
 	base := run("rev-parse", "HEAD")
 	remote := filepath.Join(t.TempDir(), "synthetic.git")
@@ -371,16 +428,36 @@ func installProposalGitFixture(t *testing.T) string {
 args=()
 for arg in "$@"; do
   case "$arg" in
-    https://github.com/synthetic/pipelines.git) arg="$CORE_308_FIXTURE_REPO" ;;
-    https://braidplane-git-capability.invalid:*) ;;
+    "$CORE_308_FIXTURE_REMOTE") arg="$CORE_308_FIXTURE_REPO" ;;
+    https://braidplane-git-capability.invalid:*) exec "$CORE_308_FIXTURE_GIT" "$@" ;;
     https://*) exit 42 ;;
   esac
   args+=("$arg")
 done
+case "$1" in
+  ls-remote|clone|push)
+    if [ -n "$CORE_308_FIXTURE_GIT_TRACE" ]; then
+      echo "$1" >> "$CORE_308_FIXTURE_GIT_TRACE"
+    fi
+    ;;
+esac
+if [ "$1" = clone ] && [ -n "$CORE_308_FIXTURE_CLONE_GATE" ] &&
+   [[ " $* " == *" --branch $CORE_308_FIXTURE_CLONE_BRANCH "* ]]; then
+  touch "$CORE_308_FIXTURE_CLONE_GATE"
+  for ((i=0; i<500; i++)); do
+    if [ -f "$CORE_308_FIXTURE_CLONE_GATE.release" ]; then break; fi
+    sleep 0.01
+  done
+fi
+if [ "$1" = push ] && [ "$CORE_308_FIXTURE_PUSH_UNCERTAIN" = 1 ]; then
+  "$CORE_308_FIXTURE_GIT" "${args[@]}" || exit $?
+  exit 1
+fi
 exec "$CORE_308_FIXTURE_GIT" "${args[@]}"
 `), 0o700))
 	t.Setenv("CORE_308_FIXTURE_GIT", git)
 	t.Setenv("CORE_308_FIXTURE_REPO", remote)
+	t.Setenv("CORE_308_FIXTURE_REMOTE", remoteURL)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return base
+	return base, git, remote
 }

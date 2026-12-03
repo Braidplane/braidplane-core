@@ -207,7 +207,7 @@ WHERE request.id = sqlc.arg('request_id')::text::uuid
 
 -- name: PollExecutionResponse :one
 SELECT r.state, r.kind, r.cancel_requested_at, r.queue_deadline_at,
-       (CASE WHEN r.state IN ('succeeded', 'failed') AND r.kind = 'query'
+       (CASE WHEN r.state IN ('succeeded', 'failed') AND r.kind IN ('query', 'delegated_saved_query', 'delegated_pipeline_connector', 'delegated_pipeline_github_read', 'delegated_pipeline_gitlab_read', 'delegated_pipeline_bigquery')
              THEN r.request_ciphertext END)::bytea AS request_ciphertext,
        (CASE WHEN r.state IN ('succeeded', 'failed')
              THEN r.result_ciphertext END)::bytea AS result_ciphertext
@@ -912,8 +912,14 @@ WHERE pa.project_id = p.id AND pa.organization_id = o.id AND p.organization_id =
     AND (
         sqlc.arg('executing_principal_id')::text <> ''
         OR pa.authority_source = 'github_app_installation'
+        OR pa.authority_source = 'gitlab_oauth_connection'
         OR pa.publication_mode = 'repository_credential'
         OR pa.data_source_id IS DISTINCT FROM p.pipeline_backend_data_source_id
+        OR EXISTS (
+            SELECT 1 FROM gitlab_proposal_connection_bindings binding
+            WHERE (binding.organization_id, binding.project_id) = (pa.organization_id, pa.project_id)
+                AND binding.data_source_slug = sqlc.arg('data_source_slug')
+        )
     )
     AND NOT (
         pa.publication_mode = 'repository_credential'
@@ -923,6 +929,18 @@ WHERE pa.project_id = p.id AND pa.organization_id = o.id AND p.organization_id =
             WHERE ds.id = pa.data_source_id AND ds.id = p.pipeline_backend_data_source_id
                 AND ds.organization_id = o.id AND ds.slug = sqlc.arg('data_source_slug')
                 AND ds.type = 'git' AND c.id = pa.credential_id
+        )
+    )
+    AND NOT (
+        pa.publication_mode = 'organization_service' AND pa.authority_source = 'gitlab_oauth_connection'
+        AND EXISTS (
+            SELECT 1 FROM gitlab_proposal_connection_bindings binding
+            WHERE (binding.organization_id, binding.project_id, binding.data_source_id, binding.credential_id) =
+                (pa.organization_id, pa.project_id, pa.data_source_id, pa.credential_id)
+                AND binding.data_source_slug = sqlc.arg('data_source_slug')
+                AND (binding.provider_host, binding.provider_repository_id, binding.provider_account_id, binding.provider_credential_id) =
+                    (pa.provider_host, pa.provider_repository_id, pa.provider_account_id, pa.provider_credential_id)
+                AND pa.executing_principal_id = binding.provider_account_id
         )
     )
     AND NOT (
@@ -997,6 +1015,20 @@ WHERE pipeline_proposal_authorities.data_source_id = EXCLUDED.data_source_id
     AND pipeline_proposal_authorities.credential_id = EXCLUDED.credential_id
     AND pipeline_proposal_authorities.publication_mode = EXCLUDED.publication_mode
     AND pipeline_proposal_authorities.authority_source = EXCLUDED.authority_source;
+
+-- name: BindProjectGitLabProposalAuthority :exec
+INSERT INTO pipeline_proposal_authorities (
+    organization_id, project_id, data_source_id, credential_id, publication_mode,
+    provider_host, provider_account_id, provider_repository_id, provider_credential_id,
+    executing_principal_id, executing_principal_display, authority_source
+)
+SELECT organization_id, project_id, data_source_id, credential_id, 'organization_service',
+    provider_host, provider_account_id, provider_repository_id, provider_credential_id,
+    provider_account_id, 'Configured GitLab connection', 'gitlab_oauth_connection'
+FROM gitlab_proposal_connection_bindings
+WHERE org_slug = sqlc.arg('org_slug') AND project_slug = sqlc.arg('project_slug')
+    AND data_source_slug = sqlc.arg('data_source_slug')
+ON CONFLICT (organization_id, project_id) WHERE revoked_at IS NULL DO NOTHING;
 
 -- name: ClearProjectPipelineBackend :execrows
 UPDATE projects p
@@ -8625,7 +8657,7 @@ WHERE pd.project_id = p.id
 
 -- name: RefreshPipelineDraftProposal :one
 WITH target AS (
-    SELECT pd.id, pd.proposal_id, pd.refresh_attempt_id
+    SELECT pd.id
     FROM pipeline_drafts pd
     JOIN projects p ON pd.project_id = p.id
     JOIN organizations o ON p.organization_id = o.id
@@ -8643,6 +8675,7 @@ WITH target AS (
 UPDATE pipeline_drafts pd
 SET
     draft_state = sqlc.arg('draft_state'),
+    refresh_attempt_id = CASE WHEN sqlc.arg('consume_attempt')::boolean THEN NULL ELSE pd.refresh_attempt_id END,
     failed_at = NULL,
     failure_code = NULL,
     failure_message = NULL,
@@ -8655,8 +8688,8 @@ SET
     updated_at = NOW()
 FROM target
 WHERE pd.id = target.id
-    AND target.proposal_id = sqlc.arg('proposal_id')
-    AND target.refresh_attempt_id = sqlc.arg('refresh_attempt_id')
+    AND pd.proposal_id = sqlc.arg('proposal_id')
+    AND pd.refresh_attempt_id = sqlc.arg('refresh_attempt_id')
 RETURNING pd.id
 )
 SELECT EXISTS(SELECT 1 FROM target) AS draft_exists,
@@ -8664,7 +8697,7 @@ SELECT EXISTS(SELECT 1 FROM target) AS draft_exists,
 
 -- name: FailPipelineDraftProposalRefresh :one
 WITH target AS (
-    SELECT pd.id, pd.proposal_id, pd.refresh_attempt_id
+    SELECT pd.id
     FROM pipeline_drafts pd
     JOIN projects p ON pd.project_id = p.id
     JOIN organizations o ON p.organization_id = o.id
@@ -8680,14 +8713,15 @@ WITH target AS (
         )
 ), updated AS (
 UPDATE pipeline_drafts pd
-SET failure_code = sqlc.arg('failure_code'),
+SET refresh_attempt_id = CASE WHEN sqlc.arg('consume_attempt')::boolean THEN NULL ELSE pd.refresh_attempt_id END,
+    failure_code = sqlc.arg('failure_code'),
     failure_message = sqlc.arg('failure_message'),
     failed_at = NOW(),
     updated_at = NOW()
 FROM target
 WHERE pd.id = target.id
-    AND target.proposal_id = sqlc.arg('proposal_id')
-    AND target.refresh_attempt_id = sqlc.arg('refresh_attempt_id')
+    AND pd.proposal_id = sqlc.arg('proposal_id')
+    AND pd.refresh_attempt_id = sqlc.arg('refresh_attempt_id')
 RETURNING pd.id
 )
 SELECT EXISTS(SELECT 1 FROM target) AS draft_exists,
@@ -10027,6 +10061,17 @@ SET delegated_finalization_job_id = sqlc.arg('job_id')
 WHERE receiver_id = sqlc.arg('receiver_id') AND delivery_id = sqlc.arg('delivery_id')
     AND attempt_number = sqlc.arg('attempt_number') AND status = 'running'
     AND delegated_replay_job_id IS NOT NULL;
+
+-- name: SaveWebhookReplayProviderAuthority :execrows
+INSERT INTO queued_webhook_replay_provider_authorities (job_id, pipeline_id, delivery_digest)
+SELECT q.job_id, pipeline.id, webhook_replay_provider_digest(delivery, trigger.slug::text)
+FROM queued_delegated_authorizations q
+JOIN pipeline_webhook_deliveries delivery ON delivery.id = q.webhook_delivery_id AND delivery.delegated_replay_job_id = q.job_id
+JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_id, trigger.project_environment_id) =
+    (delivery.pipeline_trigger_id, delivery.project_id, delivery.project_environment_id)
+JOIN pipeline_specs pipeline ON (pipeline.project_id,pipeline.slug) = (delivery.project_id,delivery.pipeline_slug) AND pipeline.deleted_at IS NULL
+WHERE q.job_id = sqlc.arg('job_id')::bigint AND q.target_id = 'webhook_deliveries:' || delivery.id::text
+    AND delivery.status = 'accepted' AND delivery.encrypted_envelope IS NOT NULL AND delivery.envelope_expires_at > clock_timestamp();
 
 -- name: RecordPipelineWebhookDeliveryRetry :execrows
 UPDATE pipeline_webhook_deliveries
@@ -12535,6 +12580,62 @@ SELECT EXISTS (
         AND LEAST(receipt.retain_until, receipt.created_at + interval '168 hours') > statement_timestamp()
 )::boolean;
 
+-- name: FindProofPublicationProvider :one
+SELECT ds.slug::varchar AS source_slug, mapping.provider::text AS provider, mapping.repository_id::text AS repository_id,
+    credential.slug::varchar AS credential_slug, credential.updated_at AS credential_updated_at,
+    encode(sha256(convert_to(ds.config::text, 'UTF8')), 'hex')::text AS config_digest,
+    coalesce(installation.installation_id, 0)::bigint AS github_installation_id,
+    coalesce(installation.account_id, 0)::bigint AS github_account_id,
+    coalesce(repository.full_name, '')::text AS github_repository_name
+FROM proof_receipts receipt
+JOIN organizations org ON org.id = receipt.organization_id
+JOIN active_proof_candidate_mappings mapping ON (mapping.organization_id, mapping.id) = (receipt.organization_id, receipt.mapping_id)
+JOIN data_sources ds ON (ds.organization_id, ds.id) = (mapping.organization_id, mapping.data_source_id)
+JOIN credentials credential ON (credential.organization_id, credential.id) = (ds.organization_id, ds.credential_id)
+LEFT JOIN github_app_installations installation ON mapping.provider = 'github' AND installation.organization_id = org.id
+    AND installation.installation_id::text = mapping.provider_connection_id
+    AND installation.suspended_at IS NULL AND installation.deleted_at IS NULL
+LEFT JOIN github_app_repositories repository ON (repository.organization_id, repository.installation_id) = (org.id, installation.id)
+    AND repository.repository_id::text = mapping.repository_id AND repository.removed_at IS NULL
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
+WHERE org.slug = sqlc.arg('org_slug') AND receipt.slug = sqlc.arg('receipt_slug')
+    AND ds.proof_checks_enabled AND receipt.receipt->'operational' IS NULL
+    AND LEAST(receipt.retain_until, receipt.created_at + interval '168 hours') > statement_timestamp()
+    AND receipt.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND receipt.receipt #>> '{candidate,repository_id}' = mapping.repository_id
+    AND receipt.receipt #>> '{candidate,target_ref}' = mapping.target_ref
+    AND receipt.receipt #>> '{candidate,pipeline_path}' = mapping.pipeline_path
+    AND ((mapping.provider = 'github' AND credential.kind = 'static_secret' AND repository.id IS NOT NULL)
+        OR (mapping.provider = 'gitlab' AND credential.kind = 'oauth2_grant' AND oauth.provider = 'gitlab'));
+
+-- name: ProofPublicationCredentialVersion :one
+SELECT coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}', '')::text AS credential_version
+FROM river_job job WHERE job.id = sqlc.arg('job_id')::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2';
+
+-- name: AdvanceProofPublicationCredentialVersion :execrows
+UPDATE river_job job SET metadata = jsonb_set(job.metadata, '{proof_credential_version}', to_jsonb(sqlc.arg('next_version')::text))
+WHERE job.id = sqlc.arg('job_id')::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2'
+    AND coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}') = sqlc.arg('previous_version')::text;
+
+-- name: ProofPublicationCreationPending :one
+SELECT EXISTS (
+    SELECT 1 FROM delegated_proof_pending_creations pending
+    JOIN organizations org ON org.id = pending.organization_id
+    WHERE org.slug = sqlc.arg('org_slug') AND pending.provider = sqlc.arg('provider')::text
+        AND pending.repository_id = sqlc.arg('repository_id')::text AND pending.external_id = sqlc.arg('external_id')::text
+)::boolean;
+
+-- name: MarkProofPublicationCreationPending :execrows
+INSERT INTO delegated_proof_pending_creations (organization_id, provider, repository_id, external_id)
+SELECT org.id, sqlc.arg('provider')::text, sqlc.arg('repository_id')::text, sqlc.arg('external_id')::text
+FROM organizations org WHERE org.slug = sqlc.arg('org_slug')
+ON CONFLICT DO NOTHING;
+
+-- name: ConfirmProofPublicationCreation :exec
+DELETE FROM delegated_proof_pending_creations pending USING organizations org
+WHERE org.id = pending.organization_id AND org.slug = sqlc.arg('org_slug') AND pending.provider = sqlc.arg('provider')::text
+    AND pending.repository_id = sqlc.arg('repository_id')::text AND pending.external_id = sqlc.arg('external_id')::text;
+
 -- name: BindDelegatedProofPublication :execrows
 -- NULL means native. Zero preserves delegated origin until a job is bound.
 UPDATE proof_receipts receipt
@@ -12857,7 +12958,7 @@ WITH claimed AS (
         AND ds.deleted_at IS NULL
         AND (app.refresh_claim_id IS NULL OR app.refresh_claim_expires_at <= NOW())
     RETURNING app.data_source_id
-), stripe_claimed AS (
+), source_claimed AS (
     UPDATE credential_oauth_grants g
     SET refresh_claim_id = sqlc.arg('claim_id')::text,
         refresh_claim_expires_at = NOW() + INTERVAL '1 minute'
@@ -12867,23 +12968,50 @@ WITH claimed AS (
     WHERE g.credential_id = c.id AND c.status = 'active'
         AND o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('data_source_slug')
         AND c.slug = sqlc.arg('credential_slug') AND ds.deleted_at IS NULL
-        AND ds.type = 'stripe' AND g.provider IN ('stripe_test', 'stripe_live')
-        AND g.provider = 'stripe_' || (ds.config ->> 'mode')
+        AND ((ds.type = 'stripe' AND g.provider IN ('stripe_test', 'stripe_live') AND g.provider = 'stripe_' || (ds.config ->> 'mode'))
+            OR (ds.type = 'hubspot' AND g.provider = 'hubspot')
+            OR (ds.type = 'google_workspace' AND g.provider = 'google_workspace')
+            OR (ds.type = 'bigquery' AND g.provider = 'bigquery'))
         AND g.provider = sqlc.arg('provider')::text AND g.updated_at = sqlc.arg('grant_updated_at')
         AND (g.refresh_claim_id IS NULL OR g.refresh_claim_expires_at <= NOW())
     RETURNING g.id
+), gitlab_claimed AS (
+    UPDATE credential_oauth_grants g
+    SET refresh_claim_id = sqlc.arg('claim_id')::text,
+        refresh_claim_expires_at = NOW() + INTERVAL '1 minute'
+    FROM credentials c JOIN organizations o ON o.id = c.organization_id
+    WHERE g.credential_id = c.id AND c.status = 'active' AND c.revoked_at IS NULL
+        AND o.slug = sqlc.arg('org_slug') AND c.slug = sqlc.arg('credential_slug')
+        AND sqlc.arg('provider')::text = 'gitlab' AND g.provider = 'gitlab'
+        AND g.updated_at = sqlc.arg('grant_updated_at')
+        AND (g.refresh_claim_id IS NULL OR g.refresh_claim_expires_at <= NOW())
+        AND (EXISTS (SELECT 1 FROM data_sources ds WHERE ds.organization_id = o.id AND ds.credential_id = c.id
+            AND ds.slug = sqlc.arg('data_source_slug') AND ds.type = 'gitlab' AND ds.deleted_at IS NULL)
+            OR (sqlc.arg('data_source_slug') = '' AND EXISTS (SELECT 1 FROM organization_gitlab_connections connection
+                WHERE connection.organization_id = o.id AND connection.credential_id = c.id)))
+    RETURNING g.id
 )
-SELECT EXISTS (SELECT 1 FROM claimed UNION ALL SELECT 1 FROM stripe_claimed);
+SELECT EXISTS (SELECT 1 FROM claimed UNION ALL SELECT 1 FROM source_claimed UNION ALL SELECT 1 FROM gitlab_claimed);
 
 -- name: ReleaseHTTPOAuthRefresh :exec
-WITH stripe_released AS (
+WITH source_released AS (
     UPDATE credential_oauth_grants g
     SET refresh_claim_id = NULL, refresh_claim_expires_at = NULL
     FROM data_sources ds
     JOIN organizations o ON o.id = ds.organization_id
     JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
-    WHERE g.credential_id = c.id AND g.provider IN ('stripe_test', 'stripe_live')
-        AND ds.type = 'stripe' AND o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('data_source_slug')
+    WHERE g.credential_id = c.id
+        AND ((ds.type = 'stripe' AND g.provider IN ('stripe_test', 'stripe_live'))
+            OR (ds.type = 'hubspot' AND g.provider = 'hubspot')
+            OR (ds.type = 'google_workspace' AND g.provider = 'google_workspace')
+            OR (ds.type = 'bigquery' AND g.provider = 'bigquery'))
+        AND o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('data_source_slug')
+        AND g.refresh_claim_id = sqlc.arg('claim_id')::text
+), gitlab_released AS (
+    UPDATE credential_oauth_grants g
+    SET refresh_claim_id = NULL, refresh_claim_expires_at = NULL
+    FROM credentials c JOIN organizations o ON o.id = c.organization_id
+    WHERE g.credential_id = c.id AND g.provider = 'gitlab' AND o.slug = sqlc.arg('org_slug')
         AND g.refresh_claim_id = sqlc.arg('claim_id')::text
 )
 UPDATE credential_http_oauth_apps app
@@ -13344,6 +13472,15 @@ WHERE o.id=c.organization_id AND p.id=c.project_id AND p.organization_id=o.id
     AND o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug') AND c.slug=sqlc.arg('creation_slug')
     AND c.publish_attempt_id=sqlc.arg('publish_attempt_id')
     AND c.status NOT IN ('proposal_open', 'branch_pushed');
+
+-- name: RequeuePipelineCreationProposal :execrows
+UPDATE pipeline_creation_proposals c
+SET status='publish_queued', result=NULL, failure_code='', request=sqlc.arg('request'),
+    publish_attempt_id=sqlc.arg('publish_attempt_id'), updated_at=clock_timestamp()
+FROM organizations o, projects p
+WHERE o.id=c.organization_id AND p.id=c.project_id AND p.organization_id=o.id
+    AND o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug') AND c.slug=sqlc.arg('creation_slug')
+    AND c.publish_attempt_id=sqlc.arg('previous_attempt_id')::text AND c.status='publish_failed';
 
 -- Serialize topology without upgrading concurrent run inserts' foreign-key locks.
 -- name: LockPipelineTriggerTopology :one
@@ -13838,7 +13975,8 @@ WHERE pr.project_environment_id = pe.id
 -- Queue state fences recovery; silence or an absent queue row never proves worker loss.
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pr.run_slug, job.state::text AS job_state,
-    (job.queue IN ('pipeline_run_delegated', 'pipeline_webhook_replay_delegated') OR EXISTS (
+    (job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
+        'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
         SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
     ))::boolean AS delegated
 FROM pipeline_runs pr
@@ -14136,7 +14274,7 @@ SELECT COALESCE(authorization_facts(
 
 -- name: BindProposalExecutionTarget :execrows
 INSERT INTO execution_proposal_targets (request_id, member_id, project_id, pipeline_id, pipeline_slug, attempt_id, authority_id, provider_digest)
-SELECT req.id, m.id, a.project_id, CASE WHEN req.kind <> 'git_scoped_creation_proposal' THEN s.id ELSE NULL END,
+SELECT req.id, m.id, a.project_id, s.id,
     sqlc.arg('pipeline_slug')::text, sqlc.arg('attempt_id')::text, a.id, proposal_authority_digest(a)
 FROM execution_requests req
 JOIN organization_members m ON (m.organization_id,m.user_id) = (req.organization_id,req.initiating_user_id)
@@ -14145,27 +14283,284 @@ LEFT JOIN pipeline_specs s ON s.project_id = a.project_id AND s.slug = sqlc.arg(
 WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
     AND a.project_slug = sqlc.arg('project_slug') AND a.git_data_source_slug = sqlc.arg('data_source_slug')
     AND sqlc.arg('attempt_id')::text <> ''
-    AND ((req.kind IN ('git_scoped_proposal', 'git_scoped_delegated_github_draft') AND s.id IS NOT NULL)
-        OR (req.kind = 'git_scoped_creation_proposal' AND s.id IS NULL));
+    AND ((a.authority_source = 'gitlab_oauth_connection') = (req.kind IN (
+        'git_scoped_gitlab_draft', 'git_scoped_gitlab_creation', 'git_scoped_delegated_gitlab_draft', 'git_scoped_delegated_gitlab_creation')))
+    AND (a.authority_source <> 'gitlab_oauth_connection' OR (
+        gitlab_proposal_authority_matches(a, sqlc.arg('authority')::jsonb)
+        AND a.git_credential_updated_at = nullif(sqlc.arg('credential_revision')::text, '')::timestamptz))
+    AND ((req.kind IN ('git_scoped_proposal', 'git_scoped_delegated_github_draft', 'git_scoped_delegated_git_draft',
+        'git_scoped_gitlab_draft', 'git_scoped_delegated_gitlab_draft') AND s.id IS NOT NULL)
+        OR (req.kind IN ('git_scoped_creation_proposal', 'git_scoped_delegated_github_creation', 'git_scoped_delegated_git_creation',
+            'git_scoped_gitlab_creation', 'git_scoped_delegated_gitlab_creation') AND s.id IS NULL));
 
--- name: BindDelegatedGitHubDraft :execrows
+-- name: BindDelegatedProposal :execrows
 UPDATE execution_proposal_targets b SET delegated_job_id = q.job_id
-FROM execution_requests req, queued_delegated_authorizations q
+FROM execution_requests req, active_pipeline_proposal_authorities a, queued_delegated_authorizations q
 JOIN river_job j ON j.id = q.job_id
 WHERE b.request_id = sqlc.arg('request_id')::uuid AND req.id = b.request_id
-    AND req.kind = 'git_scoped_delegated_github_draft' AND req.state = 'pending'
+    AND req.state = 'pending'
+    AND (a.organization_id, a.project_id, a.id) = (req.organization_id, b.project_id, b.authority_id)
+    AND b.provider_digest = proposal_authority_digest(a)
+    AND ((req.kind IN ('git_scoped_delegated_github_draft', 'git_scoped_delegated_git_draft', 'git_scoped_delegated_gitlab_draft')
+            AND q.target_id = 'pipelines:' || b.pipeline_id::text AND j.args->>'creation_slug' IS NULL)
+        OR (req.kind IN ('git_scoped_delegated_github_creation', 'git_scoped_delegated_git_creation', 'git_scoped_delegated_gitlab_creation')
+            AND q.target_id = 'projects:' || b.project_id::text AND j.args->>'creation_slug' <> ''))
     AND q.job_id = sqlc.arg('job_id')::bigint AND b.delegated_job_id IS NULL
     AND q.organization_id = req.organization_id::text AND q.project_id = b.project_id::text
-    AND q.principal_id = 'member:' || b.member_id::text AND q.target_id = 'pipelines:' || b.pipeline_id::text
+    AND q.principal_id = 'member:' || b.member_id::text
     AND q.operation_scope_key = sqlc.arg('operation_scope_key')::text
-    AND j.kind = 'pipeline_git_publish_proposal' AND j.queue = 'pipeline_git_delegated' AND j.args->>'delegated' = 'true'
-    AND j.args #>> '{authority,authority_source}' = 'github_app_installation'
+    AND j.kind = 'pipeline_git_publish_proposal' AND j.args->>'delegated' = 'true'
+    AND ((req.kind IN ('git_scoped_delegated_github_draft', 'git_scoped_delegated_github_creation')
+            AND j.queue = CASE WHEN b.pipeline_id IS NULL THEN 'pipeline_git_creation_delegated_v2' ELSE 'pipeline_git_delegated' END
+            AND j.args #>> '{authority,authority_source}' = 'github_app_installation'
+            AND encode(b.provider_digest, 'hex') = j.args #>> '{github_binding,authority_digest}')
+        OR (req.kind IN ('git_scoped_delegated_git_draft', 'git_scoped_delegated_git_creation')
+            AND j.queue = 'pipeline_git_branch_delegated_v2' AND a.authority_source = 'git_data_source_credential'
+            AND a.publication_mode = 'repository_credential'
+            AND j.args #>> '{authority,authority_source}' = a.authority_source
+            AND j.args #>> '{authority,publication_mode}' = a.publication_mode
+            AND j.args #>> '{authority,id}' = a.id::text
+            AND j.args #>> '{authority,git_data_source_slug}' = a.git_data_source_slug
+            AND j.args #>> '{authority,git_repository}' = a.git_repository
+            AND j.args #>> '{authority,git_base_ref}' = 'refs/heads/' || a.git_base_branch
+            AND j.args #>> '{authority,git_credential_slug}' = a.git_credential_slug
+            AND (j.args #>> '{authority,git_credential_revision}')::timestamptz = a.git_credential_updated_at
+            AND j.args #>> '{authority,git_configuration_hash}' = encode(sha256(convert_to(a.git_configuration::text, 'UTF8')), 'hex'))
+        OR (req.kind IN ('git_scoped_delegated_gitlab_draft', 'git_scoped_delegated_gitlab_creation')
+            AND j.queue = 'pipeline_gitlab_proposal_v1' AND gitlab_proposal_authority_matches(a, j.args->'authority')))
     AND q.request_digest = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
-    AND encode(b.provider_digest, 'hex') = j.args #>> '{github_binding,authority_digest}'
     AND j.args - ARRAY['delegated', 'member_slug', 'draft_spec_hash', 'github_binding'] = jsonb_strip_nulls(sqlc.arg('proposal_args')::jsonb);
 
 -- name: ClaimedProposalAuthorization :one
 SELECT claimed_proposal_authorization(sqlc.arg('request_id')::uuid,sqlc.arg('claim_token')::uuid)::jsonb AS facts;
+
+-- name: BindDelegatedPipelineConnector :execrows
+INSERT INTO execution_pipeline_connector_targets
+    (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
+        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
+SELECT req.id, q.job_id, run.id, source.id, sqlc.arg('config_digest')::text,
+    source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
+    sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint, sqlc.narg('github_token_expires_at')::timestamptz,
+    sqlc.narg('gitlab_account_id')::text, sqlc.narg('bigquery_account_id')::text
+FROM execution_requests req
+JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
+JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
+JOIN queued_delegated_authorizations q ON q.job_id = sqlc.arg('job_id')::bigint
+JOIN delegated_pipeline_connector_attempts attempt ON attempt.job_id = q.job_id
+JOIN pipeline_runs run ON run.id = attempt.run_id
+JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
+WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
+    AND ((req.kind IN ('delegated_pipeline_connector', 'delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
+        OR (req.kind = 'delegated_pipeline_github_read' AND source.type = 'github'
+            AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
+            AND sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
+            AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
+                (r.organization_id, r.installation_id) = (i.organization_id, i.id)
+                WHERE i.organization_id = source.organization_id AND i.deleted_at IS NULL AND i.suspended_at IS NULL
+                    AND i.installation_id = sqlc.narg('github_installation_id')::bigint
+                    AND i.account_id = sqlc.narg('github_account_id')::bigint
+                    AND r.removed_at IS NULL AND r.repository_id::text = source.config #>> '{repository,id}'
+                    AND r.full_name = source.config #>> '{repository,full_name}'
+                    AND 'https://github.com/' || r.full_name = source.config #>> '{repository,web_url}'))
+        OR (req.kind = 'delegated_pipeline_gitlab_read' AND source.type = 'gitlab'
+            AND credential.kind = 'oauth2_grant' AND oauth.provider = 'gitlab'
+            AND oauth.access_token_expires_at > clock_timestamp()
+            AND oauth.account->>'ID' ~ '^[1-9][0-9]*$' AND oauth.account->>'ID' = sqlc.narg('gitlab_account_id')::text
+            AND oauth.scopes && ARRAY['read_api','api']::text[]
+            AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
+        OR (req.kind = 'delegated_pipeline_bigquery' AND source.type = 'bigquery'
+            AND source.config->>'project_id' ~ '^[a-z0-9][a-z0-9-]*$'
+            AND COALESCE(source.config->>'allow_private_hosts', 'false') = 'false'
+            AND COALESCE(NULLIF(source.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
+            AND COALESCE(NULLIF(source.config->>'token_url',''), 'https://oauth2.googleapis.com/token') = 'https://oauth2.googleapis.com/token'
+            AND ((credential.kind = 'static_secret' AND credential.credential_type = 'bigquery' AND sqlc.narg('bigquery_account_id')::text IS NULL)
+                OR (credential.kind = 'oauth2_grant' AND oauth.provider = 'bigquery'
+                    AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = sqlc.narg('bigquery_account_id')::text
+                    AND oauth.access_token_expires_at > clock_timestamp()
+                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
+                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
+    AND q.organization_id = req.organization_id::text AND q.project_id = run.project_id::text
+    AND run.status = 'running'
+    AND source.slug = sqlc.arg('source_slug') AND source.type = sqlc.arg('source_type')
+    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = sqlc.arg('read_only')
+    AND source.connection_test_revision = sqlc.arg('connection_revision')::bigint
+    AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = sqlc.arg('config_digest')::text
+    AND credential.slug = sqlc.arg('credential_slug') AND credential.updated_at = sqlc.arg('credential_revision')::timestamptz
+    AND credential.status = 'active' AND credential.revoked_at IS NULL;
+
+-- name: ClaimedPipelineConnectorAuthorization :one
+SELECT claimed_pipeline_connector_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('job_id')::bigint, sqlc.arg('source_slug')::text, sqlc.arg('source_type')::text,
+    sqlc.arg('config_digest')::text, sqlc.arg('credential_slug')::text, sqlc.arg('credential_revision')::timestamptz,
+    sqlc.arg('read_only')::boolean, sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
+
+-- name: BindDelegatedSchema :execrows
+INSERT INTO execution_schema_targets (request_id, job_id, credential_updated_at, github_token_expires_at)
+SELECT req.id, q.job_id, c.updated_at, sqlc.narg('github_token_expires_at')::timestamptz
+FROM execution_requests req
+JOIN data_sources ds ON ds.id = req.scope_data_source_id AND ds.organization_id = req.organization_id
+JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+JOIN queued_delegated_authorizations q ON q.job_id = sqlc.arg('job_id')::bigint
+JOIN river_job job ON job.id = q.job_id
+WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
+    AND ((req.kind = 'delegated_schema_introspection' AND ds.type IN ('http', 'postgres')
+            AND job.queue = 'data_source_schema_import_delegated_v2')
+        OR (req.kind = 'delegated_mysql_schema_introspection' AND ds.type = 'mysql'
+            AND job.queue = 'data_source_schema_import_mysql_delegated_v1' AND job.args #>> '{provider,mysql}' = 'true')
+        OR (req.kind = 'delegated_hubspot_schema_introspection' AND ds.type = 'hubspot'
+            AND job.queue = 'data_source_schema_import_hubspot_delegated_v1' AND job.args #>> '{provider,hubspot}' = 'true')
+        OR (req.kind = 'delegated_s3_schema_introspection' AND ds.type = 's3' AND c.kind = 'static_secret' AND c.credential_type = 's3'
+            AND job.queue = 'data_source_schema_import_s3_delegated_v1' AND job.args #>> '{provider,s3}' = 'true')
+        OR (req.kind = 'delegated_ftp_schema_introspection' AND ds.type = 'ftp' AND c.kind = 'static_secret' AND c.credential_type = 'ftp'
+            AND job.queue = 'data_source_schema_import_ftp_delegated_v1' AND job.args #>> '{provider,ftp}' = 'true')
+        OR (req.kind = 'delegated_mongodb_schema_introspection' AND ds.type = 'mongodb' AND ds.is_active
+            AND c.kind = 'static_secret' AND c.credential_type = 'mongodb'
+            AND job.queue = 'data_source_schema_import_mongodb_delegated_v1' AND job.args #>> '{provider,mongodb}' = 'true')
+        OR (req.kind = 'delegated_snowflake_schema_introspection' AND ds.type = 'snowflake' AND ds.is_active
+            AND c.kind = 'static_secret' AND c.credential_type = 'snowflake'
+            AND job.queue = 'data_source_schema_import_snowflake_delegated_v1' AND job.args #>> '{provider,snowflake}' = 'true')
+        OR (req.kind = 'delegated_git_schema_introspection' AND ds.type = 'git' AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND btrim(ds.config->>'repo_url') ILIKE 'https://%' AND btrim(ds.config->>'default_branch') <> ''
+            AND job.queue = 'data_source_schema_import_git_delegated_v1' AND job.args #>> '{provider,git}' = 'true')
+        OR (req.kind = 'delegated_git_ssh_schema_introspection' AND ds.type = 'git'
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND (btrim(ds.config->>'repo_url') ILIKE 'ssh://%' OR btrim(ds.config->>'repo_url') ~ '^[^/@[:space:]]+@[^/:[:space:]]+:') AND btrim(ds.config->>'default_branch') <> ''
+            AND job.queue = 'data_source_schema_import_git_ssh_delegated_v1' AND job.args #>> '{provider,git_ssh}' = 'true')
+        OR (req.kind = 'delegated_github_schema_introspection' AND ds.type = 'github' AND ds.is_active
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND job.queue = 'data_source_schema_import_github_delegated_v1'
+            AND sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
+            AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
+                (r.organization_id, r.installation_id) = (i.organization_id, i.id)
+                WHERE i.organization_id = ds.organization_id AND i.deleted_at IS NULL AND i.suspended_at IS NULL
+                    AND i.installation_id::text = job.args #>> '{provider,github,installation_id}'
+                    AND i.account_id::text = job.args #>> '{provider,github,account_id}'
+                    AND r.removed_at IS NULL AND r.repository_id::text = ds.config #>> '{repository,id}'
+                    AND r.full_name = ds.config #>> '{repository,full_name}'
+                    AND 'https://github.com/' || r.full_name = ds.config #>> '{repository,web_url}'))
+        OR (req.kind = 'delegated_gitlab_schema_introspection' AND ds.type = 'gitlab' AND ds.is_active
+            AND c.kind = 'oauth2_grant' AND oauth.provider = 'gitlab' AND oauth.access_token_expires_at > clock_timestamp()
+            AND job.queue = 'data_source_schema_import_gitlab_delegated_v1'
+            AND oauth.account->>'ID' ~ '^[1-9][0-9]*$'
+            AND oauth.account->>'ID' = job.args #>> '{provider,gitlab_account_id}'
+            AND oauth.scopes && ARRAY['read_api','api']::text[]
+            AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
+        OR (req.kind = 'delegated_workspace_schema_introspection' AND ds.type = 'google_workspace' AND ds.is_active
+            AND c.kind = 'oauth2_grant' AND oauth.provider = 'google_workspace' AND oauth.access_token_expires_at > clock_timestamp()
+            AND job.queue = 'data_source_schema_import_workspace_delegated_v1'
+            AND COALESCE(NULLIF(ds.config->>'access_mode', ''), 'selected_files') = 'selected_files'
+            AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,workspace_account_id}'
+            AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/drive.file']::text[]
+            AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]
+            AND oauth.scopes <@ ARRAY['openid','email','https://www.googleapis.com/auth/userinfo.email','profile',
+                'https://www.googleapis.com/auth/userinfo.profile','https://www.googleapis.com/auth/drive.file']::text[])
+        OR (req.kind = 'delegated_bigquery_schema_introspection' AND ds.type = 'bigquery' AND ds.is_active
+            AND job.queue = 'data_source_schema_import_bigquery_delegated_v1' AND job.args #>> '{provider,bigquery}' = 'true'
+            AND btrim(ds.config->>'project_id') <> '' AND btrim(ds.config->>'project_id') = ds.config->>'project_id'
+            AND COALESCE(ds.config->>'allow_private_hosts', 'false') = 'false'
+            AND COALESCE(NULLIF(ds.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
+            AND COALESCE(NULLIF(ds.config->>'token_url',''), 'https://oauth2.googleapis.com/token') = 'https://oauth2.googleapis.com/token'
+            AND ((c.kind = 'static_secret' AND c.credential_type = 'bigquery' AND COALESCE(job.args #>> '{provider,bigquery_account_id}', '') = '')
+                OR (c.kind = 'oauth2_grant' AND oauth.provider = 'bigquery' AND oauth.access_token_expires_at > clock_timestamp()
+                    AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,bigquery_account_id}'
+                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
+                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
+    AND q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
+    AND job.kind = 'data_source_schema_import'
+    AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+    AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = job.args->>'attempt_id'
+    AND ds.type = sqlc.arg('source_type')::text AND ds.config = sqlc.arg('expected_config')::jsonb
+    AND ds.connection_test_revision = (job.args #>> '{provider,connection_revision}')::bigint + CASE
+        WHEN c.kind = 'oauth2_grant' AND c.updated_at <> (split_part(job.args #>> '{provider,credential_version}', '/', 2))::timestamptz
+        THEN 1 ELSE 0 END
+    AND encode(sha256(convert_to(ds.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
+    AND c.slug = sqlc.arg('credential_slug')::text AND c.updated_at = sqlc.arg('credential_updated_at')::timestamptz
+    AND c.slug = split_part(job.args #>> '{provider,credential_version}', '/', 1)
+    AND c.status = 'active';
+
+-- name: ClaimedSchemaAuthorization :one
+SELECT claimed_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
+
+-- name: BindDelegatedSavedQuery :execrows
+INSERT INTO execution_saved_query_targets (request_id, query_id, query_updated_at, query_digest, config_digest, connection_revision,
+    credential_id, credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, workspace_account_id, bigquery_account_id)
+SELECT req.id, q.id, q.updated_at, sha256(convert_to(q.data::text, 'UTF8')), sha256(convert_to(ds.config::text, 'UTF8')),
+    ds.connection_test_revision, c.id, c.updated_at, sqlc.arg('grant_id'), sqlc.arg('credential_hash'),
+    sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.arg('principal_id'), sqlc.arg('operation_scope_key'),
+    sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint, sqlc.narg('github_token_expires_at')::timestamptz,
+    sqlc.narg('gitlab_account_id')::text, sqlc.narg('workspace_account_id')::text, sqlc.narg('bigquery_account_id')::text
+FROM execution_requests req
+JOIN data_sources ds ON ds.id = req.data_source_id AND ds.organization_id = req.organization_id
+JOIN queries q ON q.data_source_id = ds.id AND q.slug = sqlc.arg('query_slug')::text
+JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
+    AND ((req.kind = 'delegated_saved_query' AND ds.type = 'http')
+        OR (req.kind = 'delegated_mysql_saved_query' AND ds.type = 'mysql')
+        OR (req.kind = 'delegated_postgres_saved_query' AND ds.type = 'postgres')
+        OR (req.kind = 'delegated_hubspot_saved_query' AND ds.type = 'hubspot')
+        OR (req.kind = 'delegated_s3_saved_query' AND ds.type = 's3' AND c.kind = 'static_secret' AND c.credential_type = 's3')
+        OR (req.kind = 'delegated_ftp_saved_query' AND ds.type = 'ftp' AND c.kind = 'static_secret' AND c.credential_type = 'ftp')
+        OR (req.kind = 'delegated_mongodb_saved_query' AND ds.type = 'mongodb' AND c.kind = 'static_secret' AND c.credential_type = 'mongodb')
+        OR (req.kind = 'delegated_snowflake_saved_query' AND ds.type = 'snowflake' AND c.kind = 'static_secret' AND c.credential_type = 'snowflake')
+        OR (req.kind = 'delegated_git_saved_query' AND ds.type = 'git' AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND btrim(ds.config->>'repo_url') ILIKE 'https://%' AND btrim(ds.config->>'default_branch') <> '')
+        OR (req.kind = 'delegated_git_ssh_saved_query' AND ds.type = 'git'
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND (btrim(ds.config->>'repo_url') ILIKE 'ssh://%' OR btrim(ds.config->>'repo_url') ~ '^[^/@[:space:]]+@[^/:[:space:]]+:') AND btrim(ds.config->>'default_branch') <> '')
+        OR (req.kind = 'delegated_github_saved_query' AND ds.type = 'github'
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
+            AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
+                (r.organization_id, r.installation_id) = (i.organization_id, i.id)
+                WHERE i.organization_id = ds.organization_id AND i.deleted_at IS NULL AND i.suspended_at IS NULL
+                    AND i.installation_id = sqlc.narg('github_installation_id')::bigint
+                    AND i.account_id = sqlc.narg('github_account_id')::bigint
+                    AND r.removed_at IS NULL AND r.repository_id::text = ds.config #>> '{repository,id}'
+                    AND r.full_name = ds.config #>> '{repository,full_name}'
+                    AND 'https://github.com/' || r.full_name = ds.config #>> '{repository,web_url}'))
+        OR (req.kind = 'delegated_gitlab_saved_query' AND ds.type = 'gitlab'
+            AND c.kind = 'oauth2_grant' AND c.revoked_at IS NULL AND oauth.provider = 'gitlab'
+            AND oauth.access_token_expires_at > clock_timestamp()
+            AND oauth.account->>'ID' ~ '^[1-9][0-9]*$'
+            AND oauth.account->>'ID' = sqlc.narg('gitlab_account_id')::text
+            AND oauth.scopes && ARRAY['read_api','api']::text[]
+            AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
+        OR (req.kind = 'delegated_workspace_saved_query' AND ds.type = 'google_workspace'
+            AND c.kind = 'oauth2_grant' AND c.revoked_at IS NULL AND oauth.provider = 'google_workspace'
+            AND oauth.access_token_expires_at > clock_timestamp()
+            AND COALESCE(NULLIF(ds.config->>'access_mode', ''), 'selected_files') = 'selected_files'
+            AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = sqlc.narg('workspace_account_id')::text
+            AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/drive.file']::text[]
+            AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]
+            AND oauth.scopes <@ ARRAY['openid','email','https://www.googleapis.com/auth/userinfo.email','profile',
+                'https://www.googleapis.com/auth/userinfo.profile','https://www.googleapis.com/auth/drive.file']::text[])
+        OR (req.kind = 'delegated_bigquery_saved_query' AND ds.type = 'bigquery' AND c.revoked_at IS NULL
+            AND ds.config->>'project_id' ~ '^[a-z0-9][a-z0-9-]*$'
+            AND COALESCE(ds.config->>'allow_private_hosts', 'false') = 'false'
+            AND COALESCE(NULLIF(ds.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
+            AND COALESCE(NULLIF(ds.config->>'token_url',''), 'https://oauth2.googleapis.com/token') = 'https://oauth2.googleapis.com/token'
+            AND ((c.kind = 'static_secret' AND c.credential_type = 'bigquery' AND sqlc.narg('bigquery_account_id')::text IS NULL)
+                OR (c.kind = 'oauth2_grant' AND oauth.provider = 'bigquery' AND oauth.access_token_expires_at > clock_timestamp()
+                    AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = sqlc.narg('bigquery_account_id')::text
+                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
+                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[])))
+        OR (req.kind = 'delegated_stripe_saved_query' AND ds.type = 'stripe' AND ds.read_only))
+    AND req.organization_id::text = sqlc.arg('organization_id')::text AND 'queries:' || q.id::text = sqlc.arg('target_id')::text
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.config = sqlc.arg('expected_config')::jsonb
+    AND ds.connection_test_revision = sqlc.arg('connection_revision')::bigint
+    AND q.deleted_at IS NULL AND q.updated_at = sqlc.arg('query_updated_at')::timestamptz
+    AND q.data->>'statement' = sqlc.arg('statement')::text
+    AND c.slug = sqlc.arg('credential_slug')::text AND c.updated_at = sqlc.arg('credential_updated_at')::timestamptz
+    AND c.status = 'active';
+
+-- name: ClaimedSavedQueryAuthorization :one
+SELECT claimed_saved_query_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
 
 -- name: CreateRoleGrant :one
 WITH target AS (
@@ -14309,15 +14704,34 @@ SELECT * FROM queued_delegated_authorizations WHERE job_id = sqlc.arg('job_id');
 SELECT sqlc.arg('queued_request')::jsonb::text AS normalized;
 
 -- name: FindPipelineProposalRefreshBinding :one
-SELECT encode(sha256(convert_to(jsonb_build_array(
-    ds.id, ds.type, ds.config, p.pipeline_backend_repo,
-    p.pipeline_backend_tracked_branch, p.pipeline_backend_pipeline_dir
-)::text, 'UTF8')), 'hex')::text AS binding
-FROM projects p
-JOIN organizations o ON o.id = p.organization_id
-JOIN data_sources ds ON ds.organization_id = o.id AND ds.id = p.pipeline_backend_data_source_id
-WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
-    AND ds.slug = sqlc.arg('data_source_slug') AND ds.deleted_at IS NULL AND ds.is_active;
+SELECT repository_binding::text, config_digest::text, credential_slug::varchar, credential_updated_at::timestamptz,
+    provider::text, repository_id::text, github_account_id::bigint, github_installation_id::bigint, github_repository_name::text
+FROM pipeline_proposal_refresh_bindings
+WHERE organization_slug = sqlc.arg('org_slug') AND project_slug = sqlc.arg('project_slug')
+    AND source_slug = sqlc.arg('data_source_slug');
+
+-- name: BindDelegatedProposalRefresh :execrows
+INSERT INTO execution_proposal_refresh_targets (request_id, job_id, credential_updated_at)
+SELECT req.id, job.id, binding.credential_updated_at
+FROM execution_requests req
+JOIN river_job job ON job.id = sqlc.arg('job_id')::bigint
+JOIN queued_delegated_authorizations q ON q.job_id = job.id
+JOIN pipeline_proposal_refresh_bindings binding ON binding.organization_id = req.organization_id
+    AND binding.project_slug = job.args->>'project_slug' AND binding.source_slug = job.args->>'data_source_slug'
+JOIN users u ON u.id = req.initiating_user_id AND u.slug = job.args->>'member_slug'
+WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'git_delegated_proposal_refresh'
+    AND job.kind = 'pipeline_git_refresh_proposal' AND job.queue = 'pipeline_git_refresh_delegated_v2'
+    AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+    AND job.args = sqlc.arg('queued_args')::jsonb
+    AND binding.organization_slug = job.args->>'organization_slug' AND binding.repository_binding = job.args->>'repository_binding'
+    AND binding.credential_slug = split_part(job.args->>'credential_version', '/', 1)
+    AND binding.config_digest = sqlc.arg('config_digest')::text AND binding.provider = sqlc.arg('provider')::text
+    AND binding.credential_slug = sqlc.arg('credential_slug')::text AND binding.credential_updated_at = sqlc.arg('credential_updated_at')::timestamptz;
+
+-- name: ClaimedProposalRefreshAuthorization :one
+SELECT public.claimed_proposal_refresh_authorization(
+    sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid, sqlc.arg('operation_scope')::text
+)::jsonb AS facts;
 
 -- name: ListMCPOAuthUserClients :many
 SELECT DISTINCT a.client_id COLLATE "C" AS client_id

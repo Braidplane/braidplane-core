@@ -729,6 +729,39 @@ func TestRecoveredWebhookFinalizesWithoutDecryptingOrExecuting(t *testing.T) {
 	require.Zero(t, executor.executions)
 }
 
+func TestRecoveredWebhookFinalizesRecordedSinkUncertaintyWithoutRetry(t *testing.T) {
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	for _, reason := range []pipelinerun.FailureReasonCode{
+		pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain,
+		pipelinerun.FailureReasonCodeWorkerOwnershipLost,
+	} {
+		t.Run(reason.String(), func(t *testing.T) {
+			receiver := webhookReceiver()
+			receiver.RetryPolicy = model.PipelineTriggerRetryPolicy{Enabled: true, MaxAttempts: 3, BackoffStrategy: model.PipelineTriggerBackoffStrategyFixed, InitialDelaySeconds: 30, RetryableFailureKinds: []model.PipelineTriggerRetryFailureKind{model.PipelineTriggerRetryFailureKindDataSource}}
+			repo := &fakeWebhookRepository{delivery: pipelinewebhooks.Delivery{Resuming: true, Receiver: receiver, RunSlug: "webhook-root", EnvelopeExpiresAt: now.Add(time.Hour)}}
+			kind := model.PipelineTriggerRetryFailureKindDataSource.String()
+			executor := &retryingPipelineExecutor{run: &pipelinesvc.PipelineRunDetail{
+				Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: "webhook-root", Status: "failed", FailureKind: &kind},
+				Timeline: pipelinerun.RunTimeline{Failure: &pipelinerun.FailureContext{
+					ReasonCode: reason, OutcomeUncertain: true, AutomaticRetryProhibited: true,
+				}},
+			}}
+			svc := newWebhookService(t, now, repo, fakeSecretResolver{}, &fakeWebhookProducer{}, executor)
+			err := svc.ExecuteDelivery(t.Context(), jobs.PipelineWebhookDeliveryArgs{ReceiverID: "receiver", DeliveryID: "delivery", RunAttempt: 1, FinalizeOnly: true})
+			if reason == pipelinerun.FailureReasonCodeWorkerOwnershipLost {
+				require.ErrorContains(t, err, "awaiting a terminal attempt")
+				require.Empty(t, repo.completed.Status)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "failed", repo.completed.Status)
+				require.Equal(t, "provider_outcome_uncertain", repo.completed.DecisionReason)
+			}
+			require.Zero(t, executor.executions)
+			require.Zero(t, repo.retryAttempt)
+		})
+	}
+}
+
 func (f *fakeWebhookRepository) ResetPreflight(context.Context, postgres.DBTX, string, string, int) error {
 	f.preflightResets++
 	return nil
@@ -830,6 +863,14 @@ func (f *retryingPipelineExecutor) StartQueuedRun(context.Context, slug.Slug, sl
 }
 
 func (*fakePipelineExecutor) FailUnadmittedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error {
+	return nil
+}
+
+func (*fakePipelineExecutor) CancelRefusedReplayRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int64, error) error {
+	return nil
+}
+
+func (*retryingPipelineExecutor) CancelRefusedReplayRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int64, error) error {
 	return nil
 }
 

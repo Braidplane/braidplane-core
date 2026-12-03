@@ -301,6 +301,11 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 	queues := map[string]river.QueueConfig{
 		jobs.PipelineGitQueue:                     {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.DelegatedPipelineGitQueue:            {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.DelegatedPipelineGitRefreshQueue:     {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.DelegatedGitHubCreationQueue:         {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.DelegatedGitBranchProposalQueue:      {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.GitLabProposalQueue:                  {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.DelegatedProofPublicationQueue:       {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.EmailQueue:                           {MaxWorkers: s.queueConcurrency.Email},
 		jobs.NotificationDeliveryQueue:            {MaxWorkers: s.queueConcurrency.NotificationDelivery},
 		jobs.EventsQueue:                          {MaxWorkers: s.queueConcurrency.Events},
@@ -308,14 +313,31 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 		jobs.PipelineScheduleDispatchQueue:        {MaxWorkers: 1},
 		jobs.PipelineScheduleQueue:                {MaxWorkers: s.queueConcurrency.PipelineSchedule},
 		jobs.DelegatedWebhookReplayQueue:          {MaxWorkers: s.queueConcurrency.PipelineSchedule},
+		jobs.LegacyDelegatedWebhookReplayQueue:    {MaxWorkers: s.queueConcurrency.PipelineSchedule},
 		jobs.PipelineRetryQueue:                   {MaxWorkers: s.queueConcurrency.PipelineRetry},
 		jobs.PipelineRunQueue:                     {MaxWorkers: s.queueConcurrency.PipelineRun},
 		jobs.DelegatedPipelineRunQueue:            {MaxWorkers: s.queueConcurrency.PipelineRun},
+		jobs.LegacyDelegatedPipelineRunQueue:      {MaxWorkers: s.queueConcurrency.PipelineRun},
 		jobs.DataSourceSchemaImportQueue:          {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 		jobs.DelegatedDataSourceSchemaImportQueue: {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedMySQLSchemaImportQueue:      {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedHubSpotSchemaImportQueue:    {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedStripeSchemaImportQueue:     {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedS3SchemaImportQueue:         {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedFTPSchemaImportQueue:        {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedGitSchemaImportQueue:        {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedGitSSHSchemaImportQueue:     {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedGitHubSchemaImportQueue:     {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedGitLabSchemaImportQueue:     {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedWorkspaceSchemaImportQueue:  {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedBigQuerySchemaImportQueue:   {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedMongoDBSchemaImportQueue:    {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.DelegatedSnowflakeSchemaImportQueue:  {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.LegacyDelegatedSchemaImportQueue:     {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 	}
 	if _, ok := s.notificationDelivery.(consumer.DelegatedAlertTester); ok {
 		queues[jobs.DelegatedAlertTestQueue] = river.QueueConfig{MaxWorkers: s.queueConcurrency.NotificationDelivery}
+		queues[jobs.LegacyDelegatedAlertTestQueue] = river.QueueConfig{MaxWorkers: s.queueConcurrency.NotificationDelivery}
 	}
 	return queues
 }

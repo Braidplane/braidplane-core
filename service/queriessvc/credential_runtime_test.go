@@ -479,7 +479,7 @@ func TestExecutionPayloadSeparatesGitCredentialReferenceFromPoolHash(t *testing.
 	reference := "secret/2026-10-18T10:00:00Z"
 	ds := &datasourcessvc.DataSource{Type: model.DataSourceTypeGitlab}
 	svc := &service{datasourcesSvc: &runtimeCredentialDataSourceService{gitExecutionAuth: &datasourcessvc.GitExecutionAuth{CredentialReference: reference, ConfigJSON: []byte(`{}`), CredentialsJSON: []byte(`{"token":"private"}`)}}}
-	_, _, _, poolVersion, admitted, err := svc.resolveExecutionPayload(t.Context(), "acme", "repo", ds)
+	_, _, _, poolVersion, admitted, err := svc.resolveExecutionPayload(t.Context(), "acme", "repo", ds, "")
 	require.NoError(t, err)
 	require.Equal(t, reference, admitted)
 	require.NotEqual(t, poolVersion, admitted)

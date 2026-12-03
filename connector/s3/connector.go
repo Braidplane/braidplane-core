@@ -12,9 +12,11 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	s3client "github.com/Braidplane/braidplane-core/connector/s3/client"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/resourcescope"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -68,7 +70,7 @@ func (c *Connector) TestConnection(ctx context.Context) error {
 // IntrospectSchema maps S3 objects under the configured prefix into file schema metadata.
 func (c *Connector) IntrospectSchema(ctx context.Context) (*filedata.Schema, error) {
 	return s3FileAdapter.IntrospectSchema(ctx, s3SchemaProvider{connector: c}, remotefile.SchemaOptions{
-		MaxBytes: introspectionMaxObjectBytes,
+		MaxBytes: introspectionMaxObjectBytes, RequireCompletedReads: providercall.HasCheck(ctx),
 	})
 }
 
@@ -110,6 +112,13 @@ func (c *Connector) execute(ctx context.Context, queryData json.RawMessage, para
 	original := stmt
 
 	operation := normalizeOperation(stmt.Operation)
+	if execLimits.ReadOnly && operation != operationRead {
+		return result.NewS3Result(nil, time.Since(start).Milliseconds(), xerror.Forbidden(xerror.DataSource).Detail("S3 data source is read-only")), nil
+	}
+	guarded := providercall.HasCheck(ctx)
+	if guarded && operation == operationWrite && !sinkbinding.IsSinkExecution(ctx) {
+		return nil, xerror.SourceQueryInvalid().Detail("Delegated S3 writes require a sink step")
+	}
 	if writegate.HasGuard(ctx) && operation != operationWrite {
 		return result.NewS3Result(nil, time.Since(start).Milliseconds(), xerror.InvalidInput(xerror.Query).WithPublicDetail("S3 sinks require a write operation")), nil
 	}
@@ -133,6 +142,9 @@ func (c *Connector) execute(ctx context.Context, queryData json.RawMessage, para
 		return result.NewS3Result(nil, time.Since(start).Milliseconds(),
 			xerror.InvalidInput(xerror.Query).Detail("S3 query data must specify a key")), nil
 	}
+	if guarded && (bucket != strings.TrimSpace(c.config.Bucket) || !resourcescope.ValidRelativeKey(stmt.Key, false)) {
+		return nil, resourcescope.ErrInvalid
+	}
 
 	if scope != nil && !resourcescope.ValidRelativeKey(stmt.Key, false) {
 		return nil, resourcescope.ErrInvalid
@@ -140,6 +152,9 @@ func (c *Connector) execute(ctx context.Context, queryData json.RawMessage, para
 	key, err := joinS3Key(c.config.Prefix, stmt.Key)
 	if err != nil {
 		return result.NewS3Result(nil, time.Since(start).Milliseconds(), err), nil
+	}
+	if guarded && !resourcescope.ValidRelativeKey(key, false) {
+		return nil, resourcescope.ErrInvalid
 	}
 	if scope != nil && !validScopedSelector(*scope, original, stmt, key) {
 		return nil, resourcescope.ErrInvalid
@@ -384,18 +399,23 @@ type s3SchemaProvider struct {
 
 // ListFiles maps S3 object listings into remote-file schema candidates.
 func (provider s3SchemaProvider) ListFiles(ctx context.Context) ([]remotefile.SchemaFile, error) {
+	prefix := normalizePrefix(provider.connector.config.Prefix)
 	objects, err := provider.connector.client.ListObjects(ctx, s3client.ListObjectsRequest{
 		Bucket: strings.TrimSpace(provider.connector.config.Bucket),
-		Prefix: normalizePrefix(provider.connector.config.Prefix),
+		Prefix: prefix,
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	files := make([]remotefile.SchemaFile, 0, len(objects))
+	guarded := providercall.HasCheck(ctx)
 	for _, object := range objects {
 		if object.Key == "" {
 			continue
+		}
+		if guarded && (!strings.HasPrefix(object.Key, prefix) || !resourcescope.ValidRelativeKey(strings.TrimSuffix(object.Key, "/"), false)) {
+			return nil, xerror.ConnectionFailed(xerror.DataSource).Detail("S3 returned an object outside the configured prefix or with an invalid key")
 		}
 		files = append(files, remotefile.SchemaFile{Name: object.Key, Target: object.Key, SizeBytes: &object.SizeBytes})
 	}

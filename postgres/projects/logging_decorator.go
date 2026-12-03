@@ -88,6 +88,35 @@ func (_d RepositoryWithLogging) BindGitHubProposalAuthority(ctx context.Context,
 	return
 }
 
+// BindGitLabProposalAuthority implements Repository.
+func (_d RepositoryWithLogging) BindGitLabProposalAuthority(ctx context.Context, d1 postgres.DBTX, b1 BindProposalAuthorityParams) (err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "repository",
+		Package:   "postgres/projects",
+		Interface: "Repository",
+		Method:    "BindGitLabProposalAuthority",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "repository",
+			Package:     "postgres/projects",
+			Interface:   "Repository",
+			Method:      "BindGitLabProposalAuthority",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	err = _d._base.BindGitLabProposalAuthority(_ctx, d1, b1)
+	return
+}
+
 // ClearPipelineBackend implements Repository.
 func (_d RepositoryWithLogging) ClearPipelineBackend(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug) (err error) {
 	_startedAt := time.Now()

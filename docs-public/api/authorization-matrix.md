@@ -37,10 +37,17 @@ The schema endpoint uses the same source permission and diagnostics filtering.
 It reads the cache without connecting to the provider.
 
 Refreshing the schema requires `datasources:update` on that source. Delegated
-users need change consent, and delegated machines need the registered refresh
-scope. Each worker attempt and cache write requires the original grant and
-access credential to remain valid. Start a new refresh after authorization
-expires or changes.
+refresh supports HTTP, PostgreSQL, MySQL, HubSpot, Stripe, S3, FTP, managed GitHub,
+managed GitLab OAuth, Google Workspace with selected-file access, BigQuery at
+the official provider endpoints, MongoDB ordinary collections on the saved
+server and database, Snowflake inline catalogs on the saved public account,
+and Generic Git over HTTPS or SSH with a saved default branch.
+Users need change consent, and
+machines need the registered refresh scope. Core checks the original grant and
+access credential before provider requests and before updating the cache. Start
+a new refresh after authorization, connection settings or credentials change.
+Delegated Stripe refresh builds its fixed catalog without renewing the Stripe
+token or calling Stripe. The source must be active and read-only.
 
 Reading a repository source's Proof configuration also requires
 organization-wide `pipelines:read` because it includes assessment targets
@@ -50,9 +57,30 @@ organization-wide. These reads use saved configuration and connection status.
 Compiling a receipt from retained observations requires delegated user change
 consent, pipeline execute and read permissions in the selected project
 environment, and organization-wide data-source read permission. The response
-uses the delegated receipt projection. If check publication is enabled, each
-attempt and the publication itself require the original grant, access
-credential, permissions, and unchanged receipt.
+uses the delegated receipt projection. If check publication is enabled, Core
+checks the original grant, access credential, permissions, retained receipt
+and saved repository binding before each provider request. If the provider
+response is lost during creation, a later attempt looks for the same check
+or note before it can continue.
+
+## Delegated GitLab proposal publication
+
+Publishing or creating a GitLab proposal uses the organization OAuth
+connection saved with the project repository. The connection needs `api` and
+`write_repository`. Core checks the original grant and exact repository before
+using the credential and before each Git operation or merge-request call. If
+the branch exists after a failed or unconfirmed write, inspect it and its merge
+request before retrying. An explicit retry looks for an existing merge request
+on the same proposal branch.
+
+## Delegated draft proposal refresh
+
+Refreshing a draft proposal requires delegated user change consent and
+`pipelines:update` on the pipeline. Core checks the original grant, access
+credential and saved repository binding before reading the proposal from GitHub
+or GitLab and before updating the draft. A changed connection or incomplete
+provider response leaves the prior proposal state. Start a fresh refresh to
+try again.
 
 ## Delegated saved query definitions
 
@@ -62,7 +90,25 @@ or updating one definition uses the selected query. Creating a definition
 requires `queries:create` on its data source. User grants need change consent
 to create or update. Archival and restoration require `queries:delete` and
 `queries:restore` on the selected definition and change consent for a user.
-Query execution and permanent deletion have separate operation authority.
+Running a saved HTTP, MySQL, PostgreSQL, HubSpot, Stripe, S3, FTP, managed
+GitHub, managed GitLab OAuth, selected-file Google Workspace, bounded BigQuery
+or Snowflake read, MongoDB read, or Generic Git HTTPS or SSH read requires `queries:execute`
+on that query and a grant that includes execution. A delegated user needs
+change consent. Core checks the saved query, source settings and current
+credential before provider requests and checks authority again before returning
+the result.
+HTTP reads return the upstream status and data from successful responses. SQL
+reads return bounded rows. Generic Git requires a saved default branch.
+SSH also requires an explicit user in the saved URL and a saved host key.
+BigQuery delegation supports a direct `SELECT` from one native table in the
+saved project, with simple filters, ordering and limits.
+Snowflake delegation supports an inline `SELECT` from one ordinary table in
+the saved database and schema, with simple filters, ordering and limits.
+MongoDB delegation supports `find`, `count_documents` and bounded `aggregate`
+on an ordinary collection in the saved database. Finds support scalar
+filters, field selection, a single sort field and a limit. Aggregations can
+filter, group or reshape data from the selected collection.
+Permanent deletion requires native authority.
 The execution summary requires organization-wide `queries:read` and returns
 the identity and time of the latest successful execution on an active query.
 Reading retained execution data requires `queries:read` on the saved query
@@ -157,6 +203,11 @@ Starting a run or backfill requires `pipelines:execute` on the deployment.
 Delegated users need change consent, and delegated machines need the registered
 execution scope. The original grant and access credential must remain valid for
 each worker attempt and publication of run results or checkpoints.
+For a delegated run that reads GitHub, Core uses contents-read access to the
+saved repository and checks the App installation and repository selection before
+Git requests. A changed installation or removed repository can cancel the read.
+For GitLab, Core checks the saved instance, account and project before fetching
+files. A changed binding or expired grant can cancel the read.
 
 Deployment comparison and preview also require read access to the authored
 pipeline. Preview checks the selected environment, runtime variables, logical
@@ -250,7 +301,10 @@ channel metadata without opening the provider connection.
 Testing an enabled alert destination requires `alert_destinations:update` on
 that destination. Delegated users need change consent, and delegated machines
 need the test scope. Each send rechecks the grant and the saved destination.
-Test sends create no alert delivery diagnostics.
+Slack tests also check the saved connection credential revision. Request a
+fresh test after reconnecting Slack. If a send cannot be confirmed, check
+the destination before requesting another test. Test sends create no alert
+delivery diagnostics.
 
 Viewing the alert source catalog requires organization-wide
 `alert_policies:read`. Delegated requests for event-derived source references

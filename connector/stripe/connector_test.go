@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -156,6 +157,50 @@ func TestReadsAndSchema(t *testing.T) {
 	}
 	_, err = c.IntrospectSchema(schemaquota.WithQuota(t.Context(), 1, 100))
 	require.Error(t, err)
+}
+
+func TestGuardedStripeChecksEachPageAtDispatch(t *testing.T) {
+	c, err := New(t.Context(), Config{Mode: "test"}, Credentials{APIKey: "rk_test_fixture"})
+	require.NoError(t, err)
+	var calls, checks int
+	c.transport = provider(func(req *http.Request) (*http.Response, error) {
+		calls++
+		require.Equal(t, "api.stripe.com", req.URL.Host)
+		return response(200, `{"object":"list","data":[{"id":"cus_first","livemode":false}],"has_more":true}`), nil
+	})
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("fixture authority expired")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error {
+		checks++
+		if checks > 1 {
+			return revoked
+		}
+		return nil
+	})
+	_, err = c.IntrospectSchema(ctx)
+	require.NoError(t, err)
+	require.Zero(t, calls)
+	require.Zero(t, checks)
+	out, err := c.Execute(ctx, json.RawMessage(`{"object_type":"customers"}`), nil)
+	require.NoError(t, err)
+	require.NoError(t, out.Error())
+	rows, ok := out.ObjectRows()
+	require.True(t, ok)
+	require.Equal(t, "cus_first", *rows.NextCursor)
+
+	out, err = c.Execute(ctx, json.RawMessage(`{"object_type":"customers","starting_after":"cus_first"}`), nil)
+	require.NoError(t, err)
+	require.ErrorIs(t, out.Error(), revoked)
+	var denied providercall.DispatchDeniedError
+	require.ErrorAs(t, out.Error(), &denied)
+	require.Equal(t, 1, calls)
+
+	override := "https://private.example.test"
+	c.apiURL = &override
+	out, err = c.Execute(ctx, json.RawMessage(`{"object_type":"customers"}`), nil)
+	require.NoError(t, err)
+	require.ErrorIs(t, out.Error(), xerror.Forbidden(xerror.DataSource))
+	require.Equal(t, 1, calls)
+	require.Equal(t, 2, checks)
 }
 
 func TestProviderErrorsAndLimits(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"github.com/snowflakedb/gosnowflake/v2"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -25,6 +26,8 @@ func TestCustomerIdentityRenewsForDriverSessionsAndSupportsOperations(t *testing
 		response := `{"success":true,"data":{}}`
 		switch request.URL.Path {
 		case "/session/v1/login-request":
+			require.Equal(t, "https", request.URL.Scheme)
+			require.Equal(t, "test-account.snowflakecomputing.com", request.URL.Hostname())
 			var body struct {
 				Data map[string]any `json:"data"`
 			}
@@ -90,6 +93,54 @@ func TestCustomerIdentityRenewsForDriverSessionsAndSupportsOperations(t *testing
 	_, err = denied.Connect(t.Context())
 	require.ErrorContains(t, err, "identity revoked")
 	require.Equal(t, issued, logins, "revoked identities must not reach Snowflake")
+
+	t.Run("recheck before fetching and sending a renewed identity", func(t *testing.T) {
+		refusal := xerror.Forbidden(xerror.DataSource)
+		sessions := &workloadConnector{config: *config, token: source}
+		before := issued
+		ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return refusal })
+		conn, err := sessions.Connect(ctx)
+		require.Nil(t, conn)
+		require.ErrorIs(t, err, refusal)
+		require.Equal(t, before, issued)
+
+		ctx = providercall.WithCheck(t.Context(), func(context.Context) error {
+			if issued > before {
+				return refusal
+			}
+			return nil
+		})
+		conn, err = sessions.Connect(ctx)
+		require.Nil(t, conn)
+		require.ErrorIs(t, err, refusal)
+		require.Equal(t, before+1, issued)
+		require.Equal(t, before, logins)
+
+		ctx = providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+		conn, err = sessions.Connect(ctx)
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+		require.Equal(t, before+1, logins)
+	})
+}
+
+func TestNewRefusesDelegatedSnowflakeBeforeOpeningSession(t *testing.T) {
+	t.Parallel()
+	config := Config{Account: "test-account", Warehouse: "WH", Database: "DB", Schema: "PUBLIC", ConnectTimeout: 1}
+	config.WIFTokenSource = func(context.Context) (string, error) {
+		t.Fatal("delegated Snowflake must not fetch a token")
+		return "", nil
+	}
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	for _, credentials := range []Credentials{
+		{AuthType: AuthTypePassword, Username: "synthetic", Password: "synthetic"},
+		{AuthType: AuthTypeWorkloadIdentity},
+	} {
+		client, err := New(ctx, config, credentials)
+		require.Nil(t, client)
+		require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+		require.ErrorContains(t, err, "Snowflake does not support delegated dispatch")
+	}
 }
 
 type snowflakeRoundTripper func(*http.Request) (*http.Response, error)

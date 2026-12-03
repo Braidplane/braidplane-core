@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	provider "github.com/Braidplane/braidplane-core/pkg/googleworkspace"
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
@@ -66,7 +67,11 @@ func (c *Connector) executeNative(ctx context.Context, s workspace.Statement, pa
 		row["content"] = content
 		columns = append(columns, "content")
 	case "create":
-		metadata, err = c.client.CreateNative(ctx, s.FolderID, s.Name, s.NativeMIMEType(), pl)
+		folder := s.FolderID
+		if providercall.HasCheck(ctx) {
+			folder = metadata.FileID
+		}
+		metadata, err = c.client.CreateNative(ctx, folder, s.Name, s.NativeMIMEType(), pl)
 		if err != nil {
 			return fail(err)
 		}

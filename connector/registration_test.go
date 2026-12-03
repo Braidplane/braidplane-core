@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -90,6 +91,11 @@ func TestRegisteredConnectorValidatesAndSanitizesAtDispatch(t *testing.T) {
 	}
 	require.Zero(t, constructions)
 
+	guarded := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	_, err = factory(guarded, registration.ID, []byte(`{"dataset":"fixture"}`), []byte(`{"key":"`+token+`"}`))
+	require.ErrorIs(t, err, errRegisteredDelegation)
+	require.Zero(t, constructions)
+
 	conn, err := factory(t.Context(), registration.ID, []byte(`{"dataset":"fixture"}`), []byte(`{"key":"`+token+`"}`))
 	require.NoError(t, err)
 	require.Equal(t, 1, constructions)
@@ -104,6 +110,10 @@ func TestRegisteredConnectorValidatesAndSanitizesAtDispatch(t *testing.T) {
 	}
 	require.Zero(t, adapter.reads)
 	statement := json.RawMessage(`{"type":"registered","operation":"list_records","fields":{"minimum_id":41}}`)
+	_, err = conn.Execute(guarded, statement, nil, bounds)
+	require.ErrorIs(t, err, errRegisteredDelegation)
+	require.Zero(t, adapter.reads)
+
 	adapter.failRead = true
 	_, err = conn.Execute(t.Context(), statement, nil, bounds)
 	require.Error(t, err)

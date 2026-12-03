@@ -1188,7 +1188,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		return err
 	}
 
-	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), postgres.NewSessionLocker(pool), datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.FrontendURL, providerclient.NewProofCheckPublisher)
+	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), postgres.NewSessionLocker(pool), datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.FrontendURL, providerclient.NewProofCheckPublisher, providerclient.NewBoundProofCheckPublisher)
 	if err != nil {
 		return xerror.Wrapf("failed to initialize proof status service: %w", err)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -20,6 +21,7 @@ const maxRegisteredPayloadBytes = 32 * 1024
 
 var (
 	ErrConnectorUnavailable = xerror.New(xerror.KindInvalidInput, "CONNECTOR_UNAVAILABLE", "connector is unavailable")
+	errRegisteredDelegation = xerror.ExecutionUnavailable().Detail("registered connectors require native execution authority")
 	errRegisteredConnection = xerror.ValidationFailed().WithPublicDetail("The connector could not open or test the connection. Check its configuration and credentials.")
 	errRegisteredRead       = xerror.Unexpected().WithPublicDetail("The connector could not complete the read.")
 	registeredFieldKey      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
@@ -334,6 +336,9 @@ func (r *Registry) Factory(base NewConnectorFunc) NewConnectorFunc {
 		if !id.IsCustom() {
 			return base(ctx, id, config, credentials)
 		}
+		if providercall.HasCheck(ctx) {
+			return nil, errRegisteredDelegation
+		}
 		if err := r.ValidateConfig(id, config); err != nil {
 			return nil, err
 		}
@@ -513,6 +518,9 @@ func (c registeredConnector) Close() error {
 }
 
 func (c registeredConnector) Execute(ctx context.Context, raw json.RawMessage, params map[string]types.TypedParam, limits ...types.ExecutionLimits) (*result.ExecutionResult, error) {
+	if providercall.HasCheck(ctx) {
+		return nil, errRegisteredDelegation
+	}
 	statement, err := c.registration.statement(raw)
 	if err != nil {
 		return nil, err

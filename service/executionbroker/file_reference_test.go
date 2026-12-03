@@ -140,7 +140,7 @@ func TestBrokerReadbackAppliesOriginalFileAllowance(t *testing.T) {
 		encryptedRequest, err := cipher.Encrypt(request)
 		require.NoError(t, err)
 		repo.request = requestrepo.Request{Kind: kindQuery, State: requestrepo.StateSucceeded, RequestCiphertext: encryptedRequest, ResultCiphertext: encryptedResult}
-		response, terminal, err := broker.readResponse(t.Context(), uuid.New(), "fixture")
+		response, terminal, err := broker.readResponse(t.Context(), uuid.New(), "fixture", false)
 		require.True(t, terminal)
 		if limit < ref.SizeBytes {
 			require.ErrorIs(t, err, xerror.ExecutionResponseSizeExceeded())

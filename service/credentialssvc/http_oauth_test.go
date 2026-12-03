@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -143,6 +144,44 @@ func TestHTTPOAuthMachineGrantRenewalAndPolicy(t *testing.T) {
 	require.True(t, xerror.Is(err, ErrInvalidInput))
 	require.Equal(t, 2, calls)
 	require.ErrorIs(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}), ErrInvalidInput)
+}
+
+func TestRuntimeCredentialChecksExpectedRevisionAndAuthorityBeforeRenewal(t *testing.T) {
+	var calls int
+	svc, repo, app := newHTTPTestService(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		_, _ = fmt.Fprint(w, `{"access_token":"synthetic-token","token_type":"Bearer","expires_in":60}`)
+	}, "client_credentials")
+	owner := testOwner()
+	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
+	_, err := svc.ConnectHTTPOAuthClientCredentials(t.Context(), ResolveRuntimeCredentialParams{Owner: owner})
+	require.NoError(t, err)
+	repo.grant.AccessTokenExpires = time.Now().Add(-time.Minute)
+	version := RuntimeCredentialVersion(repo.grant.Slug, repo.grant.UpdatedAt)
+
+	_, err = svc.ResolveRuntimeCredential(t.Context(), ResolveRuntimeCredentialParams{Owner: owner, ExpectedVersion: "changed"})
+	require.ErrorIs(t, err, ErrRuntimeCredentialChanged)
+	require.Equal(t, 1, calls)
+
+	revoked := xerror.Forbidden(xerror.DataSource)
+	var checks int
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error {
+		checks++
+		if checks > 1 {
+			return revoked
+		}
+		return nil
+	})
+	params := ResolveRuntimeCredentialParams{Owner: owner, ExpectedVersion: version}
+	_, err = svc.ResolveRuntimeCredential(ctx, params)
+	require.ErrorIs(t, err, revoked)
+	require.Equal(t, 1, calls)
+
+	runtime, err := svc.ResolveRuntimeCredential(t.Context(), params)
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+	require.NotEqual(t, version, runtime.Version)
+	require.NotEmpty(t, runtime.PlaintextJSON)
 }
 
 func TestHTTPOAuthAppOwnerAndEncryption(t *testing.T) {

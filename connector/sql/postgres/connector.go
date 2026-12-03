@@ -22,8 +22,10 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/param"
 	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/dbpool"
 	"github.com/Braidplane/braidplane-core/pkg/decimal"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
@@ -127,8 +129,15 @@ func openPostgresDB(ctx context.Context, dsn string, config Config) (*stdsql.DB,
 	} else if !config.AllowPrivateHosts {
 		connConfig.DialFunc = hostguard.DialPublicHost
 	}
+	dial := connConfig.DialFunc
+	connConfig.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+		return dial(ctx, network, address)
+	}
 
-	db := stdlib.OpenDB(*connConfig)
+	db := stdsql.OpenDB(providerConnector{stdlib.GetConnector(*connConfig)})
 	db, err = sqlconnector.ConfigureAndPingDB(ctx, db, sqlconnector.OpenDBConfig{
 		MaxOpenConns:          config.MaxConns,
 		MaxIdleConns:          config.MaxConns,
@@ -149,8 +158,8 @@ func openPostgresDB(ctx context.Context, dsn string, config Config) (*stdsql.DB,
 
 // mapPostgresError classifies native causes before the worker discards provider text.
 func mapPostgresError(err error) error {
-	if err == nil {
-		return nil
+	if err == nil || xerror.Is(err, writegate.ErrAcknowledgementUncertain) {
+		return err
 	}
 	if isPostgresCredentialFailure(err) {
 		return xerror.InvalidCredentials().
@@ -278,7 +287,7 @@ func (c *Connector) executeStream(ctx context.Context, stmt string, args []any, 
 			return nil, err
 		}
 	}
-	executor := sqlconnector.StatementExecutor{DB: c.db, IsQueryStatement: func(string) bool { return isQueryStatement(authored) }, NormalizeValue: sqlconnector.NumericBytesToStringValue}
+	executor := c.statementExecutor(authored)
 	return sqlconnector.RetainQueryFile(ctx, limits, func(ctx context.Context, dst io.Writer) (sqlconnector.StreamResult, error) {
 		output, err := executor.QueryTo(ctx, stmt, args, limits, dst)
 		return output, mapPostgresError(err)
@@ -311,16 +320,21 @@ func executeStatementWithLimits(
 			return sqlconnector.Result{}, err
 		}
 	}
-	queryResult, err := (sqlconnector.StatementExecutor{
-		DB: c.db,
-		// The generated input CTE must not turn a non-returning write into a query.
-		IsQueryStatement: func(string) bool { return isQueryStatement(authoredStatement) },
-		NormalizeValue:   sqlconnector.NumericBytesToStringValue,
-	}).Execute(ctx, stmt, args, limits)
+	queryResult, err := c.statementExecutor(authoredStatement).Execute(ctx, stmt, args, limits)
 	if err != nil {
 		return queryResult, mapPostgresError(err)
 	}
 	return queryResult, nil
+}
+
+func (c *Connector) statementExecutor(authored string) sqlconnector.StatementExecutor {
+	return sqlconnector.StatementExecutor{
+		DB: c.db,
+		// The generated input CTE must not turn a non-returning write into a query.
+		IsQueryStatement: func(string) bool { return isQueryStatement(authored) },
+		NormalizeValue:   sqlconnector.NumericBytesToStringValue,
+		BeforeDispatch:   providercall.Check,
+	}
 }
 
 func prepareStatement(
@@ -611,6 +625,9 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*sqlconnector.Schema,
 		ORDER BY table_schema, table_name
 	`
 
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
 	rows, err := c.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, sqlconnector.ErrSchemaIntrospection.With(err)
@@ -633,6 +650,9 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*sqlconnector.Schema,
 			WHERE table_schema = $1 AND table_name = $2
 			ORDER BY ordinal_position
 		`
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
 		colRows, err := c.db.QueryContext(ctx, columnsQuery, schema, tableName)
 		if err != nil {
 			return nil, sqlconnector.ErrSchemaIntrospection.With(err)

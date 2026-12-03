@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -8,8 +9,27 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+func TestGuardedHubSpotRenewalDoesNotUseAnOverride(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("an overridden host received a guarded refresh token")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(server.Close)
+	client, err := New(Config{
+		BaseURL: server.URL, ClientID: "synthetic-client", ClientSecret: "synthetic-secret",
+		RedirectURI: "https://example.test/return", AllowPlaintext: true,
+	})
+	require.NoError(t, err)
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	result, err := client.Refresh(ctx, "synthetic-refresh")
+	require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+	require.Empty(t, result)
+}
 
 // TestClientMapsOAuthErrorsByProviderErrorCode distinguishes rejected grants from other provider failures.
 func TestClientMapsOAuthErrorsByProviderErrorCode(t *testing.T) {

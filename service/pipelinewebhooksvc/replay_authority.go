@@ -86,7 +86,7 @@ func replayAuthorizationInputs(delivery pipelinewebhooks.Delivery) (authorizatio
 	}
 }
 
-func (s *Service) refuseReplay(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs, delivery pipelinewebhooks.Delivery) error {
+func (s *Service) refuseReplay(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs, delivery pipelinewebhooks.Delivery, cause error) error {
 	now := s.clock.Now().UTC()
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		if err := pipelinewebhooks.LockReplayAttempt(ctx, tx, args.ReceiverID, args.DeliveryID, args.RunAttempt); err != nil {
@@ -108,7 +108,7 @@ func (s *Service) refuseReplay(ctx context.Context, args jobs.PipelineWebhookDel
 			return err
 		}
 		receiver := delivery.Receiver
-		if err := s.executor.FailUnadmittedRun(ctx, receiver.OrgSlug, receiver.ProjectSlug, receiver.EnvironmentSlug, run); err != nil {
+		if err := s.executor.CancelRefusedReplayRun(ctx, receiver.OrgSlug, receiver.ProjectSlug, receiver.EnvironmentSlug, run, current.ReplayWorkerJobID, cause); err != nil {
 			return err
 		}
 		// A refused replay must not become a failed-run trigger for another pipeline.

@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
-
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -133,8 +133,12 @@ func fetchOpenAPISpecWithDialer(
 		return nil, err
 	}
 	client.Transport = transportsecurity.HTTPTransport(client.Transport.(*http.Transport), transportsecurity.PlaintextAllowed(ctx))
+	delegated := providercall.HasCheck(ctx)
+	if delegated {
+		client.Transport = providercall.HTTPTransport{Base: client.Transport}
+	}
 	defer client.CloseIdleConnections()
-	if len(headers) > 0 {
+	if len(headers) > 0 || delegated {
 		checkRedirect := client.CheckRedirect
 		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 			if oauthDestination != "" {

@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -68,17 +69,20 @@ func draftRefreshAuthorization(args jobs.PipelineGitRefreshProposalArgs) authori
 	}
 }
 
-func (s *ProposalLifecycle) RunQueuedRefresh(ctx context.Context, jobID int64, args jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+func (s *ProposalLifecycle) RunQueuedRefresh(ctx context.Context, jobID int64, args jobs.PipelineGitRefreshProposalArgs, credentialVersion string, run func(context.Context) error) error {
 	return authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, draftRefreshAuthorization(args), args, func(ctx context.Context) error {
 		if args.Delegated {
-			binding, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (string, error) {
+			binding, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (pipelinesrepo.ProposalRefreshBinding, error) {
 				return pipelinesrepo.FindProposalRefreshBinding(ctx, db, args.OrganizationSlug, args.ProjectSlug, args.DataSourceSlug)
 			})
-			if xerror.Is(err, pipelinesrepo.ErrPipelineReferenceNotFound) || (err == nil && binding != args.RepositoryBinding) {
+			if xerror.Is(err, pipelinesrepo.ErrPipelineReferenceNotFound) || (err == nil && binding.RepositoryBinding != args.RepositoryBinding) {
 				return authorization.ErrQueuedAuthorityLost
 			}
 			if err != nil {
 				return err
+			}
+			if credentialssvc.RuntimeCredentialVersion(binding.CredentialSlug, binding.CredentialUpdatedAt) != credentialVersion {
+				return authorization.ErrQueuedAuthorityLost
 			}
 			draft, err := s.updates.FindDraft(ctx, args.OrganizationSlug, args.ProjectSlug, args.PipelineSlug, args.MemberSlug)
 			if xerror.Is(err, ErrPipelineDraftNotFound) {
@@ -87,7 +91,12 @@ func (s *ProposalLifecycle) RunQueuedRefresh(ctx context.Context, jobID int64, a
 			if err != nil {
 				return err
 			}
-			if ptr.Value(draft.ProposalID) != args.ProposalID || ptr.Value(draft.RefreshAttemptID) != args.RefreshAttemptID {
+			repositoryID := ptr.Value(draft.ProviderRepositoryID)
+			if repositoryID == "" {
+				repositoryID = binding.ProviderRepositoryID
+			}
+			if ptr.Value(draft.ProposalID) != args.ProposalID || ptr.Value(draft.RefreshAttemptID) != args.RefreshAttemptID ||
+				ptr.Value(draft.ProposalProvider) != args.Provider || ptr.Value(draft.BranchName) != args.BranchName || repositoryID != args.ProviderRepositoryID {
 				return authorization.ErrQueuedAuthorityLost
 			}
 		}

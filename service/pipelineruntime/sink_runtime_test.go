@@ -206,6 +206,23 @@ func TestSinkRuntime_UnsafeReplayRefusesDuplicateJobAfterUnknownEffect(t *testin
 	}
 }
 
+func TestSinkRuntime_HubSpotRefusesReplayOfUnconfirmedClaim(t *testing.T) {
+	ledger := &fakeSinkEffectLedger{effect: pipelinerun.SinkEffect{State: pipelinerun.SinkEffectStateInProgress}}
+	var calls int
+	executor := &fakeSinkQueryExecutor{executeFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, map[string]any, ...queriessvc.ExecuteOption) (*result.ExecutionResult, error) {
+		calls++
+		return nil, fmt.Errorf("unconfirmed HubSpot sink must not repeat")
+	}}
+	input := sinkEffectTestInput(pipelinespec.SinkIdempotencyClassIdempotentWithKey)
+	input.ExclusiveEffectClaim = true
+	input.SinkBackend = model.SinkBackendHTTP
+	input.SinkOperationType = pipelinespec.OperationTypeHubSpot
+	require.ErrorIs(t, NewSinkRuntime(executor, ledger).Execute(t.Context(), input), writegate.ErrOutcomeUnknown)
+	require.Equal(t, "unknown", input.DeliveryOutcome)
+	require.Zero(t, calls)
+	require.Zero(t, ledger.markCalls)
+}
+
 func TestSinkRuntime_CrashAfterEffectBlocksUnsafeRedelivery(t *testing.T) {
 	t.Parallel()
 

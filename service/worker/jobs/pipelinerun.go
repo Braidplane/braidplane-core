@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	PipelineRunQueue          = "pipeline_run"
-	DelegatedPipelineRunQueue = "pipeline_run_delegated"
+	PipelineRunQueue                = "pipeline_run"
+	LegacyDelegatedPipelineRunQueue = "pipeline_run_delegated"
+	DelegatedPipelineRunQueue       = "pipeline_run_delegated_v2"
 )
 
 // PipelineRunExecutionArgs is the durable River payload for one manually started run.

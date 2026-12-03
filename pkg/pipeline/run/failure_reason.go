@@ -47,4 +47,6 @@ const (
 	FailureReasonCodeArtifactChanged         // artifact_changed
 	FailureReasonCodeArtifactBindingRefused  // artifact_binding_refused
 	FailureReasonCodeArtifactExpired         // artifact_expired
+	// FailureReasonCodeSinkAcknowledgementUncertain means the executor returned without confirming an outbound batch.
+	FailureReasonCodeSinkAcknowledgementUncertain // sink_acknowledgement_uncertain
 )

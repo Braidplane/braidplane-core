@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	gogitlab "gitlab.com/gitlab-org/api/client-go/v2"
@@ -89,7 +90,13 @@ func newClient(
 
 	options := []gogitlab.ClientOptionFunc{
 		gogitlab.WithBaseURL(baseURL),
-		gogitlab.WithHTTPClient(&http.Client{Timeout: timeout, Transport: transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx)), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}),
+		gogitlab.WithHTTPClient(&http.Client{Timeout: timeout, Transport: providercall.HTTPTransport{
+			Base: transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx)), MaxResponseBytes: 1 << 20,
+		}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}),
+	}
+	if providercall.HasCheck(ctx) {
+		// Return the first failure so an SDK retry cannot outlive this authority check.
+		options = append(options, gogitlab.WithCustomRetryMax(0))
 	}
 	var client *gogitlab.Client
 	if oauth {
@@ -114,24 +121,51 @@ func (c *Client) ListOpenProposals(
 	state := "opened"
 	sourceBranch := gitprovider.NormalizeBranchName(req.SourceBranch)
 	targetBranch := gitprovider.NormalizeBranchName(req.TargetBranch)
-	mrs, _, err := c.client.MergeRequests.ListProjectMergeRequests(
-		c.repo.ProjectPath,
-		&gogitlab.ListProjectMergeRequestsOptions{
-			State:        &state,
-			SourceBranch: &sourceBranch,
-			TargetBranch: &targetBranch,
-		},
-		gogitlab.WithContext(ctx),
-	)
-	if err != nil {
-		return nil, mapProviderError(err, c.token)
+	opts := &gogitlab.ListProjectMergeRequestsOptions{State: &state, SourceBranch: &sourceBranch, TargetBranch: &targetBranch}
+	guarded := providercall.HasCheck(ctx)
+	if guarded {
+		opts.Page, opts.PerPage = 1, 100
 	}
+	results := []gitprovider.ProposalRef{}
+	for page := 1; ; page++ {
+		mrs, response, err := c.client.MergeRequests.ListProjectMergeRequests(c.repo.ProjectPath, opts, gogitlab.WithContext(ctx))
+		if err != nil {
+			return nil, mapProviderError(err, c.token)
+		}
+		if guarded && response == nil {
+			return nil, xerror.Unavailable(xerror.RepoFile).Detail("GitLab proposal lookup could not be completed")
+		}
+		for _, mr := range mrs {
+			if guarded && !c.matchesProposalProject(mr) {
+				return nil, xerror.Forbidden(xerror.RepoFile).Detail("GitLab proposal does not match the saved project")
+			}
+			results = append(results, c.proposalRefFromBasicMergeRequest(mr))
+		}
+		if !guarded || len(results) > 1 {
+			return results, nil
+		}
+		next, ok := nextProposalPage(response)
+		if !ok || (next != 0 && (page == 10 || next != opts.Page+1)) {
+			return nil, xerror.Unavailable(xerror.RepoFile).Detail("GitLab proposal lookup could not be completed")
+		}
+		if next == 0 {
+			return results, nil
+		}
+		opts.Page = next
+	}
+}
 
-	results := make([]gitprovider.ProposalRef, 0, len(mrs))
-	for _, mr := range mrs {
-		results = append(results, c.proposalRefFromBasicMergeRequest(mr))
+func nextProposalPage(response *gogitlab.Response) (int64, bool) {
+	if response.NextLink == "" {
+		return response.NextPage, true
 	}
-	return results, nil
+	// Use only the page number. Each request still goes to the saved project.
+	link, err := url.Parse(response.NextLink)
+	if err != nil {
+		return 0, false
+	}
+	page, err := strconv.ParseInt(link.Query().Get("page"), 10, 64)
+	return page, err == nil && page > 0 && (response.NextPage == 0 || page == response.NextPage)
 }
 
 // GetProposal returns one merge request, including closed and merged states.
@@ -163,7 +197,7 @@ func (c *Client) CreateProposal(
 ) (*gitprovider.ProposalRef, error) {
 	sourceBranch := gitprovider.NormalizeBranchName(req.SourceBranch)
 	targetBranch := gitprovider.NormalizeBranchName(req.TargetBranch)
-	mr, _, err := c.client.MergeRequests.CreateMergeRequest(
+	mr, response, err := c.client.MergeRequests.CreateMergeRequest(
 		c.repo.ProjectPath,
 		&gogitlab.CreateMergeRequestOptions{
 			Title:        &req.Title,
@@ -174,7 +208,10 @@ func (c *Client) CreateProposal(
 		gogitlab.WithContext(ctx),
 	)
 	if err != nil {
-		return nil, mapProviderError(err, c.token)
+		return nil, c.mapProposalWriteError(ctx, err, response)
+	}
+	if providercall.HasCheck(ctx) && (mr == nil || !c.matchesProposalProject(&mr.BasicMergeRequest)) {
+		return nil, gitprovider.ErrProposalWriteUncertain
 	}
 
 	ref := c.proposalRefFromMergeRequest(mr)
@@ -191,7 +228,7 @@ func (c *Client) UpdateProposal(
 		return nil, xerror.InvalidInput(xerror.RepoFile).Detail("gitlab merge request IID is invalid")
 	}
 
-	mr, _, err := c.client.MergeRequests.UpdateMergeRequest(
+	mr, response, err := c.client.MergeRequests.UpdateMergeRequest(
 		c.repo.ProjectPath,
 		iid,
 		&gogitlab.UpdateMergeRequestOptions{
@@ -201,11 +238,29 @@ func (c *Client) UpdateProposal(
 		gogitlab.WithContext(ctx),
 	)
 	if err != nil {
-		return nil, mapProviderError(err, c.token)
+		return nil, c.mapProposalWriteError(ctx, err, response)
+	}
+	if providercall.HasCheck(ctx) && (mr == nil || !c.matchesProposalProject(&mr.BasicMergeRequest)) {
+		return nil, gitprovider.ErrProposalWriteUncertain
 	}
 
 	ref := c.proposalRefFromMergeRequest(mr)
 	return &ref, nil
+}
+
+func (c *Client) matchesProposalProject(mr *gogitlab.BasicMergeRequest) bool {
+	return mr != nil && mr.IID > 0 && mr.SourceProjectID > 0 && mr.SourceProjectID == mr.TargetProjectID &&
+		strconv.FormatInt(mr.TargetProjectID, 10) == c.repo.ProjectPath
+}
+
+func (c *Client) mapProposalWriteError(ctx context.Context, err error, response *gogitlab.Response) error {
+	var denied providercall.DispatchDeniedError
+	if providercall.HasCheck(ctx) && !xerror.As(err, &denied) &&
+		(response == nil || response.Response == nil || response.StatusCode < http.StatusBadRequest ||
+			response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= http.StatusInternalServerError) {
+		return gitprovider.ErrProposalWriteUncertain
+	}
+	return mapProviderError(err, c.token)
 }
 
 func (c *Client) proposalRefFromBasicMergeRequest(mr *gogitlab.BasicMergeRequest) gitprovider.ProposalRef {

@@ -18,9 +18,11 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -115,6 +117,11 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 	if err != nil {
 		return nil, err
 	}
+	if creds.AuthType == AuthTypeSSH {
+		if err := providercall.CheckDispatch(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := hostguard.NewDestinationPolicy(config.AllowPrivateHosts).Resolve(ctx, hostname); err != nil {
 		return nil, xerror.Wrapf("connect to Git server: %w", err)
 	}
@@ -137,6 +144,51 @@ func ValidateRemoteAuth(config *Config, credentials Credentials) error {
 		}
 	}
 	return nil
+}
+
+// SupportsGuardedHTTPSRead reports whether the saved configuration identifies a branch over HTTPS.
+func SupportsGuardedHTTPSRead(configJSON []byte) bool {
+	var config Config
+	return json.Unmarshal(configJSON, &config) == nil && config.supportsGuardedHTTPS()
+}
+
+func (c Config) supportsGuardedHTTPS() bool {
+	_, auth, err := parseRepoURL(c.RepoURL)
+	return err == nil && auth == AuthTypeHTTPS && strings.TrimSpace(c.DefaultBranch) != ""
+}
+
+// SupportsGuardedWrite admits a sink update only on the source's saved branch.
+func SupportsGuardedWrite(configJSON, statementJSON []byte, override string) bool {
+	var config Config
+	statement, err := remotefile.DecodeStatement(statementJSON)
+	if err != nil || remotefile.OperationOrDefault(statement.Operation) != remotefile.OperationWrite ||
+		json.Unmarshal(configJSON, &config) != nil || !config.supportsGuardedHTTPS() && !config.supportsGuardedSSHRead() {
+		return false
+	}
+	saved := strings.TrimSpace(config.DefaultBranch)
+	branch, override := strings.TrimSpace(statement.Branch), strings.TrimSpace(override)
+	return (branch == "" || branch == saved) && (override == "" || override == saved)
+}
+
+// SupportsGuardedSSHRead checks the saved login, endpoint and branch.
+func SupportsGuardedSSHRead(configJSON []byte) bool {
+	var config Config
+	return json.Unmarshal(configJSON, &config) == nil && config.supportsGuardedSSHRead()
+}
+
+func (c Config) supportsGuardedSSHRead() bool {
+	if strings.TrimSpace(c.DefaultBranch) == "" {
+		return false
+	}
+	_, auth, err := parseRepoURL(c.RepoURL)
+	if err != nil || auth != AuthTypeSSH {
+		return false
+	}
+	if strings.Contains(c.RepoURL, "://") {
+		parsed, err := url.Parse(strings.TrimSpace(c.RepoURL))
+		return err == nil && parsed.User != nil && parsed.Path != "" && parsed.Path != "/"
+	}
+	return true
 }
 
 func validateRemoteAuth(repoURL string, authType AuthType) (string, error) {
@@ -291,6 +343,9 @@ func (c *Connector) Execute(
 
 	operation := remotefile.OperationOrDefault(qd.Operation)
 	if operation == remotefile.OperationWrite {
+		if execLimits.ReadOnly {
+			return result.NewGitResult(nil, time.Since(start).Milliseconds(), xerror.DataSourceReadOnly()), nil
+		}
 		applyWriteParamOverrides(&qd, normalized)
 	}
 
@@ -306,6 +361,15 @@ func (c *Connector) Execute(
 	branch := strings.TrimSpace(qd.Branch)
 	if branch == "" {
 		branch = strings.TrimSpace(c.config.DefaultBranch)
+	}
+	if providercall.HasCheck(ctx) && operation != gitOperationRead {
+		if operation != remotefile.OperationWrite || !sinkbinding.IsSinkExecution(ctx) ||
+			!c.config.supportsGuardedHTTPS() && !c.config.supportsGuardedSSHRead() ||
+			branch == "" || branch != strings.TrimSpace(c.config.DefaultBranch) {
+			return result.NewGitResult(nil, time.Since(start).Milliseconds(),
+				xerror.ExecutionUnavailable().Detail("guarded Git writes require a sink on the saved branch")), nil
+		}
+		qd.Branch = branch
 	}
 	if qd.Format == QueryFormatFile && execLimits.MaxFileBytes > 0 {
 		ctx, err = repostore.WithNativeFileLimits(ctx, execLimits.MaxFileBytes)
@@ -326,7 +390,7 @@ func (c *Connector) Execute(
 		return result.NewGitResult(nil, time.Since(start).Milliseconds(),
 			xerror.Wrapf("build Git repo URL: %w", err)), nil
 	}
-	repoURL, env, err = c.prepareRemote(ctx, repoURL, env)
+	ctx, repoURL, env, err = c.prepareFileRemote(ctx, repoURL, env)
 	if err != nil {
 		return result.NewGitResult(nil, time.Since(start).Milliseconds(),
 			xerror.Wrapf("prepare Git destination: %w", err)), nil
@@ -385,6 +449,20 @@ func (c *Connector) Execute(
 	return result.NewGitResult(fileResult, time.Since(start).Milliseconds(), nil), nil
 }
 
+func (c *Connector) prepareFileRemote(ctx context.Context, repoURL string, env []string) (context.Context, string, []string, error) {
+	if providercall.HasCheck(ctx) {
+		if c.creds.AuthType == AuthTypeSSH && c.config.supportsGuardedSSHRead() {
+			return repostore.WithGuardedSSHRead(ctx, hostguard.NewDestinationPolicy(c.config.AllowPrivateHosts)), repoURL, env, nil
+		}
+		if c.creds.AuthType != AuthTypeHTTPS {
+			return ctx, "", nil, xerror.Unavailable(xerror.DataSource).Detail("guarded Git SSH reads require a saved login, repository and branch")
+		}
+		return repostore.WithGuardedHTTPSRead(ctx, hostguard.NewDestinationPolicy(c.config.AllowPrivateHosts)), repoURL, env, nil
+	}
+	remote, env, err := c.prepareRemote(ctx, repoURL, env)
+	return ctx, remote, env, err
+}
+
 // prepareRemote pins the native Git transport to the data-source destination while retaining the
 // original URL hostname for HTTPS certificate validation or SSH known-hosts verification.
 func (c *Connector) prepareRemote(ctx context.Context, repoURL string, env []string) (string, []string, error) {
@@ -424,6 +502,7 @@ func executeWrite(
 		repoURL:   repoURL,
 		env:       env,
 		commitMsg: commitMsg,
+		branch:    qd.Branch,
 	}, repoPath, qd, limits...)
 }
 
@@ -476,6 +555,7 @@ type gitRepoProvider struct {
 	repoURL   string
 	env       []string
 	commitMsg string
+	branch    string
 }
 
 // ReadFile reads repository bytes while preserving Git file error context.
@@ -501,15 +581,16 @@ func (provider gitRepoProvider) WriteFile(
 		return nil, xerror.Wrapf("write Git file %q: %w", req.Target, err)
 	}
 
-	if err := repostore.PushRemote(
-		ctx,
-		provider.repoDir,
-		provider.repoURL,
-		provider.env,
-		repostore.PushOptions{},
-	); err != nil {
+	if err := provider.push(ctx); err != nil {
 		return nil, xerror.Wrapf("git push: %w", err)
 	}
 
 	return &remotefile.WriteResult{WrittenBytes: len(req.Content)}, nil
+}
+
+func (provider gitRepoProvider) push(ctx context.Context) error {
+	if providercall.HasCheck(ctx) {
+		return repostore.PushGuardedFile(ctx, provider.repoDir, provider.repoURL, provider.branch, provider.env)
+	}
+	return repostore.PushRemote(ctx, provider.repoDir, provider.repoURL, provider.env, repostore.PushOptions{})
 }

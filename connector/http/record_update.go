@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
@@ -30,13 +31,13 @@ func (c *Connector) executeRecordUpdate(ctx context.Context, statement json.RawM
 	out = c.recordUpdateRequest(ctx, statement, &readback, limits)
 	reply, ok = out.HTTP()
 	if out.Error() == nil && ok && reply != nil && reply.StatusCode == http.StatusConflict {
-		return uncertainRecordUpdate()
+		return uncertainRecordUpdate(nil)
 	}
 	return out
 }
 
-func uncertainRecordUpdate() *result.ExecutionResult {
-	return result.NewHTTPResult(nil, 0, xerror.HTTPAcknowledgementUncertain().WithPublicDetail("The destination record update could not be confirmed."))
+func uncertainRecordUpdate(cause error) *result.ExecutionResult {
+	return result.NewHTTPResult(nil, 0, xerror.HTTPAcknowledgementUncertain().With(cause).WithPublicDetail("The destination record update could not be confirmed."))
 }
 
 func (c *Connector) recordUpdateRequest(ctx context.Context, statement json.RawMessage, update *sinkbinding.HTTPRecordUpdate, limits types.ExecutionLimits) *result.ExecutionResult {
@@ -92,6 +93,9 @@ func (c *Connector) recordUpdateRequest(ctx context.Context, statement json.RawM
 	}
 	c.authenticate(req)
 	client := *c.client
+	if providercall.HasCheck(ctx) {
+		client.Transport = providercall.HTTPTransport{Base: client.Transport}
+	}
 	for _, timeout := range []time.Duration{limits.HTTPTimeout, limits.ConnectorTimeout, 30 * time.Second} {
 		if timeout > 0 && (client.Timeout == 0 || timeout < client.Timeout) {
 			client.Timeout = timeout
@@ -100,42 +104,46 @@ func (c *Connector) recordUpdateRequest(ctx context.Context, statement json.RawM
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return uncertainRecordUpdate()
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return uncertainRecordUpdate(denied)
+		}
+		return uncertainRecordUpdate(nil)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if !update.Reconcile && resp.StatusCode == http.StatusNoContent {
 		return result.NewHTTPResult(&result.HTTPResult{StatusCode: http.StatusNoContent}, 0, nil)
 	}
 	if resp.StatusCode != http.StatusOK && (update.Reconcile || resp.StatusCode != http.StatusCreated) {
-		return uncertainRecordUpdate()
+		return uncertainRecordUpdate(nil)
 	}
 
 	maxBytes := min(effectiveHTTPMaxResponseBytes(limits), 1<<20)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	var record map[string]json.RawMessage
 	if err != nil || int64(len(raw)) > maxBytes || c.responseExposesSecret(resp.Header, raw) || json.Unmarshal(raw, &record) != nil {
-		return uncertainRecordUpdate()
+		return uncertainRecordUpdate(nil)
 	}
 	var id *string
 	if json.Unmarshal(record[update.Readback.IdentityField], &id) != nil || id == nil || *id != update.RecordID {
-		return uncertainRecordUpdate()
+		return uncertainRecordUpdate(nil)
 	}
 	fields := record
 	if update.Readback.FieldsObject != "" {
 		fields = nil
 		if json.Unmarshal(record[update.Readback.FieldsObject], &fields) != nil || fields == nil {
-			return uncertainRecordUpdate()
+			return uncertainRecordUpdate(nil)
 		}
 	}
 	status := http.StatusOK
 	for name, expected := range update.Properties {
 		var actual *string
 		if json.Unmarshal(fields[name], &actual) != nil || actual == nil {
-			return uncertainRecordUpdate()
+			return uncertainRecordUpdate(nil)
 		}
 		if *actual != expected {
 			if !update.Reconcile {
-				return uncertainRecordUpdate()
+				return uncertainRecordUpdate(nil)
 			}
 			status = http.StatusConflict
 		}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -91,6 +92,10 @@ func (s *service) recordCredentialRelease(ctx context.Context, owner CredentialO
 		owner: owner, action: model.EventActionRead, version: version, outcome: outcome, operation: operation, operationID: operationID,
 	})
 	if err != nil && !xerror.Is(err, eventssvc.ErrSlugTaken) {
+		var denial *xerror.Error
+		if providercall.HasCheck(ctx) && xerror.As(err, &denial) && (denial.Kind() == xerror.KindForbidden || denial.Kind() == xerror.KindUnauthorized) {
+			return denial
+		}
 		return ErrCredentialAuditUnavailable
 	}
 	return nil
@@ -111,5 +116,5 @@ func runtimeAuditOperation(ctx context.Context) string {
 // AuditCredentialVersion identifies a stored revision without exposing its internal slug.
 func AuditCredentialVersion(credential slug.Slug, updatedAt time.Time) string {
 	// Environment credential slugs contain the environment variable name.
-	return auditRevision(runtimeCredentialVersion(credential, updatedAt))
+	return auditRevision(RuntimeCredentialVersion(credential, updatedAt))
 }

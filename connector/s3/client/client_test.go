@@ -3,13 +3,16 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/aws/smithy-go"
@@ -98,6 +101,83 @@ func TestReadLimitedCopiesBodiesWithinLimit(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, []byte("abcde"), content)
+}
+
+func TestGuardedListObjectsDiscardsResultsWhenAuthorityIsRevoked(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "2", r.URL.Query().Get("list-type"))
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/xml")
+		if r.URL.Query().Get("continuation-token") == "" {
+			_, _ = io.WriteString(w, `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken><Contents><Key>first</Key></Contents></ListBucketResult>`)
+			return
+		}
+		assert.Equal(t, "next", r.URL.Query().Get("continuation-token"))
+		_, _ = io.WriteString(w, `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>second</Key></Contents></ListBucketResult>`)
+	}))
+	t.Cleanup(server.Close)
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	client, err := New(ctx, Config{Region: "us-east-1", Endpoint: server.URL, ForcePathStyle: true, AllowPrivateHosts: true},
+		Credentials{AccessKeyID: "synthetic-access", SecretAccessKey: "synthetic-secret"})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	request := ListObjectsRequest{Bucket: "owned-fixture"}
+	allowed := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+	got, err := client.ListObjects(allowed, request)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("synthetic run grant revoked")
+	guarded := providercall.WithCheck(ctx, func(context.Context) error {
+		if calls.Load() > 2 {
+			return revoked
+		}
+		return nil
+	})
+	got, err = client.ListObjects(guarded, request)
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, got)
+	require.EqualValues(t, 3, calls.Load())
+}
+
+func TestGuardedReadUsesRegionalEndpointInsteadOfAmbientOverride(t *testing.T) {
+	const regionalHost = "s3.eu-west-2.amazonaws.com"
+	t.Setenv("AWS_ENDPOINT_URL", "https://ambient.invalid")
+	t.Setenv("AWS_ENDPOINT_URL_S3", "https://ambient.invalid")
+	t.Setenv("AWS_USE_FIPS_ENDPOINT", "false")
+	t.Setenv("AWS_USE_DUALSTACK_ENDPOINT", "false")
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		assert.Equal(t, regionalHost, r.Host)
+		assert.Equal(t, "/owned-fixture/saved/rows.json", r.URL.Path)
+		assert.Contains(t, r.Header.Get("Authorization"), "Credential=synthetic-access/")
+		_, _ = io.WriteString(w, `[{"id":"fixture"}]`)
+	}))
+	t.Cleanup(server.Close)
+	original := http.DefaultTransport
+	transport := server.Client().Transport.(*http.Transport).Clone()
+	dialer := tls.Dialer{Config: transport.TLSClientConfig}
+	transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != regionalHost+":443" {
+			return nil, xerror.Unexpected().Detail("unexpected S3 fixture destination")
+		}
+		return dialer.DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	client, err := New(t.Context(), Config{Region: "eu-west-2", ForcePathStyle: true},
+		Credentials{AccessKeyID: "synthetic-access", SecretAccessKey: "synthetic-secret"})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	got, err := client.GetObject(ctx, GetObjectRequest{Bucket: "owned-fixture", Key: "saved/rows.json", MaxBytes: 1024})
+	require.NoError(t, err)
+	require.JSONEq(t, `[{"id":"fixture"}]`, string(got.Content))
+	require.EqualValues(t, 1, calls.Load())
 }
 
 func TestClientExecutesPathStyleProviderOperations(t *testing.T) {

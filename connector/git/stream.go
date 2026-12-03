@@ -25,7 +25,7 @@ func (p gitRepoProvider) WriteFileFrom(ctx context.Context, req remotefile.Strea
 	if err := store.WriteFileFrom(ctx, req.Target, req.Body, req.Reference, req.Overwrite, p.commitMsg); err != nil {
 		return 0, err
 	}
-	if err := repostore.PushRemote(ctx, p.repoDir, p.repoURL, p.env, repostore.PushOptions{}); err != nil {
+	if err := p.push(ctx); err != nil {
 		return 0, err
 	}
 	return req.Reference.SizeBytes, nil

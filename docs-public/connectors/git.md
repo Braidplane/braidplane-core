@@ -45,6 +45,10 @@ trusted channel; do not disable host-key verification. Plain HTTP URLs are
 unsupported. Hosted/default execution blocks private and loopback endpoints.
 For managed provider setup see [GitHub](github.md) or [GitLab](gitlab.md).
 
+Delegated SSH schema refresh and saved reads require an explicit SSH user and
+a saved default branch. For a nondefault SSH port, store the host key under
+`[hostname]:port` in `ssh_known_hosts`.
+
 ## Test and discover
 
 Test repository access and discover its branches. Refresh clones the repository
@@ -130,6 +134,10 @@ workbooks to rows. `format: file` preserves opaque bytes for pass-through sinks.
 Sink operations receive upstream `input`; it takes precedence over saved inline
 content. CSV input stays raw for CSV output. JSON and spreadsheet output require
 structured input, so CSV-to-JSON or CSV-to-spreadsheet needs an explicit transform.
+
+Delegated pipeline writes use the saved default branch and credential of an
+HTTPS or SSH connection. For SSH, save the login and trusted host key. If
+Core reports an uncertain push outcome, check the branch before retrying the run.
 
 Structured reads are bounded full-file/full-object operations; `format: file`
 uses retained streaming. There is no watermark or cursor

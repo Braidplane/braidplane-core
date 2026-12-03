@@ -10,8 +10,12 @@ import (
 )
 
 const (
-	PipelineGitQueue          = "pipeline_git"
-	DelegatedPipelineGitQueue = "pipeline_git_delegated"
+	PipelineGitQueue                 = "pipeline_git"
+	DelegatedPipelineGitQueue        = "pipeline_git_delegated"
+	DelegatedPipelineGitRefreshQueue = "pipeline_git_refresh_delegated_v2"
+	DelegatedGitHubCreationQueue     = "pipeline_git_creation_delegated_v2"
+	DelegatedGitBranchProposalQueue  = "pipeline_git_branch_delegated_v2"
+	GitLabProposalQueue              = "pipeline_gitlab_proposal_v1"
 )
 
 var ErrPipelineProposalAuthorityDenied = xerror.New(
@@ -85,25 +89,50 @@ type PipelineGitPublishProposalArgs struct {
 }
 
 func (a PipelineGitPublishProposalArgs) IsDelegatedGitHubDraft() bool {
-	return a.Delegated && a.CreationSlug == "" && a.Authority.AuthoritySource == "github_app_installation"
+	return a.IsDelegatedGitHubProposal() && a.CreationSlug == ""
+}
+
+func (a PipelineGitPublishProposalArgs) IsDelegatedGitHubProposal() bool {
+	return a.Delegated && a.Authority.AuthoritySource == "github_app_installation"
+}
+
+func (a PipelineGitPublishProposalArgs) IsDelegatedGitBranchProposal() bool {
+	return a.Delegated && a.Authority.PublicationMode == model.PipelineProposalModeRepositoryCredential &&
+		a.Authority.AuthoritySource == "git_data_source_credential"
+}
+
+func (a PipelineGitPublishProposalArgs) IsGitLabOAuthProposal() bool {
+	return a.Authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth &&
+		a.Authority.PublicationMode == model.PipelineProposalModeOrganizationService
+}
+
+// CheckDelegatedPublication prevents a delegated request from using the native-only executor.
+func (a PipelineGitPublishProposalArgs) CheckDelegatedPublication() error {
+	if a.Delegated && !a.IsDelegatedGitHubProposal() && !a.IsDelegatedGitBranchProposal() && !a.IsGitLabOAuthProposal() {
+		return ErrPipelineProposalAuthorityDenied.Detail("repository has no delegated publication authority")
+	}
+	return nil
 }
 
 // PipelineGitRefreshProposalArgs refreshes one exact provider PR/MR into member-scoped draft state.
 type PipelineGitRefreshProposalArgs struct {
-	Delegated         bool      `json:"delegated,omitempty"`
-	OrganizationSlug  slug.Slug `json:"organization_slug"`
-	ProjectSlug       slug.Slug `json:"project_slug"`
-	DataSourceSlug    slug.Slug `json:"data_source_slug"`
-	PipelineSlug      slug.Slug `json:"pipeline_slug"`
-	MemberSlug        slug.Slug `json:"member_slug"`
-	ProposalID        string    `json:"proposal_id"`
-	RefreshAttemptID  string    `json:"refresh_attempt_id"`
-	RepositoryBinding string    `json:"repository_binding,omitempty"`
+	Delegated        bool      `json:"delegated,omitempty"`
+	OrganizationSlug slug.Slug `json:"organization_slug"`
+	ProjectSlug      slug.Slug `json:"project_slug"`
+	DataSourceSlug   slug.Slug `json:"data_source_slug"`
+	PipelineSlug     slug.Slug `json:"pipeline_slug"`
+	MemberSlug       slug.Slug `json:"member_slug"`
+	ProposalID       string    `json:"proposal_id"`
+	RefreshAttemptID string    `json:"refresh_attempt_id"`
+	model.GitProposalRefreshBinding
 }
 
 func (PipelineGitRefreshProposalArgs) Kind() string { return "pipeline_git_refresh_proposal" }
 
-func (PipelineGitRefreshProposalArgs) InsertOpts() river.InsertOpts {
+func (a PipelineGitRefreshProposalArgs) InsertOpts() river.InsertOpts {
+	if a.Delegated {
+		return river.InsertOpts{Queue: DelegatedPipelineGitRefreshQueue, MaxAttempts: 1}
+	}
 	return river.InsertOpts{Queue: PipelineGitQueue}
 }
 
@@ -111,9 +140,14 @@ func (PipelineGitPublishProposalArgs) Kind() string {
 	return "pipeline_git_publish_proposal"
 }
 
-func (PipelineGitPublishProposalArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{
+func (a PipelineGitPublishProposalArgs) InsertOpts() river.InsertOpts {
+	opts := river.InsertOpts{
 		Queue:      PipelineGitQueue,
 		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: rivertype.UniqueOptsByStateDefault()},
 	}
+	if a.IsGitLabOAuthProposal() {
+		opts.Queue = GitLabProposalQueue
+		opts.MaxAttempts = 1
+	}
+	return opts
 }

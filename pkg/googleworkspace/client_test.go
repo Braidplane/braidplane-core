@@ -13,6 +13,7 @@ import (
 	"time"
 
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/assert"
@@ -41,7 +42,7 @@ func TestMetadataAndDiscoveryUseBoundedGoogleFields(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"book","mimeType":"application/vnd.google-apps.spreadsheet"}`))
 		case "/drive/files":
 			assert.Equal(t, "trashed=false", r.URL.Query().Get("q"))
-			assert.Equal(t, "nextPageToken,files("+fileFields+")", r.URL.Query().Get("fields"))
+			assert.Equal(t, "incompleteSearch,nextPageToken,files("+fileFields+")", r.URL.Query().Get("fields"))
 			assert.Equal(t, "next", r.URL.Query().Get("pageToken"))
 			_, _ = w.Write([]byte(`{"nextPageToken":"later","files":[{"id":"book","name":"Budget"}]}`))
 		default:
@@ -89,6 +90,53 @@ func TestReadRetriesOnlyRetryableStatuses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, [][]any{{float64(1)}}, rows)
 	assert.EqualValues(t, 2, calls.Load())
+}
+
+func TestGuardedMetadataStopsBeforeNextService(t *testing.T) {
+	var calls, checks atomic.Int32
+	client, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		assert.Equal(t, "/drive/files/book", r.URL.Path)
+		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"id":"book","mimeType":"application/vnd.google-apps.spreadsheet"}`))
+	})
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("synthetic authority revoked")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error {
+		checks.Add(1)
+		if calls.Load() != 0 {
+			return revoked
+		}
+		return nil
+	})
+	metadata, err := client.Metadata(ctx, "book", Limits{RetryAttempts: 3})
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, metadata)
+	require.EqualValues(t, 1, calls.Load())
+	require.EqualValues(t, 2, checks.Load())
+}
+
+func TestGuardedReadRechecksAuthorityBeforeRetry(t *testing.T) {
+	var calls, checks atomic.Int32
+	client, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/sheets/v4/spreadsheets/book/values:batchGetByDataFilter", r.URL.Path)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":{"code":503}}`))
+	})
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("synthetic authority revoked")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error {
+		checks.Add(1)
+		if calls.Load() != 0 {
+			return revoked
+		}
+		return nil
+	})
+	rows, err := client.ReadWorksheet(ctx, "book", 0, workspace.Rectangle{StartRow: 1, EndRow: 1, StartColumn: 1, EndColumn: 1}, Limits{RetryAttempts: 3, RetryBackoff: time.Millisecond})
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, rows)
+	require.EqualValues(t, 1, calls.Load())
+	require.EqualValues(t, 2, checks.Load())
 }
 
 func TestProviderFailuresAreSafeAndTyped(t *testing.T) {
@@ -291,6 +339,21 @@ func TestUpdateSerializationFailureDoesNotDispatch(t *testing.T) {
 	err := client.Update(t.Context(), "book", "A1:A1", [][]any{{make(chan int)}}, Limits{})
 	require.ErrorIs(t, err, xerror.ValidationFailed())
 	assert.Zero(t, calls)
+}
+
+func TestGuardedUpdateDenialDoesNotDispatch(t *testing.T) {
+	var calls atomic.Int32
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	revoked := xerror.New(xerror.KindForbidden, "SYNTHETIC_GUARD_DENIED", "Synthetic authority revoked")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return revoked })
+	err := client.Update(ctx, "book", "A1:A1", [][]any{{"write"}}, Limits{})
+	var denied providercall.DispatchDeniedError
+	require.ErrorAs(t, err, &denied)
+	require.ErrorIs(t, err, revoked)
+	require.Zero(t, calls.Load())
 }
 
 func TestOfficialClientDoesNotFollowRedirects(t *testing.T) {

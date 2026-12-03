@@ -8,6 +8,8 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -18,7 +20,7 @@ func (p ftpProvider) ReadFileTo(ctx context.Context, target string, maxBytes int
 		return nil, err
 	}
 	defer func() {
-		if err := finish(); err != nil {
+		if err := xerror.Join(finish(), providercall.Check(ctx)); err != nil {
 			metadata, retErr = nil, xerror.ExecutionFailed().With(xerror.Join(retErr, err))
 		}
 	}()
@@ -47,8 +49,13 @@ func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWri
 	if err != nil {
 		return 0, err
 	}
+	guarded := providercall.HasCheck(ctx)
+	var staged, published, renameUncertain bool
 	defer func() {
-		if err := finish(); err != nil {
+		if err := xerror.Join(finish(), providercall.Check(ctx)); err != nil {
+			if guarded && published {
+				err = xerror.Join(writegate.ErrAcknowledgementUncertain, err)
+			}
 			retErr = xerror.ExecutionFailed().With(xerror.Join(retErr, err))
 		}
 	}()
@@ -60,39 +67,53 @@ func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWri
 		return 0, err
 	}
 	temporary := path.Join(path.Dir(req.Target), ".braidplane-stream-"+uuid.New().String()+".part")
-	published := false
 	defer func() {
-		if published {
+		if published || renameUncertain || guarded && !staged {
 			return
 		}
-		// Cancellation invalidates this session. Cleanup uses a fresh bounded session.
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		cleanup, err := New(cleanupCtx, c.config, c.credentials)
-		if err == nil {
-			finishCleanup, beginErr := cleanup.beginOperation(cleanupCtx)
-			if beginErr == nil {
-				err = cleanup.conn.Delete(temporary)
-				err = xerror.Join(err, finishCleanup())
-			} else {
-				err = beginErr
+		if err := c.deleteTemporaryFile(ctx, temporary); err != nil {
+			if guarded {
+				retErr = writegate.ErrAcknowledgementUncertain.With(xerror.Join(retErr, err))
+				return
 			}
-			closeErr := cleanup.Close()
-			err = xerror.Join(err, closeErr)
-		}
-		if err != nil {
 			retErr = xerror.ExecutionFailed().With(xerror.Join(retErr, err)).WithPublicDetail("FTP temporary-file cleanup failed; inspect partial uploads before recovery.")
 		}
 	}()
-	if err := c.conn.Stor(temporary, verified); err != nil {
+	staged, err = c.storeFile(ctx, temporary, verified)
+	if err != nil {
 		return 0, xerror.ExecutionFailed().With(err)
 	}
+	staged = true
 	if err := ctx.Err(); err != nil {
 		return 0, xerror.ExecutionFailed().With(err)
 	}
 	if err := c.conn.Rename(temporary, req.Target); err != nil {
+		if guarded && !ftpActionNotTaken(err) {
+			// A failed exchange can follow a completed rename. Deleting the temporary name cannot resolve it.
+			renameUncertain = true
+			_ = c.closeSockets()
+			return 0, writegate.ErrAcknowledgementUncertain.With(err)
+		}
 		return 0, xerror.ExecutionFailed().With(err).WithPublicDetail("FTP rename acknowledgement failed; inspect the destination before recovery.")
 	}
 	published = true
 	return req.Reference.SizeBytes, nil
+}
+
+func (c *Connector) deleteTemporaryFile(ctx context.Context, temporary string) error {
+	// An interrupted transfer may have closed the original session. Recheck before reconnecting.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := providercall.Check(cleanupCtx); err != nil {
+		return err
+	}
+	cleanup, err := dialFTP(cleanupCtx, c.config, c.credentials, c.tlsConfig)
+	if err != nil {
+		return err
+	}
+	finish, err := cleanup.beginOperation(cleanupCtx)
+	if err != nil {
+		return xerror.Join(err, cleanup.Close())
+	}
+	return xerror.Join(cleanup.conn.Delete(temporary), finish(), cleanup.Close())
 }

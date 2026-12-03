@@ -7,7 +7,10 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
-const DelegatedWebhookReplayQueue = "pipeline_webhook_replay_delegated"
+const (
+	DelegatedWebhookReplayQueue       = "pipeline_webhook_replay_delegated_v2"
+	LegacyDelegatedWebhookReplayQueue = "pipeline_webhook_replay_delegated"
+)
 
 // PipelineWebhookDeliveryArgs identifies one encrypted accepted delivery.
 type PipelineWebhookDeliveryArgs struct {

@@ -1,6 +1,7 @@
 package mongo_test
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	connector "github.com/Braidplane/braidplane-core/connector/mongo"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 
@@ -23,8 +25,10 @@ func TestMongoRejectsUntrustedTLSBeforeSendingDatabaseTraffic(t *testing.T) {
 	require.NoError(t, err)
 	number, err := strconv.Atoi(port)
 	require.NoError(t, err)
-	_, err = connector.New(t.Context(), connector.Config{Host: host, Port: number, Database: "test", ConnectTimeout: 1, AllowPrivateHosts: true}, connector.Credentials{Username: "synthetic", Password: "synthetic"})
-	require.ErrorContains(t, err, "certificate")
+	for _, ctx := range []context.Context{t.Context(), providercall.WithCheck(t.Context(), func(context.Context) error { return nil })} {
+		_, err = connector.New(ctx, connector.Config{Host: host, Port: number, Database: "test", ConnectTimeout: 1, AllowPrivateHosts: true}, connector.Credentials{Username: "synthetic", Password: "synthetic"})
+		require.ErrorContains(t, err, "certificate")
+	}
 }
 
 func TestCollectionMetadataStartsWithTLSWithoutDevelopmentPolicy(t *testing.T) {

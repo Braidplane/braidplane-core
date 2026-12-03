@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/stretchr/testify/assert"
@@ -196,6 +197,158 @@ func TestClient_GetProposalIncludesClosedState(t *testing.T) {
 	require.Equal(t, gitprovider.ProposalStateClosed, got.State)
 	require.Equal(t, "8", got.RepositoryID)
 	require.Equal(t, "head-7", got.HeadSHA)
+}
+
+func TestClient_GetProposalChecksAuthorityAtDispatch(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v4/projects/acme%2Fplatform%2Fpipelines/merge_requests/7", r.URL.EscapedPath())
+		assert.Equal(t, "Bearer synthetic-access", r.Header.Get("Authorization"))
+		if calls.Add(1) > 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		writeJSON(t, w, map[string]any{"iid": 7, "state": "opened"})
+	}))
+	t.Cleanup(server.Close)
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	allowed := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+	client, err := gitlabprovider.NewOAuth(allowed,
+		gitprovider.Config{BaseURL: server.URL + "/api/v4", TimeoutSeconds: 5, AllowPrivateHosts: true},
+		gitprovider.Credentials{Token: "synthetic-access"}, gitlabRepoRef())
+	require.NoError(t, err)
+	req := gitprovider.ProposalGetRequest{ProposalID: "7"}
+	_, err = client.GetProposal(allowed, req)
+	require.NoError(t, err)
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("test authority revoked")
+	denied := providercall.WithCheck(ctx, func(context.Context) error { return revoked })
+	result, err := client.GetProposal(denied, req)
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, result)
+	result, err = client.GetProposal(allowed, req)
+	require.Error(t, err)
+	require.Nil(t, result)
+	require.EqualValues(t, 2, calls.Load())
+}
+
+func TestGuardedGitLabProposalLookupDiscardsPartialPages(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"wrong source project on second page", "revocation before second page"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			revoked := name == "revocation before second page"
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/api/v4/projects/42/merge_requests", r.URL.Path)
+				assert.Equal(t, "Bearer synthetic-access", r.Header.Get("Authorization"))
+				if calls.Add(1) == 1 {
+					assert.Equal(t, "1", r.URL.Query().Get("page"))
+					w.Header().Set("Link", `<https://unsent.example.test/other?page=2>; rel="next"`)
+					writeJSON(t, w, []map[string]any{{"iid": 7, "source_project_id": 42, "target_project_id": 42}})
+					return
+				}
+				assert.Equal(t, "2", r.URL.Query().Get("page"))
+				writeJSON(t, w, []map[string]any{{"iid": 8, "source_project_id": 43, "target_project_id": 42}})
+			}))
+			t.Cleanup(server.Close)
+			denial := xerror.Forbidden(xerror.DataSource).Detail("synthetic authority revoked")
+			ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error {
+				if revoked && calls.Load() != 0 {
+					return denial
+				}
+				return nil
+			})
+			repo := gitlabRepoRef()
+			repo.ProjectPath = "42"
+			client, err := gitlabprovider.NewOAuth(ctx, gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true}, gitprovider.Credentials{Token: "synthetic-access"}, repo)
+			require.NoError(t, err)
+			proposals, err := client.ListOpenProposals(ctx, gitprovider.ProposalListRequest{SourceBranch: "proposal", TargetBranch: "main"})
+			require.Nil(t, proposals)
+			if revoked {
+				require.ErrorIs(t, err, denial)
+				require.EqualValues(t, 1, calls.Load())
+			} else {
+				require.ErrorContains(t, err, "does not match the saved project")
+				require.EqualValues(t, 2, calls.Load())
+			}
+		})
+	}
+}
+
+func TestGuardedGitLabProposalWriteDistinguishesDenialAndUnknownOutcome(t *testing.T) {
+	t.Parallel()
+	denial := xerror.Forbidden(xerror.DataSource).Detail("synthetic authority revoked")
+	for _, tc := range []struct {
+		name        string
+		status      int
+		want        error
+		update      bool
+		wantRequest bool
+	}{
+		{name: "create", status: http.StatusCreated, wantRequest: true},
+		{name: "update", status: http.StatusOK, update: true, wantRequest: true},
+		{name: "denied", want: denial},
+		{name: "truncated creation response", status: http.StatusCreated, want: gitprovider.ErrProposalWriteUncertain, wantRequest: true},
+		{name: "unconfirmed update", status: http.StatusBadGateway, update: true, want: gitprovider.ErrProposalWriteUncertain, wantRequest: true},
+		{name: "confirmed refusal", status: http.StatusForbidden, update: true, wantRequest: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.Equal(t, "Bearer synthetic-access", r.Header.Get("Authorization"))
+				if tc.update {
+					assert.Equal(t, http.MethodPut, r.Method)
+					assert.Equal(t, "/api/v4/projects/42/merge_requests/7", r.URL.Path)
+				} else {
+					assert.Equal(t, http.MethodPost, r.Method)
+					assert.Equal(t, "/api/v4/projects/42/merge_requests", r.URL.Path)
+				}
+				if tc.name == "truncated creation response" {
+					w.Header().Set("Content-Length", "200")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"iid":7,"source_project_id":42,"target_project_id":42}`))
+			}))
+			t.Cleanup(server.Close)
+			ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error {
+				if !tc.wantRequest {
+					return denial
+				}
+				return nil
+			})
+			repo := gitlabRepoRef()
+			repo.ProjectPath = "42"
+			client, err := gitlabprovider.NewOAuth(ctx, gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true}, gitprovider.Credentials{Token: "synthetic-access"}, repo)
+			require.NoError(t, err)
+			var proposal *gitprovider.ProposalRef
+			if tc.update {
+				proposal, err = client.UpdateProposal(ctx, gitprovider.ProposalUpdateRequest{ProposalID: "7", Title: "Synthetic update"})
+			} else {
+				proposal, err = client.CreateProposal(ctx, gitprovider.ProposalRequest{SourceBranch: "proposal", TargetBranch: "main", Title: "Synthetic proposal"})
+			}
+			switch {
+			case tc.want != nil:
+				require.ErrorIs(t, err, tc.want)
+				require.Nil(t, proposal)
+			case tc.status == http.StatusForbidden:
+				require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+				require.Nil(t, proposal)
+			default:
+				require.NoError(t, err)
+				require.Equal(t, "7", proposal.ID)
+				require.Equal(t, "42", proposal.RepositoryID)
+			}
+			if tc.wantRequest {
+				require.EqualValues(t, 1, calls.Load())
+			} else {
+				require.Zero(t, calls.Load())
+			}
+		})
+	}
 }
 
 func TestClient_UpdateProposal(t *testing.T) {

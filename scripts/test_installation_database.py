@@ -47,12 +47,29 @@ class InstallationDatabaseTest(unittest.TestCase):
         old_execution = execution[:execution.index("    public.begin_retained_file(")].rstrip().removesuffix(",") + "\nTO :\"executor_role\";\nCOMMIT;\n"
         old_execution = old_execution.replace(':"executor_role"', '"braidplane_executor"')
         proposal_grant = "    public.claimed_proposal_authorization(uuid, uuid),\n"
+        refresh_grant = "    public.claimed_proposal_refresh_authorization(uuid, uuid, text),\n"
+        schema_grant = "    public.claimed_schema_authorization(uuid, uuid, text, text),\n"
+        query_grant = "    public.claimed_saved_query_authorization(uuid, uuid, text, text),\n"
+        run_grant = "    public.claimed_pipeline_connector_authorization(uuid, uuid, bigint, text, text, text, text, timestamptz, boolean, text, text),\n"
         self.assertIn(proposal_grant, old_execution)
-        self.psql(old_execution.replace(proposal_grant, ""))
+        self.assertIn(refresh_grant, old_execution)
+        self.assertIn(schema_grant, old_execution)
+        self.assertIn(query_grant, old_execution)
+        for capability in (proposal_grant, refresh_grant, schema_grant, query_grant, run_grant):
+            old_execution = old_execution.replace(capability, "")
+        self.psql(old_execution)
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.begin_retained_file(uuid,uuid,text,bigint,timestamptz)', 'EXECUTE');")
         self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_proposal_authorization(uuid,uuid)', 'EXECUTE');")
+        self.assertEqual(before.stdout.strip(), "f")
+        before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_proposal_refresh_authorization(uuid,uuid,text)', 'EXECUTE');")
+        self.assertEqual(before.stdout.strip(), "f")
+        before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_schema_authorization(uuid,uuid,text,text)', 'EXECUTE');")
+        self.assertEqual(before.stdout.strip(), "f")
+        before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_saved_query_authorization(uuid,uuid,text,text)', 'EXECUTE');")
+        self.assertEqual(before.stdout.strip(), "f")
+        before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text)', 'EXECUTE');")
         self.assertEqual(before.stdout.strip(), "f")
         self.psql(execution)
         self.psql(execution)
@@ -63,6 +80,10 @@ class InstallationDatabaseTest(unittest.TestCase):
             "connector_execution_admission_metrics()",
             "check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamptz,boolean)",
             "claimed_proposal_authorization(uuid,uuid)", "snowflake_wif_ready(text,text,text,text)",
+            "claimed_proposal_refresh_authorization(uuid,uuid,text)",
+            "claimed_schema_authorization(uuid,uuid,text,text)",
+            "claimed_saved_query_authorization(uuid,uuid,text,text)",
+            "claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text)",
             "begin_retained_file(uuid,uuid,text,bigint,timestamptz)",
             "append_retained_file_chunk(uuid,uuid,text,integer,integer,bytea)",
             "seal_retained_file(uuid,uuid,text,bigint,text)",
@@ -78,6 +99,13 @@ class InstallationDatabaseTest(unittest.TestCase):
         self.assertEqual(submit.stdout.strip(), "f")
         intent = self.psql("SELECT has_table_privilege('braidplane_executor', 'public.pipeline_artifact_deliveries', 'SELECT');")
         self.assertEqual(intent.stdout.strip(), "f")
+        for kind, scopes in (("schema", "'',''"), ("saved_query", "'',''"), ("proposal_refresh", "''")):
+            target = self.psql("SELECT has_table_privilege('braidplane_executor', 'public.execution_" + kind + "_targets', 'SELECT');")
+            self.assertEqual(target.stdout.strip(), "f", kind)
+            unclaimed = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_" + kind + "_authorization(NULL,NULL," + scopes + ") IS NULL;")
+            self.assertEqual(unclaimed.stdout.strip().splitlines()[-1], "t", kind)
+        run = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_pipeline_connector_authorization(NULL,NULL,0,'','','','',NULL,false,'','') IS NULL;")
+        self.assertEqual(run.stdout.strip().splitlines()[-1], "t")
         self.psql("SET ROLE braidplane_migrator; CREATE FUNCTION public.fixture_future_capability() RETURNS int LANGUAGE sql AS 'SELECT 1';")
         denied = self.psql("SET ROLE braidplane_executor; SELECT public.fixture_future_capability();", check=False)
         self.assertNotEqual(denied.returncode, 0)
@@ -89,7 +117,15 @@ class InstallationDatabaseTest(unittest.TestCase):
         unclaimed = self.psql("SET ROLE braidplane_executor; SELECT public.begin_retained_file(NULL,NULL,'fixture',1,now() + interval '1 minute');")
         self.assertEqual(unclaimed.stdout.strip().splitlines()[-1], "f")
         for sql in ("SELECT * FROM execution_proposal_targets", "SELECT * FROM authorization_scoped_grants",
-                    "SELECT * FROM active_pipeline_proposal_authorities", "SELECT * FROM credentials", "SELECT * FROM user_sessions", "SELECT * FROM execution_requests",
+                    "SELECT * FROM active_pipeline_proposal_authorities", "SELECT * FROM pipeline_proposal_refresh_bindings",
+                    "SELECT * FROM gitlab_proposal_connection_bindings",
+                    "SELECT gitlab_proposal_authority_matches(NULL, NULL)",
+                    "SELECT * FROM delegated_proof_pending_creations",
+                    "SELECT * FROM execution_pipeline_connector_targets", "SELECT * FROM queued_webhook_replay_provider_authorities",
+                    "SELECT * FROM github_app_installations", "SELECT * FROM github_app_repositories",
+                    "SELECT * FROM organization_gitlab_connections", "SELECT * FROM credential_oauth_grants",
+                    "SELECT * FROM delegated_pipeline_connector_attempts", "SELECT webhook_replay_provider_digest(NULL, '')",
+                    "SELECT * FROM credentials", "SELECT * FROM user_sessions", "SELECT * FROM execution_requests",
                     "CREATE TABLE public.forbidden(id int)", "DELETE FROM core_schema_migrations",
                     "SELECT * FROM claim_execution_request(gen_random_uuid())",
                     "SELECT * FROM retained_file_streams", "SELECT * FROM retained_file_chunks",
@@ -99,6 +135,7 @@ class InstallationDatabaseTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("permission denied", result.stderr)
         self.psql("SET ROLE braidplane_runtime; SELECT * FROM execution_request_metrics();")
+        self.psql("SET ROLE braidplane_runtime; SELECT * FROM delegated_proof_pending_creations;")
         self.psql("GRANT fixture_inherited TO braidplane_executor;")
         rejected = self.psql(execution, check=False)
         self.assertNotEqual(rejected.returncode, 0)

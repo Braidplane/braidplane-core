@@ -103,6 +103,8 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
 			to_regprocedure('public.claim_next_execution_request()') IS NOT NULL
 			AND to_regprocedure('public.heartbeat_execution_request(uuid,uuid)') IS NOT NULL
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_proposal_authorization(uuid,uuid)'), 'EXECUTE'), false)
+			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_schema_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
+			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_saved_query_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
 				AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
@@ -136,6 +138,8 @@ func (Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error
 			to_regprocedure('public.claim_execution_request(uuid)') IS NOT NULL
 			AND to_regprocedure('public.heartbeat_execution_request(uuid,uuid)') IS NOT NULL
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_proposal_authorization(uuid,uuid)'), 'EXECUTE'), false)
+			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_schema_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
+			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_saved_query_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
 			AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
@@ -499,10 +503,14 @@ func (Repository) CheckDispatch(ctx context.Context, db postgres.DBTX, expected 
 	return allowed, nil
 }
 
-func (Repository) BindProposal(ctx context.Context, tx postgres.DBTX, id uuid.UUID, project, source, pipeline slug.Slug, attempt string, authorityID int64) (bool, error) {
+func (Repository) BindProposal(ctx context.Context, tx postgres.DBTX, id uuid.UUID, project, source, pipeline slug.Slug, attempt string, authority model.PipelineProposalAuthorityPayload, credentialRevision string) (bool, error) {
+	authorityJSON, err := json.Marshal(authority)
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
 	rows, err := dbgen.New(tx).BindProposalExecutionTarget(ctx, dbgen.BindProposalExecutionTargetParams{
 		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, ProjectSlug: project.String(), DataSourceSlug: source.String(),
-		PipelineSlug: pipeline.String(), AttemptID: attempt, AuthorityID: authorityID,
+		PipelineSlug: pipeline.String(), AttemptID: attempt, AuthorityID: authority.ID, CredentialRevision: credentialRevision, Authority: authorityJSON,
 	})
 	if err != nil {
 		return false, xerror.Unexpected().With(err)
@@ -526,8 +534,8 @@ func (Repository) ClaimedProposalAuthorization(ctx context.Context, tx postgres.
 	return facts, nil
 }
 
-func (Repository) BindDelegatedGitHubDraft(ctx context.Context, tx postgres.DBTX, id uuid.UUID, jobID int64, scope string, args []byte) (bool, error) {
-	rows, err := dbgen.New(tx).BindDelegatedGitHubDraft(ctx, dbgen.BindDelegatedGitHubDraftParams{
+func (Repository) BindDelegatedProposal(ctx context.Context, tx postgres.DBTX, id uuid.UUID, jobID int64, scope string, args []byte) (bool, error) {
+	rows, err := dbgen.New(tx).BindDelegatedProposal(ctx, dbgen.BindDelegatedProposalParams{
 		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, JobID: jobID, OperationScopeKey: scope, ProposalArgs: args,
 	})
 	if err != nil {

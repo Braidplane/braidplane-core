@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	provider "github.com/Braidplane/braidplane-core/pkg/googleworkspace"
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
@@ -23,7 +24,15 @@ func (p *driveFileProvider) ReadFileTo(ctx context.Context, _ string, maxBytes i
 }
 
 func (p *driveFileProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWriteRequest) (int64, error) {
-	metadata, err := p.client.UploadFrom(ctx, p.statement.FileID, p.statement.FolderID, p.statement.Name, req.ContentType, req.Body, req.Reference.SizeBytes, p.limits)
+	body := req.Body
+	if providercall.HasCheck(ctx) {
+		verified, err := filestream.NewVerifiedReader(ctx, body, req.Reference.SizeBytes, req.Reference.SHA256)
+		if err != nil {
+			return 0, err
+		}
+		body = verified
+	}
+	metadata, err := p.client.UploadFrom(ctx, p.statement.FileID, p.writeFolder(ctx), p.statement.Name, req.ContentType, body, req.Reference.SizeBytes, p.limits)
 	if err != nil {
 		return 0, err
 	}

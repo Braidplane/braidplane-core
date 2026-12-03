@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
@@ -249,6 +250,9 @@ type GitProposalRefreshRequest struct {
 	MemberSlug       slug.Slug
 	ProposalID       string
 	RefreshAttemptID string
+	Provider         string
+	RepositoryID     string
+	BranchName       string
 }
 
 // GitProposalMetadata is safe provider proposal metadata returned by worker execution.
@@ -692,9 +696,16 @@ func prepareGitDraftPublish(
 		draft.PublishAttemptID != nil && strings.TrimSpace(*draft.PublishAttemptID) != "" {
 		publishAttemptID = strings.TrimSpace(*draft.PublishAttemptID)
 	}
-	// A new draft must not collide with a previous merged proposal's retained branch.
+	authority, err := s.resolveProposalAuthority(ctx, tx, orgSlug, projectSlug)
+	if err != nil {
+		return nil, err
+	}
+	// Retain the GitLab branch when an earlier attempt may already have published it.
+	failureCode := ptr.Value(draft.FailureCode)
+	gitLabRecovery := authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth &&
+		(failureCode == pipelinegit.ProposalWriteUncertainCode || failureCode == pipelinegit.ProposalAuthorityRevokedCode || failureCode == pipelinegit.ProposalReviewIncompleteCode)
 	proposalBranch := draft.BranchName
-	if draft.DraftState != nil && *draft.DraftState == pipelineDraftStatePublishFailed &&
+	if !gitLabRecovery && draft.DraftState != nil && *draft.DraftState == pipelineDraftStatePublishFailed &&
 		(draft.BranchHeadSHA == nil || strings.TrimSpace(*draft.BranchHeadSHA) == "") {
 		proposalBranch = nil
 	}
@@ -702,10 +713,6 @@ func prepareGitDraftPublish(
 		proposalBranch,
 		proposalBranchName(projectSlug, pipelineSlug, memberSlug)+"-"+publishAttemptID,
 	)
-	authority, err := s.resolveProposalAuthority(ctx, tx, orgSlug, projectSlug)
-	if err != nil {
-		return nil, err
-	}
 	if draft.ProposalAuthorityID != nil && *draft.ProposalAuthorityID != authority.ID {
 		return nil, ErrPipelineProposalAuthorityDenied.Detail(
 			"provider authority changed; restart the draft before publishing with a different identity",
@@ -817,6 +824,9 @@ func prepareGitProposalRefresh(
 		MemberSlug:       memberSlug,
 		ProposalID:       strings.TrimSpace(*draft.ProposalID),
 		RefreshAttemptID: refreshAttemptID,
+		Provider:         ptr.Value(draft.ProposalProvider),
+		RepositoryID:     ptr.Value(draft.ProviderRepositoryID),
+		BranchName:       ptr.Value(draft.BranchName),
 	}, nil
 }
 
@@ -841,6 +851,7 @@ func (s *pipelineStore) CompleteProposalRefresh(
 				ProposalURL:      ptrString(completed.ProposalURL),
 				ProposalState:    ptrString(completed.ProposalState),
 				RefreshAttemptID: completed.RefreshAttemptID,
+				ConsumeAttempt:   completed.Delegated,
 			}); err != nil {
 			if xerror.Is(err, pipelinesrepo.ErrPipelineDraftAttemptStale) {
 				return nil
@@ -863,7 +874,8 @@ func (s *pipelineStore) FailProposalRefresh(
 			pipelinesrepo.FailDraftProposalRefreshParams{
 				PipelineSlug: failed.PipelineSlug, MemberSlug: failed.MemberSlug,
 				ProposalID: failed.ProposalID, RefreshAttemptID: failed.RefreshAttemptID,
-				FailureCode: failed.FailureCode, FailureMessage: failed.FailureMessage,
+				ConsumeAttempt: failed.Delegated,
+				FailureCode:    failed.FailureCode, FailureMessage: failed.FailureMessage,
 			})
 		if xerror.Is(err, pipelinesrepo.ErrPipelineDraftAttemptStale) {
 			return nil

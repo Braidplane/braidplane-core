@@ -2,6 +2,7 @@ package gitprovider
 
 import (
 	"context"
+	"net/http"
 	"regexp"
 	"strings"
 
@@ -27,6 +28,7 @@ type Config struct {
 type Credentials struct {
 	Token                    string  `json:"token" validate:"required,min=1"`
 	GitHubContentsPermission *string `json:"-"`
+	GitHubAppID              int64   `json:"-"`
 }
 
 // RepositoryRef identifies a provider repository without credentials.
@@ -141,9 +143,13 @@ type ProofCheck struct {
 	RepositoryID, ChangeRequestID            string
 	HeadSHA, ExternalID, DetailsURL, Summary string
 	Conclusion                               string
+	TargetRef                                string
 	// ExistingOnly invalidates historical evidence without creating checks on closed or changed candidates.
 	ExistingOnly    bool
 	HideRerunAction bool
+	// CreatePending permits lookup and update of an existing check after an unconfirmed creation.
+	CreatePending bool
+	BeforeCreate  func(context.Context) error
 }
 
 // ProofCheckPublisher creates or updates the check identified by its exact head and external ID.
@@ -166,7 +172,21 @@ const (
 
 var credentialPattern = regexp.MustCompile(`(gh[pousr]_[A-Za-z0-9_]+|glpat-[A-Za-z0-9_-]+)`)
 
-var ErrProposalWriteUncertain = xerror.New(xerror.KindUnavailable, "PROPOSAL_WRITE_UNCERTAIN", "Git proposal write could not be confirmed")
+var (
+	ErrProposalWriteUncertain   = xerror.New(xerror.KindUnavailable, "PROPOSAL_WRITE_UNCERTAIN", "Git proposal write could not be confirmed")
+	ErrProofCreationUnconfirmed = xerror.New(xerror.KindUnavailable, "PROOF_CREATION_UNCONFIRMED", "Proof check creation could not be confirmed")
+	ErrProofCreationRefused     = xerror.New(xerror.KindUnavailable, "PROOF_CREATION_REFUSED", "Proof check creation was refused by the provider")
+)
+
+func ConfirmedProofCreationRefusal(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed,
+		http.StatusGone, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
+		return true
+	default:
+		return false
+	}
+}
 
 // NormalizeBranchName strips provider-neutral refs/heads prefixes from branch names.
 func NormalizeBranchName(ref string) string {

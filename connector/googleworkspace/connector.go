@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	provider "github.com/Braidplane/braidplane-core/pkg/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
@@ -44,14 +45,24 @@ func (c *Connector) TestConnection(ctx context.Context) error {
 
 func (c *Connector) IntrospectSchema(ctx context.Context) (*filedata.Schema, error) {
 	schema := &filedata.Schema{Files: []filedata.File{}}
-	page, err := c.client.Discovery(ctx, workspace.ListOptions{}, provider.Limits{}, 100)
-	if err != nil {
-		return nil, err
+	var options workspace.ListOptions
+	for range 100 {
+		page, err := c.client.Discovery(ctx, options, provider.Limits{}, 100)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range page.Files {
+			schema.Files = append(schema.Files, filedata.File{Name: f.Name, ResourceID: f.FileID, MIMEType: f.MIMEType, Fields: []filedata.Field{}})
+		}
+		if page.NextPageToken == "" || !providercall.HasCheck(ctx) {
+			return schema, nil
+		}
+		if page.NextPageToken == options.PageToken {
+			return nil, xerror.Unavailable(xerror.DataSource).Detail("Google Drive repeated a schema page token")
+		}
+		options.PageToken = page.NextPageToken
 	}
-	for _, f := range page.Files {
-		schema.Files = append(schema.Files, filedata.File{Name: f.Name, ResourceID: f.FileID, MIMEType: f.MIMEType, Fields: []filedata.Field{}})
-	}
-	return schema, nil
+	return nil, xerror.ExecutionUnavailable().Detail("Google Drive schema page limit exceeded")
 }
 
 func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map[string]types.TypedParam, limits ...types.ExecutionLimits) (*result.ExecutionResult, error) {
@@ -66,6 +77,9 @@ func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map
 	lim := types.ResolveExecutionLimits(limits...)
 	if !statement.IsRead() && lim.ReadOnly {
 		return fail(xerror.DataSourceReadOnly())
+	}
+	if !statement.IsRead() && providercall.HasCheck(ctx) && !sinkbinding.IsSinkExecution(ctx) {
+		return fail(xerror.SourceQueryInvalid().Detail("Delegated Workspace writes require a sink step"))
 	}
 	pl := providerLimits(lim)
 	ctx, cancel := context.WithTimeout(ctx, pl.Timeout)
@@ -133,11 +147,20 @@ func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map
 		if int64(len(encoded)) > pl.MaxResponseBytes {
 			return fail(xerror.ExecutionResponseSizeExceeded())
 		}
-		if err := c.client.Update(ctx, statement.SpreadsheetID, target, values, pl); err != nil {
+		if providercall.HasCheck(ctx) {
+			err = c.client.UpdateWorksheet(ctx, statement.SpreadsheetID, *statement.WorksheetID, rectangle, values, pl)
+		} else {
+			err = c.client.Update(ctx, statement.SpreadsheetID, target, values, pl)
+		}
+		if err != nil {
 			return fail(err)
 		}
 	} else {
-		values, err = c.client.Read(ctx, statement.SpreadsheetID, target, pl)
+		if providercall.HasCheck(ctx) {
+			values, err = c.client.ReadWorksheet(ctx, statement.SpreadsheetID, *statement.WorksheetID, rectangle, pl)
+		} else {
+			values, err = c.client.Read(ctx, statement.SpreadsheetID, target, pl)
+		}
 		if err != nil {
 			return fail(err)
 		}
@@ -326,12 +349,19 @@ func (p *driveFileProvider) ReadFile(ctx context.Context, _ string, _ int64) (*r
 }
 
 func (p *driveFileProvider) WriteFile(ctx context.Context, r remotefile.WriteRequest) (*remotefile.WriteResult, error) {
-	f, err := p.client.Upload(ctx, p.statement.FileID, p.statement.FolderID, p.statement.Name, r.ContentType, r.Content, p.limits)
+	f, err := p.client.Upload(ctx, p.statement.FileID, p.writeFolder(ctx), p.statement.Name, r.ContentType, r.Content, p.limits)
 	if err != nil {
 		return nil, err
 	}
 	p.written = f
 	return &remotefile.WriteResult{WrittenBytes: len(r.Content)}, nil
+}
+
+func (p *driveFileProvider) writeFolder(ctx context.Context) string {
+	if p.statement.FolderID != "" && providercall.HasCheck(ctx) {
+		return p.metadata.FileID
+	}
+	return p.statement.FolderID
 }
 
 func (c *Connector) executeFile(ctx context.Context, s workspace.Statement, params map[string]types.TypedParam, limits types.ExecutionLimits, pl provider.Limits, start time.Time) (*result.ExecutionResult, error) {

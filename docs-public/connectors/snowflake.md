@@ -77,6 +77,17 @@ the configured session. Refresh reads
 visible column metadata and exposes tables as `schema.table`. Missing metadata
 usually requires checking the selected role, database, and schema visibility.
 
+Delegated refresh supports public `snowflakecomputing.com` accounts whose catalog
+fits in one inline result. Set `SNOWFLAKE_DISABLE_PLATFORM_DETECTION=true` in the
+process that runs the connector before it starts. That process needs access to
+Snowflake's public certificate status cache to verify certificates before login.
+
+On the same public accounts, a delegated saved query can return inline rows
+from an ordinary table in the saved database and schema. Use a `SELECT` with
+column projection, scalar filters or named parameters, ordering and a limit.
+The saved role needs visibility into the table metadata and permission to read
+the table.
+
 ## Read example
 
 Create or choose a `PUBLIC.CUSTOMERS` table containing `ID` and `EMAIL`. Define

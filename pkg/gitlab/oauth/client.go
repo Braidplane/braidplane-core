@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/net/idna"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -22,7 +23,26 @@ const defaultBaseURL = "https://gitlab.com"
 
 const maxProjectPages = 10
 
-var ErrInvalidGrant = xerror.New(xerror.KindInvalidInput, "GITLAB_INVALID_GRANT", "GitLab OAuth invalid grant")
+var (
+	ErrInvalidGrant       = xerror.New(xerror.KindInvalidInput, "GITLAB_INVALID_GRANT", "GitLab OAuth invalid grant")
+	ErrDestinationChanged = xerror.New(xerror.KindUnauthorized, "GITLAB_OAUTH_DESTINATION_CHANGED", "GitLab OAuth destination changed")
+	ErrAccountChanged     = xerror.New(xerror.KindUnauthorized, "GITLAB_OAUTH_ACCOUNT_CHANGED", "GitLab OAuth account changed")
+)
+
+type (
+	expectedBaseURLKey   struct{}
+	expectedAccountIDKey struct{}
+)
+
+// WithExpectedBaseURL binds renewal and repository lookups to the saved GitLab instance.
+func WithExpectedBaseURL(ctx context.Context, baseURL string) context.Context {
+	return context.WithValue(ctx, expectedBaseURLKey{}, baseURL)
+}
+
+// WithExpectedAccountID checks the token's account before resolving a project.
+func WithExpectedAccountID(ctx context.Context, account string) context.Context {
+	return context.WithValue(ctx, expectedAccountIDKey{}, account)
+}
 
 type Config struct {
 	AllowPlaintext bool
@@ -86,7 +106,13 @@ func New(config Config) (*Client, error) {
 		return nil, err
 	}
 
-	return &Client{clientID: clientID, clientSecret: clientSecret, redirectURI: redirectURI, baseURL: baseURL, client: &http.Client{Timeout: 10 * time.Second, Transport: transportsecurity.HTTPTransport(nil, config.AllowPlaintext), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Client{clientID: clientID, clientSecret: clientSecret, redirectURI: redirectURI, baseURL: baseURL, client: &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: providercall.HTTPTransport{
+			Base: transportsecurity.HTTPTransport(nil, config.AllowPlaintext), MaxResponseBytes: 1 << 20,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}, nil
 }
 
 func (c *Client) AuthorizationURL(state string, scopes []string) (string, error) {
@@ -105,11 +131,12 @@ func (c *Client) AuthorizationURL(state string, scopes []string) (string, error)
 }
 
 func (c *Client) ExchangeCode(ctx context.Context, code string) (TokenSet, error) {
-	return c.exchange(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.redirectURI}})
+	return c.exchange(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.redirectURI}}, true)
 }
 
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (TokenSet, error) {
-	return c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
+	// Persist a rotated refresh token before doing another delegated provider read.
+	return c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}}, !providercall.HasCheck(ctx))
 }
 
 func (c *Client) Revoke(ctx context.Context, accessToken string) error {
@@ -167,6 +194,18 @@ func (c *Client) GetProject(ctx context.Context, accessToken, projectID string) 
 	if projectID == "" {
 		return project, xerror.InvalidInput(xerror.DataSource).Detail("GitLab project ID is required")
 	}
+	if expected, bound := ctx.Value(expectedAccountIDKey{}).(string); bound {
+		if !providercall.HasCheck(ctx) || expected == "" {
+			return project, ErrAccountChanged
+		}
+		account, err := c.account(ctx, accessToken)
+		if err != nil {
+			return project, err
+		}
+		if account.ID <= 0 || strconv.FormatInt(account.ID, 10) != expected {
+			return project, ErrAccountChanged
+		}
+	}
 	resp, err := c.get(ctx, "/api/v4/projects/"+url.PathEscape(projectID), accessToken)
 	if err != nil {
 		return project, err
@@ -220,13 +259,13 @@ func webPort(target *url.URL) uint16 {
 	return 80
 }
 
-func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error) {
+func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bool) (TokenSet, error) {
 	resp, err := c.postForm(ctx, "/oauth/token", form)
 	if err != nil {
 		return TokenSet{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest {
+	if resp.StatusCode >= http.StatusBadRequest || (providercall.HasCheck(ctx) && resp.StatusCode >= http.StatusMultipleChoices) {
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
 	}
 	var token struct {
@@ -241,18 +280,25 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 	if strings.TrimSpace(token.AccessToken) == "" {
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("GitLab OAuth response did not include an access token")
 	}
-	account, err := c.account(ctx, token.AccessToken)
-	if err != nil {
-		return TokenSet{}, err
-	}
 	expiresAt := time.Time{}
 	if token.ExpiresIn > 0 {
 		expiresAt = time.Now().UTC().Add(time.Duration(token.ExpiresIn) * time.Second)
 	}
-	return TokenSet{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: expiresAt, Scopes: strings.Fields(token.Scope), AccountID: strconv.FormatInt(account.ID, 10), AccountName: account.Name, AccountEmail: account.Email}, nil
+	result := TokenSet{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: expiresAt, Scopes: strings.Fields(token.Scope)}
+	if lookupAccount {
+		account, err := c.account(ctx, token.AccessToken)
+		if err != nil {
+			return TokenSet{}, err
+		}
+		result.AccountID, result.AccountName, result.AccountEmail = strconv.FormatInt(account.ID, 10), account.Name, account.Email
+	}
+	return result, nil
 }
 
 func (c *Client) postForm(ctx context.Context, path string, form url.Values) (*http.Response, error) {
+	if expected, bound := ctx.Value(expectedBaseURLKey{}).(string); bound && expected != c.baseURL {
+		return nil, ErrDestinationChanged
+	}
 	form.Set("client_id", c.clientID)
 	form.Set("client_secret", c.clientSecret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, strings.NewReader(form.Encode()))
@@ -268,6 +314,9 @@ func (c *Client) postForm(ctx context.Context, path string, form url.Values) (*h
 }
 
 func (c *Client) get(ctx context.Context, path, accessToken string) (*http.Response, error) {
+	if expected, bound := ctx.Value(expectedBaseURLKey{}).(string); bound && expected != c.baseURL {
+		return nil, ErrDestinationChanged
+	}
 	if strings.TrimSpace(accessToken) == "" {
 		return nil, ErrInvalidGrant
 	}
@@ -280,7 +329,7 @@ func (c *Client) get(ctx context.Context, path, accessToken string) (*http.Respo
 	if err != nil {
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
 	}
-	if resp.StatusCode < http.StatusBadRequest {
+	if resp.StatusCode < http.StatusMultipleChoices || (!providercall.HasCheck(ctx) && resp.StatusCode < http.StatusBadRequest) {
 		return resp, nil
 	}
 	defer func() { _ = resp.Body.Close() }()

@@ -61,7 +61,7 @@ func (s *service) proofCredential(ctx context.Context, grant proofevidence.Grant
 		if err == nil {
 			current := fromRepoCredentialGrant(storedGrant)
 			if provider == "" || current.Provider != provider || current.Kind != CredentialKindOAuth2Grant || current.Owner != owner ||
-				current.Status != CredentialStatusActive || runtimeCredentialVersion(current.Slug, current.UpdatedAt) != r.CredentialVersion ||
+				current.Status != CredentialStatusActive || RuntimeCredentialVersion(current.Slug, current.UpdatedAt) != r.CredentialVersion ||
 				!current.AccessTokenExpires.After(grant.Deadline()) {
 				return RuntimeCredential{}, proofevidence.ErrAuthorizationDenied
 			}
@@ -85,7 +85,7 @@ func (s *service) proofCredential(ctx context.Context, grant proofevidence.Grant
 		}
 		current := fromRepoCredentialRecord(stored)
 		if current.Owner != owner || current.Kind != CredentialKindStaticSecret || current.Status != CredentialStatusActive ||
-			r.ConnectorType == model.DataSourceTypeGoogleWorkspace || current.CredentialType != credentialType || runtimeCredentialVersion(current.Slug, current.UpdatedAt) != r.CredentialVersion {
+			r.ConnectorType == model.DataSourceTypeGoogleWorkspace || current.CredentialType != credentialType || RuntimeCredentialVersion(current.Slug, current.UpdatedAt) != r.CredentialVersion {
 			return RuntimeCredential{}, proofevidence.ErrAuthorizationDenied
 		}
 		if !decrypt {

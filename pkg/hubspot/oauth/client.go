@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -80,6 +81,12 @@ type Client struct {
 	client               *http.Client
 }
 
+// ValidAccountID reports whether the value is a canonical HubSpot account ID.
+func ValidAccountID(value string) bool {
+	id, err := strconv.ParseInt(value, 10, 64)
+	return err == nil && id > 0 && strconv.FormatInt(id, 10) == value
+}
+
 // New validates deployment-owned provider configuration and constructs an OAuth client.
 func New(config Config) (*Client, error) {
 	clientID := strings.TrimSpace(config.ClientID)
@@ -113,7 +120,11 @@ func New(config Config) (*Client, error) {
 		redirectURI:          redirectURI,
 		apiBaseURL:           apiBaseURL,
 		authorizationBaseURL: authorizationBaseURL,
-		client:               &http.Client{Timeout: 10 * time.Second, Transport: transportsecurity.HTTPTransport(nil, config.AllowPlaintext), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		client: &http.Client{
+			Timeout:       10 * time.Second,
+			Transport:     providercall.HTTPTransport{Base: transportsecurity.HTTPTransport(nil, config.AllowPlaintext), MaxResponseBytes: 64 * 1024},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}, nil
 }
 
@@ -183,6 +194,9 @@ func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
 
 // exchange sends an OAuth token grant and returns only the provider response fields callers need.
 func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error) {
+	if providercall.HasCheck(ctx) && c.apiBaseURL != defaultAPIBaseURL {
+		return TokenSet{}, xerror.Forbidden(xerror.DataSource).Detail("guarded HubSpot renewal requires the official HubSpot API origin")
+	}
 	form.Set("client_id", c.clientID)
 	form.Set("client_secret", c.clientSecret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiBaseURL+"/oauth/2026-03/token", strings.NewReader(form.Encode()))
@@ -195,7 +209,7 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body, form.Get("grant_type") == "refresh_token")
 	}
 

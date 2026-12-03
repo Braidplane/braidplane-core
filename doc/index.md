@@ -43,6 +43,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [OpenTelemetry collector export](OPENTELEMETRY.md)
 - [Core schema reuse for MCP](MCP_SCHEMA_CONTRACT.md)
 - [Package Boundaries](PACKAGE_BOUNDARIES.md)
+- [Delegated provider calls](DELEGATED_PROVIDER_CALLS.md)
 - [Pipeline proposal authority](PROPOSAL_AUTHORITY.md)
 - [Pipeline run progress](PIPELINE_RUN_PROGRESS.md)
 - [Pipeline sink recovery](PIPELINE_SINK_RECOVERY.md)

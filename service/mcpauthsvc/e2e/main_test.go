@@ -8,5 +8,5 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(containerfixture.Run(m, "database"))
+	os.Exit(containerfixture.Run(m, "database", "mysql-connector-test", "mongo-connector-test"))
 }

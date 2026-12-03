@@ -2,7 +2,9 @@ package executionbroker
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -11,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
@@ -47,52 +50,60 @@ import (
 )
 
 const (
-	kindConnectionTest                = "connection_test"
-	kindQuery                         = "query"
-	kindPrepareS3Write                = "prepare_s3_write"
-	kindSchema                        = "schema_introspection"
-	kindProofMetadata                 = "proof_metadata"
-	kindTransform                     = "transform"
-	kindGitWrite                      = "git_write"
-	kindGitDelete                     = "git_delete"
-	kindGitProposal                   = "git_scoped_proposal"
-	kindDelegatedGitHubDraft          = "git_scoped_delegated_github_draft"
-	kindGitCreationProposal           = "git_scoped_creation_proposal"
-	kindGitProposalRefresh            = "git_proposal_refresh"
-	kindGitRepository                 = "git_repository"
-	kindGitSource                     = "git_source_snapshot"
-	kindGitBranchList                 = "git_branch_list"
-	requestRetention                  = 15 * time.Minute
-	cancelGracePeriod                 = time.Second
-	pollInterval                      = 25 * time.Millisecond
-	executorPollInterval              = 100 * time.Millisecond
-	admissionRetryInterval            = 100 * time.Millisecond
-	maxAdmissionRetryDelay            = time.Second
-	heartbeatInterval                 = 2 * time.Second
-	executorMetricsInterval           = time.Second
-	maintenanceInterval               = time.Minute
-	errorCodeInvalidRequest           = "invalid_request"
-	errorCodeQueryInvalid             = "source_query_invalid"
-	errorCodeSchemaReferenceInvalid   = "source_schema_reference_invalid"
-	errorCodeDestinationConstraint    = "destination_constraint_violation"
-	errorCodeQueryFailed              = "query_failed"
-	errorCodeDataSourceCredentials    = "data_source_credentials_failed" // #nosec G101 -- Error classification code, not a credential.
-	errorCodeDataSourcePermission     = "data_source_permission_denied"
-	errorCodeDataSourceConnection     = "data_source_connection_failed"
-	errorCodeHubSpotUpsertUnavailable = "hubspot_upsert_unavailable"
-	errorCodeHubSpotUpsertInvalid     = "hubspot_upsert_invalid"
-	errorCodeDataSourceTimeout        = "data_source_timeout"
-	errorCodeQueryRowLimit            = "query_row_limit_exceeded"
-	errorCodeAcknowledgementRejected  = "http_acknowledgement_rejected"
-	errorCodeAcknowledgementUncertain = "http_acknowledgement_uncertain"
-	errorCodeResourceScope            = "resource_scope_rejected"
-	errorCodeGitFailed                = "git_failed"
-	errorCodeCreationTargetExists     = "git_creation_target_exists"
-	errorCodeRepositoryForbidden      = "repository_forbidden"
-	errorCodeRepositoryConflict       = "repository_conflict"
-	errorCodeRepositoryInvalid        = "repository_invalid"
-	errorCodeRepositoryCleanup        = "repository_cleanup_failed"
-	errorCodeResponseSize             = "response_size_exceeded"
+	kindConnectionTest                    = "connection_test"
+	kindQuery                             = "query"
+	kindPrepareS3Write                    = "prepare_s3_write"
+	kindSchema                            = "schema_introspection"
+	kindProofMetadata                     = "proof_metadata"
+	kindTransform                         = "transform"
+	kindGitWrite                          = "git_write"
+	kindGitDelete                         = "git_delete"
+	kindGitProposal                       = "git_scoped_proposal"
+	kindDelegatedGitHubDraft              = "git_scoped_delegated_github_draft"
+	kindDelegatedGitHubCreation           = "git_scoped_delegated_github_creation"
+	kindDelegatedGitDraft                 = "git_scoped_delegated_git_draft"
+	kindDelegatedGitCreation              = "git_scoped_delegated_git_creation"
+	kindGitLabDraft                       = "git_scoped_gitlab_draft"
+	kindGitLabCreation                    = "git_scoped_gitlab_creation"
+	kindDelegatedGitLabDraft              = "git_scoped_delegated_gitlab_draft"
+	kindDelegatedGitLabCreation           = "git_scoped_delegated_gitlab_creation"
+	kindGitCreationProposal               = "git_scoped_creation_proposal"
+	kindGitProposalRefresh                = "git_proposal_refresh"
+	kindGitRepository                     = "git_repository"
+	kindGitSource                         = "git_source_snapshot"
+	kindGitBranchList                     = "git_branch_list"
+	requestRetention                      = 15 * time.Minute
+	cancelGracePeriod                     = time.Second
+	pollInterval                          = 25 * time.Millisecond
+	executorPollInterval                  = 100 * time.Millisecond
+	admissionRetryInterval                = 100 * time.Millisecond
+	maxAdmissionRetryDelay                = time.Second
+	heartbeatInterval                     = 2 * time.Second
+	executorMetricsInterval               = time.Second
+	maintenanceInterval                   = time.Minute
+	errorCodeInvalidRequest               = "invalid_request"
+	errorCodeQueryInvalid                 = "source_query_invalid"
+	errorCodeSchemaReferenceInvalid       = "source_schema_reference_invalid"
+	errorCodeDestinationConstraint        = "destination_constraint_violation"
+	errorCodeQueryFailed                  = "query_failed"
+	errorCodeDataSourceCredentials        = "data_source_credentials_failed" // #nosec G101 -- Error classification code, not a credential.
+	errorCodeDataSourcePermission         = "data_source_permission_denied"
+	errorCodeDataSourceConnection         = "data_source_connection_failed"
+	errorCodeHubSpotUpsertUnavailable     = "hubspot_upsert_unavailable"
+	errorCodeHubSpotUpsertInvalid         = "hubspot_upsert_invalid"
+	errorCodeDataSourceTimeout            = "data_source_timeout"
+	errorCodeQueryRowLimit                = "query_row_limit_exceeded"
+	errorCodeAcknowledgementRejected      = "http_acknowledgement_rejected"
+	errorCodeAcknowledgementUncertain     = "http_acknowledgement_uncertain"
+	errorCodeSinkAcknowledgementUncertain = "sink_acknowledgement_uncertain"
+	errorCodeResourceScope                = "resource_scope_rejected"
+	errorCodeGitFailed                    = "git_failed"
+	errorCodeCreationTargetExists         = "git_creation_target_exists"
+	errorCodeRepositoryForbidden          = "repository_forbidden"
+	errorCodeRepositoryConflict           = "repository_conflict"
+	errorCodeRepositoryInvalid            = "repository_invalid"
+	errorCodeRepositoryCleanup            = "repository_cleanup_failed"
+	errorCodeResponseSize                 = "response_size_exceeded"
 )
 
 var ErrAmbiguousExecution = xerror.ExecutionUnavailable().Detail(
@@ -131,9 +142,17 @@ type Broker struct {
 }
 
 type requestRepository interface {
-	BindProposal(context.Context, postgres.DBTX, uuid.UUID, slug.Slug, slug.Slug, slug.Slug, string, int64) (bool, error)
-	BindDelegatedGitHubDraft(context.Context, postgres.DBTX, uuid.UUID, int64, string, []byte) (bool, error)
+	BindProposal(context.Context, postgres.DBTX, uuid.UUID, slug.Slug, slug.Slug, slug.Slug, string, model.PipelineProposalAuthorityPayload, string) (bool, error)
+	BindDelegatedProposal(context.Context, postgres.DBTX, uuid.UUID, int64, string, []byte) (bool, error)
 	ClaimedProposalAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID) (model.AuthorizationFacts, error)
+	BindDelegatedSchema(context.Context, postgres.DBTX, requestrepo.SchemaTarget) (bool, error)
+	ClaimedSchemaAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, string, string) (model.AuthorizationFacts, error)
+	BindDelegatedProposalRefresh(context.Context, postgres.DBTX, requestrepo.ProposalRefreshTarget) (bool, error)
+	ClaimedProposalRefreshAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, string) (model.AuthorizationFacts, error)
+	BindDelegatedSavedQuery(context.Context, postgres.DBTX, requestrepo.SavedQueryTarget) (bool, error)
+	ClaimedSavedQueryAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, string, string) (model.AuthorizationFacts, error)
+	BindDelegatedPipelineConnector(context.Context, postgres.DBTX, uuid.UUID, requestrepo.PipelineConnectorTarget) (bool, error)
+	ClaimedPipelineConnectorAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, requestrepo.PipelineConnectorTarget, string, string) (requestrepo.PipelineConnectorAuthorization, error)
 	CheckDispatch(context.Context, postgres.DBTX, requestrepo.DispatchAuthority) (bool, error)
 	Preflight(context.Context, postgres.DBTX) error
 	PreflightDelivery(context.Context, postgres.DBTX) error
@@ -223,27 +242,58 @@ func (b *Broker) ExecuteConnector(
 	ctx context.Context,
 	request queriessvc.ConnectorExecutionRequest,
 ) (*result.ExecutionResult, error) {
+	if authorization.HasQueuedPublication(ctx) {
+		if !providercall.HasCheck(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if err := b.checkConnectorExecution(request); err != nil {
 		return nil, executiondelivery.MarkNotExecuted(err)
+	}
+
+	kind := kindQuery
+	preparationKind := kindPrepareS3Write
+	queuedJob, webhookReplay := authorization.QueuedConnectorJob(ctx)
+	if request.QueuedSource != nil || queuedJob > 0 {
+		if queuedJob <= 0 || request.QueuedSource == nil || request.QueuedSource.JobID != queuedJob || request.QueuedSource.WebhookReplay != webhookReplay || request.DelegatedQuery != nil ||
+			authorization.DelegatedSource(ctx) != "" {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		kind, preparationKind = queuedPipelineConnectorKind(request.DataSourceType), kindDelegatedPipelineS3Preparation
+	}
+	if authorization.DelegatedSource(ctx) != "" || request.DelegatedQuery != nil {
+		if !validDelegatedSavedQuery(request) || !providercall.HasCheck(ctx) || writegate.HasGuard(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+		kind = delegatedSavedQueryKind(request.DataSourceType, request.ConfigJSON)
 	}
 
 	if writegate.HasGuard(ctx) {
 		if request.DataSourceType != model.DataSourceTypeS3 || !request.SinkExecution {
 			return nil, writegate.ErrPreparationFailed
 		}
-		prepared, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kindPrepareS3Write, request)
+		prepared, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), preparationKind, request)
 		if err != nil {
 			return nil, err
 		}
 		if !prepared.WritePrepared {
 			return nil, writegate.ErrPreparationFailed
 		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
 		if err := writegate.BeforeWrite(ctx); err != nil {
 			if !xerror.Is(err, writegate.ErrReconcileOnly) {
 				return nil, err
 			}
 			request.ReconcileOnly = true
-			reconciled, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kindPrepareS3Write, request)
+			reconciled, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), preparationKind, request)
 			if err != nil {
 				return nil, err
 			}
@@ -253,7 +303,7 @@ func (b *Broker) ExecuteConnector(
 			return reconciled.Result, nil
 		}
 	}
-	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kindQuery, request)
+	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +356,7 @@ type executionResultRuntimePayload struct {
 }
 
 func marshalRequestPlaintext(kind string, payload any) ([]byte, error) {
-	if kind != kindQuery && kind != kindPrepareS3Write {
+	if !isQueryRequest(kind) && !isS3PreparationRequest(kind) {
 		return json.Marshal(payload)
 	}
 
@@ -679,18 +729,46 @@ func (b *Broker) ExecuteGitProposal(
 		// Older executors must reject creation rather than ignore its overwrite guard.
 		kind = kindGitCreationProposal
 	}
-	if request.Operation.DelegatedGitHubJobID > 0 {
-		if request.Operation.CreateOnly || request.Operation.Authority.AuthoritySource != "github_app_installation" {
+	switch {
+	case request.Operation.Authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth:
+		if request.Operation.Authority.PublicationMode != model.PipelineProposalModeOrganizationService || request.Operation.DelegatedGitHubJobID > 0 ||
+			request.Operation.CreateOnly != (request.Operation.CreationSlug != "") || request.Auth.GitCredentialRevision == "" {
+			return nil, pipelinegit.ErrProposalAuthorityInvalid
+		}
+		switch {
+		case request.Operation.DelegatedGitJobID > 0 && request.Operation.CreateOnly:
+			kind = kindDelegatedGitLabCreation
+		case request.Operation.DelegatedGitJobID > 0:
+			kind = kindDelegatedGitLabDraft
+		case request.Operation.CreateOnly:
+			kind = kindGitLabCreation
+		default:
+			kind = kindGitLabDraft
+		}
+	case request.Operation.DelegatedGitJobID > 0:
+		if request.Operation.DelegatedGitHubJobID > 0 || request.Operation.CreateOnly != (request.Operation.CreationSlug != "") ||
+			request.Operation.Authority.AuthoritySource != "git_data_source_credential" || request.Operation.Authority.PublicationMode != model.PipelineProposalModeRepositoryCredential {
+			return nil, pipelinegit.ErrProposalAuthorityInvalid
+		}
+		kind = kindDelegatedGitDraft
+		if request.Operation.CreateOnly {
+			kind = kindDelegatedGitCreation
+		}
+	case request.Operation.DelegatedGitHubJobID > 0:
+		if request.Operation.CreateOnly != (request.Operation.CreationSlug != "") || request.Operation.Authority.AuthoritySource != "github_app_installation" {
 			return nil, pipelinegit.ErrProposalAuthorityInvalid
 		}
 		kind = kindDelegatedGitHubDraft
+		if request.Operation.CreateOnly {
+			kind = kindDelegatedGitHubCreation
+		}
 	}
 	response, err := b.submitAndWait(ctx, request.Operation.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
 	}
 	if response.ProposalResult == nil {
-		if kind == kindDelegatedGitHubDraft {
+		if isGuardedProposalWrite(kind) {
 			return nil, gitprovider.ErrProposalWriteUncertain
 		}
 		return nil, xerror.Unexpected().Detail("execution worker returned no proposal result")
@@ -702,7 +780,17 @@ func (b *Broker) ExecuteGitProposalRefresh(
 	ctx context.Context,
 	request pipelinegit.RemoteProposalRefreshRequest,
 ) (*pipelinegit.ProposalResult, error) {
-	response, err := b.submitAndWait(ctx, request.Operation.OrganizationSlug.String(), kindGitProposalRefresh, request)
+	kind := kindGitProposalRefresh
+	if request.Operation.DelegatedJobID > 0 {
+		kind = kindDelegatedProposalRefresh
+		if request.Auth.ProviderAPI == nil || !providercall.HasCheck(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
+	response, err := b.submitAndWait(ctx, request.Operation.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
 	}
@@ -736,7 +824,17 @@ func (b *Broker) IntrospectSchema(
 		}
 	}
 
-	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kindSchema, request)
+	kind := kindSchema
+	if jobID := request.DelegatedJobID; jobID != 0 {
+		if jobID != authorization.QueuedJobID(ctx) || !providercall.HasCheck(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+		kind = delegatedSchemaKind(request.DataSourceType, request.ConfigJSON)
+	}
+	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
 	}
@@ -951,6 +1049,9 @@ func (b *Broker) submitAndWait(
 	ctx = postgres.WithoutTransaction(ctx)
 	waitCtx, cancelWait := context.WithTimeout(ctx, b.requestTimeout)
 	defer cancelWait()
+	connectorRequest, isConnectorRequest := payload.(queriessvc.ConnectorExecutionRequest)
+	delegatedSink := isPipelineQueryRequest(kind) && isConnectorRequest && connectorRequest.SinkExecution
+	mayWrite := delegatedSink || executionMayHaveExternalSideEffects(kind)
 
 	plaintext, err := marshalRequestPlaintext(kind, payload)
 	defer clear(plaintext)
@@ -964,7 +1065,7 @@ func (b *Broker) submitAndWait(
 		return encryptedResponse{}, xerror.Wrapf("encrypt execution request: %w", err)
 	}
 	admission := requestAdmission{}
-	if kind == kindQuery || kind == kindPrepareS3Write || isFTPArtifactKind(kind) {
+	if isQueryRequest(kind) || isS3PreparationRequest(kind) || isFTPArtifactKind(kind) {
 		if err := json.Unmarshal(plaintext, &admission); err != nil {
 			recordBrokerOutcome(kind, "error", startedAt)
 			return encryptedResponse{}, xerror.Wrapf("decode execution admission: %w", err)
@@ -1018,7 +1119,13 @@ func (b *Broker) submitAndWait(
 	}
 	canCancel := true
 	commitAttempted := false
-	err = b.txm.RunInTx(waitCtx, func(ctx context.Context, tx postgres.DBTX) error {
+	submit := b.txm.RunInTx
+	if isQueryRequest(kind) || isS3PreparationRequest(kind) {
+		submit = func(ctx context.Context, enqueue func(context.Context, postgres.DBTX) error) error {
+			return authorization.RunQueuedPublication(ctx, b.txm, enqueue)
+		}
+	}
+	err = submit(waitCtx, func(ctx context.Context, tx postgres.DBTX) error {
 		if publishing {
 			marked, err := requestrepo.New().MarkFTPArtifactSubmitted(ctx, tx, artifact.DeliveryID, req, artifact.ProjectEnvironmentID, submissionToken)
 			if err != nil {
@@ -1038,20 +1145,20 @@ func (b *Broker) submitAndWait(
 		}
 		if proposal, ok := payload.(pipelinegit.RemoteProposalRequest); ok {
 			op := proposal.Operation
-			bound, err := b.repo.BindProposal(ctx, tx, id, op.ProjectSlug, op.DataSourceSlug, op.PipelineSlug, op.PublishAttemptID, op.Authority.ID)
+			bound, err := b.repo.BindProposal(ctx, tx, id, op.ProjectSlug, op.DataSourceSlug, op.PipelineSlug, op.PublishAttemptID, op.Authority, proposal.Auth.GitCredentialRevision)
 			if err != nil {
 				return err
 			}
 			if !bound {
 				return pipelinegit.ErrProposalAuthorityInvalid
 			}
-			if kind == kindDelegatedGitHubDraft {
-				if err := b.bindDelegatedGitHubDraft(ctx, tx, id, op); err != nil {
+			if isDelegatedProposalWrite(kind) {
+				if err := b.bindDelegatedProposalWrite(ctx, tx, id, op); err != nil {
 					return err
 				}
 			}
 		}
-		if kind == kindConnectionTest || kind == kindSchema {
+		if kind == kindConnectionTest || isSchemaRequest(kind) {
 			var source struct {
 				DataSourceSlug slug.Slug `json:"data_source_slug"`
 			}
@@ -1062,6 +1169,26 @@ func (b *Broker) submitAndWait(
 				if err := b.repo.BindSource(ctx, tx, id, organizationSlug, source.DataSourceSlug); err != nil {
 					return err
 				}
+			}
+		}
+		if isDelegatedSchemaRequest(kind) {
+			if err := b.bindDelegatedSchema(ctx, tx, id, payload.(datasourcessvc.SchemaIntrospectionRequest)); err != nil {
+				return err
+			}
+		}
+		if isDelegatedSavedQueryRequest(kind) {
+			if err := b.bindDelegatedSavedQuery(ctx, tx, id, payload.(queriessvc.ConnectorExecutionRequest)); err != nil {
+				return err
+			}
+		}
+		if isPipelineConnectorRequest(kind) {
+			if err := b.bindPipelineConnector(ctx, tx, id, payload.(queriessvc.ConnectorExecutionRequest)); err != nil {
+				return err
+			}
+		}
+		if kind == kindDelegatedProposalRefresh {
+			if err := b.bindDelegatedProposalRefresh(ctx, tx, id, payload.(pipelinegit.RemoteProposalRefreshRequest)); err != nil {
+				return err
 			}
 		}
 		if err := b.recordCredentialHandoff(ctx, slug.Slug(organizationSlug), id, kind, payload); err != nil {
@@ -1093,11 +1220,11 @@ func (b *Broker) submitAndWait(
 		}
 	}
 	if err != nil {
-		if kind == kindDelegatedGitHubDraft && commitAttempted {
+		if isGuardedProposalWrite(kind) && commitAttempted {
 			recordBrokerOutcome(kind, "ambiguous", startedAt)
 			return encryptedResponse{}, gitprovider.ErrProposalWriteUncertain
 		}
-		if kind == kindQuery && xerror.Is(err, xerror.ExecutionConcurrencyLimitExceeded()) {
+		if isQueryRequest(kind) && xerror.Is(err, xerror.ExecutionConcurrencyLimitExceeded()) {
 			metrics.RecordConnectorAdmission("rejected")
 		}
 		recordBrokerOutcome(kind, "error", startedAt)
@@ -1112,16 +1239,20 @@ func (b *Broker) submitAndWait(
 		case <-waitCtx.Done():
 			waitErr = waitCtx.Err()
 		case <-ticker.C:
-			response, done, readErr := b.readResponse(waitCtx, id, organizationSlug)
+			response, done, readErr := b.readResponse(waitCtx, id, organizationSlug, delegatedSink)
 			if readErr != nil {
 				if !done {
 					waitErr = readErr
+					var refusal *xerror.Error
+					if isDelegatedSavedQueryRequest(kind) && xerror.As(readErr, &refusal) && refusal.Kind() == xerror.KindForbidden {
+						waitErr = authorization.ErrQueuedAuthorityLost
+					}
 					if ctxErr := waitCtx.Err(); ctxErr != nil {
 						waitErr = ctxErr
 					}
 					continue
 				}
-				if kind == kindQuery &&
+				if isQueryRequest(kind) &&
 					xerror.Is(readErr, xerror.ExecutionConcurrencyLimitExceeded()) {
 					metrics.RecordConnectorAdmission("timeout")
 				}
@@ -1152,13 +1283,22 @@ func (b *Broker) submitAndWait(
 		recordBrokerOutcome(kind, "ambiguous", startedAt)
 		return encryptedResponse{}, ErrAmbiguousExecution.With(waitErr)
 	}
-	cancelledBeforeExecution, cancelErr := b.cancel(ctx, id)
+	cancelCtx := ctx
+	if isDelegatedSavedQueryRequest(kind) {
+		// Revocation must not prevent the broker from cancelling its own admitted request.
+		cancelCtx = postgres.WithoutTransactionChecks(ctx)
+	}
+	cancelledBeforeExecution, cancelErr := b.cancel(cancelCtx, id)
+	if xerror.Is(waitErr, authorization.ErrQueuedAuthorityLost) {
+		recordBrokerOutcome(kind, "error", startedAt)
+		return encryptedResponse{}, xerror.Join(waitErr, cancelErr)
+	}
 	if cancelErr != nil {
-		if executionMayHaveExternalSideEffects(kind) {
+		if mayWrite {
 			recordBrokerOutcome(kind, "ambiguous", startedAt)
 			return encryptedResponse{}, xerror.Wrapf(
 				"%w: cancel execution request: %w",
-				uncertainExecution(kind),
+				uncertainExecution(kind, delegatedSink),
 				cancelErr,
 			)
 		}
@@ -1168,14 +1308,14 @@ func (b *Broker) submitAndWait(
 			cancelErr,
 		)
 	}
-	if executionMayHaveExternalSideEffects(kind) && !cancelledBeforeExecution {
+	if mayWrite && !cancelledBeforeExecution {
 		recordBrokerOutcome(kind, "ambiguous", startedAt)
 		if xerror.Is(waitErr, context.DeadlineExceeded) {
-			return encryptedResponse{}, uncertainExecution(kind).WithPublicDetail("execution.request_timeout or caller deadline elapsed during execution; inspect the destination before retrying.")
+			return encryptedResponse{}, uncertainExecution(kind, delegatedSink).WithPublicDetail("execution.request_timeout or caller deadline elapsed during execution; inspect the destination before retrying.")
 		}
-		return encryptedResponse{}, uncertainExecution(kind)
+		return encryptedResponse{}, uncertainExecution(kind, delegatedSink)
 	}
-	if kind == kindQuery {
+	if isQueryRequest(kind) {
 		metrics.RecordConnectorAdmission(contextOutcome(waitErr))
 	}
 	recordBrokerOutcome(kind, contextOutcome(waitErr), startedAt)
@@ -1195,7 +1335,7 @@ func terminalOutcome(err error) string {
 	if err == nil {
 		return "success"
 	}
-	if xerror.Is(err, ErrAmbiguousExecution) || xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
+	if xerror.Is(err, ErrAmbiguousExecution) || xerror.Is(err, gitprovider.ErrProposalWriteUncertain) || xerror.Is(err, writegate.ErrAcknowledgementUncertain) {
 		return "ambiguous"
 	}
 	return contextOutcome(err)
@@ -1212,9 +1352,25 @@ func contextOutcome(err error) string {
 	}
 }
 
+func uncertainExecution(kind string, delegatedSink bool) *xerror.Error {
+	switch {
+	case delegatedSink:
+		return writegate.ErrAcknowledgementUncertain
+	case isGuardedProposalWrite(kind):
+		return gitprovider.ErrProposalWriteUncertain
+	default:
+		return ErrAmbiguousExecution
+	}
+}
+
 func executionMayHaveExternalSideEffects(kind string) bool {
+	if isDelegatedSavedQueryRequest(kind) || isDelegatedSchemaRequest(kind) {
+		return false
+	}
 	switch kind {
-	case "connection_test", "schema_introspection", "transform", "git_source_snapshot", "git_branch_list", kindPrepareS3Write, kindFTPArtifactPrepare, kindFTPArtifactRead:
+	case "connection_test", kindSchema,
+		kindDelegatedProposalRefresh, "transform", "git_source_snapshot", "git_branch_list", kindPrepareS3Write,
+		kindDelegatedPipelineGitHubRead, kindDelegatedPipelineGitLabRead, kindDelegatedPipelineBigQuery, kindDelegatedPipelineS3Preparation, kindFTPArtifactPrepare, kindFTPArtifactRead:
 		return false
 	default:
 		return true
@@ -1225,6 +1381,7 @@ func (b *Broker) readResponse(
 	ctx context.Context,
 	id uuid.UUID,
 	organizationSlug string,
+	delegatedSink bool,
 ) (encryptedResponse, bool, error) {
 	request, err := postgres.InRead(ctx, b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.Request, error) {
 		return b.repo.PollResponse(ctx, db, id, organizationSlug)
@@ -1244,20 +1401,20 @@ func (b *Broker) readResponse(
 		}
 		return encryptedResponse{}, true, context.Canceled
 	case requestrepo.StateAmbiguous:
-		return encryptedResponse{}, true, uncertainExecution(request.Kind)
+		return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
 	case requestrepo.StateSucceeded, requestrepo.StateFailed:
 		plaintext, err := b.cipher.Decrypt(request.ResultCiphertext)
 		defer clear(plaintext)
 		if err != nil {
-			if request.Kind == kindDelegatedGitHubDraft {
-				return encryptedResponse{}, true, gitprovider.ErrProposalWriteUncertain
+			if delegatedSink || isGuardedProposalWrite(request.Kind) {
+				return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
 			}
 			return encryptedResponse{}, true, xerror.Wrapf("decrypt execution response: %w", err)
 		}
 		response, err := decodeResponsePlaintext(plaintext)
 		if err != nil {
-			if request.Kind == kindDelegatedGitHubDraft {
-				return encryptedResponse{}, true, gitprovider.ErrProposalWriteUncertain
+			if delegatedSink || isGuardedProposalWrite(request.Kind) {
+				return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
 			}
 			return encryptedResponse{}, true, xerror.Wrapf("decode execution response: %w", err)
 		}
@@ -1289,7 +1446,7 @@ func (b *Broker) readResponse(
 }
 
 func (b *Broker) resultRuntimeLimits(request requestrepo.Request) (connectortypes.ExecutionLimits, error) {
-	if request.Kind != kindQuery {
+	if !isQueryRequest(request.Kind) {
 		return connectortypes.ExecutionLimits{}, nil
 	}
 
@@ -1311,19 +1468,23 @@ func (b *Broker) resultRuntimeLimits(request requestrepo.Request) (connectortype
 }
 
 func (b *Broker) responseError(response encryptedResponse) error {
-	if err, ok := b.admission.DecodeOperationError(response.ErrorCode); ok && err != nil {
-		return err
+	cause, ok := b.admission.DecodeOperationError(response.ErrorCode)
+	if !ok || cause == nil {
+		return responseError(response)
 	}
-	return responseError(response)
+	return responseErrorWithHubSpotProgress(response.HubSpotUpsertProgress, cause)
 }
 
 func responseError(response encryptedResponse) error {
 	if response.ErrorCode == "" {
 		return nil
 	}
-	cause := responseErrorCause(response)
-	if response.HubSpotUpsertProgress != nil {
-		progress := *response.HubSpotUpsertProgress
+	return responseErrorWithHubSpotProgress(response.HubSpotUpsertProgress, responseErrorCause(response))
+}
+
+func responseErrorWithHubSpotProgress(outcome *crm.UpsertBatchError, cause error) error {
+	if outcome != nil {
+		progress := *outcome
 		progress.Cause = cause
 		return &progress
 	}
@@ -1332,10 +1493,14 @@ func responseError(response encryptedResponse) error {
 
 func responseErrorCause(response encryptedResponse) error {
 	switch response.ErrorCode {
+	case delegatedProviderAuthorityLost:
+		return authorization.ErrQueuedAuthorityLost
 	case artifactReadUnavailable, artifactReadChanged, artifactReadTransient, artifactBindingRefused, artifactPublishUncertain:
 		return FTPArtifactError(response.ErrorCode)
 	case "sink_effect_unknown":
 		return writegate.ErrOutcomeUnknown
+	case errorCodeSinkAcknowledgementUncertain:
+		return writegate.ErrAcknowledgementUncertain
 	case "sink_preparation_failed":
 		return writegate.ErrPreparationFailed.WithPublicDetail(response.PublicDetail)
 	case connectorUnavailableCode:
@@ -1387,6 +1552,8 @@ func responseErrorCause(response encryptedResponse) error {
 		return pipelinegit.ErrProposalAuthorityInvalid
 	case pipelinegit.ProposalWriteUncertainCode:
 		return gitprovider.ErrProposalWriteUncertain
+	case pipelinegit.ProposalReviewIncompleteCode:
+		return pipelinegit.ErrProposalReviewIncomplete
 	case errorCodeCreationTargetExists:
 		return pipelinegit.ErrCreationTargetExists
 	case "transform_work":
@@ -1575,11 +1742,34 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 					attrs...,
 				)
 			}
-		case kindQuery, kindPrepareS3Write:
+		case kindQuery, kindDelegatedSavedQuery, kindDelegatedMySQLSavedQuery, kindDelegatedPostgresSavedQuery, kindDelegatedHubSpotSavedQuery,
+			kindDelegatedStripeSavedQuery, kindDelegatedS3SavedQuery, kindDelegatedFTPSavedQuery, kindDelegatedGitSavedQuery, kindDelegatedGitHubSavedQuery,
+			kindDelegatedGitLabSavedQuery, kindDelegatedWorkspaceSavedQuery, kindDelegatedBigQuerySavedQuery, kindDelegatedMongoDBSavedQuery,
+			kindDelegatedSnowflakeSavedQuery, kindDelegatedGitSSHSavedQuery, kindPrepareS3Write,
+			kindDelegatedPipelineConnector, kindDelegatedPipelineGitHubRead, kindDelegatedPipelineGitLabRead, kindDelegatedPipelineBigQuery, kindDelegatedPipelineS3Preparation:
 			payload, err := unmarshalConnectorExecutionRequest(plaintext)
-			if err != nil {
+			delegated := isDelegatedSavedQueryRequest(request.Kind)
+			queued := isPipelineConnectorRequest(request.Kind)
+			if err != nil || delegated != (payload.DelegatedQuery != nil) || queued != (payload.QueuedSource != nil) ||
+				(isPipelineQueryRequest(request.Kind) && request.Kind != queuedPipelineConnectorKind(payload.DataSourceType)) ||
+				(delegated && (!validDelegatedSavedQuery(payload) || request.Kind != delegatedSavedQueryKind(payload.DataSourceType, payload.ConfigJSON))) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
+			}
+			if delegated {
+				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
+					return b.checkDelegatedSavedQuery(ctx, id, claimToken)
+				})
+			}
+			if queued {
+				target, err := pipelineConnectorTarget(payload)
+				if err != nil {
+					response.ErrorCode, succeeded = delegatedProviderAuthorityLost, false
+					break
+				}
+				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
+					return b.checkPipelineConnector(ctx, id, claimToken, target, payload.QueuedSource.WebhookReplay)
+				})
 			}
 
 			if err := b.checkConnectorExecution(payload); err != nil {
@@ -1590,7 +1780,8 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				break
 			}
 
-			if payload.ReconcileOnly && request.Kind != kindPrepareS3Write {
+			preparation := isS3PreparationRequest(request.Kind)
+			if payload.ReconcileOnly && !preparation {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
@@ -1605,7 +1796,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				break
 			}
 			var prepared bool
-			if request.Kind == kindPrepareS3Write {
+			if preparation {
 				if payload.DataSourceType != model.DataSourceTypeS3 || !payload.SinkExecution {
 					response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 					break
@@ -1619,19 +1810,44 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				})
 			}
 			response.Result, err = b.executeConnector(execCtx, id, claimToken, payload)
-			if request.Kind == kindPrepareS3Write && prepared && !payload.ReconcileOnly {
-				response = encryptedResponse{WritePrepared: true}
-				break
+			if preparation && prepared && !payload.ReconcileOnly {
+				err = providercall.Check(execCtx)
+				if err == nil {
+					response = encryptedResponse{WritePrepared: true}
+					break
+				}
 			}
-			response.WriteReconciled = payload.ReconcileOnly && prepared && err == nil && response.Result != nil && response.Result.Error() == nil
 			if err == nil && response.Result != nil {
 				err = response.Result.Error()
+			}
+			if err == nil && (delegated || queued) {
+				err = providercall.Check(execCtx)
+				if err != nil && queued && payload.SinkExecution && response.Result != nil {
+					switch payload.DataSourceType {
+					case model.DataSourceTypeGit:
+						err = writegate.ErrAcknowledgementUncertain.Detail("Authority changed before the push result could be returned")
+					case model.DataSourceTypeHubSpot:
+						if rows, ok := response.Result.ObjectRows(); ok && rows != nil && rows.Operation == "upsert" {
+							err = &crm.UpsertBatchError{Confirmed: rows.RowCount, Cause: err}
+						}
+					}
+				}
+			}
+			response.WriteReconciled = payload.ReconcileOnly && prepared && err == nil && response.Result != nil
+			if request.Kind == kindDelegatedWorkspaceSavedQuery && err == nil && response.Result != nil {
+				// The delegated API returns rows and file metadata without a byte transfer.
+				if file, ok := response.Result.File(); ok && file != nil {
+					clear(file.Content)
+					file.Content = nil
+				}
 			}
 			if err != nil {
 				response.ErrorCode, succeeded = safeQueryErrorCode(err), false
 				response.PublicDetail = xerror.PublicDetail(err)
 				if xerror.As(err, &response.HubSpotUpsertProgress) {
 					switch {
+					case response.ErrorCode == delegatedProviderAuthorityLost:
+						// Keep the refusal code even when the provider acknowledged earlier batches.
 					case xerror.Is(err, xerror.Unavailable(xerror.DataSource)):
 						response.ErrorCode = errorCodeHubSpotUpsertUnavailable
 					case xerror.Is(err, xerror.InvalidInput(xerror.Query)):
@@ -1649,15 +1865,24 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if response.ErrorCode == errorCodeResourceScope {
 				response = encryptedResponse{ErrorCode: errorCodeResourceScope}
 			}
-			if request.Kind == kindPrepareS3Write && !payload.ReconcileOnly && (response.ErrorCode == "" || response.ErrorCode == errorCodeQueryFailed) {
+			if preparation && !payload.ReconcileOnly && (response.ErrorCode == "" || response.ErrorCode == errorCodeQueryFailed) {
 				response = encryptedResponse{ErrorCode: "sink_preparation_failed", PublicDetail: "S3 sink preparation failed before provider dispatch. Review the selected operation fields and payload format."}
 				succeeded = false
 			}
-		case kindSchema:
+		case kindSchema, kindDelegatedSchema, kindDelegatedMySQLSchema, kindDelegatedHubSpotSchema, kindDelegatedS3Schema, kindDelegatedFTPSchema,
+			kindDelegatedGitSchema, kindDelegatedGitHubSchema, kindDelegatedGitLabSchema, kindDelegatedWorkspaceSchema, kindDelegatedBigQuerySchema, kindDelegatedMongoDBSchema,
+			kindDelegatedSnowflakeSchema, kindDelegatedGitSSHSchema:
 			var payload datasourcessvc.SchemaIntrospectionRequest
-			if err := json.Unmarshal(plaintext, &payload); err != nil {
+			delegated := isDelegatedSchemaRequest(request.Kind)
+			if err := json.Unmarshal(plaintext, &payload); err != nil || (payload.DelegatedJobID > 0) != delegated ||
+				(delegated && request.Kind != delegatedSchemaKind(payload.DataSourceType, payload.ConfigJSON)) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
+			}
+			if delegated {
+				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
+					return b.checkDelegatedSchema(ctx, id, claimToken)
+				})
 			}
 			if b.registry != nil {
 				if err := b.registry.RequireRuntime(payload.DataSourceType, payload.CredentialsJSON); err != nil {
@@ -1668,6 +1893,9 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			response.SchemaJSON, err = datasourcessvc.ExecuteSchemaIntrospection(execCtx, b.factory, payload, b.registry)
 			if err != nil {
 				response.ErrorCode, succeeded = "schema_failed", false
+				if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+					response.ErrorCode = delegatedProviderAuthorityLost
+				}
 			}
 		case kindTransform:
 			var payload pipelineruntime.TransformExecutionRequest
@@ -1708,14 +1936,17 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err := pipelinegit.ExecuteResolvedGitDelete(execCtx, payload); err != nil {
 				response.ErrorCode, succeeded = errorCodeGitFailed, false
 			}
-		case kindGitProposal, kindGitCreationProposal, kindDelegatedGitHubDraft:
+		case kindGitProposal, kindGitCreationProposal, kindDelegatedGitHubDraft, kindDelegatedGitHubCreation, kindDelegatedGitDraft, kindDelegatedGitCreation,
+			kindGitLabDraft, kindGitLabCreation, kindDelegatedGitLabDraft, kindDelegatedGitLabCreation:
 			var payload pipelinegit.RemoteProposalRequest
 			if err := json.Unmarshal(plaintext, &payload); err != nil {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
-			if payload.Operation.CreateOnly != (request.Kind == kindGitCreationProposal) ||
-				(payload.Operation.DelegatedGitHubJobID > 0) != (request.Kind == kindDelegatedGitHubDraft) {
+			if payload.Operation.CreateOnly != (request.Kind == kindGitCreationProposal || request.Kind == kindDelegatedGitHubCreation || request.Kind == kindDelegatedGitCreation || request.Kind == kindGitLabCreation || request.Kind == kindDelegatedGitLabCreation) ||
+				(payload.Operation.Authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth) != isGitLabProposalWrite(request.Kind) ||
+				(payload.Operation.DelegatedGitHubJobID > 0) != isDelegatedGitHubWrite(request.Kind) ||
+				(payload.Operation.DelegatedGitJobID > 0) != isDelegatedGitWrite(request.Kind) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
@@ -1744,8 +1975,11 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				if xerror.Is(err, pipelinegit.ErrProposalAuthorityInvalid) {
 					response.ErrorCode = pipelinegit.ProposalAuthorityRevokedCode
 				}
-				if request.Kind == kindDelegatedGitHubDraft && xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
+				if isGuardedProposalWrite(request.Kind) && xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
 					response.ErrorCode = pipelinegit.ProposalWriteUncertainCode
+				}
+				if isGitLabProposalWrite(request.Kind) && xerror.Is(err, pipelinegit.ErrProposalReviewIncomplete) {
+					response.ErrorCode = pipelinegit.ProposalReviewIncompleteCode
 				}
 				if xerror.Is(err, pipelinegit.ErrCreationTargetExists) {
 					response.ErrorCode = errorCodeCreationTargetExists
@@ -1759,15 +1993,27 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				attrs = append(attrs, logging.ContextAttrs(execCtx)...)
 				b.logger.LogAttrs(execCtx, slog.LevelError, "isolated Git proposal execution failed", attrs...)
 			}
-		case kindGitProposalRefresh:
+		case kindGitProposalRefresh, kindDelegatedProposalRefresh:
 			var payload pipelinegit.RemoteProposalRefreshRequest
-			if err := json.Unmarshal(plaintext, &payload); err != nil {
+			delegated := request.Kind == kindDelegatedProposalRefresh
+			if err := json.Unmarshal(plaintext, &payload); err != nil || (payload.Operation.DelegatedJobID > 0) != delegated {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
+			}
+			if delegated {
+				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
+					if access := payload.Auth.ProviderAPI; access != nil && !access.ExpiresAt.IsZero() && !access.ExpiresAt.After(time.Now()) {
+						return authorization.ErrQueuedAuthorityLost
+					}
+					return b.checkDelegatedProposalRefresh(ctx, id, claimToken)
+				})
 			}
 			response.ProposalResult, err = pipelinegit.ExecuteResolvedGitProposalRefresh(execCtx, payload)
 			if err != nil {
 				response.ErrorCode, succeeded = errorCodeGitFailed, false
+				if delegated && (xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, pipelinegit.ErrProposalAuthorityInvalid)) {
+					response.ErrorCode = delegatedProviderAuthorityLost
+				}
 			}
 		case kindGitRepository:
 			var payload pipelinegit.RemoteRepositoryRequest
@@ -1808,7 +2054,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 		OrganizationSlug slug.Slug `json:"organization_slug"`
 		DataSourceSlug   slug.Slug `json:"data_source_slug"`
 	}
-	if request.Kind == kindQuery || request.Kind == kindPrepareS3Write || request.Kind == kindConnectionTest || request.Kind == kindSchema || isFTPArtifactKind(request.Kind) {
+	if isQueryRequest(request.Kind) || isS3PreparationRequest(request.Kind) || request.Kind == kindConnectionTest || isSchemaRequest(request.Kind) || isFTPArtifactKind(request.Kind) {
 		if err := json.Unmarshal(plaintext, &identity); err != nil {
 			return b.finish(ctx, id, claimToken, encryptedResponse{ErrorCode: errorCodeInvalidRequest}, false)
 		}
@@ -1839,8 +2085,12 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 
 func safeQueryErrorCode(err error) string {
 	switch {
+	case xerror.Is(err, authorization.ErrQueuedAuthorityLost):
+		return delegatedProviderAuthorityLost
 	case xerror.Is(err, writegate.ErrOutcomeUnknown):
 		return "sink_effect_unknown"
+	case xerror.Is(err, writegate.ErrAcknowledgementUncertain):
+		return errorCodeSinkAcknowledgementUncertain
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return errorCodeDestinationConstraint
 	case xerror.Is(err, xerror.SourceQueryInvalid()):
@@ -1893,41 +2143,46 @@ func (b *Broker) executeConnector(
 	if payload.Limits.MaxFileBytes < 0 || payload.Limits.MaxFileBytes > filestream.MaxRetainedBytes {
 		return nil, filestream.ErrUnavailable
 	}
-	expected := requestrepo.DispatchAuthority{RequestID: requestID, ClaimToken: claimToken, Organization: payload.OrganizationSlug.String(), DataSource: payload.DataSourceSlug.String(), Type: payload.DataSourceType.String(), ReadOnly: payload.Limits.ReadOnly}
-	if payload.PinnedConfigDigest != "" {
-		current, err := connector.PublicConfigDigest(payload.DataSourceType, payload.ConfigJSON)
-		if err != nil || current != payload.PinnedConfigDigest {
-			return nil, deploymentplan.ErrInvalid.With(err)
+	if payload.DelegatedQuery != nil || payload.QueuedSource != nil {
+		if !providercall.HasCheck(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
 		}
-		expected.Config = payload.ConfigJSON
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	} else if err := b.checkStandardConnectorDispatch(ctx, requestID, claimToken, payload); err != nil {
+		return nil, err
 	}
-	reference := payload.CredentialReference
-	if reference == "" {
-		// Older standard-connector envelopes already carried this lifecycle reference.
-		reference = payload.CredentialVersion
-	}
-	credential, revision, ok := strings.Cut(reference, "/")
-	if !ok {
-		return nil, deploymentplan.ErrInvalid
-	}
-	if _, err := slug.New(credential); err != nil {
-		return nil, deploymentplan.ErrInvalid
-	}
-	at, err := time.Parse(time.RFC3339Nano, revision)
-	if err != nil {
-		return nil, deploymentplan.ErrInvalid.With(err)
-	}
-	expected.CredentialSlug, expected.CredentialUpdatedAt = &credential, &at
-	if err := b.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
-		allowed, err := b.repo.CheckDispatch(ctx, db, expected)
+	if payload.QueuedSource != nil && (payload.QueuedSource.GitHub != nil || payload.QueuedSource.GitLab != nil) {
+		var err error
+		payload.ConfigJSON, err = payload.QueuedManagedGitConfig()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !allowed {
-			return deploymentplan.ErrInvalid
+		payload.ConfigVersion = fmt.Sprintf("%x", sha256.Sum256(payload.ConfigJSON))
+	}
+	if query := payload.DelegatedQuery; query != nil {
+		var err error
+		switch {
+		case query.GitHub != nil:
+			payload.ConfigJSON, err = datasourcessvc.GitHubFileReadConfig(payload.ConfigJSON, &query.GitHub.Token)
+		case query.GitLab != nil:
+			payload.ConfigJSON, err = datasourcessvc.GitLabFileReadConfig(payload.ConfigJSON, query.GitLab)
 		}
-		return nil
-	}); err != nil {
+		if err != nil {
+			return nil, err
+		}
+	}
+	ctx, err := payload.BindDelegatedMongoRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, err = payload.BindDelegatedSnowflakeRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, err = payload.BindDelegatedBigQuery(ctx)
+	if err != nil {
 		return nil, err
 	}
 	conn, release, err := b.runtimePool.Acquire(
@@ -1967,6 +2222,44 @@ func (b *Broker) executeConnector(
 		ctx = filestream.WithStore(ctx, store)
 	}
 	return connector.Execute(ctx, conn, payload.StatementJSON, payload.Parameters, payload.ResourceScope, payload.Limits)
+}
+
+func (b *Broker) checkStandardConnectorDispatch(ctx context.Context, requestID, claimToken uuid.UUID, payload queriessvc.ConnectorExecutionRequest) error {
+	expected := requestrepo.DispatchAuthority{RequestID: requestID, ClaimToken: claimToken, Organization: payload.OrganizationSlug.String(), DataSource: payload.DataSourceSlug.String(), Type: payload.DataSourceType.String(), ReadOnly: payload.Limits.ReadOnly}
+	if payload.PinnedConfigDigest != "" {
+		current, err := connector.PublicConfigDigest(payload.DataSourceType, payload.ConfigJSON)
+		if err != nil || current != payload.PinnedConfigDigest {
+			return deploymentplan.ErrInvalid.With(err)
+		}
+		expected.Config = payload.ConfigJSON
+	}
+	reference := payload.CredentialReference
+	if reference == "" {
+		// Older standard-connector envelopes already carried this lifecycle reference.
+		reference = payload.CredentialVersion
+	}
+	credential, revision, ok := strings.Cut(reference, "/")
+	if !ok {
+		return deploymentplan.ErrInvalid
+	}
+	if _, err := slug.New(credential); err != nil {
+		return deploymentplan.ErrInvalid
+	}
+	at, err := time.Parse(time.RFC3339Nano, revision)
+	if err != nil {
+		return deploymentplan.ErrInvalid.With(err)
+	}
+	expected.CredentialSlug, expected.CredentialUpdatedAt = &credential, &at
+	return b.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
+		allowed, err := b.repo.CheckDispatch(ctx, db, expected)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return deploymentplan.ErrInvalid
+		}
+		return nil
+	})
 }
 
 func recordTransformExecution(usage transformsql.Usage, err error) {

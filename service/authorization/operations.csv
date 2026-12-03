@@ -73,7 +73,7 @@ createQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries,tenant,"sess
 deleteQuery,DELETE,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug,tenant,"session, PAT, API key, delegated user, delegated machine",queries:delete,,queries:delete=queries
 getQuery,GET,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug,tenant,"session, PAT, API key, delegated user, delegated machine",queries:read,,queries:read=queries
 updateQuery,PUT,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug,tenant,"session, PAT, API key, delegated user, delegated machine",queries:update,,queries:update=queries
-executeQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/execute,tenant,"session, PAT, API key",queries:execute,,queries:execute=queries
+executeQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/execute,tenant,"session, PAT, API key, delegated user, delegated machine",queries:execute,Delegated execution checks the saved query and provider authority at dispatch,queries:execute=queries
 listQueryExecutions,GET,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/executions,tenant,"session, PAT, API key, delegated user, delegated machine",queries:read,,queries:read=queries
 getQueryExecution,GET,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/executions/:execution_slug,tenant,"session, PAT, API key, delegated user, delegated machine",queries:read,,queries:read=query_executions
 purgeQuery,DELETE,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/purge,tenant,"session, PAT, API key",queries:purge,,queries:purge=queries

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	githubprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/github"
@@ -41,14 +42,19 @@ type Provider interface {
 
 // InstallationToken is the provider-issued authority for one bound installation token.
 type InstallationToken struct {
-	Token                  string
-	ExpiresAt              time.Time
-	ContentsPermission     string
-	PullRequestsPermission string
-	InstallationID         int64
-	AccountID              int64
-	PrincipalID            int64
-	PrincipalLogin         string
+	Token                   string
+	ExpiresAt               time.Time
+	ContentsPermission      string
+	PullRequestsPermission  string
+	ChecksPermission        string
+	AppID                   int64
+	InstallationID          int64
+	AccountID               int64
+	PrincipalID             int64
+	PrincipalLogin          string
+	RepositoryID            int64
+	RepositoryName          string
+	RepositoryDefaultBranch string
 }
 
 type Connection struct {
@@ -415,11 +421,36 @@ type ProposalTokenScope struct {
 	RepositoryID   int64
 	RepositoryName string
 	Authorize      func(context.Context) error
+	Purpose        RepositoryTokenPurpose
 }
 
-type proposalTokenAuthorizeKey struct{}
+type RepositoryTokenPurpose string
+
+const (
+	RepositoryTokenProposalRead RepositoryTokenPurpose = "proposal_read"
+	RepositoryTokenProofChecks  RepositoryTokenPurpose = "proof_checks"
+	repositoryTokenContentsRead RepositoryTokenPurpose = "contents_read"
+)
+
+type (
+	proposalTokenAuthorizeKey struct{}
+	repositoryTokenPurposeKey struct{}
+)
 
 func (s *Service) TokenForProposal(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
+	if scope.Purpose != "" && scope.Purpose != RepositoryTokenProposalRead && scope.Purpose != RepositoryTokenProofChecks {
+		return InstallationToken{}, ErrInvalidInstall
+	}
+	return s.scopedToken(ctx, org, scope)
+}
+
+// TokenForRepositoryRead issues contents-read access for a single saved repository.
+func (s *Service) TokenForRepositoryRead(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
+	scope.Purpose = repositoryTokenContentsRead
+	return s.scopedToken(ctx, org, scope)
+}
+
+func (s *Service) scopedToken(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
 	if scope.Authorize == nil || scope.InstallationID <= 0 || scope.AccountID <= 0 || scope.RepositoryID <= 0 || scope.RepositoryName == "" {
 		return InstallationToken{}, ErrInvalidInstall
 	}
@@ -461,14 +492,26 @@ func (s *Service) token(ctx context.Context, org slug.Slug, repositoryIDs []int6
 			return InstallationToken{}, err
 		}
 		ctx = context.WithValue(ctx, proposalTokenAuthorizeKey{}, proposal.Authorize)
+		if proposal.Purpose != "" {
+			ctx = context.WithValue(ctx, repositoryTokenPurposeKey{}, proposal.Purpose)
+		}
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return InstallationToken{}, err
 	}
 	token, err := s.provider.InstallationToken(ctx, connection.InstallationID, repositoryIDs)
 	if err != nil {
 		return InstallationToken{}, err
 	}
+	if err := providercall.Check(ctx); err != nil {
+		return InstallationToken{}, err
+	}
 	if proposal != nil {
 		if err := proposal.Authorize(ctx); err != nil {
 			return InstallationToken{}, err
+		}
+		if !matchesScopedToken(token, *proposal) {
+			return InstallationToken{}, ErrInvalidInstall.Detail("GitHub did not issue a token with the requested repository permissions")
 		}
 	}
 	if err := s.recordTokenUse(ctx, connection, repositoryIDs, "released"); err != nil {
@@ -477,6 +520,21 @@ func (s *Service) token(ctx context.Context, org slug.Slug, repositoryIDs []int6
 	token.InstallationID = connection.InstallationID
 	token.AccountID = connection.AccountID
 	return token, nil
+}
+
+func matchesScopedToken(token InstallationToken, scope ProposalTokenScope) bool {
+	if scope.Purpose == "" {
+		return true
+	}
+	if token.Token == "" || !token.ExpiresAt.After(time.Now()) {
+		return false
+	}
+	if scope.Purpose == repositoryTokenContentsRead {
+		return token.ContentsPermission == "read" && token.PullRequestsPermission == "" && token.ChecksPermission == "" &&
+			token.RepositoryID == scope.RepositoryID && token.RepositoryName == scope.RepositoryName
+	}
+	return token.PullRequestsPermission == "read" &&
+		(scope.Purpose != RepositoryTokenProofChecks || (token.ChecksPermission == "write" && token.AppID > 0))
 }
 
 func (s *Service) validateIntent(intent githubapps.Intent, actor model.EventActor) error {

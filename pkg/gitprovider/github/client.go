@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	gogithub "github.com/google/go-github/v85/github"
@@ -35,6 +36,9 @@ func (c *Client) PublishProofCheck(ctx context.Context, check gitprovider.ProofC
 	opts := &gogithub.ListCheckRunsOptions{
 		CheckName: gogithub.Ptr(proofCheckName), Filter: &filter,
 	}
+	if c.appID > 0 {
+		opts.AppID = gogithub.Ptr(c.appID)
+	}
 	status := "completed"
 	output := &gogithub.CheckRunOutput{Title: gogithub.Ptr(proofCheckName), Summary: &check.Summary}
 	var actions []*gogithub.CheckRunAction
@@ -47,7 +51,7 @@ func (c *Client) PublishProofCheck(ctx context.Context, check gitprovider.ProofC
 			return mapProviderError(err, c.token)
 		}
 		for _, run := range runs.CheckRuns {
-			if run.GetExternalID() != check.ExternalID {
+			if run.GetExternalID() != check.ExternalID || (c.appID > 0 && (run.GetApp().GetID() != c.appID || !strings.EqualFold(run.GetHeadSHA(), check.HeadSHA))) {
 				continue
 			}
 			if run.GetStatus() == status && run.GetConclusion() == check.Conclusion && run.GetDetailsURL() == check.DetailsURL && run.GetOutput().GetSummary() == check.Summary {
@@ -64,14 +68,31 @@ func (c *Client) PublishProofCheck(ctx context.Context, check gitprovider.ProofC
 		}
 		opts.Page = response.NextPage
 	}
+	if check.CreatePending {
+		return gitprovider.ErrProofCreationUnconfirmed
+	}
 	if check.ExistingOnly {
 		return nil
 	}
-	var err error
-	_, _, err = c.client.Checks.CreateCheckRun(ctx, c.repo.Owner, c.repo.Name, gogithub.CreateCheckRunOptions{
+	if check.BeforeCreate != nil {
+		if err := check.BeforeCreate(ctx); err != nil {
+			return err
+		}
+	}
+	created, response, err := c.client.Checks.CreateCheckRun(ctx, c.repo.Owner, c.repo.Name, gogithub.CreateCheckRunOptions{
 		Name: proofCheckName, HeadSHA: check.HeadSHA, DetailsURL: &check.DetailsURL,
 		ExternalID: &check.ExternalID, Status: &status, Conclusion: &check.Conclusion, Output: output, Actions: actions,
 	})
+	if err != nil && check.BeforeCreate != nil {
+		if response != nil && gitprovider.ConfirmedProofCreationRefusal(response.StatusCode) {
+			return gitprovider.ErrProofCreationRefused.With(mapProviderError(err, c.token))
+		}
+		return gitprovider.ErrProofCreationUnconfirmed.With(mapProviderError(err, c.token))
+	}
+	if err == nil && check.BeforeCreate != nil && (created.GetID() <= 0 || created.GetExternalID() != check.ExternalID ||
+		created.GetApp().GetID() != c.appID || !strings.EqualFold(created.GetHeadSHA(), check.HeadSHA)) {
+		return gitprovider.ErrProofCreationUnconfirmed
+	}
 	return mapProviderError(err, c.token)
 }
 
@@ -81,6 +102,7 @@ type Client struct {
 	token                    string
 	githubContentsPermission *string
 	client                   *gogithub.Client
+	appID                    int64
 }
 
 // New creates a GitHub provider proposal client.
@@ -118,7 +140,9 @@ func New(
 		return nil, err
 	}
 
-	httpClient := &http.Client{Timeout: timeout, Transport: transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx)), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	httpClient := &http.Client{Timeout: timeout, Transport: providercall.HTTPTransport{
+		Base: transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx)), MaxResponseBytes: 1 << 20,
+	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	client := gogithub.NewClient(httpClient).WithAuthToken(token)
 	if baseURL != defaultBaseURL {
 		parsed, err := url.Parse(baseURL)
@@ -131,7 +155,7 @@ func New(
 		client.BaseURL = parsed
 	}
 
-	return &Client{repo: repo, token: token, githubContentsPermission: creds.GitHubContentsPermission, client: client}, nil
+	return &Client{repo: repo, token: token, githubContentsPermission: creds.GitHubContentsPermission, client: client, appID: creds.GitHubAppID}, nil
 }
 
 // ListOpenProposals returns open pull requests for the requested source/target branches.
@@ -625,6 +649,10 @@ func guardedTransport(allowPrivateHosts bool) (http.RoundTripper, error) {
 }
 
 func mapProposalWriteError(err error, response *gogithub.Response, token string) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return mapProviderError(err, token)
+	}
 	if response == nil || response.Response == nil || response.StatusCode < http.StatusBadRequest ||
 		response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= http.StatusInternalServerError {
 		return gitprovider.ErrProposalWriteUncertain

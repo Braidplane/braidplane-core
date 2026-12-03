@@ -4,6 +4,8 @@ package googleworkspace
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -24,7 +26,9 @@ import (
 	"google.golang.org/api/slides/v1"
 
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/googleclient"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -142,7 +146,10 @@ func (c *Client) Metadata(ctx context.Context, id string, limits Limits) (*works
 	return result, nil
 }
 
-const fileFields = "id,name,mimeType,driveId,trashed,capabilities(canDownload,canEdit,canAddChildren)"
+const (
+	fileFields        = "id,name,mimeType,driveId,trashed,capabilities(canDownload,canEdit,canAddChildren)"
+	driveUploadFields = fileFields + ",parents,size,sha256Checksum"
+)
 
 func (c *Client) CheckAccess(_ bool) error {
 	if workspace.ValidFileScopes(c.credentials.GrantedScopes) {
@@ -213,7 +220,7 @@ func (c *Client) Discovery(ctx context.Context, options workspace.ListOptions, l
 		q += " and mimeType='" + strings.ReplaceAll(strings.ReplaceAll(options.MIMEType, "\\", "\\\\"), "'", "\\'") + "'"
 	}
 	response, err := read(ctx, limits, func(ctx context.Context) (*drive.FileList, error) {
-		call := c.drive.Files.List().Q(q).Spaces("drive").Corpora("user").SupportsAllDrives(true).IncludeItemsFromAllDrives(true).PageSize(int64(size)).Fields("nextPageToken,files(" + fileFields + ")").PageToken(options.PageToken)
+		call := c.drive.Files.List().Q(q).Spaces("drive").Corpora("user").SupportsAllDrives(true).IncludeItemsFromAllDrives(true).PageSize(int64(size)).Fields("incompleteSearch,nextPageToken,files(" + fileFields + ")").PageToken(options.PageToken)
 		if options.DriveID != "" {
 			call = call.Corpora("drive").DriveId(options.DriveID)
 		}
@@ -224,6 +231,9 @@ func (c *Client) Discovery(ctx context.Context, options workspace.ListOptions, l
 	}
 	if response == nil {
 		return nil, xerror.ExecutionFailed().Detail("Invalid Drive discovery response")
+	}
+	if response.IncompleteSearch && providercall.HasCheck(ctx) {
+		return nil, xerror.Unavailable(xerror.DataSource).Detail("Google Drive reported incomplete file discovery")
 	}
 	if len(response.Files) > size {
 		return nil, xerror.ExecutionRowLimitExceeded()
@@ -275,16 +285,29 @@ func (c *Client) Upload(ctx context.Context, id, folder, name, contentType strin
 	}
 	ctx, cancel := operationContext(ctx, limits)
 	defer cancel()
+	guarded := providercall.HasCheck(ctx)
+	fields := fileFields
+	media := []googleapi.MediaOption{googleapi.ContentType(contentType)}
+	if guarded {
+		if err := validateDriveUploadTarget(id, folder); err != nil {
+			return nil, err
+		}
+		fields = driveUploadFields
+		media = append(media, googleapi.ChunkSize(0))
+	}
 	var f *drive.File
 	var err error
 	if id == "" {
-		f, err = c.drive.Files.Create(&drive.File{Name: name, Parents: []string{folder}, MimeType: contentType}).SupportsAllDrives(true).Fields(fileFields).Media(bytes.NewReader(content), googleapi.ContentType(contentType)).Context(ctx).Do()
+		f, err = c.drive.Files.Create(&drive.File{Name: name, Parents: []string{folder}, MimeType: contentType}).SupportsAllDrives(true).Fields(googleapi.Field(fields)).Media(bytes.NewReader(content), media...).Context(ctx).Do()
 	} else {
-		f, err = c.drive.Files.Update(id, &drive.File{}).SupportsAllDrives(true).Fields(fileFields).Media(bytes.NewReader(content), googleapi.ContentType(contentType)).Context(ctx).Do()
+		f, err = c.drive.Files.Update(id, &drive.File{}).SupportsAllDrives(true).Fields(googleapi.Field(fields)).Media(bytes.NewReader(content), media...).Context(ctx).Do()
 	}
 	if err != nil {
-		mapped := safeError(err)
 		googleclient.LogError(ctx, err)
+		if guarded {
+			return nil, guardedWorkspaceWriteError(err)
+		}
+		mapped := safeError(err)
 		if ctx.Err() != nil {
 			mapped = xerror.Timeout(xerror.DataSource)
 		}
@@ -293,10 +316,37 @@ func (c *Client) Upload(ctx context.Context, id, folder, name, contentType strin
 		}
 		return nil, mapped
 	}
+	if guarded {
+		digest := sha256.Sum256(content)
+		return confirmDriveUpload(ctx, f, id, folder, name, contentType, int64(len(content)), hex.EncodeToString(digest[:]))
+	}
 	if f == nil || f.Id == "" || id != "" && f.Id != id {
 		return nil, xerror.ExecutionFailed().Detail("Drive write outcome is ambiguous; inspect before retrying")
 	}
 	return fileMetadata(f), nil
+}
+
+func validateDriveUploadTarget(id, folder string) error {
+	if id != "" {
+		return workspace.ValidateID(id)
+	}
+	if workspace.ValidateID(folder) != nil || folder == "root" {
+		return xerror.DestinationConstraintViolation().WithPublicDetail("The selected Drive folder has no verified resource ID.")
+	}
+	return nil
+}
+
+func confirmDriveUpload(ctx context.Context, file *drive.File, id, folder, name, contentType string, size int64, digest string) (*workspace.File, error) {
+	if file == nil || workspace.ValidateID(file.Id) != nil || file.Trashed || file.MimeType == "" ||
+		strings.HasPrefix(file.MimeType, "application/vnd.google-apps.") || file.Size != size ||
+		file.Sha256Checksum != "" && file.Sha256Checksum != digest || id != "" && file.Id != id ||
+		id == "" && (file.Id == folder || file.Name != name || file.MimeType != contentType || len(file.Parents) != 1 || file.Parents[0] != folder) {
+		return nil, writegate.ErrAcknowledgementUncertain
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, writegate.ErrAcknowledgementUncertain.With(err)
+	}
+	return fileMetadata(file), nil
 }
 
 func (c *Client) Read(ctx context.Context, id, cellRange string, limits Limits) ([][]any, error) {
@@ -325,6 +375,10 @@ func (c *Client) Update(ctx context.Context, id, cellRange string, values [][]an
 	payload := &sheets.ValueRange{Range: cellRange, MajorDimension: "ROWS", Values: values}
 	_, err := c.sheets.Spreadsheets.Values.Update(id, cellRange, payload).ValueInputOption("RAW").IncludeValuesInResponse(false).Context(ctx).Do()
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return denied
+		}
 		googleclient.LogError(ctx, err)
 		var provider *googleapi.Error
 		if xerror.As(err, &provider) && provider.Code < 500 && provider.Code != http.StatusTooManyRequests {
@@ -393,9 +447,13 @@ func (t *boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		}
 		req.Body = io.NopCloser(bytes.NewReader(body))
 	}
-	response, err := t.client.Transport.RoundTrip(req)
+	response, err := (providercall.HTTPTransport{Base: t.client.Transport}).RoundTrip(req)
 	if err != nil {
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
+	}
+	if response.StatusCode == http.StatusPartialContent && providercall.HasCheck(req.Context()) {
+		_ = response.Body.Close()
+		return nil, xerror.ExecutionFailed().Detail("Google returned an incomplete response")
 	}
 	if stream, _ := req.Context().Value(streamDownloadKey{}).(bool); stream && response.StatusCode >= 200 && response.StatusCode < 300 {
 		return response, nil
@@ -403,7 +461,8 @@ func (t *boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	body, err := googleclient.ReadResponse(response.Body, responseLimit(req.Context(), limits))
 	_ = response.Body.Close()
 	if err != nil {
-		if response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusTooManyRequests {
+		if response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusTooManyRequests &&
+			(response.StatusCode != http.StatusRequestTimeout || !providercall.HasCheck(req.Context())) {
 			return nil, googleclient.StatusError(response.StatusCode)
 		}
 		if transientTransport(err) && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500) {
@@ -416,6 +475,10 @@ func (t *boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 func retryable(err error) (string, bool) {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return "", false
+	}
 	var provider *googleapi.Error
 	if xerror.As(err, &provider) {
 		retry := provider.Code == http.StatusTooManyRequests || provider.Code >= 500
@@ -434,6 +497,10 @@ func retryable(err error) (string, bool) {
 }
 
 func safeError(err error) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return denied
+	}
 	var provider *googleapi.Error
 	if xerror.As(err, &provider) {
 		return googleclient.StatusError(provider.Code)

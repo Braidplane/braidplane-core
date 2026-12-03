@@ -6,9 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -23,11 +26,14 @@ func (c *Client) ReadObjectTo(ctx context.Context, req GetObjectRequest, dst io.
 	if req.MaxBytes <= 0 || dst == nil {
 		return nil, xerror.ValidationFailed().Detail("streaming reads require a positive byte limit and destination")
 	}
-	resp, err := c.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key)})
+	resp, err := c.getObject(ctx, req.Bucket, req.Key)
 	if err != nil {
-		return nil, mapProviderError(err)
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if providercall.HasCheck(ctx) && resp.ContentLength == nil {
+		return nil, xerror.ExecutionFailed().Detail("S3 did not return the object length")
+	}
 	if resp.ContentLength != nil && *resp.ContentLength > req.MaxBytes {
 		return nil, xerror.ExecutionResponseSizeExceeded().WithPublicDetail("execution_limits.max_file_bytes exceeded.")
 	}
@@ -37,6 +43,9 @@ func (c *Client) ReadObjectTo(ctx context.Context, req GetObjectRequest, dst io.
 	}
 	if resp.ContentLength != nil && metadata.SizeBytes != *resp.ContentLength {
 		return nil, xerror.Unexpected().With(io.ErrUnexpectedEOF)
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
 	}
 	metadata.ContentType = aws.ToString(resp.ContentType)
 	return metadata, nil
@@ -70,24 +79,37 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 	if req.Body == nil || req.SizeBytes < 0 || req.MaxBytes <= 0 || req.SizeBytes > req.MaxBytes || err != nil || len(digest) != sha256.Size || req.SizeBytes > int64(streamPartBytes)*10000 {
 		return nil, xerror.ValidationFailed().Detail("streaming writes require verified input within the byte and multipart limits")
 	}
+	guarded := providercall.HasCheck(ctx)
+	ctx, partOptions := c.guardedOptions(ctx)
+	writeOptions := partOptions
+	if !guarded {
+		writeOptions = []func(*s3.Options){func(o *s3.Options) { o.RetryMaxAttempts = 1 }}
+	}
 	created, err := c.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
 		Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), ContentType: aws.String(req.ContentType), Metadata: cloneMetadata(req.Metadata),
-	}, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
+	}, writeOptions...)
 	if err != nil {
+		if guarded && !multipartStartRejected(err) {
+			return &StreamWriteResult{OutcomeUnknown: true}, mapProviderError(err)
+		}
 		return nil, mapProviderError(err)
+	}
+	if guarded && (aws.ToString(created.Bucket) != req.Bucket || aws.ToString(created.Key) != req.Key ||
+		strings.TrimSpace(aws.ToString(created.UploadId)) == "" || len(aws.ToString(created.UploadId)) > 8192) {
+		return &StreamWriteResult{OutcomeUnknown: true}, xerror.ExecutionFailed().Detail("S3 did not confirm the requested upload destination")
 	}
 	if aws.ToString(created.UploadId) == "" {
 		return nil, xerror.Unexpected().Detail("S3 returned no multipart upload ID")
 	}
-	completed := false
+	skipAbort := false
 	defer func() {
-		if completed {
+		if skipAbort {
 			return
 		}
 		// Cancellation must not prevent releasing provider-side partial parts.
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		_, abortErr := c.client.AbortMultipartUpload(cleanupCtx, &s3.AbortMultipartUploadInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), UploadId: created.UploadId})
+		_, abortErr := c.client.AbortMultipartUpload(cleanupCtx, &s3.AbortMultipartUploadInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), UploadId: created.UploadId}, partOptions...)
 		if abortErr != nil {
 			retErr = xerror.Unexpected().With(xerror.Join(retErr, mapProviderError(abortErr))).Detail("multipart cleanup failed; provider lifecycle cleanup is required")
 		}
@@ -108,7 +130,7 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 		_, _ = hash.Write(part)
 		// #nosec G115 -- the size bound caps the upload at 10,000 parts.
 		number := int32(len(parts) + 1)
-		uploaded, err := c.client.UploadPart(ctx, &s3.UploadPartInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), UploadId: created.UploadId, PartNumber: aws.Int32(number), Body: bytes.NewReader(part), ContentLength: aws.Int64(size)})
+		uploaded, err := c.client.UploadPart(ctx, &s3.UploadPartInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), UploadId: created.UploadId, PartNumber: aws.Int32(number), Body: bytes.NewReader(part), ContentLength: aws.Int64(size)}, partOptions...)
 		if err != nil {
 			return nil, mapProviderError(err)
 		}
@@ -133,10 +155,36 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 		input.IfNoneMatch = aws.String("*")
 	}
 	// A lost completion acknowledgement cannot authorize a second publication.
-	_, err = c.client.CompleteMultipartUpload(ctx, input, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
+	response, err := c.client.CompleteMultipartUpload(ctx, input, writeOptions...)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if guarded && xerror.As(err, &denied) {
+			return nil, denied
+		}
+		skipAbort = guarded
 		return &StreamWriteResult{OutcomeUnknown: true}, mapProviderError(err)
 	}
-	completed = true
+	skipAbort = true
+	if guarded {
+		if aws.ToString(response.Bucket) != req.Bucket || aws.ToString(response.Key) != req.Key || strings.TrimSpace(aws.ToString(response.ETag)) == "" {
+			return &StreamWriteResult{OutcomeUnknown: true}, xerror.ExecutionFailed().Detail("S3 did not confirm the requested object")
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return &StreamWriteResult{OutcomeUnknown: true}, err
+		}
+	}
 	return &StreamWriteResult{WrittenBytes: req.SizeBytes, SHA256: hex.EncodeToString(digest)}, nil
+}
+
+func multipartStartRejected(err error) bool {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return true
+	}
+	var response interface{ HTTPStatusCode() int }
+	if xerror.As(err, &response) {
+		status := response.HTTPStatusCode()
+		return status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests
+	}
+	return false
 }

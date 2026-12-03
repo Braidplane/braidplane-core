@@ -42,7 +42,12 @@ func (r resource) properties() []PropertySchema {
 	return slices.Concat([]PropertySchema{{"id", "string"}, {"created", "integer"}, {"livemode", "boolean"}}, r.fields)
 }
 
-func (c *Connector) IntrospectSchema(ctx context.Context) (*Schema, error) {
+func (*Connector) IntrospectSchema(ctx context.Context) (*Schema, error) {
+	return ProjectSchema(ctx)
+}
+
+// ProjectSchema returns Stripe's fixed catalog without constructing a client.
+func ProjectSchema(ctx context.Context) (*Schema, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

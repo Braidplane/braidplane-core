@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/googleoauth"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -71,7 +72,7 @@ func TestRefreshRejectsPartialStoredGrant(t *testing.T) {
 		}
 	}
 	for _, scopes := range [][]string{{"openid", "email", driveFile}, {"openid", "https://www.googleapis.com/auth/userinfo.email", driveFile}} {
-		if !validGrantScopes(scopes) {
+		if !workspace.ValidGrantScopes(scopes) {
 			t.Fatal("rejected valid stored grant")
 		}
 	}

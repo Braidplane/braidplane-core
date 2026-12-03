@@ -45,7 +45,7 @@ func (s *service) resolveFTPArtifactOperation(ctx context.Context, org, source s
 	if err != nil || digest == "" {
 		return ConnectorExecutionRequest{}, deploymentplan.ErrInvalid.With(err)
 	}
-	config, credentials, configVersion, credentialVersion, reference, err := s.resolveExecutionPayload(ctx, org, source, ds)
+	config, credentials, configVersion, credentialVersion, reference, err := s.resolveExecutionPayload(ctx, org, source, ds, "")
 	if err != nil {
 		return ConnectorExecutionRequest{}, err
 	}

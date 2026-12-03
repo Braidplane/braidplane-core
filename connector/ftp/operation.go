@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -53,10 +54,26 @@ func (c *Connector) beginOperation(ctx context.Context) (func() error, error) {
 
 func (c *Connector) dialData(policy hostguard.DestinationPolicy, dialer *net.Dialer, network, address string) (net.Conn, error) {
 	c.mu.Lock()
-	ctx, closed := c.operationCtx, c.closed
+	ctx, control, closed := c.operationCtx, c.control, c.closed
 	c.mu.Unlock()
 	if closed || ctx == nil {
 		return nil, net.ErrClosed
+	}
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		_ = c.closeSockets()
+		return nil, err
+	}
+	if providercall.HasCheck(ctx) {
+		// The server selects a passive port. The saved control peer owns the data connection.
+		_, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, xerror.ConnectionFailed(xerror.DataSource).Detail("invalid FTP passive port")
+		}
+		peer, _, err := net.SplitHostPort(control.RemoteAddr().String())
+		if err != nil {
+			return nil, xerror.ConnectionFailed(xerror.DataSource).Detail("invalid FTP control peer")
+		}
+		address = net.JoinHostPort(peer, port)
 	}
 	socket, err := ftpDialFunc(ctx, policy, dialer)(network, address)
 	if err != nil {
@@ -73,7 +90,42 @@ func (c *Connector) dialData(policy hostguard.DestinationPolicy, dialer *net.Dia
 		return nil, net.ErrClosed
 	}
 	c.data = socket
-	return socket, nil
+	if c.store != nil {
+		c.store.passiveReady = true
+	}
+	return ftpAuthorityConn{Conn: socket, connector: c}, nil
+}
+
+type ftpStoreDispatch struct {
+	passiveReady, attempted bool
+}
+
+type ftpAuthorityConn struct {
+	net.Conn
+	connector *Connector
+	control   bool
+}
+
+func (c ftpAuthorityConn) Write(data []byte) (int, error) {
+	c.connector.mu.Lock()
+	ctx := c.connector.operationCtx
+	c.connector.mu.Unlock()
+	if ctx != nil {
+		if err := providercall.CheckDispatch(ctx); err != nil {
+			_ = c.connector.closeSockets()
+			return 0, err
+		}
+	}
+	if c.control {
+		c.connector.mu.Lock()
+		// The pinned FTP client sends STOR on control immediately after opening the passive socket.
+		if store := c.connector.store; store != nil && store.passiveReady {
+			store.attempted = true
+		}
+		c.connector.mu.Unlock()
+	}
+	//nolint:wrapcheck // TLS and textproto must receive the original net.Conn error.
+	return c.Conn.Write(data)
 }
 
 // Close raw sockets so cancellation also interrupts TLS and final control replies.

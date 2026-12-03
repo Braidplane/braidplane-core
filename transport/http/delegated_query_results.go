@@ -14,11 +14,11 @@ func retainedQueryExecutionResponse(execution *queriessvc.QueryExecution, delega
 	if err != nil || !delegated {
 		return record, err
 	}
-	err = redactRetainedQueryResult(&record.Result, record.Status)
+	err = redactDelegatedQueryResult(&record.Result, record.Status)
 	return record, err
 }
 
-func redactRetainedQueryResult(result *api.QueryExecutionResult, status string) error {
+func redactDelegatedQueryResult(result *api.QueryExecutionResult, status string) error {
 	var envelope struct {
 		Duration int             `json:"duration_ms"`
 		Kind     string          `json:"result_type"`

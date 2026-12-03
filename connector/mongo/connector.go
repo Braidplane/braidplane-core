@@ -19,9 +19,12 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -57,6 +60,7 @@ func (c Credentials) scramAuth(database string) options.Credential {
 type Connector struct {
 	client   *mongo.Client
 	database string
+	provider *providerAuthority
 }
 
 // New creates a new MongoDB connector with the provided configuration and credentials.
@@ -100,9 +104,27 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 	if !config.AllowPrivateHosts {
 		opts.SetDialer(hostguard.PublicDialer{})
 	}
+	var provider *providerAuthority
+	if collection, _ := ctx.Value(delegatedCollectionKey{}).(string); collection != "" && !providercall.HasCheck(ctx) {
+		return nil, xerror.SourceQueryInvalid().Detail("Delegated MongoDB reads require provider authority")
+	}
+	if providercall.HasCheck(ctx) {
+		if !config.validGuardedTarget() {
+			return nil, xerror.InvalidInput(xerror.DataSource).Detail("Invalid MongoDB server or database")
+		}
+		if err := providercall.CheckDispatch(ctx); err != nil {
+			return nil, err
+		}
+		var stop context.CancelCauseFunc
+		ctx, stop = context.WithCancelCause(ctx)
+		provider = bindProviderAuthority(ctx, stop, opts, config, uri.Host, connectTimeout)
+	}
 
 	client, err := mongo.Connect(opts)
 	if err != nil {
+		if provider != nil {
+			provider.stop(err)
+		}
 		return nil, mapConnectionError(err)
 	}
 
@@ -112,12 +134,20 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 
 	if err := client.Ping(testCtx, nil); err != nil {
 		_ = client.Disconnect(testCtx)
+		if provider != nil {
+			provider.ocsp.CloseIdleConnections()
+			if cause := context.Cause(ctx); cause != nil {
+				return nil, xerror.Wrapf("MongoDB connect authority: %w", cause)
+			}
+			provider.stop(err)
+		}
 		return nil, mapConnectionError(err)
 	}
 
 	return &Connector{
 		client:   client,
 		database: config.Database,
+		provider: provider,
 	}, nil
 }
 
@@ -162,7 +192,13 @@ func (c *Connector) Close() error {
 		return nil
 	}
 
-	err := c.client.Disconnect(context.Background())
+	ctx := context.Background()
+	if c.provider != nil {
+		ctx = c.provider.ctx
+		defer c.provider.stop(context.Canceled)
+		defer c.provider.ocsp.CloseIdleConnections()
+	}
+	err := c.client.Disconnect(ctx)
 	c.client = nil // Mark as closed to make Close() idempotent
 	if err != nil {
 		return xerror.Unexpected().With(err)
@@ -292,9 +328,26 @@ func (c *Connector) Execute(
 		return result.NewMongoDBResult(nil, time.Since(start).Milliseconds(),
 			xerror.DataSourceReadOnly().WithPublicDetail("This MongoDB data source permits read-only operations.")), nil
 	}
+	savedCollection, _ := ctx.Value(delegatedCollectionKey{}).(string)
+	if c.provider != nil && c.provider.collection != savedCollection {
+		return nil, xerror.SourceQueryInvalid().Detail("MongoDB connection is outside the authorized collection binding")
+	}
+	var savedPipeline mongo.Pipeline
+	if savedCollection != "" {
+		var ok bool
+		savedPipeline, ok = qd.delegatedRead()
+		if c.provider == nil || sinkbinding.IsSinkExecution(ctx) || !execLimits.ReadOnly || execLimits.MaxResultRows <= 0 ||
+			execLimits.MaxResponseBytes <= 0 || savedCollection != qd.Collection || !ok {
+			return nil, xerror.SourceQueryInvalid().Detail("Delegated MongoDB execution requires a bounded read on the saved collection")
+		}
+	}
 
 	db := c.client.Database(c.database)
 	coll := db.Collection(qd.Collection)
+	guardedSink := c.provider != nil && sinkbinding.IsSinkExecution(ctx)
+	if c.provider != nil && !guardedSink && savedCollection == "" {
+		return nil, xerror.SourceQueryInvalid().Detail("Delegated MongoDB source reads require a collection binding")
+	}
 
 	// Use resolved filter from query data (no implicit runtime merge).
 	filter := qd.Filter
@@ -305,26 +358,30 @@ func (c *Connector) Execute(
 	var resultData *result.MongoDBResult
 	var execErr error
 
-	switch qd.Operation {
-	case OperationFind:
+	switch {
+	case guardedSink:
+		resultData, execErr = c.executeDelegatedMutation(ctx, db, queryData, qd, filter)
+	case savedCollection != "":
+		resultData, execErr = c.executeDelegatedRead(ctx, qd, savedPipeline, execLimits)
+	case qd.Operation == OperationFind:
 		resultData, execErr = c.executeFind(ctx, coll, filter, qd, execLimits)
-	case OperationAggregate:
+	case qd.Operation == OperationAggregate:
 		resultData, execErr = c.executeAggregate(ctx, coll, qd.Pipeline, execLimits)
-	case OperationCountDocuments:
+	case qd.Operation == OperationCountDocuments:
 		resultData, execErr = c.executeCount(ctx, coll, filter)
-	case OperationInsertOne:
+	case qd.Operation == OperationInsertOne:
 		resultData, execErr = c.executeInsertOne(ctx, coll, qd)
-	case OperationInsertMany:
+	case qd.Operation == OperationInsertMany:
 		resultData, execErr = c.executeInsertMany(ctx, coll, qd)
-	case OperationUpdateOne:
+	case qd.Operation == OperationUpdateOne:
 		resultData, execErr = c.executeUpdateOne(ctx, coll, filter, qd)
-	case OperationDeleteOne:
+	case qd.Operation == OperationDeleteOne:
 		resultData, execErr = c.executeDeleteOne(ctx, coll, filter)
-	case OperationUpdateMany:
+	case qd.Operation == OperationUpdateMany:
 		resultData, execErr = c.executeUpdateMany(ctx, coll, filter, qd)
-	case OperationDeleteMany:
+	case qd.Operation == OperationDeleteMany:
 		resultData, execErr = c.executeDeleteMany(ctx, coll, filter)
-	case OperationUnknown:
+	case qd.Operation == OperationUnknown:
 		durationMs := time.Since(start).Milliseconds()
 		return result.NewMongoDBResult(
 			nil,
@@ -340,6 +397,14 @@ func (c *Connector) Execute(
 		), nil
 	}
 
+	if c.provider != nil {
+		if err := c.provider.check(); err != nil {
+			if guardedSink && (resultData != nil || xerror.Is(execErr, writegate.ErrAcknowledgementUncertain)) {
+				return nil, xerror.Join(writegate.ErrAcknowledgementUncertain, err)
+			}
+			return nil, err
+		}
+	}
 	if resultData != nil {
 		// Add operation type to result
 		resultData.OperationType = qd.Operation.String()
@@ -433,20 +498,37 @@ func validateResolvedStructuredFields(statement []byte) error {
 }
 
 // IntrospectSchema retrieves the MongoDB schema by sampling documents from each collection.
-func (c *Connector) IntrospectSchema(ctx context.Context) (*Schema, error) {
+func (c *Connector) IntrospectSchema(ctx context.Context) (schema *Schema, err error) {
 	db := c.client.Database(c.database)
+	filter := bson.D{}
+	catalogCtx := ctx
+	if c.provider != nil {
+		if err := c.provider.check(); err != nil {
+			return nil, err
+		}
+		// Sample ordinary collections. Views can run a separate pipeline and system collections are internal.
+		filter = bson.D{{Key: "type", Value: "collection"}, {Key: "name", Value: bson.D{
+			{Key: "$not", Value: bson.Regex{Pattern: `^system\.`}},
+		}}}
+		catalogCtx = context.WithValue(ctx, schemaCursorCollectionKey{}, "$cmd.listCollections")
+		defer func() {
+			if authorityErr := c.provider.check(); authorityErr != nil {
+				schema, err = nil, authorityErr
+			}
+		}()
+	}
 
 	// A batch of one bounds prefetched collection metadata so quota is charged
 	// before retaining more than the current collection.
-	collectionCursor, err := db.ListCollections(ctx, bson.D{}, options.ListCollections().SetNameOnly(true).SetBatchSize(1))
+	collectionCursor, err := db.ListCollections(catalogCtx, filter, options.ListCollections().SetNameOnly(c.provider == nil).SetBatchSize(1))
 	if err != nil {
 		return nil, ErrSchemaIntrospection.With(err)
 	}
-	defer func() { _ = collectionCursor.Close(ctx) }()
+	defer func() { _ = collectionCursor.Close(catalogCtx) }()
 
 	collections := make([]Collection, 0)
 
-	for collectionCursor.Next(ctx) {
+	for collectionCursor.Next(catalogCtx) {
 		var info struct {
 			Name string `bson:"name"`
 		}
@@ -454,32 +536,18 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*Schema, error) {
 			return nil, ErrSchemaIntrospection.With(err)
 		}
 		collName := info.Name
+		var id bson.Binary
+		if c.provider != nil {
+			var ok bool
+			id, ok = ordinaryCollectionUUID(collectionCursor.Current, collName)
+			if !ok || collName == "" || strings.ContainsRune(collName, 0) || strings.HasPrefix(collName, "system.") {
+				return nil, ErrSchemaIntrospection.Detail("MongoDB returned an invalid collection or UUID")
+			}
+		}
 		if err := schemaquota.Charge(ctx, 1, len(collName)); err != nil {
 			return nil, err
 		}
-		coll := db.Collection(collName)
-
-		// Get document count
-		count, err := coll.CountDocuments(ctx, bson.D{})
-		if err != nil {
-			return nil, ErrSchemaIntrospection.With(err)
-		}
-
-		// Sample documents using $sample aggregation stage for random sampling
-		const sampleSize = 100
-		pipeline := mongo.Pipeline{
-			bson.D{{Key: "$sample", Value: bson.D{{Key: "size", Value: sampleSize}}}},
-		}
-
-		// A batch of one similarly bounds document prefetch while fields are charged.
-		cursor, err := coll.Aggregate(ctx, pipeline, options.Aggregate().SetBatchSize(1))
-		if err != nil {
-			return nil, ErrSchemaIntrospection.With(err)
-		}
-
-		// Infer schema from sampled documents
-		fields, err := inferFieldsFromDocuments(ctx, cursor)
-		_ = cursor.Close(ctx)
+		count, fields, err := readCollectionSchema(ctx, db, collName, id)
 		if err != nil {
 			return nil, ErrSchemaIntrospection.With(err)
 		}
@@ -497,6 +565,33 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*Schema, error) {
 	return &Schema{
 		Collections: collections,
 	}, nil
+}
+
+func readCollectionSchema(ctx context.Context, db *mongo.Database, name string, id bson.Binary) (int64, []Field, error) {
+	const sampleSize = 100
+	pipeline := mongo.Pipeline{{{Key: "$sample", Value: bson.D{{Key: "size", Value: sampleSize}}}}}
+	var count int64
+	var cursor *mongo.Cursor
+	var err error
+	if id.Subtype == bson.TypeBinaryUUID {
+		ctx = context.WithValue(ctx, schemaCursorCollectionKey{}, name)
+		count, err = countCollectionUUID(ctx, db, name, id, bson.D{})
+		if err == nil {
+			cursor, err = aggregateCollectionUUID(ctx, db, name, id, pipeline, 1)
+		}
+	} else {
+		collection := db.Collection(name)
+		count, err = collection.CountDocuments(ctx, bson.D{})
+		if err == nil {
+			cursor, err = collection.Aggregate(ctx, pipeline, options.Aggregate().SetBatchSize(1))
+		}
+	}
+	if err != nil {
+		return 0, nil, ErrSchemaIntrospection.With(err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+	fields, err := inferFieldsFromDocuments(ctx, cursor)
+	return count, fields, err
 }
 
 func (c *Connector) executeFind(

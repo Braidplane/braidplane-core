@@ -23,6 +23,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
+	"github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	pipelinedrift "github.com/Braidplane/braidplane-core/pkg/pipeline/drift"
@@ -52,6 +53,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
@@ -141,6 +143,7 @@ type Service interface {
 	StartQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, time.Time) error
 	ReconcileInterruptedRuns(context.Context, time.Time) error
 	FailUnadmittedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
+	CancelRefusedReplayRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, cause error) error
 	GetRunCompletion(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.PipelineRunCompletion, error)
 	AcceptCompletionRun(context.Context, slug.Slug, slug.Slug, slug.Slug, *model.PipelineCompletionSnapshot) (jobs.PipelineRunExecutionArgs, error)
 	AcceptCompletionRetryRun(context.Context, slug.Slug, slug.Slug, slug.Slug, *model.PipelineCompletionSnapshot, slug.Slug, pipelinerun.RunSourceSummary, time.Time) (jobs.PipelineRunExecutionArgs, error)
@@ -1871,6 +1874,9 @@ func (s *service) PublishDraft(
 			PublishAttemptID: publishReq.PublishAttemptID,
 			Authority:        publishReq.Authority.Payload(),
 		}
+		if err := args.CheckDelegatedPublication(); err != nil {
+			return err
+		}
 		if args.IsDelegatedGitHubDraft() {
 			if publishReq.Authority.GitHubBinding == nil {
 				return ErrPipelineProposalAuthorityDenied
@@ -1952,7 +1958,7 @@ func (s *service) AuthorizeProposalPublish(
 	if err != nil {
 		return err
 	}
-	if authority.Payload() != args.Authority {
+	if !authorization.MatchesProposalAuthority(ctx, authority.Payload(), args.Authority) {
 		return ErrPipelineProposalAuthorityDenied.Detail("provider authority changed or was revoked")
 	}
 	if args.IsDelegatedGitHubDraft() && (args.GitHubBinding == nil || authority.GitHubBinding == nil ||
@@ -2040,10 +2046,22 @@ func (s *service) RefreshDraftProposal(
 			RefreshAttemptID: refreshReq.RefreshAttemptID,
 		}
 		if args.Delegated {
-			args.RepositoryBinding, err = pipelinesrepo.FindProposalRefreshBinding(ctx, tx, orgSlug, projectSlug, args.DataSourceSlug)
+			binding, err := pipelinesrepo.FindProposalRefreshBinding(ctx, tx, orgSlug, projectSlug, args.DataSourceSlug)
+			if xerror.Is(err, pipelinesrepo.ErrPipelineReferenceNotFound) {
+				return authorization.ErrQueuedAuthorityLost
+			}
 			if err != nil {
 				return err
 			}
+			if refreshReq.Provider != binding.Provider || (binding.ProviderRepositoryID != "" && refreshReq.RepositoryID != "" && refreshReq.RepositoryID != binding.ProviderRepositoryID) {
+				return authorization.ErrQueuedAuthorityLost
+			}
+			args.GitProposalRefreshBinding = binding.GitProposalRefreshBinding
+			if refreshReq.RepositoryID != "" {
+				args.ProviderRepositoryID = refreshReq.RepositoryID
+			}
+			args.BranchName = refreshReq.BranchName
+			args.CredentialVersion = credentialssvc.RuntimeCredentialVersion(binding.CredentialSlug, binding.CredentialUpdatedAt)
 		}
 		queued, err := s.pipelineGitProducer.EnqueueRefreshProposal(ctx, tx, args)
 		if err != nil {
@@ -2566,7 +2584,7 @@ func (s *service) startRun(
 	if err != nil {
 		return nil, err
 	}
-	pipeline, _, err := s.executionPipeline(ctx, orgSlug, projectSlug, environmentSlug, version, deployment.CurrentResolutionDigest)
+	pipeline, err := s.queuedPipelineAtAdmission(ctx, orgSlug, projectSlug, environmentSlug, version, deployment.CurrentResolutionDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -2708,6 +2726,9 @@ func (s *service) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 	jobID := authorization.QueuedJobID(ctx)
 	input := manualRunAuthorization(args)
 	err := authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(context.Context) error { return nil })
+	if err == nil && args.Delegated && authorization.QueuedJobQueue(ctx) == jobs.LegacyDelegatedPipelineRunQueue {
+		err = authorization.ErrQueuedAuthorityLost
+	}
 	if err == nil {
 		workCtx := ctx
 		if args.Delegated {
@@ -2716,7 +2737,7 @@ func (s *service) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 		err = s.executeQueuedPipelineRun(workCtx, args, nil)
 	}
 	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-		if recordErr := s.completeQueuedRunFailure(ctx, args, s.executionClock.Now().UTC(), authorization.ErrQueuedAuthorityLost); recordErr != nil {
+		if recordErr := s.completeQueuedRunFailure(ctx, args, s.executionClock.Now().UTC(), err); recordErr != nil {
 			return recordErr
 		}
 	}
@@ -3479,14 +3500,21 @@ func (s *service) completeQueuedRunFailure(
 	}); err != nil {
 		return err
 	}
-	errorSummary = timeline.Failure.Error
 	status := pipelineRunStatusFailed
 	// Authorization refusals and abandoned delegated attempts cannot become failure triggers.
 	if args.Delegated && (xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(runErr, errWorkerOwnershipLost)) {
 		status = pipelineRunStatusCanceled
 		timeline.Status = status
 		timeline.Events[len(timeline.Events)-1].Status = status
+		var progress *crm.UpsertBatchError
+		if xerror.As(runErr, &progress) {
+			timeline.Failure.Error = progress.PublicDetail()
+			timeline.Failure.Side = "sink"
+			timeline.Failure.OutcomeUncertain = progress.Unresolved > 0
+			timeline.Failure.AutomaticRetryProhibited = true
+		}
 	}
+	errorSummary = timeline.Failure.Error
 	if timeline.Failure.Kind != "" {
 		failureKind = timeline.Failure.Kind
 	}

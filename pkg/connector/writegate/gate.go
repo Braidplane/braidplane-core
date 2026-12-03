@@ -16,6 +16,10 @@ var ErrReconcileOnly = xerror.New(xerror.KindUnavailable, "CONNECTOR_WRITE_RECON
 // ErrOutcomeUnknown refuses to replace a writer whose effect remains unresolved.
 var ErrOutcomeUnknown = xerror.ReplayUnsafe().WithPublicDetail("The existing write claim has no confirmed outcome. Recovery cannot dispatch another writer; reconcile the provider effect first.")
 
+// ErrAcknowledgementUncertain reports a possible write whose outcome Core cannot confirm.
+var ErrAcknowledgementUncertain = xerror.New(xerror.KindUnavailable, "SINK_ACKNOWLEDGEMENT_UNCERTAIN", "Core could not confirm the write").
+	WithPublicDetail("Check the destination before recovering this run. Automatic retry is disabled.")
+
 // ErrPreparationFailed preserves a safe local failure across execution-worker transport.
 var ErrPreparationFailed = xerror.New(xerror.KindInvalidInput, "SINK_CONFIGURATION_INVALID", "sink configuration is invalid")
 

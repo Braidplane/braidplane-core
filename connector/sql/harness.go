@@ -52,6 +52,7 @@ type StatementExecutor struct {
 	DB               *stdsql.DB
 	IsQueryStatement func(string) bool
 	NormalizeValue   ValueNormalizer
+	BeforeDispatch   func(context.Context) error
 }
 
 // ApplyCredentialDefaults merges resolved credentials and shared connection defaults into config fields.
@@ -215,7 +216,7 @@ func (executor StatementExecutor) Exec(ctx context.Context, stmt string, args []
 		return Result{}, ErrInvalidConfig.Detail("database pool is required")
 	}
 
-	return execStatement(ctx, executor.DB, stmt, args)
+	return executor.execStatement(ctx, executor.DB, stmt, args)
 }
 
 // ScanRows consumes database/sql rows into maps while enforcing Braidplane row and response byte limits.
@@ -404,6 +405,9 @@ func (executor StatementExecutor) executeReadOnly(
 	args []any,
 	limits types.ExecutionLimits,
 ) (Result, error) {
+	if err := executor.checkDispatch(ctx); err != nil {
+		return Result{}, err
+	}
 	tx, err := executor.DB.BeginTx(ctx, &stdsql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return Result{}, ErrQueryExecutionFailed.With(err)
@@ -414,7 +418,7 @@ func (executor StatementExecutor) executeReadOnly(
 	if executor.IsQueryStatement(stmt) {
 		queryResult, err = executor.queryStatement(ctx, tx, stmt, args, limits)
 	} else {
-		queryResult, err = execStatement(ctx, tx, stmt, args)
+		queryResult, err = executor.execStatement(ctx, tx, stmt, args)
 	}
 	if err != nil {
 		return Result{}, err
@@ -432,6 +436,9 @@ func (executor StatementExecutor) queryStatement(
 	args []any,
 	limits types.ExecutionLimits,
 ) (Result, error) {
+	if err := executor.checkDispatch(ctx); err != nil {
+		return Result{}, err
+	}
 	rows, err := runner.QueryContext(ctx, stmt, args...)
 	if err != nil {
 		return Result{}, ErrQueryExecutionFailed.With(err)
@@ -441,18 +448,28 @@ func (executor StatementExecutor) queryStatement(
 	return ScanRows(rows, limits, executor.NormalizeValue)
 }
 
-func execStatement(
+func (executor StatementExecutor) execStatement(
 	ctx context.Context,
 	runner statementRunner,
 	stmt string,
 	args []any,
 ) (Result, error) {
+	if err := executor.checkDispatch(ctx); err != nil {
+		return Result{}, err
+	}
 	execResult, err := runner.ExecContext(ctx, stmt, args...)
 	if err != nil {
 		return Result{}, ErrQueryExecutionFailed.With(err)
 	}
 
 	return ResultFromExec(execResult), nil
+}
+
+func (executor StatementExecutor) checkDispatch(ctx context.Context) error {
+	if executor.BeforeDispatch == nil {
+		return nil
+	}
+	return executor.BeforeDispatch(ctx)
 }
 
 // A Scanner receives driver-owned bytes before database/sql clones them for *any.

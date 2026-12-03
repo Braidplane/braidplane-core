@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"time"
 
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
@@ -28,6 +29,15 @@ type WorkspacePicker struct {
 	WorkspacePickerSettings
 	AccountEmail     string
 	ExpectedRevision int64
+}
+
+// SupportsDelegatedWorkspaceProvider checks the saved selected-file OAuth binding.
+func SupportsDelegatedWorkspaceProvider(configJSON []byte, credential *credentialssvc.CredentialMetadata) bool {
+	var config workspace.Config
+	return credential != nil && credential.Kind == credentialssvc.CredentialKindOAuth2Grant &&
+		credential.Status == credentialssvc.CredentialStatusActive && credential.OAuth.Provider == model.DataSourceTypeGoogleWorkspace.String() &&
+		strings.TrimSpace(credential.OAuth.Account.ID) != "" && !credential.OAuth.AccessTokenExpiresAt.IsZero() &&
+		workspace.ValidGrantScopes(credential.OAuth.Scopes) && json.Unmarshal(configJSON, &config) == nil
 }
 
 // GetGoogleWorkspacePicker returns public browser settings; stored OAuth tokens never leave the backend.

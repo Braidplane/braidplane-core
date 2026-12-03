@@ -15,7 +15,9 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/param"
 	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -136,10 +138,24 @@ func (c *Connector) Execute(
 	if err != nil {
 		return bigQueryFailureResult(start, err), nil
 	}
-	if fileOutput && normalizedOperation(stmt.Operation) != operationQuery {
+	operation := normalizedOperation(stmt.Operation)
+	if scope, delegated := ctx.Value(delegatedReadKey{}).(delegatedReadScope); delegated &&
+		(fileOutput && !scope.allowFile || !execLimits.ReadOnly || !providercall.HasCheck(ctx) || operation != operationQuery) {
+		return bigQueryFailureResult(start, xerror.SourceQueryInvalid().Detail("Delegated BigQuery reads require an authorized direct table query")), nil
+	}
+	if providercall.HasCheck(ctx) {
+		if sinkbinding.IsSinkExecution(ctx) {
+			if fileOutput || !validDelegatedAppend(c.config, stmt) {
+				return bigQueryFailureResult(start, xerror.SourceQueryInvalid().Detail("Delegated BigQuery sinks require an append to a table in the saved project")), nil
+			}
+		} else if _, delegated := ctx.Value(delegatedReadKey{}).(delegatedReadScope); !delegated {
+			return bigQueryFailureResult(start, xerror.SourceQueryInvalid().Detail("Delegated BigQuery source reads require a table binding")), nil
+		}
+	}
+	if fileOutput && operation != operationQuery {
 		return bigQueryFailureResult(start, sqlconnector.ErrInvalidConfig.WithPublicDetail("SQL file output requires a query operation.")), nil
 	}
-	switch normalizedOperation(stmt.Operation) {
+	switch operation {
 	case operationQuery:
 		return c.executeQuery(ctx, start, stmt, params, execLimits, fileOutput), nil
 	case operationInsertRows:
@@ -174,6 +190,20 @@ func (c *Connector) executeQuery(
 		MaximumBytesBilled: effectiveMaximumBytesBilled(c.config.MaximumBytesBilled, stmt.MaximumBytesBilled),
 		MaxResultRows:      providerRowLimit(limits.MaxResultRows),
 		MaxResponseBytes:   effectiveResponseBytes(limits),
+	}
+	if _, delegated := ctx.Value(delegatedReadKey{}).(delegatedReadScope); delegated {
+		table, sql, err := delegatedTableRead(c.config, boundSQL)
+		if err != nil {
+			return bigQueryFailureResult(start, err)
+		}
+		metadata, err := c.client.GetTable(ctx, table)
+		if err != nil {
+			return bigQueryFailureResult(start, err)
+		}
+		if !metadata.Native {
+			return bigQueryFailureResult(start, xerror.SourceQueryInvalid().Detail("Delegated BigQuery reads require a native table"))
+		}
+		request.SQL = sql
 	}
 	if fileOutput {
 		request.MaxResultRows = limits.StreamMaxRows
@@ -237,10 +267,7 @@ func (c *Connector) executeInsertRows(
 	params map[string]any,
 	limits types.ExecutionLimits,
 ) *result.ExecutionResult {
-	datasetID := strings.TrimSpace(stmt.Dataset)
-	if datasetID == "" {
-		datasetID = strings.TrimSpace(c.config.DefaultDataset)
-	}
+	datasetID := insertDataset(c.config, stmt)
 	if datasetID == "" {
 		return bigQueryFailureResult(
 			start,

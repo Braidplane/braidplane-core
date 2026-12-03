@@ -18,6 +18,7 @@ import (
 	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/depsports"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
@@ -648,6 +649,71 @@ func TestConnector_IntrospectSchema(t *testing.T) {
 			assert.NotEmpty(t, col.Type)
 		}
 	}
+}
+
+func TestConnector_SchemaRechecksBeforeColumns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := t.Context()
+	conn, err := postgres.New(transportsecurity.WithPlaintext(ctx), getTestConfig())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+
+	denied := xerror.Forbidden(xerror.DataSource)
+	var checks int
+	ctx = providercall.WithCheck(ctx, func(context.Context) error {
+		checks++
+		if checks > 3 {
+			return denied
+		}
+		return nil
+	})
+	schema, err := conn.IntrospectSchema(ctx)
+	require.ErrorIs(t, err, denied)
+	require.Nil(t, schema)
+	require.Equal(t, 4, checks, "the table query checks preparation and execution before the column lookup")
+}
+
+func TestConnector_QueuedAuthorityPreventsStatementOnAnOpenPool(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	conn, err := postgres.New(ctx, getTestConfig())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	_, err = conn.ExecuteStatement(ctx, "CREATE TABLE fixture_queued_provider_dispatch (id integer)", nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, err := conn.ExecuteStatement(cleanupCtx, "DROP TABLE fixture_queued_provider_dispatch", nil)
+		require.NoError(t, err)
+	})
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("synthetic run grant revoked")
+	denied := providercall.WithCheck(ctx, func(context.Context) error { return revoked })
+	_, err = executeSQL(denied, conn, "INSERT INTO fixture_queued_provider_dispatch VALUES (1)", nil)
+	require.ErrorIs(t, err, revoked)
+	const preparedInsert = "INSERT INTO fixture_queued_provider_dispatch VALUES ({{id}})"
+	var checks int
+	deniedAfterPrepare := providercall.WithCheck(ctx, func(context.Context) error {
+		checks++
+		if checks == 3 {
+			return revoked
+		}
+		return nil
+	})
+	_, err = executeSQL(deniedAfterPrepare, conn, preparedInsert, map[string]any{"id": 3})
+	require.ErrorIs(t, err, revoked)
+	require.Equal(t, 3, checks)
+	allowed := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+	_, err = executeSQL(allowed, conn, preparedInsert, map[string]any{"id": 2})
+	require.NoError(t, err)
+	rows, err := executeSQL(allowed, conn, "SELECT id FROM fixture_queued_provider_dispatch ORDER BY id", nil)
+	require.NoError(t, err)
+	require.Len(t, rows.Rows, 1)
+	require.EqualValues(t, 2, rows.Rows[0]["id"])
 }
 
 func TestConnector_ExecuteReturnsRowLimitViolation(t *testing.T) {

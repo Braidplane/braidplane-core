@@ -19,6 +19,7 @@ var (
 	ErrInvalidInput              = xerror.ValidationFailed()
 	ErrParameterValidationFailed = xerror.ParameterValidationFailed()
 	ErrQueryExecutionFailed      = xerror.Unavailable(xerror.Query)
+	ErrDelegatedQueryUnavailable = xerror.New(xerror.KindForbidden, "DELEGATED_QUERY_UNAVAILABLE", "Delegated execution requires a supported saved read operation")
 	ErrQueryTimeout              = xerror.Timeout(xerror.Query)
 	ErrDataSourceUnavailable     = xerror.Unavailable(xerror.DataSource)
 	ErrUnsupportedDataSourceType = xerror.Unsupported(xerror.DataSource)

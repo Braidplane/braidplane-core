@@ -3,6 +3,7 @@ package executionbroker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -465,6 +467,7 @@ func TestProcessCompletesOversizedRuntimeResponseWithoutReexecution(t *testing.T
 		t.Context(),
 		request.ID,
 		request.OrganizationSlug,
+		false,
 	)
 	require.NoError(t, err)
 	require.True(t, done)
@@ -1020,6 +1023,48 @@ func TestPollingFailureCancelsOutstandingRequest(t *testing.T) {
 	}
 }
 
+func TestQueuedBigQueryBrokerLossDistinguishesReadAndAppend(t *testing.T) {
+	t.Parallel()
+	config := []byte(`{"project_id":"append-project","location":"EU","default_dataset":"analytics"}`)
+	for _, tc := range []struct {
+		name          string
+		sink, pending bool
+		state         requestrepo.State
+		want          error
+	}{
+		{name: "active read", want: context.Canceled},
+		{name: "append cancelled before execution", sink: true, pending: true, want: context.Canceled},
+		{name: "append lost while polling", sink: true, want: writegate.ErrAcknowledgementUncertain},
+		{name: "append marked ambiguous by executor", sink: true, state: requestrepo.StateAmbiguous, want: writegate.ErrAcknowledgementUncertain},
+		{name: "append reply unreadable", sink: true, state: requestrepo.StateSucceeded, want: writegate.ErrAcknowledgementUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			cipher, err := crypto.NewAES256(make([]byte, 32))
+			require.NoError(t, err)
+			repo := &fakeRequestRepo{
+				request:               requestrepo.Request{Kind: kindDelegatedPipelineBigQuery, State: tc.state},
+				cancelBeforeExecution: tc.pending,
+			}
+			if tc.state == "" {
+				repo.findHook = func(ctx context.Context) error { cancel(); return ctx.Err() }
+			}
+			broker := &Broker{txm: fakeTXM{}, repo: repo, cipher: cipher, dispatcher: NewPollerDispatcher(), requestTimeout: testRequestTimeout, audit: testCredentialHandoffRecorder{}}
+			statement := json.RawMessage(`{"type":"bigquery","sql":"SELECT value FROM analytics.orders LIMIT 1"}`)
+			if tc.sink {
+				statement = json.RawMessage(`{"type":"bigquery","operation":"insert_rows","table":"orders","rows":[{"value":"synthetic"}]}`)
+			}
+			_, err = broker.submitAndWait(ctx, "acme", kindDelegatedPipelineBigQuery, queriessvc.ConnectorExecutionRequest{
+				QueuedSource:   &queriessvc.QueuedConnectorSource{JobID: 1, SavedConfigDigest: fmt.Sprintf("%x", sha256.Sum256(config)), ConnectionRevision: 1},
+				DataSourceType: model.DataSourceTypeBigQuery, CredentialReference: "warehouse/2026-12-03T08:00:00Z",
+				ConfigJSON: config, StatementJSON: statement, SinkExecution: tc.sink,
+			})
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
 func TestQueuedQueryCancellationIsNotAmbiguous(t *testing.T) {
 	t.Parallel()
 
@@ -1547,13 +1592,15 @@ func TestReadResponseMapsDurableTerminalStates(t *testing.T) {
 	require.NoError(t, err)
 	succeeded, err := cipher.Encrypt([]byte(`{}`))
 	require.NoError(t, err)
+	failed := mustEncrypt(t, cipher, []byte(`{"error_code":"query_failed"}`))
 	expiredQueueDeadline := time.Now().Add(-time.Second)
 
 	tests := []struct {
-		name    string
-		request requestrepo.Request
-		done    bool
-		wantErr error
+		name          string
+		request       requestrepo.Request
+		delegatedSink bool
+		done          bool
+		wantErr       error
 	}{
 		{name: "pending", request: requestrepo.Request{State: requestrepo.StatePending}},
 		{name: "cancelled", request: requestrepo.Request{State: requestrepo.StateCancelled}, done: true, wantErr: context.Canceled},
@@ -1567,6 +1614,8 @@ func TestReadResponseMapsDurableTerminalStates(t *testing.T) {
 			wantErr: xerror.ExecutionConcurrencyLimitExceeded(),
 		},
 		{name: "ambiguous", request: requestrepo.Request{State: requestrepo.StateAmbiguous}, done: true, wantErr: ErrAmbiguousExecution},
+		{name: "ambiguous sink", request: requestrepo.Request{State: requestrepo.StateAmbiguous}, delegatedSink: true, done: true, wantErr: writegate.ErrAcknowledgementUncertain},
+		{name: "reported sink failure", request: requestrepo.Request{State: requestrepo.StateFailed, ResultCiphertext: failed}, delegatedSink: true, done: true, wantErr: xerror.ExecutionUnavailable()},
 		{name: "succeeded", request: requestrepo.Request{State: requestrepo.StateSucceeded, ResultCiphertext: succeeded}, done: true},
 		{name: "invalid", request: requestrepo.Request{State: "unknown"}, done: true},
 	}
@@ -1575,8 +1624,11 @@ func TestReadResponseMapsDurableTerminalStates(t *testing.T) {
 			t.Parallel()
 			repo := &fakeRequestRepo{request: tt.request}
 			broker := &Broker{admission: testutil.FakeOperationAdmission{}, txm: fakeTXM{}, repo: repo, cipher: cipher}
-			_, done, err := broker.readResponse(t.Context(), uuid.New(), "acme")
+			response, done, err := broker.readResponse(t.Context(), uuid.New(), "acme", tt.delegatedSink)
 			require.Equal(t, tt.done, done)
+			if err == nil {
+				err = broker.responseError(response)
+			}
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				return
@@ -1600,7 +1652,7 @@ func TestReadResponseRejectsUnreadableDurableResults(t *testing.T) {
 		{State: requestrepo.StateFailed, ResultCiphertext: mustEncrypt(t, cipher, []byte("not-json"))},
 	} {
 		broker := &Broker{admission: testutil.FakeOperationAdmission{}, txm: fakeTXM{}, repo: &fakeRequestRepo{request: request}, cipher: cipher}
-		_, done, readErr := broker.readResponse(t.Context(), uuid.New(), "acme")
+		_, done, readErr := broker.readResponse(t.Context(), uuid.New(), "acme", false)
 		require.True(t, done)
 		require.Error(t, readErr)
 	}
@@ -1711,6 +1763,7 @@ func TestResponsePlaintextRoundTripPreservesRuntimeOnlyFileBytes(t *testing.T) {
 				t.Context(),
 				requestID,
 				organizationSlug,
+				false,
 			)
 			require.NoError(t, err)
 			require.True(t, done)
@@ -2494,14 +2547,46 @@ func TestDestinationConstraintSurvivesWorkerBoundary(t *testing.T) {
 	require.NotContains(t, restored.Error(), "private-row-value")
 }
 
-func (r *fakeRequestRepo) BindProposal(context.Context, postgres.DBTX, uuid.UUID, slug.Slug, slug.Slug, slug.Slug, string, int64) (bool, error) {
+func (r *fakeRequestRepo) BindProposal(context.Context, postgres.DBTX, uuid.UUID, slug.Slug, slug.Slug, slug.Slug, string, model.PipelineProposalAuthorityPayload, string) (bool, error) {
 	return !r.rejectProposal, nil
 }
 
-func (r *fakeRequestRepo) BindDelegatedGitHubDraft(context.Context, postgres.DBTX, uuid.UUID, int64, string, []byte) (bool, error) {
+func (r *fakeRequestRepo) BindDelegatedProposal(context.Context, postgres.DBTX, uuid.UUID, int64, string, []byte) (bool, error) {
 	return !r.rejectProposal, nil
 }
 
 func (*fakeRequestRepo) ClaimedProposalAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID) (model.AuthorizationFacts, error) {
 	return model.AuthorizationFacts{}, nil
+}
+
+func (*fakeRequestRepo) BindDelegatedSchema(context.Context, postgres.DBTX, requestrepo.SchemaTarget) (bool, error) {
+	return true, nil
+}
+
+func (*fakeRequestRepo) ClaimedSchemaAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, string, string) (model.AuthorizationFacts, error) {
+	return model.AuthorizationFacts{}, nil
+}
+
+func (*fakeRequestRepo) BindDelegatedProposalRefresh(context.Context, postgres.DBTX, requestrepo.ProposalRefreshTarget) (bool, error) {
+	return true, nil
+}
+
+func (*fakeRequestRepo) ClaimedProposalRefreshAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, string) (model.AuthorizationFacts, error) {
+	return model.AuthorizationFacts{}, nil
+}
+
+func (*fakeRequestRepo) BindDelegatedSavedQuery(context.Context, postgres.DBTX, requestrepo.SavedQueryTarget) (bool, error) {
+	return true, nil
+}
+
+func (*fakeRequestRepo) ClaimedSavedQueryAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, string, string) (model.AuthorizationFacts, error) {
+	return model.AuthorizationFacts{}, nil
+}
+
+func (*fakeRequestRepo) BindDelegatedPipelineConnector(context.Context, postgres.DBTX, uuid.UUID, requestrepo.PipelineConnectorTarget) (bool, error) {
+	return true, nil
+}
+
+func (*fakeRequestRepo) ClaimedPipelineConnectorAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, requestrepo.PipelineConnectorTarget, string, string) (requestrepo.PipelineConnectorAuthorization, error) {
+	return requestrepo.PipelineConnectorAuthorization{}, nil
 }

@@ -56,7 +56,22 @@ func (w *dataSourceSchemaImportWorker) Work(
 	attrs = append(attrs, logging.ContextAttrs(ctx)...)
 
 	if job.JobRow != nil {
-		if job.Queue == jobs.DelegatedDataSourceSchemaImportQueue && !job.Args.Delegated {
+		if (job.Queue == jobs.DelegatedMySQLSchemaImportQueue) != job.Args.IsDelegatedMySQL() ||
+			(job.Queue == jobs.DelegatedHubSpotSchemaImportQueue) != job.Args.IsDelegatedHubSpot() ||
+			(job.Queue == jobs.DelegatedStripeSchemaImportQueue) != job.Args.IsDelegatedStripe() ||
+			(job.Queue == jobs.DelegatedS3SchemaImportQueue) != job.Args.IsDelegatedS3() ||
+			(job.Queue == jobs.DelegatedFTPSchemaImportQueue) != job.Args.IsDelegatedFTP() ||
+			(job.Queue == jobs.DelegatedGitSchemaImportQueue) != job.Args.IsDelegatedGit() ||
+			(job.Queue == jobs.DelegatedGitSSHSchemaImportQueue) != job.Args.IsDelegatedGitSSH() ||
+			(job.Queue == jobs.DelegatedGitHubSchemaImportQueue) != job.Args.IsDelegatedGitHub() ||
+			(job.Queue == jobs.DelegatedGitLabSchemaImportQueue) != job.Args.IsDelegatedGitLab() ||
+			(job.Queue == jobs.DelegatedWorkspaceSchemaImportQueue) != job.Args.IsDelegatedWorkspace() ||
+			(job.Queue == jobs.DelegatedBigQuerySchemaImportQueue) != job.Args.IsDelegatedBigQuery() ||
+			(job.Queue == jobs.DelegatedMongoDBSchemaImportQueue) != job.Args.IsDelegatedMongoDB() ||
+			(job.Queue == jobs.DelegatedSnowflakeSchemaImportQueue) != job.Args.IsDelegatedSnowflake() {
+			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+		}
+		if (job.Queue == jobs.DelegatedDataSourceSchemaImportQueue || job.Queue == jobs.LegacyDelegatedSchemaImportQueue) && !job.Args.Delegated {
 			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
 		}
 		ctx = authorization.WithQueuedJobID(ctx, job.ID)

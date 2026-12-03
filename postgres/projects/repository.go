@@ -36,6 +36,7 @@ type Repository interface {
 	RevokeChangedProposalAuthority(context.Context, postgres.DBTX, BindProposalAuthorityParams) error
 	BindGitHubProposalAuthority(context.Context, postgres.DBTX, BindProposalAuthorityParams) error
 	BindGitBranchProposalAuthority(context.Context, postgres.DBTX, BindProposalAuthorityParams) error
+	BindGitLabProposalAuthority(context.Context, postgres.DBTX, BindProposalAuthorityParams) error
 	ClearPipelineBackend(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) error
 	Delete(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) error
 }

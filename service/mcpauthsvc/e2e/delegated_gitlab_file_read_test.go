@@ -1,0 +1,711 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/cgi" //nolint:gosec // Synthetic Git HTTP backend on the pinned Go toolchain.
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/connector"
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
+	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	gitlabcredential "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/executionbroker"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinewebhooksvc"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/worker/consumer"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	"github.com/Braidplane/braidplane-core/service/worker/producer"
+)
+
+func checkDelegatedGitLabFileReads(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry,
+	schemaJobs producer.DataSourceSchemaImportProducer, queries queriessvc.Service, queryExecutor *queriessvc.ConnectorExecutor,
+	pipelines pipelinesvc.Service, queuedExecutor *queriessvc.ConnectorExecutor,
+	webhooks *pipelinewebhooksvc.Service, webhookCipher crypto.CredentialCipher,
+	request func(*testing.T, string, string, string, string, int) string,
+	issueToken func(*testing.T, bool) string,
+) {
+	t.Helper()
+	const path = "/organizations/first/data-sources/gitlab-schema-fixture"
+	const scopes = "read_user read_api read_repository"
+	const repoPath = "/gitlab/nested/fixture.git"
+	const initialAccess, renewedAccess = "synthetic-gitlab-access", "synthetic-gitlab-renewed-access"
+	const initialRefresh, renewedRefresh = "synthetic-gitlab-refresh", "synthetic-gitlab-renewed-refresh"
+	const mainRow, branchRow = "gitlab-main-row", "gitlab-query-branch-row"
+	ctx := t.Context()
+	root := t.TempDir()
+	repoDir := filepath.Join(root, repoPath)
+	require.NoError(t, os.MkdirAll(repoDir, 0o700))
+	gitPath, err := exec.LookPath("git")
+	require.NoError(t, err)
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, gitPath, args...)
+		cmd.Dir, cmd.Env = repoDir, repostore.SanitizedGitEnv(os.Environ(), nil)
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
+	runGit("init", "--initial-branch=saved-main")
+	runGit("config", "user.name", "Fixture")
+	runGit("config", "user.email", "fixture@example.test")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "sample.csv"), []byte("qualified_gitlab\n"+mainRow+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "sample-1.csv"), []byte("qualified_gitlab\n"+mainRow+"\n"), 0o600))
+	runGit("add", "sample.csv", "sample-1.csv")
+	runGit("commit", "--no-gpg-sign", "-m", "seed fixture")
+	runGit("checkout", "-b", "query-main")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "sample.csv"), []byte("qualified_gitlab\n"+branchRow+"\n"), 0o600))
+	runGit("commit", "--no-gpg-sign", "-am", "seed alternate branch")
+	runGit("checkout", "saved-main")
+	backend := &cgi.Handler{
+		Path: gitPath, Args: []string{"http-backend"},
+		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fixture"},
+	}
+	var providerHandler atomic.Pointer[http.HandlerFunc]
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := providerHandler.Load()
+		if handler == nil {
+			t.Errorf("unexpected GitLab request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		(*handler)(w, r)
+	}))
+	t.Cleanup(server.Close)
+	previousTransport := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = previousTransport })
+	makeProvider := func(t *testing.T, baseURL string) *gitlabcredential.Adapter {
+		t.Helper()
+		adapter, err := gitlabcredential.New(gitlabcredential.Config{
+			ClientID: "synthetic-client", ClientSecret: "synthetic-secret", RedirectURI: "https://example.test/return", BaseURL: baseURL,
+		})
+		require.NoError(t, err)
+		return adapter
+	}
+	gitLab := makeProvider(t, server.URL+"/gitlab")
+	previousProvider, hadProvider := providers["gitlab"]
+	providers["gitlab"] = gitLab
+	t.Cleanup(func() {
+		if hadProvider {
+			providers["gitlab"] = previousProvider
+		} else {
+			delete(providers, "gitlab")
+		}
+	})
+	initial := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/gitlab/oauth/token":
+			assert.Equal(t, http.MethodPost, r.Method)
+			r.Body = http.MaxBytesReader(w, r.Body, 4096)
+			assert.NoError(t, r.ParseForm())
+			assert.Equal(t, "authorization_code", r.Form.Get("grant_type"))
+			_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"expires_in":3600,"scope":%q}`, initialAccess, initialRefresh, scopes)
+		case "/gitlab/api/v4/user":
+			assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"id":36,"name":"Fixture Account","username":"fixture"}`))
+		default:
+			t.Errorf("unexpected GitLab install request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	providerHandler.Store(&initial)
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "first"}
+	_, err = stack.Credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: "first", Provider: "gitlab"})
+	require.NoError(t, err)
+	install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate})
+	require.NoError(t, err)
+	_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+	require.NoError(t, err)
+	var credentialID int64
+	require.NoError(t, db.QueryRow(ctx, "SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10").Scan(&credentialID))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, err := db.Exec(ctx, "DELETE FROM data_source_bindings WHERE project_environment_id=9722 AND pipeline_spec_id=9722")
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "DELETE FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture'")
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "DELETE FROM organization_gitlab_connections WHERE organization_id=10 AND credential_id=$1", credentialID)
+		require.NoError(t, err)
+	})
+	webURL := server.URL + "/gitlab/nested/fixture"
+	_, err = db.Exec(ctx, `INSERT INTO data_sources (organization_id,credential_id,name,slug,type,is_active,config,organization_gitlab_connection_id)
+		SELECT 10,credential_id,'Managed GitLab schema fixture','gitlab-schema-fixture','gitlab',true,
+			jsonb_build_object('repository',jsonb_build_object('id','42','name','fixture','full_name','nested/fixture',
+			    'web_url',$1::text,'default_branch','saved-main')),id
+		FROM organization_gitlab_connections WHERE organization_id=10`, webURL)
+	require.NoError(t, err)
+	const readStatement = `{"type":"git","operation":"read","path":"sample.csv","format":"csv"}`
+	for name, statement := range map[string]string{
+		"read":        readStatement,
+		"branch-read": `{"type":"git","operation":"read","path":"sample.csv","format":"csv","branch":"query-main"}`,
+		"write":       `{"type":"git","operation":"write","path":"sample.csv","content":[{"id":"sample"}]}`,
+	} {
+		data, err := json.Marshal(map[string]string{"statement": statement})
+		require.NoError(t, err)
+		_, err = queries.Create(ctx, "first", "gitlab-schema-fixture", model.SystemEventActor(), &queriessvc.CreateParams{Name: name, Data: data})
+		require.NoError(t, err)
+	}
+	_, err = db.Exec(ctx, `
+		INSERT INTO roles (organization_id,name,slug) VALUES (10,'GitLab schema fixture','gitlab-schema-fixture');
+		INSERT INTO permissions (resource,action) VALUES ('datasources','update'),('queries','execute') ON CONFLICT DO NOTHING;
+		INSERT INTO role_permissions (role_id,permission_id) SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
+			WHERE r.organization_id=10 AND r.slug='gitlab-schema-fixture' AND (p.resource,p.action) IN (('datasources','update'),('queries','execute'));
+		INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+			SELECT 10,actor.member_id,actor.api_key_id,r.id,'resource','datasources',ds.id FROM data_sources ds
+			JOIN roles r ON r.organization_id=ds.organization_id AND r.slug='gitlab-schema-fixture'
+			CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+			WHERE ds.organization_id=10 AND ds.slug='gitlab-schema-fixture';
+		INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+			SELECT 10,actor.member_id,actor.api_key_id,r.id,'resource','queries',q.id FROM queries q JOIN data_sources ds ON q.data_source_id=ds.id
+			JOIN roles r ON r.organization_id=ds.organization_id AND r.slug='gitlab-schema-fixture'
+			CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+			WHERE ds.organization_id=10 AND ds.slug='gitlab-schema-fixture'`)
+	require.NoError(t, err)
+	providerHandler.Store(nil)
+	t.Run("legacy_raw_url_with_oauth", func(t *testing.T) {
+		const source = "gitlab-schema-fixture"
+		ctx := t.Context()
+		var config []byte
+		require.NoError(t, db.QueryRow(ctx, "SELECT config FROM data_sources WHERE organization_id=10 AND slug=$1", source).Scan(&config))
+		_, err := db.Exec(ctx, `UPDATE data_sources SET config=jsonb_build_object('repo_url',$1::text,'default_branch','saved-main')
+            WHERE organization_id=10 AND slug=$2`, server.URL+repoPath, source)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), "UPDATE data_sources SET config=$1 WHERE organization_id=10 AND slug=$2", config, source)
+			require.NoError(t, err)
+		})
+		for _, machine := range []bool{false, true} {
+			token := issueToken(t, machine)
+			body := request(t, http.MethodPost, path+"/schema", token, "", http.StatusForbidden)
+			require.Contains(t, body, datasourcessvc.ErrDelegatedSchemaUnavailable.Code())
+			body = request(t, http.MethodPost, path+"/queries/read/execute", token, "{}", http.StatusForbidden)
+			require.Contains(t, body, queriessvc.ErrDelegatedQueryUnavailable.Code())
+		}
+		var queued, releases int
+		require.NoError(t, db.QueryRow(ctx, `SELECT
+    (SELECT count(*) FROM river_job WHERE kind='data_source_schema_import' AND args->>'organization_slug'='first' AND args->>'data_source_slug'=$1),
+    (SELECT count(*) FROM events WHERE organization_id=10 AND entity_slug=$1 AND entity_type='data_source'
+        AND event_class='security_audit' AND action='read' AND metadata->>'operation'='runtime')`, source).Scan(&queued, &releases))
+		require.Zero(t, queued)
+		require.Zero(t, releases)
+	})
+	t.Run("saved_write_denied", func(t *testing.T) {
+		request(t, http.MethodPost, path+"/queries/write/execute", issueToken(t, false), "{}", http.StatusForbidden)
+	})
+
+	logger := slog.New(slog.DiscardHandler)
+	cipher, err := crypto.NewAES256(make([]byte, 32))
+	require.NoError(t, err)
+	dispatch := make(proposalDispatchFixture, 1)
+	broker, err := executionbroker.New(stack.Txm, cipher, dispatch, 10*time.Second, nil, logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	*queryExecutor = broker
+	*queuedExecutor = broker
+	t.Cleanup(func() {
+		*queryExecutor, *queuedExecutor = nil, nil
+		require.NoError(t, broker.Close())
+	})
+	sourceService, err := datasourcessvc.New(stack.Txm, stack.Repo, stack.SchemaRepo, nil, stack.Credentials,
+		datasourcessvc.NewNoopGitHubAppManager(), datasourcessvc.NewNoopGitLabWebhookManager(), stack.Admission, nil,
+		eventtest.NewProducer(nil), schemaJobs, datasourcessvc.ServiceConfig{SchemaIntrospectionExecutor: broker})
+	require.NoError(t, err)
+	worker := consumer.NewDataSourceSchemaImportWorker(sourceService, logger)
+	isolated, err := executionbroker.New(postgres.NewTransactionManager(proposalExecutorPool(t, db)), cipher, dispatch,
+		10*time.Second, connector.NewConnectorWithTransportPolicy(func(ctx context.Context, kind model.DataSourceType, raw, creds []byte) (connector.Connector, error) {
+			var config gitconnector.Config
+			var credential gitconnector.Credentials
+			if err := json.Unmarshal(raw, &config); err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(creds, &credential); err != nil {
+				return nil, err
+			}
+			if kind != model.DataSourceTypeGitlab || config.RepoURL != webURL+".git" || config.DefaultBranch != "saved-main" {
+				return nil, xerror.Unexpected().Detail("unexpected GitLab schema repository or branch")
+			}
+			config.AllowPrivateHosts = true
+			return gitconnector.New(ctx, config, credential)
+		}, true), logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, isolated.Close()) })
+	seedQueuedReadPipeline(t, db, 9722, model.DataSourceTypeGitlab, "gitlab", "gitlab-schema-fixture", "git", queuedGitReadStatement)
+	pipelineWorker := consumer.NewPipelineRunExecutionWorker(pipelines, logger)
+	replay := newQueuedReadReplayFixture(t, db, webhooks, webhookCipher, 9722, "gitlab", "git", replayGitReadStatement)
+
+	var rotated atomic.Bool
+	for _, tc := range []struct {
+		name                                string
+		machine, expired, dispatch, refuse  bool
+		refreshes, accounts, projects, refs int32
+		savedStatus                         int
+		queued, replay                      bool
+	}{
+		{name: "current", machine: true, dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "revoked-before-renewal", expired: true, refuse: true},
+		{name: "wrong-instance", expired: true, refuse: true},
+		{name: "renewed", expired: true, dispatch: true, refreshes: 1, accounts: 1, projects: 1, refs: 1},
+		{name: "revoked-during-renewal", expired: true, refuse: true, refreshes: 1},
+		{name: "changed-token-account", expired: true, refuse: true, refreshes: 1, accounts: 1},
+		{name: "revoked-before-project-lookup", refuse: true, accounts: 1},
+		{name: "different-clone-path", refuse: true, accounts: 1, projects: 1},
+		{name: "changed-credential-after-handoff", dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "changed-account-after-handoff", dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "revoked-before-upload-pack", dispatch: true, refuse: true, accounts: 1, projects: 1, refs: 1},
+		{name: "truncated-pack", dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "current", machine: true, dispatch: true, accounts: 1, projects: 1, refs: 1, savedStatus: http.StatusOK},
+		{name: "renewed", expired: true, dispatch: true, refreshes: 1, accounts: 1, projects: 1, refs: 1, savedStatus: http.StatusOK},
+		{name: "explicit-branch", dispatch: true, accounts: 1, projects: 1, refs: 1, savedStatus: http.StatusOK},
+		{name: "revoked-during-renewal", expired: true, refreshes: 1, savedStatus: http.StatusForbidden},
+		{name: "changed-token-account", expired: true, refreshes: 1, accounts: 1, savedStatus: http.StatusForbidden},
+		{name: "revoked-before-project-lookup", accounts: 1, savedStatus: http.StatusForbidden},
+		{name: "different-clone-path", accounts: 1, projects: 1, savedStatus: http.StatusForbidden},
+		{name: "changed-credential-after-handoff", dispatch: true, accounts: 1, projects: 1, savedStatus: http.StatusForbidden},
+		{name: "changed-account-after-handoff", dispatch: true, accounts: 1, projects: 1, savedStatus: http.StatusForbidden},
+		{name: "changed-statement-after-handoff", dispatch: true, accounts: 1, projects: 1, savedStatus: http.StatusForbidden},
+		{name: "expired-token-after-handoff", dispatch: true, accounts: 1, projects: 1, savedStatus: http.StatusForbidden},
+		{name: "revoked-before-upload-pack", dispatch: true, accounts: 1, projects: 1, refs: 1, savedStatus: http.StatusForbidden},
+		{name: "truncated-pack", dispatch: true, accounts: 1, projects: 1, refs: 1, savedStatus: http.StatusUnprocessableEntity},
+		{name: "current", queued: true, machine: true, dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "renewed", queued: true, expired: true, dispatch: true, refreshes: 1, accounts: 1, projects: 1, refs: 1},
+		{name: "retained-file", queued: true, dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "write-denied", queued: true, refuse: true},
+		{name: "wrong-instance", queued: true, expired: true, refuse: true},
+		{name: "revoked-before-renewal", queued: true, expired: true, refuse: true},
+		{name: "revoked-during-renewal", queued: true, expired: true, refuse: true, refreshes: 1},
+		{name: "changed-token-account", queued: true, expired: true, refuse: true, refreshes: 1, accounts: 1},
+		{name: "different-clone-path", queued: true, refuse: true, accounts: 1, projects: 1},
+		{name: "changed-project-after-handoff", queued: true, dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "changed-account-after-handoff", queued: true, dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "reduced-scopes-after-handoff", queued: true, dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "expired-token-after-handoff", queued: true, dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "revoked-before-upload-pack", queued: true, dispatch: true, refuse: true, accounts: 1, projects: 1, refs: 1},
+		{name: "truncated-pack", queued: true, dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "current", queued: true, replay: true, machine: true, dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "renewed", queued: true, replay: true, expired: true, dispatch: true, refreshes: 1, accounts: 1, projects: 1, refs: 1},
+		{name: "retained-file", queued: true, replay: true, dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "revoked-during-renewal", queued: true, replay: true, expired: true, refuse: true, refreshes: 1},
+		{name: "changed-account-after-handoff", queued: true, replay: true, dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "lost-trigger-after-handoff", queued: true, replay: true, dispatch: true, refuse: true, accounts: 1, projects: 1},
+		{name: "envelope-replaced-before-fetch", queued: true, replay: true, dispatch: true, refuse: true, accounts: 1, projects: 1, refs: 1},
+		{name: "truncated-pack", queued: true, replay: true, dispatch: true, accounts: 1, projects: 1, refs: 1},
+		{name: "reduced-scopes-on-renewal", expired: true, refuse: true, refreshes: 1},
+	} {
+		saved := tc.savedStatus != 0
+		prefix := "schema_"
+		switch {
+		case saved:
+			prefix = "saved_"
+		case tc.replay:
+			prefix = "replay_"
+		case tc.queued:
+			prefix = "queued_"
+		}
+		t.Run(prefix+tc.name, func(t *testing.T) {
+			if tc.name == "retained-file" && runtime.GOOS != "linux" {
+				t.Skip("retained Git files require Linux process limits")
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			replayDelivery := "replay-" + tc.name
+			queryID := int64(9722)
+			if tc.replay {
+				queryID += 100
+			}
+			token := issueToken(t, tc.machine)
+			revoke := func() {
+				_, err := db.Exec(ctx, "UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1", oauthflow.HashState(token))
+				assert.NoError(t, err)
+			}
+			if tc.expired {
+				_, err := db.Exec(ctx, "UPDATE credential_oauth_grants SET access_token_expires_at=clock_timestamp()-interval '1 minute' WHERE credential_id=$1", credentialID)
+				require.NoError(t, err)
+			}
+			if tc.name == "wrong-instance" {
+				providers["gitlab"] = makeProvider(t, server.URL+"/other-instance")
+				t.Cleanup(func() { providers["gitlab"] = gitLab })
+			}
+			access := func() string {
+				if rotated.Load() {
+					return renewedAccess
+				}
+				return initialAccess
+			}
+			var refreshes, accounts, projects, refs, uploads atomic.Int32
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/gitlab/oauth/token":
+					assert.Equal(t, http.MethodPost, r.Method)
+					r.Body = http.MaxBytesReader(w, r.Body, 4096)
+					assert.NoError(t, r.ParseForm())
+					assert.Equal(t, "refresh_token", r.Form.Get("grant_type"))
+					expected := initialRefresh
+					if rotated.Load() {
+						expected = renewedRefresh
+					}
+					assert.Equal(t, expected, r.Form.Get("refresh_token"))
+					refreshes.Add(1)
+					rotated.Store(true)
+					if tc.name == "revoked-during-renewal" {
+						revoke()
+					}
+					granted := scopes
+					if tc.name == "reduced-scopes-on-renewal" {
+						granted = "read_user read_api"
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"expires_in":3600,"scope":%q}`, renewedAccess, renewedRefresh, granted)
+				case "/gitlab/api/v4/user":
+					accounts.Add(1)
+					assert.Equal(t, "Bearer "+access(), r.Header.Get("Authorization"))
+					id := 36
+					if tc.name == "changed-token-account" {
+						id = 37
+					}
+					if tc.name == "revoked-before-project-lookup" {
+						revoke()
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"id":%d,"name":"Fixture Account","username":"fixture"}`, id)
+				case "/gitlab/api/v4/projects/42":
+					projects.Add(1)
+					assert.Equal(t, "Bearer "+access(), r.Header.Get("Authorization"))
+					cloneURL := webURL + ".git"
+					if tc.name == "different-clone-path" {
+						cloneURL = server.URL + "/gitlab/nested/other.git"
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"id":42,"name":"fixture","path_with_namespace":"nested/fixture","web_url":%q,"http_url_to_repo":%q,"default_branch":"different-main"}`, webURL, cloneURL)
+				case repoPath + "/info/refs":
+					refs.Add(1)
+					assert.Equal(t, http.MethodGet, r.Method)
+					assert.Equal(t, "service=git-upload-pack", r.URL.RawQuery)
+					if tc.name == "revoked-before-upload-pack" {
+						revoke()
+					}
+					if tc.name == "envelope-replaced-before-fetch" {
+						assert.NoError(t, replay.invalidateEnvelope(ctx, replayDelivery))
+					}
+				case repoPath + "/git-upload-pack":
+					uploads.Add(1)
+					assert.Equal(t, http.MethodPost, r.Method)
+					if tc.name == "truncated-pack" {
+						w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+						w.Header().Set("Content-Length", "64")
+						_, _ = w.Write([]byte("0008NAK\n"))
+						return
+					}
+				default:
+					t.Errorf("unexpected GitLab request %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				if r.URL.Path == repoPath+"/info/refs" || r.URL.Path == repoPath+"/git-upload-pack" {
+					user, password, ok := r.BasicAuth()
+					assert.True(t, ok)
+					assert.Equal(t, "oauth2", user)
+					assert.Equal(t, access(), password)
+					backend.ServeHTTP(w, r)
+				}
+			})
+			providerHandler.Store(&handler)
+			t.Cleanup(func() { providerHandler.Store(nil) })
+			cache := func() (string, string, int64) {
+				t.Helper()
+				var schema, status string
+				var revision int64
+				require.NoError(t, db.QueryRow(ctx, `SELECT coalesce(sm.schema_data::text,''), ds.schema_import_status, ds.connection_test_revision
+					FROM data_sources ds LEFT JOIN schema_metadata sm ON sm.data_source_id=ds.id
+					WHERE ds.organization_id=10 AND ds.slug='gitlab-schema-fixture'`).Scan(&schema, &status, &revision))
+				return schema, status, revision
+			}
+			before, _, revisionBefore := cache()
+			var originalExpiry time.Time
+			if tc.name == "expired-token-after-handoff" {
+				require.NoError(t, db.QueryRow(ctx, "SELECT access_token_expires_at FROM credential_oauth_grants WHERE credential_id=$1", credentialID).Scan(&originalExpiry))
+			}
+			processed := make(chan error, 1)
+			if tc.dispatch {
+				go func() {
+					select {
+					case id := <-dispatch:
+						if err := waitForFixtureExecution(ctx, db, id.String()); err != nil {
+							processed <- err
+							return
+						}
+						var kind string
+						if err := db.QueryRow(ctx, "SELECT kind FROM execution_requests WHERE id=$1", id.String()).Scan(&kind); err != nil {
+							processed <- err
+							return
+						}
+						switch {
+						case saved:
+							assert.Equal(t, "delegated_gitlab_saved_query", kind)
+							var account string
+							if err := db.QueryRow(ctx, "SELECT gitlab_account_id FROM execution_saved_query_targets WHERE request_id=$1", id.String()).Scan(&account); err != nil {
+								processed <- err
+								return
+							}
+							assert.Equal(t, "36", account)
+						case tc.queued:
+							assert.Equal(t, "delegated_pipeline_gitlab_read", kind)
+							var account string
+							if err := db.QueryRow(ctx, "SELECT gitlab_account_id FROM execution_pipeline_connector_targets WHERE request_id=$1", id.String()).Scan(&account); err != nil {
+								processed <- err
+								return
+							}
+							assert.Equal(t, "36", account)
+						default:
+							assert.Equal(t, "delegated_gitlab_schema_introspection", kind)
+						}
+						var err error
+						if tc.replay {
+							bound, err := replay.checkHandoff(ctx, id.String(), replayDelivery)
+							if err != nil {
+								processed <- err
+								return
+							}
+							assert.True(t, bound, "executor request must bind the retained replay")
+						}
+						switch tc.name {
+						case "lost-trigger-after-handoff":
+							err = replay.dropTriggerPermission(t, ctx)
+						case "changed-credential-after-handoff":
+							_, err = db.Exec(ctx, "UPDATE credentials SET updated_at=clock_timestamp() WHERE id=$1", credentialID)
+						case "changed-account-after-handoff":
+							_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET account=jsonb_set(account,'{ID}','"37"') WHERE credential_id=$1`, credentialID)
+						case "reduced-scopes-after-handoff":
+							_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET scopes=ARRAY['read_user','read_api'] WHERE credential_id=$1`, credentialID)
+						case "changed-project-after-handoff":
+							_, err = db.Exec(ctx, `UPDATE data_sources SET config=jsonb_set(config,'{repository,id}','"43"') WHERE organization_id=10 AND slug='gitlab-schema-fixture'`)
+						case "expired-token-after-handoff":
+							_, err = db.Exec(ctx, "UPDATE credential_oauth_grants SET access_token_expires_at=clock_timestamp() WHERE credential_id=$1", credentialID)
+						case "changed-statement-after-handoff":
+							_, err = db.Exec(ctx, `UPDATE queries q SET data=jsonb_build_object('statement',$1::text) FROM data_sources ds
+								WHERE q.data_source_id=ds.id AND ds.organization_id=10 AND ds.slug='gitlab-schema-fixture' AND q.slug='read'`,
+								`{"type":"git","operation":"read","path":"other.csv","format":"csv"}`)
+						}
+						if err == nil {
+							_, err = isolated.Process(ctx, id)
+						}
+						if err == nil && tc.queued {
+							var sealed bool
+							err = db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM retained_file_streams WHERE request_id=$1 AND sealed)", id.String()).Scan(&sealed)
+							assert.Equal(t, tc.name == "retained-file", sealed)
+						}
+						processed <- err
+					case <-ctx.Done():
+						processed <- ctx.Err()
+					}
+				}()
+			}
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				var err error
+				switch tc.name {
+				case "changed-account-after-handoff":
+					_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET account=jsonb_set(account,'{ID}','"36"') WHERE credential_id=$1`, credentialID)
+				case "reduced-scopes-after-handoff":
+					_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET scopes=ARRAY['read_user','read_api','read_repository'] WHERE credential_id=$1`, credentialID)
+				case "changed-project-after-handoff":
+					_, err = db.Exec(ctx, `UPDATE data_sources SET config=jsonb_set(config,'{repository,id}','"42"') WHERE organization_id=10 AND slug='gitlab-schema-fixture'`)
+				case "write-denied":
+					_, err = db.Exec(ctx, `UPDATE queries SET data=jsonb_build_object('statement',$1::text) WHERE id=$2`, readStatement, queryID)
+				case "retained-file":
+					_, err = db.Exec(ctx, `UPDATE queries SET data=jsonb_set(data,'{statement}',to_jsonb(replace(data->>'statement','"file"','"csv"'))) WHERE id=$1`, queryID)
+				case "expired-token-after-handoff":
+					_, err = db.Exec(ctx, "UPDATE credential_oauth_grants SET access_token_expires_at=$2 WHERE credential_id=$1", credentialID, originalExpiry)
+				case "changed-statement-after-handoff":
+					_, err = db.Exec(ctx, `UPDATE queries q SET data=jsonb_build_object('statement',$1::text) FROM data_sources ds
+						WHERE q.data_source_id=ds.id AND ds.organization_id=10 AND ds.slug='gitlab-schema-fixture' AND q.slug='read'`, readStatement)
+				}
+				require.NoError(t, err)
+			})
+			switch {
+			case saved:
+				history := func() int {
+					t.Helper()
+					var count int
+					require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM query_executions e JOIN queries q ON q.id=e.query_id
+						JOIN data_sources ds ON ds.id=q.data_source_id WHERE ds.organization_id=10 AND ds.slug='gitlab-schema-fixture'`).Scan(&count))
+					return count
+				}
+				prior := history()
+				query, marker := "read", mainRow
+				if tc.name == "explicit-branch" {
+					query, marker = "branch-read", branchRow
+				}
+				body := request(t, http.MethodPost, path+"/queries/"+query+"/execute", token, "{}", tc.savedStatus)
+				if tc.savedStatus == http.StatusOK {
+					require.Contains(t, body, marker)
+					require.Equal(t, prior+1, history())
+					require.Positive(t, uploads.Load())
+				} else {
+					require.NotContains(t, body, mainRow)
+					require.NotContains(t, body, branchRow)
+					require.Equal(t, prior, history())
+					if tc.savedStatus == http.StatusForbidden {
+						require.Zero(t, uploads.Load())
+					} else {
+						require.EqualValues(t, 1, uploads.Load())
+					}
+				}
+				require.NotContains(t, body, renewedAccess)
+				require.NotContains(t, body, renewedRefresh)
+			case tc.queued:
+				const pipelinePath = "/organizations/first/projects/visible/environments/queued-gitlab-qa/pipelines/queued-gitlab-read:execute"
+				history := func() int {
+					t.Helper()
+					var count int
+					require.NoError(t, db.QueryRow(ctx, "SELECT count(*) FROM query_executions WHERE query_id=$1", queryID).Scan(&count))
+					return count
+				}
+				prior := history()
+				switch tc.name {
+				case "write-denied":
+					_, err := db.Exec(ctx, `UPDATE queries SET data=jsonb_build_object('statement',$1::text) WHERE id=$2`,
+						`{"type":"git","operation":"write","path":"sample.csv","content":"synthetic"}`, queryID)
+					require.NoError(t, err)
+				case "retained-file":
+					_, err := db.Exec(ctx, `UPDATE queries SET data=jsonb_set(data,'{statement}',to_jsonb(replace(data->>'statement','"csv"','"file"'))) WHERE id=$1`, queryID)
+					require.NoError(t, err)
+				}
+				if tc.replay {
+					job := replay.enqueue(t, replayDelivery, token, false, request)
+					require.NotContains(t, string(job.EncodedArgs), initialRefresh)
+					require.NotContains(t, string(job.EncodedArgs), renewedAccess)
+					workErr := replay.worker.Work(ctx, job)
+					wantHistory := prior
+					var wantError error
+					wantStatus := "succeeded"
+					switch {
+					case tc.name == "envelope-replaced-before-fetch":
+						wantError, wantStatus = authorization.ErrQueuedDelegationDenied, "canceled"
+						require.Zero(t, uploads.Load())
+					case tc.refuse:
+						wantError, wantStatus = authorization.ErrQueuedAuthorityLost, "canceled"
+						require.Zero(t, uploads.Load())
+					case tc.name == "truncated-pack":
+						wantStatus = "failed"
+						require.EqualValues(t, 1, uploads.Load())
+					default:
+						wantHistory++
+						require.Positive(t, uploads.Load())
+					}
+					timeline := replay.checkOutcome(t, job, workErr, wantError, wantStatus)
+					require.NotContains(t, timeline, renewedAccess)
+					require.NotContains(t, timeline, renewedRefresh)
+					require.Equal(t, wantHistory, history())
+					break
+				}
+				request(t, http.MethodPost, pipelinePath, token, `{"run_slug":"`+tc.name+`"}`, http.StatusAccepted)
+				job := &river.Job[jobs.PipelineRunExecutionArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
+				require.NoError(t, db.QueryRow(ctx, `UPDATE river_job j SET state='running' FROM pipeline_runs run
+WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slug=$1 RETURNING j.id,j.args,j.queue`, tc.name).
+					Scan(&job.ID, &job.EncodedArgs, &job.Queue))
+				require.Equal(t, jobs.DelegatedPipelineRunQueue, job.Queue)
+				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+				require.NotContains(t, string(job.EncodedArgs), initialRefresh)
+				require.NotContains(t, string(job.EncodedArgs), renewedAccess)
+				if tc.name == "revoked-before-renewal" {
+					revoke()
+				}
+				workErr := pipelineWorker.Work(ctx, job)
+				var status, timeline string
+				require.NoError(t, db.QueryRow(ctx, "SELECT status,timeline::text FROM pipeline_runs WHERE project_environment_id=9722 AND run_slug=$1", tc.name).
+					Scan(&status, &timeline))
+				require.NotContains(t, timeline, renewedAccess)
+				require.NotContains(t, timeline, renewedRefresh)
+				switch {
+				case tc.refuse:
+					require.ErrorIs(t, workErr, authorization.ErrQueuedAuthorityLost, timeline)
+					require.Equal(t, "canceled", status, timeline)
+					require.Equal(t, prior, history())
+					require.Zero(t, uploads.Load())
+				case tc.name == "truncated-pack":
+					require.NoError(t, workErr)
+					require.Equal(t, "failed", status, timeline)
+					require.NotContains(t, timeline, mainRow)
+					require.Equal(t, prior, history())
+					require.EqualValues(t, 1, uploads.Load())
+				default:
+					require.NoError(t, workErr)
+					require.Equal(t, "succeeded", status, timeline)
+					require.Equal(t, prior+1, history())
+					require.Positive(t, uploads.Load())
+				}
+			default:
+				request(t, http.MethodPost, path+"/schema", token, "", http.StatusAccepted)
+				job := &river.Job[jobs.DataSourceSchemaImportArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
+				require.NoError(t, db.QueryRow(ctx, `SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
+					WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug='gitlab-schema-fixture'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
+				require.Equal(t, jobs.DelegatedGitLabSchemaImportQueue, job.Queue)
+				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+				require.Equal(t, "36", job.Args.Provider.GitLabAccountID)
+				require.NotContains(t, string(job.EncodedArgs), initialRefresh)
+				require.NotContains(t, string(job.EncodedArgs), renewedAccess)
+				if tc.name == "revoked-before-renewal" {
+					revoke()
+				}
+				err := worker.Work(ctx, job)
+				after, status, _ := cache()
+				switch {
+				case tc.refuse:
+					require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+					require.Equal(t, "failed", status)
+					require.Equal(t, before, after)
+					require.Zero(t, uploads.Load())
+				case tc.name == "truncated-pack":
+					require.NoError(t, err)
+					require.Equal(t, "failed", status)
+					require.Equal(t, before, after)
+					require.EqualValues(t, 1, uploads.Load())
+				default:
+					require.NoError(t, err)
+					require.Equal(t, "ready", status)
+					require.Contains(t, after, "qualified_gitlab")
+					require.Positive(t, uploads.Load())
+				}
+			}
+			if tc.dispatch {
+				require.NoError(t, <-processed)
+			}
+			require.Equal(t, tc.refreshes, refreshes.Load())
+			require.Equal(t, tc.accounts, accounts.Load())
+			require.Equal(t, tc.projects, projects.Load())
+			require.Equal(t, tc.refs, refs.Load())
+			_, _, revisionAfter := cache()
+			require.Equal(t, revisionBefore+int64(tc.refreshes), revisionAfter)
+		})
+	}
+}

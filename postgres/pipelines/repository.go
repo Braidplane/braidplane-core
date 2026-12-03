@@ -383,17 +383,33 @@ func (r *repository) FindAnyDraft(
 	return toDraftFromAnyRow(row), nil
 }
 
-func FindProposalRefreshBinding(ctx context.Context, db postgres.DBTX, org, project, source slug.Slug) (string, error) {
+type ProposalRefreshBinding struct {
+	model.GitProposalRefreshBinding
+	CredentialSlug      slug.Slug
+	CredentialUpdatedAt time.Time
+}
+
+func FindProposalRefreshBinding(ctx context.Context, db postgres.DBTX, org, project, source slug.Slug) (ProposalRefreshBinding, error) {
 	binding, err := dbgen.New(db).FindPipelineProposalRefreshBinding(ctx, dbgen.FindPipelineProposalRefreshBindingParams{
-		OrgSlug: org, ProjectSlug: project, DataSourceSlug: source,
+		OrgSlug: org.String(), ProjectSlug: project.String(), DataSourceSlug: source.String(),
 	})
 	if xerror.Is(err, pgx.ErrNoRows) {
-		return "", ErrPipelineReferenceNotFound.With(err)
+		return ProposalRefreshBinding{}, ErrPipelineReferenceNotFound.With(err)
 	}
 	if err != nil {
-		return "", xerror.Unexpected().With(err)
+		return ProposalRefreshBinding{}, xerror.Unexpected().With(err)
 	}
-	return binding, nil
+	return ProposalRefreshBinding{
+		GitProposalRefreshBinding: model.GitProposalRefreshBinding{
+			RepositoryBinding: binding.RepositoryBinding,
+			GitProviderBinding: model.GitProviderBinding{
+				ConfigDigest: binding.ConfigDigest, Provider: binding.Provider, ProviderRepositoryID: binding.RepositoryID,
+				GitHubInstallationID: binding.GithubInstallationID, GitHubAccountID: binding.GithubAccountID,
+				GitHubRepositoryName: binding.GithubRepositoryName,
+			},
+		},
+		CredentialSlug: slug.Slug(binding.CredentialSlug), CredentialUpdatedAt: binding.CredentialUpdatedAt.Time,
+	}, nil
 }
 
 func (r *repository) FindProposalAuthority(
@@ -422,7 +438,7 @@ func (r *repository) FindProposalAuthority(
 		ExecutingPrincipalDisplay: row.ExecutingPrincipalDisplay,
 		AuthoritySource:           row.AuthoritySource,
 	}
-	if authority.PublicationMode == model.PipelineProposalModeRepositoryCredential {
+	if authority.PublicationMode == model.PipelineProposalModeRepositoryCredential || authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth {
 		authority.GitConfigurationHash = model.GitConfigurationHash(row.GitConfiguration)
 		authority.GitRepository = row.GitRepository
 		authority.GitBaseRef = "refs/heads/" + row.GitBaseBranch
@@ -549,10 +565,10 @@ func (r *repository) RefreshDraftProposal(
 ) error {
 	queries := dbgen.New(tx)
 	result, err := queries.RefreshPipelineDraftProposal(ctx, dbgen.RefreshPipelineDraftProposalParams{
-		OrgSlug:          textOrNullString(orgSlug.String()),
-		ProjectSlug:      textOrNullString(projectSlug.String()),
-		PipelineSlug:     textOrNullString(params.PipelineSlug.String()),
-		MemberSlug:       textOrNullString(params.MemberSlug.String()),
+		OrgSlug:          orgSlug,
+		ProjectSlug:      projectSlug,
+		PipelineSlug:     params.PipelineSlug.String(),
+		MemberSlug:       params.MemberSlug,
 		DraftState:       textOrNull(&params.DraftState),
 		BranchName:       textOrNull(params.BranchName),
 		BranchHeadSha:    textOrNull(params.BranchHeadSHA),
@@ -561,6 +577,7 @@ func (r *repository) RefreshDraftProposal(
 		ProposalUrl:      textOrNull(params.ProposalURL),
 		ProposalState:    textOrNull(params.ProposalState),
 		RefreshAttemptID: textOrNull(&params.RefreshAttemptID),
+		ConsumeAttempt:   params.ConsumeAttempt,
 	})
 	if err != nil {
 		return err
@@ -606,14 +623,15 @@ func (r *repository) FailDraftProposalRefresh(
 ) error {
 	queries := dbgen.New(tx)
 	result, err := queries.FailPipelineDraftProposalRefresh(ctx, dbgen.FailPipelineDraftProposalRefreshParams{
-		OrgSlug:          textOrNullString(orgSlug.String()),
-		ProjectSlug:      textOrNullString(projectSlug.String()),
-		PipelineSlug:     textOrNullString(params.PipelineSlug.String()),
-		MemberSlug:       textOrNullString(params.MemberSlug.String()),
+		OrgSlug:          orgSlug,
+		ProjectSlug:      projectSlug,
+		PipelineSlug:     params.PipelineSlug.String(),
+		MemberSlug:       params.MemberSlug,
 		ProposalID:       textOrNull(&params.ProposalID),
 		RefreshAttemptID: textOrNull(&params.RefreshAttemptID),
 		FailureCode:      textOrNull(&params.FailureCode),
 		FailureMessage:   textOrNull(&params.FailureMessage),
+		ConsumeAttempt:   params.ConsumeAttempt,
 	})
 	if err != nil {
 		return err

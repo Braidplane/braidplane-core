@@ -2,7 +2,9 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,20 +17,64 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/pkg/slack"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	slackcredentials "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/slack"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
+	slacknotifications "github.com/Braidplane/braidplane-core/service/notificationsvc/provider/slack"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 type queuedSlackTest struct {
-	send func(context.Context, slug.Slug, slug.Slug, string) error
+	credentials  credentialssvc.Service
+	adapter      *slacknotifications.Adapter
+	send         func(*http.Request) (*http.Response, error)
+	afterRelease func(context.Context)
 }
 
-func (s *queuedSlackTest) Send(ctx context.Context, org, connection slug.Slug, message string) error {
-	return s.send(ctx, org, connection, message)
+const alertFixtureWebhook = "https://hooks.slack.com/services/TFIXTURE/BFIXTURE/synthetic-alert-secret"
+
+func newQueuedSlackTest(t *testing.T, db *pgxpool.Pool) *queuedSlackTest {
+	t.Helper()
+	fixture := &queuedSlackTest{}
+	client := &http.Client{Transport: fixture}
+	provider, err := slackcredentials.New(slack.Config{
+		ClientID: "synthetic-client", ClientSecret: "synthetic-client-secret",
+		RedirectURL: "https://issuer.example.test/oauth/slack", HTTPClient: client,
+	})
+	require.NoError(t, err)
+	fixture.credentials = datasourcee2e.NewStack(t, db, credentialssvc.ProviderRegistry{"slack": provider}).Credentials
+	fixture.adapter = slacknotifications.New(fixture, slack.NewWebhookClient(client))
+	return fixture
+}
+
+func (s *queuedSlackTest) ResolveRuntimeCredential(ctx context.Context, params credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
+	credential, err := s.credentials.ResolveRuntimeCredential(ctx, params)
+	if err == nil && s.afterRelease != nil {
+		s.afterRelease(ctx)
+	}
+	return credential, err
+}
+
+func (s *queuedSlackTest) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.String() == "https://slack.com/api/oauth.v2.access" {
+		body := `{"ok":true,"access_token":"synthetic-install","scope":"incoming-webhook","team":{"id":"TFIXTURE"},"incoming_webhook":{"channel_id":"BFIXTURE","url":"` + alertFixtureWebhook + `"}}`
+		return alertFixtureResponse(http.StatusOK, body), nil
+	}
+	if s.send == nil {
+		return nil, xerror.Unexpected().Detail("unexpected Slack alert request")
+	}
+	return s.send(req)
+}
+
+func alertFixtureResponse(status int, content string) *http.Response {
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(content)), Header: make(http.Header)}
 }
 
 func checkQueuedAlertTests(t *testing.T, db *pgxpool.Pool, service notificationsvc.Service, slack *queuedSlackTest,
@@ -37,7 +83,18 @@ func checkQueuedAlertTests(t *testing.T, db *pgxpool.Pool, service notifications
 	machineToken string,
 ) {
 	t.Helper()
-	_, err := db.Exec(t.Context(), `
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindNotificationConnection, OrgSlug: "first", NotificationConnectionSlug: "test-connection"}
+	_, err := slack.credentials.CreateNotificationConnection(t.Context(), credentialssvc.CreateNotificationConnectionParams{
+		OrgSlug: owner.OrgSlug, Slug: owner.NotificationConnectionSlug, Name: "Synthetic alert connection", Provider: "slack",
+	})
+	require.NoError(t, err)
+	install, err := slack.credentials.ConnectNotificationConnection(t.Context(), owner, model.SystemEventActor())
+	require.NoError(t, err)
+	_, err = slack.credentials.CompleteOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{
+		Provider: "slack", State: install.State, Code: "synthetic-code",
+	})
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `
 INSERT INTO alert_destinations (id,organization_id,slug,name,type,non_secret_config) VALUES
     (981,10,'queued-email-alert','Test Email','email','{"recipients":["a@example.test","b@example.test"]}'),
     (982,10,'queued-slack-alert','Test Slack','slack','{"connection_slug":"test-connection"}');
@@ -52,7 +109,10 @@ VALUES (10,15,981,'resource','alert_destinations',982);
 	require.NoError(t, err)
 	tester, ok := service.(consumer.DelegatedAlertTester)
 	require.True(t, ok)
-	for _, name := range []string{"email recipients", "email timeout", "slack success", "changed destination", "revoked while sending", "slack timeout", "slack rate limited"} {
+	for _, name := range []string{
+		"email recipients", "email timeout", "email revoked between recipients", "slack success", "changed destination",
+		"credential revised after enqueue", "credential revised after release", "revoked after release", "revoked while sending", "slack timeout", "slack rate limited",
+	} {
 		t.Run(name, func(t *testing.T) {
 			destination := "queued-slack-alert"
 			count := 1
@@ -70,22 +130,47 @@ VALUES (10,15,981,'resource','alert_destinations',982);
 			request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), token, "", http.StatusUnauthorized)
 			require.Contains(t, request(t, http.MethodPost, path, token, "", http.StatusAccepted), "alert_destination_test")
 			rows, err := db.Query(t.Context(), `
-SELECT j.id,j.args,j.queue FROM river_job j JOIN queued_delegated_authorizations a ON a.job_id=j.id
+SELECT j.id,j.args,j.queue,j.max_attempts FROM river_job j JOIN queued_delegated_authorizations a ON a.job_id=j.id
 WHERE j.kind='alert_destination_test' AND a.credential_hash=$1 ORDER BY j.id`, oauthflow.HashState(token))
 			require.NoError(t, err)
 			defer rows.Close()
 			var pending []*river.Job[jobs.AlertTestArgs]
 			for rows.Next() {
 				job := &river.Job[jobs.AlertTestArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
-				require.NoError(t, rows.Scan(&job.ID, &job.EncodedArgs, &job.Queue))
+				require.NoError(t, rows.Scan(&job.ID, &job.EncodedArgs, &job.Queue, &job.MaxAttempts))
 				require.Equal(t, jobs.DelegatedAlertTestQueue, job.Queue)
+				require.Equal(t, 1, job.MaxAttempts)
 				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
 				require.NotContains(t, string(job.EncodedArgs), "@example.test")
 				require.NotContains(t, string(job.EncodedArgs), "test-connection")
+				require.NotContains(t, string(job.EncodedArgs), "synthetic-alert-secret")
+				if isEmail {
+					require.Empty(t, job.Args.CredentialRevision)
+				} else {
+					require.Len(t, job.Args.CredentialRevision, 64)
+				}
 				pending = append(pending, job)
 			}
 			require.NoError(t, rows.Err())
 			require.Len(t, pending, count)
+			revoke := func(ctx context.Context) {
+				_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=clock_timestamp()
+                    WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`, oauthflow.HashState(token))
+				require.NoError(t, err)
+			}
+			reviseCredential := func(ctx context.Context) {
+				_, err := db.Exec(ctx, `UPDATE credentials SET updated_at=clock_timestamp()
+					WHERE id=(SELECT credential_id FROM notification_connections WHERE organization_id=10 AND slug='test-connection')`)
+				require.NoError(t, err)
+			}
+			switch name {
+			case "credential revised after enqueue":
+				reviseCredential(t.Context())
+			case "credential revised after release":
+				slack.afterRelease = reviseCredential
+			case "revoked after release":
+				slack.afterRelease = revoke
+			}
 			if name == "changed destination" {
 				_, err := db.Exec(t.Context(), `UPDATE alert_destinations SET non_secret_config='{"connection_slug":"replacement"}' WHERE id=982`)
 				require.NoError(t, err)
@@ -96,24 +181,26 @@ WHERE j.kind='alert_destination_test' AND a.credential_hash=$1 ORDER BY j.id`, o
 			}
 			var addresses []string
 			slackCalls := 0
-			slack.send = func(ctx context.Context, org, connection slug.Slug, message string) error {
+			slack.send = func(req *http.Request) (*http.Response, error) {
 				slackCalls++
-				require.Equal(t, slug.Slug("first"), org)
-				require.Equal(t, slug.Slug("test-connection"), connection)
-				require.Contains(t, message, "Test Slack")
+				require.Equal(t, http.MethodPost, req.Method)
+				require.Equal(t, sha256.Sum256([]byte(alertFixtureWebhook)), sha256.Sum256([]byte(req.URL.String())), "webhook must match the saved Slack installation")
+				body, err := io.ReadAll(req.Body)
+				require.NoError(t, err)
+				require.Contains(t, string(body), "Test Slack")
 				switch name {
 				case "revoked while sending":
-					_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=clock_timestamp()
-                       WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`, oauthflow.HashState(token))
-					require.NoError(t, err)
+					revoke(req.Context())
 				case "slack timeout":
-					return &notificationsvc.DeliveryError{Category: "provider_unavailable", Retryable: true}
+					return nil, context.DeadlineExceeded
 				case "slack rate limited":
-					return &notificationsvc.DeliveryError{Category: "rate_limited", Retryable: true, RetryAfter: time.Minute}
+					response := alertFixtureResponse(http.StatusTooManyRequests, "")
+					response.Header.Set("Retry-After", "60")
+					return response, nil
 				}
-				return nil
+				return alertFixtureResponse(http.StatusOK, "ok"), nil
 			}
-			t.Cleanup(func() { slack.send = nil })
+			t.Cleanup(func() { slack.send, slack.afterRelease = nil, nil })
 			worker := consumer.NewAlertTestWorker(tester, func(_ context.Context, recipient model.NotificationEmailRecipient, notification model.NotificationEmail) error {
 				addresses = append(addresses, recipient.Email)
 				require.Contains(t, notification.Summary, "queued-email-alert")
@@ -122,10 +209,26 @@ WHERE j.kind='alert_destination_test' AND a.credential_hash=$1 ORDER BY j.id`, o
 				}
 				return nil
 			})
-			for _, job := range pending {
+			if name == "slack success" {
+				replay := *pending[0]
+				row := *replay.JobRow
+				replay.JobRow = &row
+				replay.Attempt, replay.MaxAttempts = 2, 2
+				err := worker.Work(t.Context(), &replay)
+				require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+				require.Zero(t, slackCalls)
+			}
+			for index, job := range pending {
+				if name == "email revoked between recipients" && index == 1 {
+					revoke(t.Context())
+					err := worker.Work(t.Context(), job)
+					require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+					require.ErrorAs(t, err, new(*river.JobCancelError))
+					break
+				}
 				err := worker.Work(t.Context(), job)
 				switch name {
-				case "changed destination":
+				case "changed destination", "credential revised after enqueue", "credential revised after release", "revoked after release":
 					require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 					require.ErrorAs(t, err, new(*river.JobCancelError))
 				case "revoked while sending", "slack timeout", "email timeout":
@@ -140,13 +243,18 @@ WHERE j.kind='alert_destination_test' AND a.credential_hash=$1 ORDER BY j.id`, o
 				}
 			}
 			if isEmail {
-				require.Equal(t, []string{"a@example.test", "b@example.test"}, addresses)
+				want := []string{"a@example.test", "b@example.test"}
+				if name == "email revoked between recipients" {
+					want = want[:1]
+				}
+				require.Equal(t, want, addresses)
 			} else {
 				require.Empty(t, addresses)
 			}
-			if !isEmail && name != "changed destination" {
+			switch name {
+			case "slack success", "revoked while sending", "slack timeout", "slack rate limited":
 				require.Equal(t, 1, slackCalls)
-			} else {
+			default:
 				require.Zero(t, slackCalls)
 			}
 		})

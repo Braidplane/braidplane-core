@@ -28,6 +28,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	qrepo "github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
@@ -2294,6 +2295,47 @@ func TestExecuteInlineRejectsReadOnlyGitWriteBeforeConnectorDispatch(t *testing.
 	assert.True(t, xerror.Is(err, datasourcessvc.ErrDataSourceReadOnly), "got %v", err)
 	assert.Nil(t, execResult)
 	assert.Zero(t, connectorCalls, "read-only inline writes must be blocked before connector dispatch")
+}
+
+func TestQueuedGitRejectsUnqualifiedDispatchBeforeCredentialResolution(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, operation, branch string
+		sink                            bool
+	}{
+		{"write as source", `{"repo_url":"https://git.example.test/repo.git","default_branch":"main"}`, "write", "", false},
+		{"read without a saved branch", `{"repo_url":"https://git.example.test/repo.git"}`, "read", "", false},
+		{"write to an override branch", `{"repo_url":"https://git.example.test/repo.git","default_branch":"main"}`, "write", "other", true},
+		{"write to SSH without a saved login", `{"repo_url":"ssh://git.example.test/repo.git","default_branch":"main"}`, "write", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dsService := &fakes.DataSourceService{FindBySlugFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
+				return &datasourcessvc.DataSource{
+					Slug: "git-main", Type: model.DataSourceTypeGit, IsActive: true, Config: json.RawMessage(tc.config),
+					Credential: &credentialssvc.CredentialMetadata{Kind: credentialssvc.CredentialKindStaticSecret, Status: credentialssvc.CredentialStatusActive},
+				}, nil
+			}}
+			svc, err := newTestService(&testutil.FakeQueryRepository{}, dsService, nil,
+				func(context.Context, model.DataSourceType, []byte, []byte) (connector.Connector, error) {
+					t.Error("queued operation reached the connector")
+					return nil, authorization.ErrQueuedAuthorityLost
+				})
+			require.NoError(t, err)
+			ctx := authorization.WithQueuedPublication(t.Context(), authorization.QueuedPublication{
+				JobID: 1, Input: authorization.Input{Operation: "executePipeline"},
+				Verify: func(context.Context, postgres.DBTX) error {
+					t.Error("queued operation reached runtime credential resolution")
+					return authorization.ErrQueuedAuthorityLost
+				},
+			})
+			if tc.sink {
+				ctx = sinkbinding.WithSinkExecution(ctx)
+			}
+			_, err = svc.ExecuteInline(ctx, "acme", "git-main", map[string]any{
+				"type": "git", "operation": tc.operation, "path": "out.csv", "format": "csv",
+			}, map[string]any{"branch": tc.branch})
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+		})
+	}
 }
 
 func TestExecuteAllowsReadOnlyGitRead(t *testing.T) {

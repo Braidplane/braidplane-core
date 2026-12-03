@@ -5,8 +5,11 @@ import (
 	"slices"
 
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 )
+
+var ErrDelegatedAuthorizationChanged = xerror.New(xerror.KindForbidden, "MCP_DELEGATION_CHANGED", "Delegated authorization changed before the operation")
 
 // DelegatedPrincipal identifies the membership or key verified by the OAuth issuer.
 type DelegatedPrincipal struct {

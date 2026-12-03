@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,19 +15,29 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinewebhooksvc"
+	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -35,19 +47,25 @@ type queuedWebhookExecutor struct {
 	execute func(context.Context, *slug.Slug, json.RawMessage) (*pipelinesvc.PipelineRunDetail, error)
 }
 
-func (e *queuedWebhookExecutor) ExecuteVerifiedEvent(ctx context.Context, _, _, _, _ slug.Slug, run *slug.Slug, _ model.EventActor, _ pipelinerun.RunSourceSummary, _ map[string]any, input json.RawMessage) (*pipelinesvc.PipelineRunDetail, error) {
+func (e *queuedWebhookExecutor) ExecuteVerifiedEvent(ctx context.Context, org, project, environment, pipeline slug.Slug, run *slug.Slug, actor model.EventActor, source pipelinerun.RunSourceSummary, runtime map[string]any, input json.RawMessage) (*pipelinesvc.PipelineRunDetail, error) {
+	if e.execute == nil {
+		return e.PipelineExecutor.ExecuteVerifiedEvent(ctx, org, project, environment, pipeline, run, actor, source, runtime, input)
+	}
 	return e.execute(ctx, run, input)
 }
 
-func (e *queuedWebhookExecutor) ExecuteVerifiedEventVersion(ctx context.Context, _, _, _, _ slug.Slug, _ string, run *slug.Slug, _ model.EventActor, _ pipelinerun.RunSourceSummary, _ map[string]any, input json.RawMessage) (*pipelinesvc.PipelineRunDetail, error) {
+func (e *queuedWebhookExecutor) ExecuteVerifiedEventVersion(ctx context.Context, org, project, environment, pipeline slug.Slug, version string, run *slug.Slug, actor model.EventActor, source pipelinerun.RunSourceSummary, runtime map[string]any, input json.RawMessage) (*pipelinesvc.PipelineRunDetail, error) {
+	if e.execute == nil {
+		return e.PipelineExecutor.ExecuteVerifiedEventVersion(ctx, org, project, environment, pipeline, version, run, actor, source, runtime, input)
+	}
 	return e.execute(ctx, run, input)
 }
 
 func checkQueuedWebhookReplay(t *testing.T, db *pgxpool.Pool, service *pipelinewebhooksvc.Service,
-	executor *queuedWebhookExecutor, cipher crypto.CredentialCipher, scheduler *pipelineschedulesvc.Service,
+	executor *queuedWebhookExecutor, cipher crypto.CredentialCipher, scheduler *pipelineschedulesvc.Service, sources datasourcessvc.Service, stack *datasourcee2e.Stack,
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair,
-	machineToken string,
+	machineToken string, executeProvider *func(context.Context) (*result.ExecutionResult, error), isolatedExecutor *queriessvc.ConnectorExecutor,
 ) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/replay-qa/pipeline-triggers/replay-trigger/deliveries/"
@@ -78,13 +96,15 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
     VALUES (10,15,971,'resource','pipeline_triggers',973),(10,15,972,'resource','pipelines',972);
 `)
-	seed := func(t *testing.T, name string) {
+	seedEvent := func(t *testing.T, name string, event json.RawMessage) {
 		t.Helper()
 		identity, err := json.Marshal([2]string{"replay-receiver", name})
 		require.NoError(t, err)
+		payload, err := json.Marshal(map[string]any{"event_input": event, "runtime_input": map[string]any{}})
+		require.NoError(t, err)
 		envelope, err := cipher.Seal(crypto.CredentialScope{
 			Tenant: "first", Resource: string(identity), Purpose: "pipeline-webhook-envelope", SchemaVersion: 1,
-		}, []byte(`{"event_input":{"value":"synthetic"},"runtime_input":{}}`))
+		}, payload)
 		require.NoError(t, err)
 		exec(t, `INSERT INTO pipeline_webhook_deliveries
             (organization_id,project_id,project_environment_id,pipeline_trigger_id,receiver_id,delivery_id,payload_digest,payload_size_bytes,
@@ -92,6 +112,10 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
             retry_enabled,retry_max_attempts,retry_backoff_strategy,retry_initial_delay_seconds,retry_max_delay_seconds,retryable_failure_kinds)
             VALUES (10,11,971,973,'replay-receiver',$1,repeat('a',64),1,1,1,'replay-pipeline','latest_deployed',$1,'failed',
                 $2,now()+interval '1 hour',now(),true,3,'fixed',1,1,ARRAY['data_source'])`, name, envelope)
+	}
+	seed := func(t *testing.T, name string) {
+		t.Helper()
+		seedEvent(t, name, json.RawMessage(`{"value":"synthetic"}`))
 	}
 	loadJob := func(t *testing.T, delivery string, attempt int, finalize bool) *river.Job[jobs.PipelineWebhookDeliveryArgs] {
 		t.Helper()
@@ -107,7 +131,7 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 	}
 	worker := consumer.NewPipelineWebhookDeliveryWorker(service, slog.New(slog.DiscardHandler))
 	txm := postgres.NewTransactionManager(db)
-	for _, name := range []string{"allowed-retry", "revoked-retry", "expired-during-run", "finalize-allowed", "finalize-expired", "permission-lost", "tampered-job", "changed-envelope", "changed-during-run"} {
+	for _, name := range []string{"allowed-retry", "revoked-retry", "expired-during-run", "finalize-allowed", "finalize-expired", "permission-lost", "tampered-job", "changed-envelope", "changed-during-run", "legacy-queue"} {
 		t.Run(name, func(t *testing.T) {
 			seed(t, name)
 			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
@@ -180,6 +204,10 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 			if name == "tampered-job" {
 				job.ID++
 			}
+			if name == "legacy-queue" {
+				exec(t, "UPDATE river_job SET queue=$1 WHERE id=$2", jobs.LegacyDelegatedWebhookReplayQueue, job.ID)
+				job.Queue = jobs.LegacyDelegatedWebhookReplayQueue
+			}
 			if name == "changed-envelope" {
 				exec(t, `UPDATE pipeline_webhook_deliveries SET encrypted_envelope=convert_to('changed','UTF8')
                     WHERE receiver_id='replay-receiver' AND delivery_id=$1`, name)
@@ -231,4 +259,293 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 			}
 		})
 	}
+	t.Run("provider dispatch", func(t *testing.T) {
+		params := datasourcee2e.NewPostgresDataSourceParams("queued-replay-source", "Replay source")
+		params.ConfigJSON = json.RawMessage(`{"host":"queued-schema.example.test","port":5432,"database":"app","ssl_mode":"verify-full"}`)
+		_, err := sources.Create(t.Context(), "first", model.SystemEventActor(), params)
+		require.NoError(t, err)
+		const spec = `{
+			"metadata":{"slug":"replay-pipeline","name":"Synthetic replay"},
+			"steps":[
+				{"kind":"input","slug":"event","input":{"output_contract":{"name":"event-payload","representation":"json","root_shape":"object","fields":[{"name":"value","type":"string","required":true}]}}},
+				{"kind":"transform","slug":"project","transform":{"inputs":{"input":"event"},"sql":"SELECT value FROM input","output_kind":"rows",
+					"input_contract":{"name":"event-payload","representation":"json","root_shape":"object","fields":[{"name":"value","type":"string","required":true}]},
+					"output_contract":{"name":"projected-event","representation":"rows","fields":[{"name":"value","type":"string","required":true}]}}},
+				{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-replay","parameters":{"count":"$steps.project.row_count"}}}
+			]
+		}`
+		exec(t, `UPDATE pipeline_specs SET spec_jsonb=$1 WHERE id=972`, spec)
+		exec(t, `UPDATE pipeline_versions SET spec_jsonb=$1 WHERE id=972`, spec)
+		exec(t, `
+INSERT INTO pipeline_references (id,project_id,slug,name,current_version_id) VALUES (972,11,'replay-pipeline','Synthetic replay',972);
+INSERT INTO data_source_refs (id,slug,name,data_source_type,required_capabilities,pipeline_spec_id)
+	VALUES (974,'warehouse','Warehouse','postgres',ARRAY['pipeline_source'],972);
+INSERT INTO data_source_bindings (project_environment_id,data_source_ref_id,data_source_id,organization_id,project_id,pipeline_spec_id)
+	SELECT 971,974,id,10,11,972 FROM data_sources WHERE slug='queued-replay-source' AND organization_id=10;
+INSERT INTO queries (id,data_source_id,slug,name,data)
+	SELECT 975,id,'fetch-replay','Fetch replay',jsonb_build_object('statement','{"type":"postgres","sql":"SELECT {{count}} AS count"}'::text)
+	FROM data_sources WHERE slug='queued-replay-source' AND organization_id=10;
+INSERT INTO query_parameters (query_id,slug,name,data_type,is_required) VALUES (975,'count','Count','integer',true);
+`)
+		for _, name := range []string{"allowed-dispatch", "changed-before-dispatch"} {
+			t.Run(name, func(t *testing.T) {
+				seed(t, name)
+				exec(t, `INSERT INTO pipeline_runs
+					(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+					pipeline_slug,run_slug,source_type,source_environment_slug,source_root_run_slug,status,duration_ms,step_slug,timeline,ended_at)
+					VALUES (11,971,972,repeat('a',64),'v1','replay-pipeline',$1,'webhook','replay-qa',$1,'failed',0,'read',
+						jsonb_build_object('execution_context',jsonb_build_object('at',now())),now())`, name)
+				token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+				request(t, http.MethodPost, path+name+"/replay", token, "{}", http.StatusOK)
+				calls := 0
+				*executeProvider = func(ctx context.Context) (*result.ExecutionResult, error) {
+					if name == "changed-before-dispatch" {
+						_, err := db.Exec(ctx, `UPDATE pipeline_webhook_deliveries SET encrypted_envelope=convert_to('changed','UTF8')
+							WHERE receiver_id='replay-receiver' AND delivery_id=$1`, name)
+						if err != nil {
+							return nil, err
+						}
+					}
+					if !providercall.HasCheck(ctx) {
+						return nil, authorization.ErrQueuedAuthorityLost
+					}
+					if err := providercall.Check(ctx); err != nil {
+						return nil, err
+					}
+					calls++
+					return result.NewSQLResult("postgres", &result.SQLResult{ColumnNames: []string{"synthetic_column"}}, 0, nil), nil
+				}
+				t.Cleanup(func() { *executeProvider = nil })
+				err := worker.Work(t.Context(), loadJob(t, name, 2, false))
+				var status string
+				require.NoError(t, db.QueryRow(t.Context(), `SELECT status FROM pipeline_webhook_deliveries
+					WHERE receiver_id='replay-receiver' AND delivery_id=$1`, name).Scan(&status))
+				if name == "allowed-dispatch" {
+					require.NoError(t, err)
+					require.Equal(t, "succeeded", status)
+					require.Equal(t, 1, calls)
+				} else {
+					require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+					require.Equal(t, "rejected", status)
+					require.Zero(t, calls)
+				}
+			})
+		}
+		t.Run("isolated", func(t *testing.T) {
+			checkIsolatedWebhookReplay(t, db, stack, spec, path, seed, seedEvent, loadJob, worker.Work, request, issueToken, machineToken, isolatedExecutor, executor)
+		})
+	})
+}
+
+func checkIsolatedWebhookReplay(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, spec, path string,
+	seed func(*testing.T, string), seedEvent func(*testing.T, string, json.RawMessage),
+	loadJob func(*testing.T, string, int, bool) *river.Job[jobs.PipelineWebhookDeliveryArgs],
+	work func(context.Context, *river.Job[jobs.PipelineWebhookDeliveryArgs]) error,
+	request func(*testing.T, string, string, string, string, int) string,
+	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair,
+	machineToken string, executor *queriessvc.ConnectorExecutor, replayExecutor *queuedWebhookExecutor,
+) {
+	t.Helper()
+	credential, err := stack.Credentials.CreateStaticSecret(t.Context(), credentialssvc.CreateStaticSecretParams{
+		Owner:          credentialssvc.CredentialOwner{OrgSlug: "first", DataSourceSlug: "isolated-replay-source"},
+		CredentialType: credentialssvc.StaticCredentialTypeHTTP, PlaintextJSON: []byte(`{"bearer_token":"synthetic-replay-token"}`),
+	})
+	require.NoError(t, err)
+	var sourceID int64
+	require.NoError(t, db.QueryRow(t.Context(), `INSERT INTO data_sources (organization_id,credential_id,name,slug,type,is_active,config)
+		SELECT 10,id,'Replay HTTP source','isolated-replay-source','http',true,'{"base_url":"https://invalid.example.test"}'
+		FROM credentials WHERE organization_id=10 AND slug=$1 RETURNING id`, credential.Slug).Scan(&sourceID))
+	apply := func(t *testing.T, query string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+	compiledSpec := strings.Replace(spec, `"operation_type":"sql"`, `"operation_type":"http"`, 1)
+	apply(t, `UPDATE pipeline_specs SET spec_jsonb=$1 WHERE id=972`, compiledSpec)
+	apply(t, `UPDATE pipeline_versions SET spec_jsonb=$1 WHERE id=972`, compiledSpec)
+	apply(t, `UPDATE data_source_refs SET data_source_type='http' WHERE id=974`)
+	apply(t, `UPDATE data_source_bindings SET data_source_id=$1 WHERE data_source_ref_id=974`, sourceID)
+	apply(t, `UPDATE queries SET data_source_id=$1, data=jsonb_build_object('statement',$2::text) WHERE id=975`, sourceID,
+		`{"type":"http","method":"GET","path":"/first","query_params":{"count":"{{count}}"}}`)
+
+	cipher, err := crypto.NewAES256(make([]byte, 32))
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+	dispatch := make(proposalDispatchFixture, 1)
+	broker, err := executionbroker.New(stack.Txm, cipher, dispatch, 15*time.Second, nil, logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	isolated, err := executionbroker.New(postgres.NewTransactionManager(proposalExecutorPool(t, db)), cipher, dispatch,
+		15*time.Second, connector.NewConnector, logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	*executor = broker
+	t.Cleanup(func() {
+		*executor = nil
+		require.NoError(t, isolated.Close())
+	})
+	for _, tc := range []struct {
+		name        string
+		machine     bool
+		first, next int32
+	}{
+		{name: "allowed-user", first: 1, next: 1},
+		{name: "allowed-machine", machine: true, first: 1, next: 1},
+		{name: "allowed-retry-after-original-job-removal", first: 1, next: 1},
+		{name: "changed-envelope"},
+		{name: "changed-attempt"},
+		{name: "expired-grant"},
+		{name: "lost-trigger-permission"},
+		{name: "lost-pipeline-permission"},
+		{name: "changed-before-follow-up", first: 1},
+		{name: "revoked-during-response", first: 1, next: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			name := "isolated-" + tc.name
+			seed(t, name)
+			apply(t, `INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+				pipeline_slug,run_slug,source_type,source_environment_slug,source_root_run_slug,status,duration_ms,step_slug,timeline,ended_at)
+				VALUES (11,971,972,repeat('a',64),'v1','replay-pipeline',$1,'webhook','replay-qa',$1,'failed',0,'read',
+					jsonb_build_object('execution_context',jsonb_build_object('at',now())),now())`, name)
+			token := machineToken
+			if !tc.machine {
+				token = issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			}
+			revoke := func() error {
+				_, err := db.Exec(ctx, "UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1", oauthflow.HashState(token))
+				return err
+			}
+			changeEnvelope := func() error {
+				_, err := db.Exec(ctx, `UPDATE pipeline_webhook_deliveries SET encrypted_envelope=convert_to('changed','UTF8')
+					WHERE receiver_id='replay-receiver' AND delivery_id=$1`, name)
+				return err
+			}
+			var first, next atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "Bearer synthetic-replay-token", r.Header.Get("Authorization"))
+				if r.URL.Path == "/first" {
+					first.Add(1)
+					assert.Equal(t, "1", r.URL.Query().Get("count"))
+					if tc.name == "changed-before-follow-up" {
+						assert.NoError(t, changeEnvelope())
+					}
+					http.Redirect(w, r, "/next", http.StatusFound)
+					return
+				}
+				assert.Equal(t, "/next", r.URL.Path)
+				next.Add(1)
+				if tc.name == "revoked-during-response" {
+					assert.NoError(t, revoke())
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"marker":"synthetic-isolated-replay-result"}`))
+			}))
+			t.Cleanup(server.Close)
+			previous := http.DefaultTransport
+			http.DefaultTransport = server.Client().Transport
+			t.Cleanup(func() { http.DefaultTransport = previous })
+			apply(t, `UPDATE data_sources SET config=jsonb_build_object('base_url',$1::text,'allow_private_hosts',true) WHERE id=$2`, server.URL, sourceID)
+
+			request(t, http.MethodPost, path+name+"/replay", token, "{}", http.StatusOK)
+			job := loadJob(t, name, 2, false)
+			originalJobID := job.ID
+			if tc.name == "allowed-retry-after-original-job-removal" {
+				replayExecutor.execute = func(_ context.Context, run *slug.Slug, _ json.RawMessage) (*pipelinesvc.PipelineRunDetail, error) {
+					kind := "data_source"
+					return &pipelinesvc.PipelineRunDetail{
+						Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: run.String(), Status: "failed", PipelineVersionSpecHash: strings.Repeat("a", 64), FailureKind: &kind},
+						Timeline: pipelinerun.RunTimeline{Failure: &pipelinerun.FailureContext{Kind: kind}},
+					}, nil
+				}
+				err := work(ctx, job)
+				replayExecutor.execute = nil
+				require.NoError(t, err)
+				apply(t, `UPDATE pipeline_runs SET timeline=jsonb_set(timeline,'{execution_context}',jsonb_build_object('at',now()))
+					WHERE worker_job_id=$1`, originalJobID)
+				apply(t, "DELETE FROM river_job WHERE id=$1", originalJobID)
+				job = loadJob(t, name, 3, false)
+			}
+			apply(t, "UPDATE river_job SET state='running' WHERE id=$1", job.ID)
+			done := make(chan error, 1)
+			go func() { done <- work(ctx, job) }()
+			select {
+			case err := <-done:
+				t.Fatalf("replay finished before isolated dispatch: %v", err)
+			case <-ctx.Done():
+				t.Fatal("replay did not dispatch")
+			case id := <-dispatch:
+				require.NoError(t, waitForFixtureExecution(ctx, db, id.String()))
+				var kind, version string
+				var replayJob int64
+				require.NoError(t, db.QueryRow(ctx, `SELECT req.kind, run.pipeline_version_spec_hash, target.job_id
+					FROM execution_requests req JOIN execution_pipeline_connector_targets target ON target.request_id=req.id
+					JOIN pipeline_runs run ON run.id=target.run_id WHERE req.id=$1`, id).Scan(&kind, &version, &replayJob))
+				require.Equal(t, "delegated_pipeline_connector", kind)
+				require.Equal(t, strings.Repeat("a", 64), version)
+				require.Equal(t, originalJobID, replayJob)
+				switch tc.name {
+				case "changed-envelope":
+					require.NoError(t, changeEnvelope())
+				case "changed-attempt":
+					apply(t, `UPDATE river_job SET args=jsonb_set(args,'{run_attempt}','3') WHERE id=$1`, job.ID)
+				case "expired-grant":
+					require.NoError(t, revoke())
+				case "lost-trigger-permission", "lost-pipeline-permission":
+					role, resource, action := 971, "pipeline_triggers", "update"
+					if tc.name == "lost-pipeline-permission" {
+						role, resource, action = 972, "pipelines", "execute"
+					}
+					apply(t, "DELETE FROM role_permissions WHERE role_id=$1", role)
+					t.Cleanup(func() {
+						_, err := db.Exec(context.WithoutCancel(ctx), `INSERT INTO role_permissions (role_id,permission_id)
+							SELECT $1,id FROM permissions WHERE (resource,action)=($2,$3)`, role, resource, action)
+						require.NoError(t, err)
+					})
+				}
+				_, err := isolated.Process(ctx, id)
+				require.NoError(t, err)
+				var encrypted []byte
+				require.NoError(t, db.QueryRow(ctx, "SELECT result_ciphertext FROM execution_requests WHERE id=$1", id).Scan(&encrypted))
+				raw, err := cipher.Decrypt(encrypted)
+				require.NoError(t, err)
+				var response struct {
+					Code string `json:"error_code"`
+				}
+				require.NoError(t, json.Unmarshal(raw, &response))
+				if strings.HasPrefix(tc.name, "allowed-") {
+					require.Empty(t, response.Code)
+				} else {
+					require.Equal(t, "delegated_provider_authority_lost", response.Code)
+				}
+			}
+			var status, runStatus, timeline string
+			workErr := <-done
+			require.NoError(t, db.QueryRow(ctx, `SELECT delivery.status,run.status,run.timeline::text
+				FROM pipeline_webhook_deliveries delivery JOIN pipeline_runs run ON run.source_webhook_delivery_id=delivery.id
+				WHERE delivery.receiver_id='replay-receiver' AND delivery.delivery_id=$1 AND run.worker_job_id=$2`, name, job.ID).Scan(&status, &runStatus, &timeline))
+			if strings.HasPrefix(tc.name, "allowed-") {
+				require.NoError(t, workErr)
+				require.Equal(t, "succeeded", status, timeline)
+				require.Equal(t, "succeeded", runStatus)
+			} else {
+				if tc.name == "changed-envelope" || tc.name == "changed-before-follow-up" {
+					require.ErrorIs(t, workErr, authorization.ErrQueuedDelegationDenied)
+				} else {
+					require.ErrorIs(t, workErr, authorization.ErrQueuedAuthorityLost)
+				}
+				require.Equal(t, "rejected", status)
+				require.Equal(t, "canceled", runStatus)
+				require.NotContains(t, timeline, "synthetic-isolated-replay-result")
+				var downstream int
+				require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM pipeline_run_logical_closures
+					WHERE project_environment_id=971 AND root_run_slug=$1`, name).Scan(&downstream))
+				require.Zero(t, downstream)
+			}
+			require.Equal(t, tc.first, first.Load())
+			require.Equal(t, tc.next, next.Load())
+		})
+	}
+	t.Run("hubspot sink", func(t *testing.T) {
+		checkHubSpotWebhookSink(t, db, stack, path, seedEvent, loadJob, work, request, issueToken, machineToken, dispatch, isolated)
+	})
 }

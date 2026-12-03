@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -27,10 +28,30 @@ var ErrQueuedAuthorityLost = xerror.New(
 )
 
 type (
-	delegatedCredentialKey struct{}
-	queuedJobIDKey         struct{}
-	queuedPublicationKey   struct{}
+	delegatedCredentialKey   struct{}
+	queuedJobIDKey           struct{}
+	queuedJobQueueKey        struct{}
+	queuedPublicationKey     struct{}
+	gitLabProposalVersionKey struct{}
 )
+
+func WithGitLabProposalVersion(ctx context.Context, version string) context.Context {
+	return context.WithValue(ctx, gitLabProposalVersionKey{}, version)
+}
+
+// MatchesProposalAuthority permits only the revision issued by this operation's guarded renewal.
+func MatchesProposalAuthority(ctx context.Context, saved, queued model.PipelineProposalAuthorityPayload) bool {
+	if queued.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth {
+		if version, ok := ctx.Value(gitLabProposalVersionKey{}).(string); ok {
+			slug, revision, valid := strings.Cut(version, "/")
+			if !valid || slug != queued.GitCredentialSlug || revision == "" {
+				return false
+			}
+			queued.GitCredentialRevision = revision
+		}
+	}
+	return saved == queued
+}
 
 type QueuedPublication struct {
 	JobID      int64
@@ -49,9 +70,40 @@ func QueuedJobID(ctx context.Context) int64 {
 	return id
 }
 
+func WithQueuedJobQueue(ctx context.Context, queue string) context.Context {
+	return context.WithValue(ctx, queuedJobQueueKey{}, queue)
+}
+
+func QueuedJobQueue(ctx context.Context) string {
+	queue, _ := ctx.Value(queuedJobQueueKey{}).(string)
+	return queue
+}
+
 // WithQueuedPublication carries the bound request to its runtime result stores.
 func WithQueuedPublication(ctx context.Context, publication QueuedPublication) context.Context {
 	return context.WithValue(ctx, queuedPublicationKey{}, publication)
+}
+
+// HasQueuedPublication identifies runtime work bound to an original delegated job.
+func HasQueuedPublication(ctx context.Context) bool {
+	_, ok := ctx.Value(queuedPublicationKey{}).(QueuedPublication)
+	return ok
+}
+
+// QueuedPublicationJob returns the original job for the given operation.
+func QueuedPublicationJob(ctx context.Context, operation string) int64 {
+	publication, ok := ctx.Value(queuedPublicationKey{}).(QueuedPublication)
+	if !ok || publication.Input.Operation != operation {
+		return 0
+	}
+	return publication.JobID
+}
+
+func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay bool) {
+	if id := QueuedPublicationJob(ctx, "replayPipelineWebhookDelivery"); id > 0 {
+		return id, true
+	}
+	return QueuedPublicationJob(ctx, "executePipeline"), false
 }
 
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {

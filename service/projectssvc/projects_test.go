@@ -26,16 +26,17 @@ import (
 var errUnexpectedProjectRepoCall = fmt.Errorf("unexpected project repository call")
 
 type fakeProjectsRepo struct {
-	bindGitAuthorityFn func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error
-	revokeAuthorityFn  func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error
-	bindAuthorityFn    func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error
-	createFn           func(ctx context.Context, tx postgres.DBTX, params *projects.CreateParams) (*projects.Project, error)
-	findBySlugFn       func(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) (*projects.Project, error)
-	listByOrgFn        func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.ListRequest) ([]*projects.Project, error)
-	updateFn           func(ctx context.Context, tx postgres.DBTX, params *projects.UpdateParams) error
-	setBackendFn       func(ctx context.Context, tx postgres.DBTX, params *projects.SetPipelineBackendParams) error
-	clearBackendFn     func(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) error
-	deleteFn           func(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) error
+	bindGitAuthorityFn    func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error
+	bindGitLabAuthorityFn func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error
+	revokeAuthorityFn     func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error
+	bindAuthorityFn       func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error
+	createFn              func(ctx context.Context, tx postgres.DBTX, params *projects.CreateParams) (*projects.Project, error)
+	findBySlugFn          func(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) (*projects.Project, error)
+	listByOrgFn           func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.ListRequest) ([]*projects.Project, error)
+	updateFn              func(ctx context.Context, tx postgres.DBTX, params *projects.UpdateParams) error
+	setBackendFn          func(ctx context.Context, tx postgres.DBTX, params *projects.SetPipelineBackendParams) error
+	clearBackendFn        func(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) error
+	deleteFn              func(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug slug.Slug) error
 }
 
 func (f *fakeProjectsRepo) Create(
@@ -100,6 +101,13 @@ func (f *fakeProjectsRepo) RevokeChangedProposalAuthority(ctx context.Context, t
 func (f *fakeProjectsRepo) BindGitBranchProposalAuthority(ctx context.Context, tx postgres.DBTX, params projects.BindProposalAuthorityParams) error {
 	if f.bindGitAuthorityFn != nil {
 		return f.bindGitAuthorityFn(ctx, tx, params)
+	}
+	return nil
+}
+
+func (f *fakeProjectsRepo) BindGitLabProposalAuthority(ctx context.Context, tx postgres.DBTX, params projects.BindProposalAuthorityParams) error {
+	if f.bindGitLabAuthorityFn != nil {
+		return f.bindGitLabAuthorityFn(ctx, tx, params)
 	}
 	return nil
 }

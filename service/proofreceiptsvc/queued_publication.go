@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
@@ -22,9 +23,17 @@ func (s *liveSelection) enqueueDelegatedPublication(ctx context.Context, tx post
 	if !ok {
 		return xerror.ExecutionUnavailable().Detail("delegated Proof publication queue is unavailable")
 	}
+	provider, err := proofreceipts.FindPublicationProvider(ctx, tx, s.scope.Organization, receipt.Value.ID)
+	if xerror.Is(err, proofreceipts.ErrReceiptNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	provider.Binding.CredentialVersion = credentialssvc.RuntimeCredentialVersion(provider.CredentialSlug, provider.CredentialUpdatedAt)
 	args := jobs.ProofPublicationArgs{
 		Delegated: true, Actor: s.actor, Candidate: candidate, Observations: s.jobs, Receipt: receipt.Value.ID,
-		Organization: s.scope.Organization, Project: s.scope.Project, Environment: s.scope.Environment,
+		Organization: s.scope.Organization, Project: s.scope.Project, Environment: s.scope.Environment, Provider: &provider.Binding,
 	}
 	job, err := producer.EnqueueDelegatedProofReceipt(ctx, tx, args)
 	if err != nil {

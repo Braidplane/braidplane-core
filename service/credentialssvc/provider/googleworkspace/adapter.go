@@ -50,7 +50,7 @@ func (a *Adapter) ExchangeCode(ctx context.Context, params credentialssvc.Exchan
 }
 
 func (a *Adapter) Refresh(ctx context.Context, params credentialssvc.RefreshParams) (credentialssvc.OAuthTokenSet, error) {
-	if !validGrantScopes(params.Scopes) {
+	if !workspace.ValidGrantScopes(params.Scopes) {
 		return credentialssvc.OAuthTokenSet{}, credentialssvc.ErrInvalidInput.Detail("Google Workspace grant has incomplete scopes")
 	}
 	// A refresh cannot choose a new access mode or repair a partial grant with broader scopes.
@@ -71,12 +71,6 @@ func (a *Adapter) Revoke(ctx context.Context, params credentialssvc.RevokeProvid
 
 func (a *Adapter) isConsentPlan(scopes []string) bool {
 	return slices.Equal(scopes, a.OAuthScopePlanForInstall(credentialssvc.OAuthScopePlanParams{AccessMode: SelectedFiles}).Required)
-}
-
-func validGrantScopes(scopes []string) bool {
-	identity := slices.Contains(scopes, "openid") &&
-		(slices.Contains(scopes, "email") || slices.Contains(scopes, "https://www.googleapis.com/auth/userinfo.email"))
-	return identity && workspace.ValidFileScopes(scopes)
 }
 
 func tokenSet(set googleoauth.TokenSet, err error) (credentialssvc.OAuthTokenSet, error) {

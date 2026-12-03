@@ -343,16 +343,16 @@ func (s *service) persistProjectPipelineBackendIdentity(
 		if err := s.projectsRepo.RevokeChangedProposalAuthority(ctx, tx, binding); err != nil {
 			return err
 		}
-		if backend.proposalAuthority != nil {
-			if err := s.projectsRepo.BindGitHubProposalAuthority(ctx, tx, binding); err != nil {
-				return err
-			}
-		} else if backend.provider == model.DataSourceTypeGit {
-			if err := s.projectsRepo.BindGitBranchProposalAuthority(ctx, tx, binding); err != nil {
-				return err
-			}
+		switch {
+		case backend.proposalAuthority != nil:
+			return s.projectsRepo.BindGitHubProposalAuthority(ctx, tx, binding)
+		case backend.provider == model.DataSourceTypeGit:
+			return s.projectsRepo.BindGitBranchProposalAuthority(ctx, tx, binding)
+		case backend.provider == model.DataSourceTypeGitlab:
+			return s.projectsRepo.BindGitLabProposalAuthority(ctx, tx, binding)
+		default:
+			return nil
 		}
-		return nil
 	})
 }
 

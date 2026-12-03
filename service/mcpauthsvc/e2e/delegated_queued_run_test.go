@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
@@ -78,6 +79,10 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 	}{
 		{slug: "allowed-run"},
 		{slug: "denied-claim", revokeAt: "claim"},
+		{slug: "retired-legacy-queue", revokeAt: "legacy-queue"},
+		{slug: "denied-dispatch", revokeAt: "dispatch"},
+		{slug: "rotated-credential", revokeAt: "credential"},
+		{slug: "changed-configuration", revokeAt: "config"},
 		{slug: "withheld-run", revokeAt: "publication"},
 	} {
 		t.Run(tc.slug, func(t *testing.T) {
@@ -89,6 +94,11 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
                 WHERE r.project_id=11 AND r.run_slug=$1`, tc.slug).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
 			require.Equal(t, jobs.DelegatedPipelineRunQueue, job.Queue)
 			require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+			if tc.revokeAt == "legacy-queue" {
+				job.Queue = jobs.LegacyDelegatedPipelineRunQueue
+				_, err := db.Exec(t.Context(), "UPDATE river_job SET queue=$1 WHERE id=$2", job.Queue, job.ID)
+				require.NoError(t, err)
+			}
 			revoke := func(ctx context.Context) error {
 				_, err := db.Exec(ctx, `UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1`, oauthflow.HashState(token))
 				return err
@@ -98,6 +108,35 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 			}
 			calls := 0
 			*execute = func(ctx context.Context) (*result.ExecutionResult, error) {
+				if tc.revokeAt == "dispatch" {
+					if err := revoke(ctx); err != nil {
+						return nil, err
+					}
+				}
+				if tc.revokeAt == "credential" {
+					if _, err := db.Exec(ctx, `UPDATE credentials SET updated_at=clock_timestamp()
+						WHERE id=(SELECT credential_id FROM data_sources WHERE organization_id=10 AND slug='queued-run-source')`); err != nil {
+						return nil, err
+					}
+				}
+				if tc.revokeAt == "config" {
+					const changed = `"changed-runtime-host.example.test"`
+					if _, err := db.Exec(ctx, `UPDATE data_sources SET config=jsonb_set(config,'{host}',$1)
+						WHERE organization_id=10 AND slug='queued-run-source'`, changed); err != nil {
+						return nil, err
+					}
+					t.Cleanup(func() {
+						_, err := db.Exec(context.WithoutCancel(ctx), `UPDATE data_sources SET config=jsonb_set(config,'{host}','"queued-schema.example.test"')
+							WHERE organization_id=10 AND slug='queued-run-source'`)
+						require.NoError(t, err)
+					})
+				}
+				if !providercall.HasCheck(ctx) {
+					return nil, authorization.ErrQueuedAuthorityLost
+				}
+				if err := providercall.Check(ctx); err != nil {
+					return nil, err
+				}
 				calls++
 				if tc.revokeAt == "publication" {
 					if err := revoke(ctx); err != nil {
@@ -125,10 +164,10 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 				require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 				require.Equal(t, "canceled", status)
 				require.NotContains(t, timeline, "synthetic_column")
-				if tc.revokeAt == "claim" {
-					require.Zero(t, calls)
-				} else {
+				if tc.revokeAt == "publication" {
 					require.Equal(t, 1, calls)
+				} else {
+					require.Zero(t, calls)
 				}
 			}
 			require.NoError(t, db.QueryRow(t.Context(), countResults).Scan(&after))
