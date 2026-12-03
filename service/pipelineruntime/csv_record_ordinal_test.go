@@ -207,6 +207,9 @@ func TestCSVRecordOrdinalPreservesHeadlessValues(t *testing.T) {
 
 func TestCSVRecordOrdinalHonorsResponseLimit(t *testing.T) {
 	t.Parallel()
+	runner := mustNewRunnerWithStore(&testutil.FakeQueryExecutor{}, nil, NewNoopRunStore(), runnerTestDataSourceLookup{})
+	require.Equal(t, result.DefaultMaxResponseBytes, runner.maxQueryResponseBytes)
+
 	file, err := filedata.ParseCSV([]byte("id\nfirst\n"), filedata.ParseCSVOptions{})
 	require.NoError(t, err)
 	source := result.NewFTPResult(file, 0, nil)

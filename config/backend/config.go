@@ -15,6 +15,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/config"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -543,7 +544,7 @@ func defaults() *Config {
 			ConnectorTimeout:                  config.NewDuration(30 * time.Second),
 			MaxResultRows:                     1000,
 			MaxFileBytes:                      128 * 1024 * 1024,
-			MaxResponseBytes:                  10 * 1024 * 1024,
+			MaxResponseBytes:                  result.DefaultMaxResponseBytes,
 			ConnectorConcurrencyPerDataSource: 4,
 			ConnectorConcurrencyQueueTimeout:  config.NewDuration(5 * time.Second),
 			ConnectorConcurrencyMaxQueued:     16,

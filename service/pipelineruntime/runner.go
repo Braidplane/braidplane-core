@@ -202,7 +202,7 @@ type EnvironmentSecretResolver interface {
 
 type RunnerOption func(*Runner)
 
-// WithQueryResponseLimit keeps enriched query results within the connector response budget.
+// WithQueryResponseLimit sets the response budget for enriched queries. Non-positive values use the default.
 func WithQueryResponseLimit(maxBytes int64) RunnerOption {
 	return func(r *Runner) {
 		r.maxQueryResponseBytes = maxBytes
@@ -282,6 +282,9 @@ func NewRunner(
 		if option != nil {
 			option(runner)
 		}
+	}
+	if runner.maxQueryResponseBytes <= 0 {
+		runner.maxQueryResponseBytes = result.DefaultMaxResponseBytes
 	}
 
 	return runner, nil
