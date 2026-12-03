@@ -763,9 +763,10 @@ type pipelineRuntimeResolver interface {
 }
 
 type serviceOptions struct {
-	artifact          *ftpArtifactRuntime
-	transformLimits   transformsql.Limits
-	transformExecutor pipelineruntime.TransformExecutor
+	maxQueryResponseBytes int64
+	artifact              *ftpArtifactRuntime
+	transformLimits       transformsql.Limits
+	transformExecutor     pipelineruntime.TransformExecutor
 }
 
 // WithTransformExecutor routes transform materialization to an isolated executor.
@@ -777,6 +778,13 @@ func WithTransformExecutor(executor pipelineruntime.TransformExecutor) ServiceOp
 
 // ServiceOption configures pipeline runtime safety boundaries.
 type ServiceOption func(*serviceOptions)
+
+// WithQueryResponseLimit bounds enriched query results with the connector response limit.
+func WithQueryResponseLimit(maxBytes int64) ServiceOption {
+	return func(options *serviceOptions) {
+		options.maxQueryResponseBytes = maxBytes
+	}
+}
 
 // WithTransformLimits applies cumulative budgets to pipeline SQL transforms.
 func WithTransformLimits(limits transformsql.Limits) ServiceOption {
@@ -4506,6 +4514,7 @@ func New(
 	runnerOptions := []pipelineruntime.RunnerOption{
 		pipelineruntime.WithEnvironmentSecretResolver(runtimeResolver),
 		pipelineruntime.WithTransformLimits(resolvedOptions.transformLimits),
+		pipelineruntime.WithQueryResponseLimit(resolvedOptions.maxQueryResponseBytes),
 	}
 	if resolvedOptions.transformExecutor != nil {
 		runnerOptions = append(

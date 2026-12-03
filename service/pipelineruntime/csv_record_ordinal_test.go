@@ -2,12 +2,15 @@ package pipelineruntime
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -91,15 +94,17 @@ steps:
 		return out
 	}
 
-	for _, runSlug := range []string{"inline", "saved", "saved-again"} {
-		if runSlug != "inline" {
-			pipeline.Steps[0].Query.OperationRef = "catalog-read"
-			pipeline.Steps[0].Query.OperationInline = nil
-		}
-		out := run(runSlug)
-		raw, ok := out.StepResults["read-catalog"].Execution().S3()
+	checkSelection := func(out *pipelinerun.RunResult) {
+		t.Helper()
+		source := out.StepResults["read-catalog"]
+		raw, ok := source.Execution().S3()
 		require.True(t, ok)
 		require.Equal(t, []string{"sku", "label", "csv_record_ordinal"}, raw.ColumnNames)
+		sourcePayload, ok := source.Payload()
+		require.True(t, ok)
+		require.Contains(t, sourcePayload.Contract.Fields, payload.ContractField{
+			Name: "csv_record_ordinal", Type: model.ContractFieldTypeValueInteger, Required: true,
+		})
 		for i, row := range raw.Rows {
 			require.Equal(t, i+1, row["csv_record_ordinal"])
 		}
@@ -110,6 +115,43 @@ steps:
 			{"sku": "B", "label": "Lime", "csv_record_ordinal": 2},
 		}, deduplicated.Rows)
 	}
+	checkSelection(run("inline"))
+	query := pipeline.Steps[0].Query
+	query.OperationRef = "catalog-read"
+	query.OperationInline = nil
+	checkSelection(run("saved"))
+
+	query.OutputContract = nil
+	authored, err := json.Marshal(pipeline)
+	require.NoError(t, err)
+	savedContract := payload.CloneContract(inputContract)
+	savedContract.Fields = savedContract.Fields[:2]
+	savedOutput, err := json.Marshal(savedContract)
+	require.NoError(t, err)
+	snapshot, err := json.Marshal(contractplan.OperationContent{
+		Data:           json.RawMessage(`{"statement":"{\"type\":\"s3\",\"operation\":\"read\",\"key\":\"catalog.csv\",\"format\":\"csv\"}"}`),
+		OutputContract: savedOutput,
+	})
+	require.NoError(t, err)
+	plan, digest, err := contractplan.Compile(contractplan.Input{
+		Source:   contractplan.Source{Commit: strings.Repeat("a", 40), Path: "pipelines/catalog.json"},
+		Authored: authored,
+		Operations: []contractplan.Operation{{
+			Step: "read-catalog", Role: "query", Slug: "catalog-read", DataSource: "catalog",
+			Revision: "v1", Content: snapshot,
+		}},
+	})
+	require.NoError(t, err)
+	runner.executor = capturedTestExecutor{queryExecutor: runner.executor, execute: func(content contractplan.OperationContent) (*result.ExecutionResult, error) {
+		require.JSONEq(t, string(savedOutput), string(content.OutputContract))
+		return read()
+	}}
+	compiledRun, err := runner.Run(t.Context(), RunRequest{
+		OrgSlug: "acme", EnvironmentSlug: "prod", RunSlug: "saved-compiled",
+		CompiledPlan: plan, CompiledPlanDigest: digest,
+	})
+	require.NoError(t, err)
+	checkSelection(compiledRun)
 
 	pipeline.Steps[0].Query.IncludeCSVRecordOrdinal = false
 	pipeline.Steps[0].Query.OutputContract = nil
@@ -140,7 +182,7 @@ func TestCSVRecordOrdinalRejectsHeaderCollisions(t *testing.T) {
 	for _, column := range []string{"csv_record_ordinal", "CSV_Record_Ordinal"} {
 		file, err := filedata.ParseCSV([]byte("sku,"+column+"\nA,source value\n"), filedata.ParseCSVOptions{})
 		require.NoError(t, err)
-		enriched, err := withCSVRecordOrdinal(result.NewFTPResult(file, 0, nil))
+		enriched, err := withCSVRecordOrdinal(result.NewFTPResult(file, 0, nil), 0)
 		require.Error(t, err)
 		require.Contains(t, xerror.PublicDetail(err), "CSV header conflicts with csv_record_ordinal")
 		require.Nil(t, enriched)
@@ -152,11 +194,25 @@ func TestCSVRecordOrdinalPreservesHeadlessValues(t *testing.T) {
 	t.Parallel()
 	file, err := filedata.ParseCSV([]byte("100,200\n210,220\n"), filedata.ParseCSVOptions{})
 	require.NoError(t, err)
-	out, err := withCSVRecordOrdinal(result.NewGitResult(file, 0, nil))
+	out, err := withCSVRecordOrdinal(result.NewGitResult(file, 0, nil), 0)
 	require.NoError(t, err)
 	enriched, ok := out.Git()
 	require.True(t, ok)
 	require.Equal(t, []string{"col_0", "col_1", "csv_record_ordinal"}, enriched.ColumnNames)
 	require.Equal(t, map[string]any{"col_0": "100", "col_1": "200", "csv_row": []any{"100", "200"}, "csv_record_ordinal": 1}, enriched.Rows[0])
 	require.NotContains(t, file.Rows[0], "csv_record_ordinal")
+}
+
+func TestCSVRecordOrdinalHonorsResponseLimit(t *testing.T) {
+	t.Parallel()
+	file, err := filedata.ParseCSV([]byte("id\nfirst\n"), filedata.ParseCSVOptions{})
+	require.NoError(t, err)
+	source := result.NewFTPResult(file, 0, nil)
+	before, err := json.Marshal(source)
+	require.NoError(t, err)
+	limit := int64(len(before))
+	require.NoError(t, source.CheckResponseSize(limit))
+	enriched, err := withCSVRecordOrdinal(source, limit)
+	require.ErrorIs(t, err, xerror.ExecutionResponseSizeExceeded())
+	require.Nil(t, enriched)
 }

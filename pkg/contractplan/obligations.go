@@ -92,7 +92,11 @@ func ApplyOperationDefaults(p *pipelinespec.Pipeline, operations []Operation) er
 			case op.Role == "query" && step.Query != nil:
 				declared, saved = step.Query.OutputContract, output
 				if declared == nil && step.Query.OutputContractRef == nil {
-					step.Query.OutputContract = payload.CloneContract(output)
+					inherited := payload.CloneContract(output)
+					if step.Query.IncludeCSVRecordOrdinal {
+						pipelinespec.AddCSVRecordOrdinal(inherited)
+					}
+					step.Query.OutputContract = inherited
 				}
 			case op.Role == "sink" && step.Sink != nil:
 				phase = "pre_sink"

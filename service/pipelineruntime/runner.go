@@ -202,6 +202,13 @@ type EnvironmentSecretResolver interface {
 
 type RunnerOption func(*Runner)
 
+// WithQueryResponseLimit keeps enriched query results within the connector response budget.
+func WithQueryResponseLimit(maxBytes int64) RunnerOption {
+	return func(r *Runner) {
+		r.maxQueryResponseBytes = maxBytes
+	}
+}
+
 // WithEnvironmentSecretResolver enables runtime resolution for {{runtime.secrets.KEY}} placeholders.
 func WithEnvironmentSecretResolver(resolver EnvironmentSecretResolver) RunnerOption {
 	return func(r *Runner) {
@@ -229,6 +236,7 @@ func WithTransformExecutor(executor TransformExecutor, limits transformsql.Limit
 
 // Runner executes a minimal pipeline by delegating query steps to the existing query service.
 type Runner struct {
+	maxQueryResponseBytes     int64
 	transformLimits           transformsql.Limits
 	executor                  queryExecutor
 	transformRuntime          transformRuntime
@@ -2630,7 +2638,7 @@ func (r *Runner) Run(
 		stepCompletedAt := r.clock.Now()
 
 		if step.Query.IncludeCSVRecordOrdinal && execErr == nil && (execResult == nil || execResult.IsSuccess()) {
-			execResult, execErr = withCSVRecordOrdinal(execResult)
+			execResult, execErr = withCSVRecordOrdinal(execResult, r.maxQueryResponseBytes)
 		}
 		var queryStepResult *pipelinerun.StepResult
 		if execResult != nil {
