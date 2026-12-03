@@ -622,6 +622,32 @@ Set `output_kind` to `rows`, `json`, or `csv` to control serialization. Local
 validation reports unsupported syntax before the spec is committed. The
 [API reference](../api/index.md) defines the pipeline contract.
 
+### Keep the first CSV record for each key
+
+Set `include_csv_record_ordinal: true` under a pipeline's `query` to append
+`csv_record_ordinal` to a structured CSV read from FTP, Git, or S3. The setting
+works with saved and inline operations. The integer starts at 1 for the first
+data record of each read. A header consumes no ordinal, and a quoted multiline
+record consumes one ordinal. Omit the setting to keep the source columns as-is.
+
+If a header matches `csv_record_ordinal` in any letter case, the opted-in read
+fails. Rename the header or disable the setting. If you declare an explicit
+query output contract, include `csv_record_ordinal` as a required integer to
+reference it from a transform. If you declare the shape on the transform's
+input contract, use the same field name and type there.
+
+For a CSV with `sku` and `label` columns, use this transform to keep the first
+record for each SKU and sort the output by SKU.
+
+```sql
+WITH ranked AS (
+  SELECT sku, label,
+         ROW_NUMBER() OVER (PARTITION BY sku ORDER BY csv_record_ordinal) AS rn
+  FROM input
+)
+SELECT sku, label FROM ranked WHERE rn = 1 ORDER BY sku
+```
+
 ### Test SQL with an offline fixture
 
 Run the SQL with synthetic inputs before applying a mapping or deploying a

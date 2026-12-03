@@ -357,6 +357,21 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		)
 	}
 
+	if query.IncludeCSVRecordOrdinal {
+		switch query.OperationType {
+		case pipelinespec.OperationTypeFTP, pipelinespec.OperationTypeGit, pipelinespec.OperationTypeS3:
+		default:
+			return xerror.InvalidInput(xerror.Pipeline).Detail("include_csv_record_ordinal requires an FTP, Git, or S3 query")
+		}
+		format := queryInlineFormat(query)
+		operation, _ := query.OperationInline["operation"].(string)
+		if (operation != "" && !strings.EqualFold(strings.TrimSpace(operation), "read")) ||
+			(format != "" && format != "auto" && format != "csv") ||
+			(query.OutputContract != nil && query.OutputContract.Representation == model.ContractRepresentationFile) {
+			return xerror.InvalidInput(xerror.Pipeline).Detail("include_csv_record_ordinal requires a structured CSV read")
+		}
+	}
+
 	if query.OperationType == pipelinespec.OperationTypeRegistered {
 		if query.Incremental != nil || len(query.Parameters) > 0 {
 			return xerror.InvalidInput(xerror.Pipeline).Detail("registered queries support full reads with fields in the operation")

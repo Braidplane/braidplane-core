@@ -1006,6 +1006,19 @@ func validBuilderState() State {
 	}
 }
 
+func TestCSVRecordOrdinalSurvivesBuilderRoundTrip(t *testing.T) {
+	t.Parallel()
+	step := testQueryStep("fetch-catalog")
+	step.Query.OperationType = "s3"
+	step.Query.IncludeCSVRecordOrdinal = true
+	pipeline := &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: "catalog", Name: "Catalog"}, Steps: []pipelinespec.Step{step}}
+	state, err := FromPipeline(pipeline)
+	require.NoError(t, err)
+	roundTripped, err := ToPipeline(state)
+	require.NoError(t, err)
+	require.True(t, roundTripped.Steps[0].Query.IncludeCSVRecordOrdinal)
+}
+
 func TestODCSReferencesRoundTripAcrossReusablePorts(t *testing.T) {
 	t.Parallel()
 	ref := &pipelinespec.ODCSContractRef{ContractSlug: "orders", RevisionSlug: "rev-one", SchemaObjectID: "order", Representation: model.ContractRepresentationRows}

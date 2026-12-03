@@ -473,29 +473,29 @@ func (r *Runner) preValidateTransforms(ctx context.Context, orgSlug slug.Slug, p
 				)
 			}
 			schema := ds.Schema
+			var derivedContract *payload.Contract
+			var dataSourceType model.DataSourceType
 			if schema == nil {
-				if composition {
-					// Unknown provider shape retains the declared runtime checks.
-					stepSchemas[step.Slug] = stepSchema{inputFieldTypes: outputContractToFieldTypes(step.Query.OutputContract), contract: step.Query.OutputContract}
-					continue
+				if !composition {
+					return xerror.Unexpected().Detailf(
+						"step[%d] %q cached schema is unavailable for datasource %q",
+						i,
+						step.Slug,
+						step.Query.DataSourceSlug,
+					)
 				}
-				return xerror.Unexpected().Detailf(
-					"step[%d] %q cached schema is unavailable for datasource %q",
-					i,
-					step.Slug,
-					step.Query.DataSourceSlug,
-				)
+				derivedContract = step.Query.OutputContract
+			} else {
+				nativeFieldTypes, sourceType, err := transformSchemaFieldTypes(schema)
+				if err != nil {
+					return xerror.Wrapf("step[%d] %q schema mapping failed: %w", i, step.Slug, err)
+				}
+				dataSourceType = sourceType
+				derivedContract = outputContractFromNativeFieldTypes(dataSourceType, nativeFieldTypes)
 			}
-
-			nativeFieldTypes, dataSourceType, err := transformSchemaFieldTypes(schema)
-			if err != nil {
-				return xerror.Wrapf("step[%d] %q schema mapping failed: %w", i, step.Slug, err)
+			if step.Query.IncludeCSVRecordOrdinal {
+				derivedContract = contractWithCSVRecordOrdinal(derivedContract)
 			}
-
-			derivedContract := outputContractFromNativeFieldTypes(
-				dataSourceType,
-				nativeFieldTypes,
-			)
 
 			queryOutputContract := step.Query.OutputContract
 			if queryOutputContract != nil && len(queryOutputContract.Fields) > 0 {
@@ -2629,6 +2629,9 @@ func (r *Runner) Run(
 		}
 		stepCompletedAt := r.clock.Now()
 
+		if step.Query.IncludeCSVRecordOrdinal && execErr == nil && (execResult == nil || execResult.IsSuccess()) {
+			execResult, execErr = withCSVRecordOrdinal(execResult)
+		}
 		var queryStepResult *pipelinerun.StepResult
 		if execResult != nil {
 			queryStepResult = pipelinerun.NewStepResult(execResult)

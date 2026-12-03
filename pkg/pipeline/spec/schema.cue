@@ -349,6 +349,7 @@ import (
 	name?: string
 	query: {
 		artifact_input?: bool
+		include_csv_record_ordinal?: bool
 		data_source_ref: #Slug
 		operation_type:   #QueryOperationType
 		parameters?: [string]: #ParameterValue

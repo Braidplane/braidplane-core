@@ -11193,14 +11193,15 @@ type PipelineProjectionInspection struct {
 
 // PipelineQueryRef defines model for PipelineQueryRef.
 type PipelineQueryRef struct {
-	DataSourceRef     Slug                               `json:"data_source_ref"`
-	Incremental       *PipelineIncrementalSourceContract `json:"incremental,omitempty"`
-	OperationInline   *map[string]interface{}            `json:"operation_inline,omitempty"`
-	OperationRef      *Slug                              `json:"operation_ref,omitempty"`
-	OperationType     PipelineQueryRefOperationType      `json:"operation_type"`
-	OutputContract    *PipelineSchemaContract            `json:"output_contract,omitempty"`
-	OutputContractRef *PipelineODCSContractRef           `json:"output_contract_ref,omitempty"`
-	Parameters        *map[string]interface{}            `json:"parameters,omitempty"`
+	DataSourceRef           Slug                               `json:"data_source_ref"`
+	IncludeCsvRecordOrdinal *bool                              `json:"include_csv_record_ordinal,omitempty"`
+	Incremental             *PipelineIncrementalSourceContract `json:"incremental,omitempty"`
+	OperationInline         *map[string]interface{}            `json:"operation_inline,omitempty"`
+	OperationRef            *Slug                              `json:"operation_ref,omitempty"`
+	OperationType           PipelineQueryRefOperationType      `json:"operation_type"`
+	OutputContract          *PipelineSchemaContract            `json:"output_contract,omitempty"`
+	OutputContractRef       *PipelineODCSContractRef           `json:"output_contract_ref,omitempty"`
+	Parameters              *map[string]interface{}            `json:"parameters,omitempty"`
 }
 
 // PipelineQueryRefOperationType defines model for PipelineQueryRef.OperationType.

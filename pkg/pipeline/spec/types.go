@@ -171,15 +171,16 @@ type IncrementalSourceContract struct {
 // $steps.<step-slug>.<field> (e.g. $steps.fetch-users.rows). References are
 // resolved at runtime by the Runner before the operation is executed.
 type QueryRef struct {
-	ArtifactInput     bool                       `json:"artifact_input,omitempty" yaml:"artifact_input,omitempty"`
-	DataSourceSlug    slug.Slug                  `json:"data_source_ref"            yaml:"data_source_ref"            validate:"required,slug"`
-	OperationType     string                     `json:"operation_type"             yaml:"operation_type"             validate:"required"`
-	OperationRef      slug.Slug                  `json:"operation_ref,omitempty"    yaml:"operation_ref,omitempty"    validate:"omitempty,slug"`
-	OperationInline   map[string]any             `json:"operation_inline,omitempty" yaml:"operation_inline,omitempty" validate:"-"`
-	OutputContract    *payload.Contract          `json:"output_contract,omitempty"  yaml:"output_contract,omitempty"  validate:"-"`
-	OutputContractRef *ODCSContractRef           `json:"output_contract_ref,omitempty" yaml:"output_contract_ref,omitempty" validate:"-"`
-	Parameters        map[string]any             `json:"parameters,omitempty"       yaml:"parameters,omitempty"`
-	Incremental       *IncrementalSourceContract `json:"incremental,omitempty"      yaml:"incremental,omitempty"      validate:"-"`
+	IncludeCSVRecordOrdinal bool                       `json:"include_csv_record_ordinal,omitempty" yaml:"include_csv_record_ordinal,omitempty"`
+	ArtifactInput           bool                       `json:"artifact_input,omitempty" yaml:"artifact_input,omitempty"`
+	DataSourceSlug          slug.Slug                  `json:"data_source_ref"            yaml:"data_source_ref"            validate:"required,slug"`
+	OperationType           string                     `json:"operation_type"             yaml:"operation_type"             validate:"required"`
+	OperationRef            slug.Slug                  `json:"operation_ref,omitempty"    yaml:"operation_ref,omitempty"    validate:"omitempty,slug"`
+	OperationInline         map[string]any             `json:"operation_inline,omitempty" yaml:"operation_inline,omitempty" validate:"-"`
+	OutputContract          *payload.Contract          `json:"output_contract,omitempty"  yaml:"output_contract,omitempty"  validate:"-"`
+	OutputContractRef       *ODCSContractRef           `json:"output_contract_ref,omitempty" yaml:"output_contract_ref,omitempty" validate:"-"`
+	Parameters              map[string]any             `json:"parameters,omitempty"       yaml:"parameters,omitempty"`
+	Incremental             *IncrementalSourceContract `json:"incremental,omitempty"      yaml:"incremental,omitempty"      validate:"-"`
 }
 
 // UsesArtifactHandoff identifies declarations that require the artifact activation barrier.
