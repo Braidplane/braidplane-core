@@ -47,9 +47,9 @@ equality:
 	if err := budget.checkExpression(depth + 1); err != nil {
 		return nil, nil, err
 	}
-	leftField := a.Name.Table.L + "." + a.Name.Name.L
-	rightField := b.Name.Table.L + "." + b.Name.Name.L
-	if _, exists := rowFieldKey(left[0], leftField); !exists {
+	leftField := runtimeColumnKey(a.Name.Table.L, a.Name.Name.O)
+	rightField := runtimeColumnKey(b.Name.Table.L, b.Name.Name.O)
+	if _, exists, _ := resolveColumnKey(left[0], leftField); !exists {
 		leftField, rightField = rightField, leftField
 	}
 	if err := budget.chargeIntermediate(0, 48); err != nil {
@@ -69,9 +69,9 @@ equality:
 			if err := budget.chargeWork(1); err != nil {
 				return nil, nil, err
 			}
-			name, exists := rowFieldKey(row, field)
-			_, overlaps := rowFieldKey(row, other)
-			if !exists || overlaps {
+			name, exists, _ := resolveColumnKey(row, field)
+			_, overlaps, ambiguous := resolveColumnKey(row, other)
+			if !exists || overlaps || ambiguous {
 				return nil, nil, nil
 			}
 			value := row[name]

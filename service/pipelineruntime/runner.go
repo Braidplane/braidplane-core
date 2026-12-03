@@ -592,9 +592,6 @@ func (r *Runner) preValidateTransforms(ctx context.Context, orgSlug slug.Slug, p
 				upstreamSchema.dataSourceType = inputSchema.dataSourceType
 			}
 			for fieldName, fieldType := range inputSchema.inputFieldTypes {
-				if len(upstreamStepSlugs) == 1 {
-					upstreamSchema.inputFieldTypes[fieldName] = fieldType
-				}
 				upstreamSchema.inputFieldTypes[inputName+"."+fieldName] = fieldType
 			}
 		}

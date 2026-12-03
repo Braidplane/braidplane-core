@@ -59,12 +59,15 @@ type transformInputRelationAliases map[string]string
 type transformRelationScope struct {
 	allowedRelations     map[string]struct{}
 	allowUnknownRelation bool
+	allowUnknownColumn   bool
 }
 
 type transformInputReferenceVisitor struct {
-	inputFieldTypes transformInputFieldTypes
-	inputAliases    transformInputRelationAliases
-	err             error
+	inputFieldTypes  transformInputFieldTypes
+	inputAliases     transformInputRelationAliases
+	allowUnknown     bool
+	deferUnqualified bool
+	err              error
 }
 
 // prepareTransformTypeContext extends the provided input field types with CTE
@@ -73,11 +76,14 @@ func prepareTransformTypeContext(
 	selectStmt *transformSelect,
 	dataSourceType model.DataSourceType,
 	inputFieldTypes transformInputFieldTypes,
+	allowUnknown bool,
 ) (transformInputFieldTypes, transformInputRelationAliases, transformRelationScope, error) {
 	expandedInputTypes := inputFieldTypes.clone()
+	relations := inputFieldTypes.declaredRelationNames()
 	relationScope := transformRelationScope{
-		allowedRelations:     inputFieldTypes.declaredRelationNames(),
-		allowUnknownRelation: len(inputFieldTypes.declaredRelationNames()) == 0,
+		allowedRelations:     relations,
+		allowUnknownRelation: allowUnknown || len(relations) == 0,
+		allowUnknownColumn:   allowUnknown,
 	}
 
 	if err := expandCTEFieldTypes(
@@ -131,8 +137,17 @@ func expandCTEFieldTypes(
 		); err != nil {
 			return xerror.Wrapf("cte %q: %w", cteName, err)
 		}
-		if _, err := extractProjectionFieldNames(cteSelect); err != nil {
+		projectionFields, err := extractProjectionFieldNames(cteSelect)
+		if err != nil {
 			return xerror.Wrapf("cte %q projection: %w", cteName, err)
+		}
+		relationScope.allowedRelations[cteName] = struct{}{}
+		if relationScope.allowUnknownColumn {
+			// A reference check needs the output names even when branch types are unknown.
+			for fieldName := range projectionFields {
+				inputFieldTypes[cteName+"."+fieldName] = model.ContractFieldTypeUnknown
+			}
+			continue
 		}
 
 		projectionWithTypes, err := extractTransformProjectionWithTypeDetails(
@@ -148,7 +163,6 @@ func expandCTEFieldTypes(
 			inputFieldTypes[cteName+"."+fieldName] = detail.fieldType
 			selectStmt.typeDetails[cteName+"."+fieldName] = detail
 		}
-		relationScope.allowedRelations[cteName] = struct{}{}
 	}
 
 	return nil
@@ -198,24 +212,38 @@ func validateTransformInputReferencesWithRelationScope(
 	if err := validateTransformInputRelations(selectStmt.From, relationScope); err != nil {
 		return err
 	}
+	references := transformInputReferenceVisitor{
+		inputFieldTypes: inputFieldTypes,
+		inputAliases:    inputAliases,
+		allowUnknown:    relationScope.allowUnknownColumn,
+	}
+	if references.allowUnknown && len(relationScope.allowedRelations) > 0 {
+		for _, relation := range inputAliases {
+			if _, known := relationScope.allowedRelations[relation]; !known {
+				// A relation without schema evidence could supply an exact match.
+				references.deferUnqualified = true
+				break
+			}
+		}
+	}
 
 	if selectStmt.Fields != nil {
 		for _, field := range selectStmt.Fields.Fields {
 			if field == nil || field.Auxiliary {
 				continue
 			}
-			if err := validateTransformInputExpressionReferences(field.Expr, inputFieldTypes, inputAliases); err != nil {
+			if err := references.validate(field.Expr); err != nil {
 				return err
 			}
 		}
 	}
 
-	if err := validateTransformInputJoinReferences(selectStmt.From, inputFieldTypes, inputAliases); err != nil {
+	if err := validateTransformInputJoinReferences(selectStmt.From, references.validate); err != nil {
 		return err
 	}
 
 	if selectStmt.Where != nil {
-		if err := validateTransformInputExpressionReferences(selectStmt.Where, inputFieldTypes, inputAliases); err != nil {
+		if err := references.validate(selectStmt.Where); err != nil {
 			return err
 		}
 	}
@@ -225,7 +253,7 @@ func validateTransformInputReferencesWithRelationScope(
 			if item == nil {
 				continue
 			}
-			if err := validateTransformInputExpressionReferences(item.Expr, inputFieldTypes, inputAliases); err != nil {
+			if err := references.validate(item.Expr); err != nil {
 				return err
 			}
 		}
@@ -240,14 +268,20 @@ func validateTransformInputReferencesWithRelationScope(
 			}
 			aliases[name] = true
 		}
-		visitor := &havingSchemaVisitor{types: inputFieldTypes, aliases: inputAliases, projected: aliases}
+		visitor := &havingSchemaVisitor{validateReference: references.validate, projected: aliases}
 		selectStmt.Having.Expr.Accept(visitor)
 		if visitor.err != nil {
 			return visitor.err
 		}
 	}
 
-	return nil
+	return validateGroupedReferences(selectStmt, func(column *ast.ColumnName) (string, bool) {
+		key, found, _ := references.resolve(column)
+		if _, name, qualified := strings.Cut(key, "."); qualified {
+			key = name
+		}
+		return key, found
+	})
 }
 
 // validateTransformInputRelations enforces that FROM/JOIN relation names are
@@ -301,55 +335,49 @@ func validateTransformInputRelationsFromNode(
 // the join tree that can contain column references.
 func validateTransformInputJoinReferences(
 	from *ast.TableRefsClause,
-	inputFieldTypes transformInputFieldTypes,
-	inputAliases transformInputRelationAliases,
+	validate func(ast.ExprNode) error,
 ) error {
 	if from == nil || from.TableRefs == nil {
 		return nil
 	}
-	return validateTransformInputJoinReferencesFromNode(from.TableRefs, inputFieldTypes, inputAliases)
+	return validateTransformInputJoinReferencesFromNode(from.TableRefs, validate)
 }
 
 func validateTransformInputJoinReferencesFromNode(
 	node ast.ResultSetNode,
-	inputFieldTypes transformInputFieldTypes,
-	inputAliases transformInputRelationAliases,
+	validate func(ast.ExprNode) error,
 ) error {
 	if n, ok := node.(*ast.Join); ok {
 		if n.Left != nil {
-			if err := validateTransformInputJoinReferencesFromNode(n.Left, inputFieldTypes, inputAliases); err != nil {
+			if err := validateTransformInputJoinReferencesFromNode(n.Left, validate); err != nil {
 				return err
 			}
 		}
 		if n.Right != nil {
-			if err := validateTransformInputJoinReferencesFromNode(n.Right, inputFieldTypes, inputAliases); err != nil {
+			if err := validateTransformInputJoinReferencesFromNode(n.Right, validate); err != nil {
 				return err
 			}
 		}
 		if n.On != nil && n.On.Expr != nil {
-			return validateTransformInputExpressionReferences(n.On.Expr, inputFieldTypes, inputAliases)
+			return validate(n.On.Expr)
 		}
 	}
 	return nil
 }
 
-func validateTransformInputExpressionReferences(
-	expr ast.ExprNode,
-	inputFieldTypes transformInputFieldTypes,
-	inputAliases transformInputRelationAliases,
-) error {
+func (v transformInputReferenceVisitor) validate(expr ast.ExprNode) error {
 	if expr == nil {
 		return nil
 	}
-	visitor := &transformInputReferenceVisitor{
-		inputFieldTypes: inputFieldTypes,
-		inputAliases:    inputAliases,
+	expr.Accept(&v)
+	return v.err
+}
+
+func (v *transformInputReferenceVisitor) resolve(column *ast.ColumnName) (key string, found, ambiguous bool) {
+	if v.deferUnqualified && column.Table.L == "" {
+		return "", false, false
 	}
-	_, ok := expr.Accept(visitor)
-	if !ok && visitor.err != nil {
-		return visitor.err
-	}
-	return visitor.err
+	return v.inputFieldTypes.columnReferenceKey(column, v.inputAliases)
 }
 
 // transformInputReferenceVisitor rejects unknown and ambiguous column
@@ -370,7 +398,7 @@ func (v *transformInputReferenceVisitor) Enter(n ast.Node) (ast.Node, bool) {
 		return n, false
 	}
 
-	_, exists, ambiguous := v.inputFieldTypes.resolveColumnReference(columnName, v.inputAliases)
+	_, exists, ambiguous := v.resolve(columnName)
 	if ambiguous {
 		v.err = ErrTypeInput.Detailf(
 			"ambiguous column reference %q",
@@ -378,7 +406,7 @@ func (v *transformInputReferenceVisitor) Enter(n ast.Node) (ast.Node, bool) {
 		)
 		return n, true
 	}
-	if !exists {
+	if !exists && !v.allowUnknown {
 		v.err = ErrTypeInput.Detailf(
 			"unknown column reference %q",
 			transformColumnReferenceName(columnName),
@@ -817,10 +845,11 @@ func (aliases transformInputRelationAliases) addRelationAliasesFromNode(
 		if !ok || tableName == nil {
 			return
 		}
-		aliases[tableName.Name.L] = tableName.Name.L
-		if n.AsName.L != "" {
-			aliases[n.AsName.L] = tableName.Name.L
+		alias := n.AsName.L
+		if alias == "" {
+			alias = tableName.Name.L
 		}
+		aliases[alias] = tableName.Name.L
 	case *ast.Join:
 		if n.Left != nil {
 			aliases.addRelationAliasesFromNode(n.Left)
@@ -831,79 +860,62 @@ func (aliases transformInputRelationAliases) addRelationAliasesFromNode(
 	}
 }
 
-// visibleRelationNames returns the real relation names visible in one SELECT
-// body after SQL aliases are resolved.
-func (inputAliases transformInputRelationAliases) visibleRelationNames() map[string]struct{} {
-	if len(inputAliases) == 0 {
-		return nil
-	}
-
-	relations := make(map[string]struct{}, len(inputAliases))
-	for _, relationName := range inputAliases {
-		relations[relationName] = struct{}{}
-	}
-	return relations
-}
-
-// resolveColumnReference implements named-input lookup. Qualified references
-// may use the declared input name or a SQL alias for that input; unqualified
-// references are allowed only when one declared input relation contains the field.
 func (inputFieldTypes transformInputFieldTypes) resolveColumnReference(
 	columnName *ast.ColumnName,
 	inputAliases transformInputRelationAliases,
 ) (model.ContractFieldType, bool, bool) {
+	key, found, ambiguous := inputFieldTypes.columnReferenceKey(columnName, inputAliases)
+	if !found {
+		return model.ContractFieldTypeUnknown, false, ambiguous
+	}
+	return inputFieldTypes[key], true, false
+}
+
+func (inputFieldTypes transformInputFieldTypes) columnReferenceKey(
+	columnName *ast.ColumnName,
+	inputAliases transformInputRelationAliases,
+) (key string, found, ambiguous bool) {
 	if columnName == nil {
-		return model.ContractFieldTypeUnknown, false, false
+		return "", false, false
 	}
 
+	name := columnName.Name.O
+	var match columnMatch
+	hasVisibleFields := false
 	if columnName.Table.L != "" {
-		referenceName := transformColumnReferenceName(columnName)
-		if inferred, ok := inputFieldTypes[referenceName]; ok {
-			return inferred, true, false
+		relation, visible := inputAliases[columnName.Table.L]
+		if !visible {
+			return "", false, false
 		}
-		if relationName, ok := inputAliases[columnName.Table.L]; ok {
-			referenceName = relationName + "." + columnName.Name.L
-			if inferred, ok := inputFieldTypes[referenceName]; ok {
-				return inferred, true, false
-			}
-			if inferred, ok := inputFieldTypes[columnName.Name.L]; ok {
-				return inferred, true, false
+		prefix := relation + "."
+		if _, exact := inputFieldTypes[prefix+name]; exact {
+			return prefix + name, true, false
+		}
+		for field := range inputFieldTypes {
+			if candidate, scoped := strings.CutPrefix(field, prefix); scoped {
+				hasVisibleFields = true
+				match.add(name, candidate, field)
 			}
 		}
-		return model.ContractFieldTypeUnknown, false, false
-	}
-
-	suffix := "." + columnName.Name.L
-	visibleRelations := inputAliases.visibleRelationNames()
-	var inferred model.ContractFieldType
-	matches := 0
-	for fieldName, fieldType := range inputFieldTypes {
-		if strings.HasSuffix(fieldName, suffix) {
-			if len(visibleRelations) > 0 {
-				relationName, _, ok := strings.Cut(fieldName, ".")
-				if !ok {
-					continue
-				}
-				if _, visible := visibleRelations[relationName]; !visible {
-					continue
+	} else {
+		for field := range inputFieldTypes {
+			relation, candidate, qualified := strings.Cut(field, ".")
+			if !qualified {
+				continue
+			}
+			for _, visible := range inputAliases {
+				if visible == relation {
+					hasVisibleFields = true
+					match.add(name, candidate, field)
 				}
 			}
-			matches++
-			inferred = fieldType
 		}
 	}
-	if matches == 1 {
-		return inferred, true, false
+	if key, found, ambiguous = match.result(); found || ambiguous || (hasVisibleFields && strings.ContainsRune(name, '.')) {
+		return key, found, ambiguous
 	}
-	if matches > 1 {
-		return model.ContractFieldTypeUnknown, false, true
-	}
-
-	if inferred, ok := inputFieldTypes[columnName.Name.L]; ok {
-		return inferred, true, false
-	}
-
-	return model.ContractFieldTypeUnknown, false, false
+	// Older callers can supply a schema without relation prefixes.
+	return resolveColumnKey(inputFieldTypes, name)
 }
 
 func isNullLiteral(expr ast.ExprNode) bool {

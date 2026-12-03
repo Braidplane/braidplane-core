@@ -2,6 +2,7 @@ package sql
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pingcap/tidb/pkg/parser/ast"
@@ -161,22 +162,17 @@ func transformKnownFields(stmt *transformSelect, contracts map[string]*pipepaylo
 			return nil, err
 		}
 		if col, ok := projected.Expr.(*ast.ColumnNameExpr); ok {
-			source, ok := stmt.From.TableRefs.Left.(*ast.TableSource)
-			if !ok {
+			key, found, _ := types.columnReferenceKey(col.Name, aliases)
+			if !found {
 				continue
 			}
-			table, ok := source.Source.(*ast.TableName)
-			if !ok {
-				continue
-			}
-			if col.Name.Table.L != "" && col.Name.Table.L != table.Name.L && col.Name.Table.L != source.AsName.L {
-				continue
-			}
-			if contract := relations[table.Name.L]; contract != nil {
+			relation, column, _ := strings.Cut(key, ".")
+			if contract := relations[relation]; contract != nil {
 				for _, field := range contract.Fields {
-					if field.Name == col.Name.Name.L {
+					if field.Name == column {
 						field.Name, field.Validations = name, nil
 						output.Fields = append(output.Fields, field)
+						break
 					}
 				}
 			}
