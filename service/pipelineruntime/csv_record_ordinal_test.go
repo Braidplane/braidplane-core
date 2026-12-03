@@ -172,8 +172,10 @@ steps:
 	require.True(t, ok)
 	require.Equal(t, []string{"sku", "label"}, raw.ColumnNames)
 	require.Equal(t, []map[string]any{
-		{"sku": "A", "label": "Zebra\nfirst"}, {"sku": "B", "label": "Lime"},
-		{"sku": "A", "label": "Apple"}, {"sku": "B", "label": "Amber"},
+		{"sku": "A", "label": "Zebra\nfirst"},
+		{"sku": "B", "label": "Lime"},
+		{"sku": "A", "label": "Apple"},
+		{"sku": "B", "label": "Amber"},
 	}, raw.Rows)
 }
 
