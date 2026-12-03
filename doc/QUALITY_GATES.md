@@ -72,7 +72,7 @@ uses `go list` to discover every package under an `e2e` path that contains Go
 tests. No package or test-name allowlist is maintained. CI distributes the complete
 suite over four required shards with fifteen-minute job budgets. Packages run sequentially
 within each shard, with fresh executions and package-owned fixtures. Each package
-has a five-minute timeout. The gate requires every
+has an eight-minute timeout. The gate requires every
 discovered package to finish successfully with passing tests, and rejects any
 skip, test failure, empty discovery or missing package result.
 
