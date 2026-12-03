@@ -622,6 +622,27 @@ Set `output_kind` to `rows`, `json`, or `csv` to control serialization. Local
 validation reports unsupported syntax before the spec is committed. The
 [API reference](../api/index.md) defines the pipeline contract.
 
+### Parse dates and numbers
+
+`STR_TO_DATE` parses a calendar date into a `YYYY-MM-DD` string. Pass a literal
+format of `%Y-%m-%d`, `%d.%m.%Y`, or `%d/%m/%Y`. `DATE_FORMAT` takes an ISO
+date string and writes it in one of those formats. Both functions require
+zero-padded months and days in the input.
+
+Wrap `STR_TO_DATE` or a numeric `CAST` in `TRY` to return `NULL` when a value
+cannot be converted within the target's limits. Successful conversions use
+the same types, precision, and rounding as strict conversions. Declare raw
+CSV fields as `string` so malformed values can reach the transform. Declare
+the result fields nullable if you retain those rows. Use `IS NOT NULL` to
+filter on a parsed value.
+
+```sql
+SELECT TRY(STR_TO_DATE(match_date, '%d/%m/%Y')) AS match_day,
+       TRY(CAST(price AS DECIMAL(18,2))) AS unit_price
+FROM input
+WHERE TRY(STR_TO_DATE(match_date, '%d/%m/%Y')) IS NOT NULL
+```
+
 ### Test SQL with an offline fixture
 
 Run the SQL with synthetic inputs before applying a mapping or deploying a
