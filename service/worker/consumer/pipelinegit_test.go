@@ -317,11 +317,12 @@ func TestDelegatedProposalRefreshRetriesOnlyRefusalJournal(t *testing.T) {
 	job.Args.CredentialVersion = "fixture/1"
 	require.Greater(t, job.Args.InsertOpts().MaxAttempts, 1)
 	err := worker.Work(t.Context(), job)
-	require.ErrorIs(t, err, persistErr)
+	require.ErrorIs(t, err, errPersistProposalRefreshRefusal)
 	require.Equal(t, 1, executor.publishCalls)
 	require.Equal(t, 1, recorder.failureCalls)
 
 	job.Attempt++
+	job.Errors = []rivertype.AttemptError{{Attempt: 1, Error: err.Error()}}
 	recorder.err = nil
 	err = worker.Work(t.Context(), job)
 	var canceled *river.JobCancelError
@@ -330,6 +331,23 @@ func TestDelegatedProposalRefreshRetriesOnlyRefusalJournal(t *testing.T) {
 	require.Equal(t, 1, executor.publishCalls)
 	require.Equal(t, 2, recorder.failureCalls)
 	require.Equal(t, pipelinegit.ProposalAuthorityRevokedCode, recorder.refreshFailed.FailureCode)
+}
+
+func TestDelegatedProposalRefreshCancelsAfterPersistingProviderFailure(t *testing.T) {
+	executor := &recordingPipelineGitExecutor{publishErr: xerror.ExecutionUnavailable()}
+	recorder := &recordingPipelineGitProposalRecorder{}
+	worker := pipelineGitRefreshProposalWorker{pipelineGit: executor, authorizer: recorder, recorder: recorder, logger: slog.New(slog.DiscardHandler)}
+	job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{
+		JobRow: &rivertype.JobRow{ID: 1, Queue: jobs.DelegatedPipelineGitRefreshQueue, Attempt: 1},
+	}
+	job.Args.Delegated = true
+	job.Args.CredentialVersion = "fixture/1"
+	err := worker.Work(t.Context(), job)
+	var canceled *river.JobCancelError
+	require.ErrorAs(t, err, &canceled)
+	require.Equal(t, 1, executor.publishCalls)
+	require.Equal(t, 1, recorder.failureCalls)
+	require.Equal(t, "provider_unavailable", recorder.refreshFailed.FailureCode)
 }
 
 func TestPipelineGitPublishProposalWorkerRecordsSafeFailureStateBeforeRetry(t *testing.T) {

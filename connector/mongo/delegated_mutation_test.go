@@ -21,6 +21,9 @@ func TestDelegatedMutationCollection(t *testing.T) {
 		{"dynamic collection", `{"operation":"insert_many","collection":"{{target}}"}`, ""},
 		{"system collection", `{"operation":"delete_many","collection":"system.users"}`, ""},
 		{"operator update", `{"operation":"update_many","collection":"orders","update":{"$set":{"active":false}}}`, "orders"},
+		{"whole update binding", `{"operation":"update_many","collection":"orders","update":"{{input}}"}`, "orders"},
+		{"partial update binding", `{"operation":"update_many","collection":"orders","update":"some {{input}}"}`, ""},
+		{"empty update", `{"operation":"update_many","collection":"orders","update":{}}`, ""},
 		{"replacement update", `{"operation":"update_one","collection":"orders","update":{"active":false}}`, ""},
 		{"mixed update", `{"operation":"update_many","collection":"orders","update":{"$set":{"active":false},"active":true}}`, ""},
 		{"aggregate write", `{"operation":"aggregate","collection":"orders","pipeline":[{"$out":"other"}]}`, ""},
@@ -31,6 +34,14 @@ func TestDelegatedMutationCollection(t *testing.T) {
 			require.Equal(t, tc.collection != "", ok)
 		})
 	}
+}
+
+func TestDelegatedMutationRejectsResolvedReplacementBeforeProviderLookup(t *testing.T) {
+	raw := []byte(`{"operation":"update_many","collection":"orders","update":"{{input}}"}`)
+	query := mongoQueryData{Operation: OperationUpdateMany, Collection: "orders", Update: map[string]any{"active": false}}
+	got, err := (&Connector{}).executeDelegatedMutation(t.Context(), nil, raw, query, nil)
+	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
+	require.Nil(t, got)
 }
 
 func TestDelegatedMutationReply(t *testing.T) {

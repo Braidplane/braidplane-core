@@ -9,6 +9,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
+	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -21,9 +22,9 @@ func DelegatedMutationCollection(raw []byte) (string, bool) {
 }
 
 type mongoMutationTarget struct {
-	Operation  Operation      `json:"operation"`
-	Collection string         `json:"collection"`
-	Update     map[string]any `json:"update"`
+	Operation  Operation `json:"operation"`
+	Collection string    `json:"collection"`
+	Update     any       `json:"update"`
 }
 
 func delegatedMutationFrom(raw []byte) (mongoMutationTarget, bool) {
@@ -33,8 +34,15 @@ func delegatedMutationFrom(raw []byte) (mongoMutationTarget, bool) {
 	}
 	switch q.Operation {
 	case OperationUpdateOne, OperationUpdateMany:
-		if delegatedUpdateDocument(q.Update) {
-			return q, true
+		switch update := q.Update.(type) {
+		case map[string]any:
+			if delegatedUpdateDocument(update) {
+				return q, true
+			}
+		case string:
+			if _, exact := param.ExactParamName(update); exact {
+				return q, true
+			}
 		}
 	case OperationInsertOne, OperationInsertMany, OperationDeleteOne, OperationDeleteMany:
 		return q, true

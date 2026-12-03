@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/riverqueue/river"
@@ -450,6 +451,9 @@ func (w *pipelineGitPublishProposalWorker) failPublishJob(
 	return jobError
 }
 
+var errPersistProposalRefreshFailure = errors.New("persist delegated proposal refresh failure")
+var errPersistProposalRefreshRefusal = errors.New("persist refused delegated proposal refresh")
+
 func (w *pipelineGitRefreshProposalWorker) Work(
 	ctx context.Context,
 	job *river.Job[jobs.PipelineGitRefreshProposalArgs],
@@ -467,8 +471,15 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 	}
 	currentVersion := func() string { return "" }
 	if args.Delegated {
-		if job.JobRow == nil || job.Queue != jobs.DelegatedPipelineGitRefreshQueue || job.Attempt != 1 || args.CredentialVersion == "" {
+		if job.JobRow == nil || job.Queue != jobs.DelegatedPipelineGitRefreshQueue || args.CredentialVersion == "" {
 			return w.handleRefreshAuthorizationError(ctx, args, authorization.ErrQueuedAuthorityLost)
+		}
+		if job.Attempt != 1 {
+			// River records the safe error returned by the previous attempt. Retried jobs only write metadata.
+			if len(job.Errors) > 0 && job.Errors[len(job.Errors)-1].Error == errPersistProposalRefreshRefusal.Error() {
+				return w.finishRefreshFailure(ctx, args, authorization.ErrQueuedAuthorityLost)
+			}
+			return w.finishRefreshFailure(ctx, args, xerror.ExecutionUnavailable())
 		}
 		ctx = authorization.WithQueuedJobID(ctx, jobID)
 		ctx, currentVersion = datasourcessvc.WithGitProposalRefreshCredential(ctx, args.GitProposalRefreshBinding, func(ctx context.Context, version string) error {
@@ -483,19 +494,16 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
 			return w.handleRefreshAuthorizationError(ctx, args, err)
 		}
-		_ = w.recordRefreshFailure(ctx, args, err)
 		w.logger.ErrorContext(ctx, "pipeline git proposal refresh failed", logging.ErrorAttr(err))
-		return pipelineGitJobError(err)
+		return w.finishRefreshFailure(ctx, args, err)
 	}
 	if result == nil {
 		err := xerror.Unexpected().Detail("pipeline git proposal refresh returned nil result")
-		_ = w.recordRefreshFailure(ctx, args, err)
-		return err
+		return w.finishRefreshFailure(ctx, args, err)
 	}
 	if result.ProposalID != args.ProposalID {
 		err := xerror.Unexpected().Detail("provider proposal refresh returned a different proposal ID")
-		_ = w.recordRefreshFailure(ctx, args, err)
-		return err
+		return w.finishRefreshFailure(ctx, args, err)
 	}
 	completed := pipelinegit.ProposalRefreshCompletion{
 		OrganizationSlug: args.OrganizationSlug,
@@ -525,10 +533,7 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 
 func (w *pipelineGitRefreshProposalWorker) handleRefreshAuthorizationError(ctx context.Context, args jobs.PipelineGitRefreshProposalArgs, err error) error {
 	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-		if persistErr := w.recordRefreshFailure(ctx, args, err); persistErr != nil {
-			return xerror.Wrapf("persist refused proposal refresh: %w", persistErr)
-		}
-		return cancelQueuedOperation(err)
+		return w.finishRefreshFailure(ctx, args, err)
 	}
 	if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
 		return cancelQueuedOperation(err)
@@ -538,6 +543,23 @@ func (w *pipelineGitRefreshProposalWorker) handleRefreshAuthorizationError(ctx c
 
 func cancelQueuedOperation(err error) error {
 	return xerror.Wrapf("cancel unauthorized queued operation: %w", river.JobCancel(err))
+}
+
+func (w *pipelineGitRefreshProposalWorker) finishRefreshFailure(ctx context.Context, args jobs.PipelineGitRefreshProposalArgs, failure error) error {
+	persistErr := w.recordRefreshFailure(ctx, args, failure)
+	if !args.Delegated {
+		return pipelineGitJobError(failure)
+	}
+	if xerror.Is(failure, authorization.ErrQueuedAuthorityLost) {
+		if persistErr != nil {
+			return errPersistProposalRefreshRefusal
+		}
+		return cancelQueuedOperation(failure)
+	}
+	if persistErr != nil {
+		return errPersistProposalRefreshFailure
+	}
+	return river.JobCancel(xerror.ExecutionUnavailable().Detail("Delegated proposal refresh failed"))
 }
 
 func (w *pipelineGitRefreshProposalWorker) recordRefreshFailure(

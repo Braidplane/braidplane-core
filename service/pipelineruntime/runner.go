@@ -2761,7 +2761,8 @@ func (r *Runner) Run(
 	if !refused || !xerror.As(runErr, &batchProgress) {
 		if err := journal.persist(ctx); err != nil {
 			if refused || xerror.Is(runErr, writegate.ErrAcknowledgementUncertain) {
-				finalized = true
+				finalized = refused || (authorization.HasQueuedPublication(ctx) &&
+					(xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied)))
 				return nil, xerror.Join(runErr, err)
 			}
 			return nil, err
