@@ -83,7 +83,7 @@ func exitPostgresSinkExecutor(t *testing.T, ctx context.Context, db *pgxpool.Poo
 
 func TestPostgresSinkExecutorProcess(t *testing.T) {
 	if os.Getenv("BRAIDPLANE_POSTGRES_SINK_EXECUTOR_FIXTURE") != "1" {
-		t.Skip("subprocess for the delegated PostgreSQL sink fixture")
+		return
 	}
 	var input postgresSinkExecutorInput
 	require.NoError(t, json.NewDecoder(os.Stdin).Decode(&input))
