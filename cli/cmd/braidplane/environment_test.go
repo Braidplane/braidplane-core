@@ -243,6 +243,99 @@ func TestRunWithArgsEnvironmentMutationCommandsUseExpectedRequests(t *testing.T)
 	}
 }
 
+func TestRunWithArgsDataSourceBindingForbidden(t *testing.T) {
+	const (
+		projectPath = "/api/organizations/acme/projects/data-pipelines"
+		pipeline    = projectPath + "/pipelines/sample"
+		binding     = pipeline + "/environments/dev/data-source-bindings/source"
+		refs        = projectPath + "/data-source-refs"
+		forbidden   = `{"error":{"code":"AUTH_FORBIDDEN","message":"You don't have permission to update datasources","request_id":"binding-123"}}`
+		original    = `run CLI command: API request failed: status 403: AUTH_FORBIDDEN: You don't have permission to update datasources: request_id="binding-123"`
+		firstPage   = `{"data_source_refs":[{"pipeline_slug":"other-pipeline","slug":"source"}],"has_more":true,"next_cursor":"page-2"}`
+	)
+	tests := []struct {
+		name           string
+		pipelineStatus int
+		refsStatus     int
+		secondPage     string
+		missing        bool
+	}{
+		{
+			name:           "missing in the requested pipeline",
+			pipelineStatus: http.StatusOK,
+			refsStatus:     http.StatusOK,
+			secondPage:     `{"data_source_refs":[],"has_more":false}`,
+			missing:        true,
+		},
+		{
+			name:           "genuinely forbidden with existing ref on later page",
+			pipelineStatus: http.StatusOK,
+			refsStatus:     http.StatusOK,
+			secondPage:     `{"data_source_refs":[{"pipeline_slug":"sample","slug":"source"}],"has_more":false}`,
+		},
+		{name: "pipeline is not visible", pipelineStatus: http.StatusForbidden},
+		{name: "ref list is not visible", pipelineStatus: http.StatusOK, refsStatus: http.StatusForbidden},
+		{
+			name:           "ref list is incomplete",
+			pipelineStatus: http.StatusOK,
+			refsStatus:     http.StatusOK,
+			secondPage:     `{"data_source_refs":[],"has_more":true,"next_cursor":"page-2"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				target := r.Method + " " + r.URL.RequestURI()
+				requests = append(requests, target)
+				if r.Header.Get("Authorization") != "Bearer xto_test_token" {
+					t.Error("request did not reuse the binding credential")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				switch target {
+				case "PUT " + binding:
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, forbidden)
+				case "GET " + pipeline:
+					w.WriteHeader(tt.pipelineStatus)
+					_, _ = io.WriteString(w, `{"slug":"sample"}`)
+				case "GET " + refs:
+					w.WriteHeader(tt.refsStatus)
+					_, _ = io.WriteString(w, firstPage)
+				case "GET " + refs + "?cursor=page-2":
+					_, _ = io.WriteString(w, tt.secondPage)
+				default:
+					t.Errorf("unexpected request %s", target)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			stdout, _, err := runCLIForEnvironmentTest(t, server.URL, []string{
+				"braidplane", "data-source-binding", "bind", "source", "--project", "data-pipelines",
+				"--pipeline", "sample", "--environment", "dev", "--data-source", "local-csv",
+			})
+			server.Close()
+			require.Empty(t, stdout)
+			if tt.missing {
+				require.ErrorContains(t, err, `Logical data-source reference "source" is missing from pipeline "sample" in project "data-pipelines"`)
+				require.ErrorContains(t, err, `braidplane data-source-ref create --project "data-pipelines" --pipeline "sample" --slug "source"`)
+				require.ErrorContains(t, err, `AUTH_FORBIDDEN`)
+			} else {
+				require.EqualError(t, err, original)
+			}
+			wantRequests := []string{"PUT " + binding, "GET " + pipeline}
+			if tt.pipelineStatus == http.StatusOK {
+				wantRequests = append(wantRequests, "GET "+refs)
+			}
+			if tt.refsStatus == http.StatusOK {
+				wantRequests = append(wantRequests, "GET "+refs+"?cursor=page-2")
+			}
+			require.Equal(t, wantRequests, requests)
+		})
+	}
+}
+
 // CLI auth resolution reads process environment variables.
 func TestRunWithArgsEnvironmentReadCommandsUseExpectedRequests(t *testing.T) {
 	tests := []struct {
