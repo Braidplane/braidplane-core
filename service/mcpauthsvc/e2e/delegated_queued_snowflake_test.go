@@ -45,7 +45,8 @@ func checkQueuedSnowflakeRead(t *testing.T, db *pgxpool.Pool, stack *datasourcee
 	request func(*testing.T, string, string, string, string, int) string, issueToken func(*testing.T, bool) string,
 ) {
 	t.Helper()
-	const pipelineID = 9821
+	// The GitHub replay fixture reserves version ID 9821.
+	const pipelineID = 9812
 	const source = "snowflake-queued"
 	const path = "/organizations/first/projects/visible/environments/queued-snowflake-queued-qa/pipelines/queued-snowflake-queued-read:execute"
 	const config = `{"account":"synthetic-account","database":"DB","schema":"PUBLIC","warehouse":"WH","role":"READER"}`
