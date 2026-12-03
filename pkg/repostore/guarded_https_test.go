@@ -1,7 +1,10 @@
 package repostore
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"io"
 	"net/http"
 	"net/http/cgi" //nolint:gosec // Synthetic Git HTTP backend on the pinned Go toolchain.
 	"net/http/httptest"
@@ -17,6 +20,34 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+func TestGuardedGitHTTPSRelayPreservesEncodingAndMediaType(t *testing.T) {
+	const uploadPackResponse = "application/x-git-upload-pack-result"
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	_, err := writer.Write([]byte("synthetic git request"))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Encoding") != "gzip" {
+			t.Error("upload-pack request lost its content encoding")
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil || !bytes.Equal(body, compressed.Bytes()) {
+			t.Error("upload-pack request changed its compressed body")
+		}
+		w.Header().Set("Content-Type", "Application/X-Git-Upload-Pack-Result")
+		_, _ = io.WriteString(w, "synthetic git response")
+	}))
+	t.Cleanup(provider.Close)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/fixture.git/git-upload-pack", bytes.NewReader(compressed.Bytes()))
+	request.Header.Set("Content-Encoding", "gzip")
+	record := httptest.NewRecorder()
+	(&gitReadRelay{}).forward(record, request, provider.Client().Transport, provider.URL, uploadPackResponse, "", "")
+	require.Equal(t, http.StatusOK, record.Code)
+	require.Equal(t, uploadPackResponse, record.Header().Get("Content-Type"))
+	require.Equal(t, "synthetic git response", record.Body.String())
+}
 
 func TestGuardedGitHTTPSClone(t *testing.T) {
 	root := t.TempDir()

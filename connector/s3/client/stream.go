@@ -80,6 +80,10 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 		return nil, xerror.ValidationFailed().Detail("streaming writes require verified input within the byte and multipart limits")
 	}
 	guarded := providercall.HasCheck(ctx)
+	if guarded && (strings.HasPrefix(req.Bucket, "arn:") || strings.HasSuffix(req.Bucket, "-s3alias") ||
+		strings.HasSuffix(req.Bucket, ".mrap") || strings.HasSuffix(req.Bucket, "--ol-s3")) {
+		return nil, xerror.ValidationFailed().Detail("guarded S3 multipart writes require a bucket name")
+	}
 	ctx, partOptions := c.guardedOptions(ctx)
 	writeOptions := partOptions
 	if !guarded {

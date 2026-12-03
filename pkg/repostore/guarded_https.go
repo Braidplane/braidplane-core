@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -160,6 +161,13 @@ func (relay *gitReadRelay) forward(
 	if body != nil {
 		req.ContentLength = r.ContentLength
 		req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
+		encoding := strings.TrimSpace(r.Header.Get("Content-Encoding"))
+		if strings.EqualFold(encoding, "gzip") {
+			req.Header.Set("Content-Encoding", "gzip")
+		} else if encoding != "" {
+			relay.fail(w, ErrRepositorySetup.Detail("Git upload-pack request used an unsupported content encoding"))
+			return
+		}
 	}
 	if protocol := r.Header.Get("Git-Protocol"); protocol != "" {
 		req.Header.Set("Git-Protocol", protocol)
@@ -181,7 +189,8 @@ func (relay *gitReadRelay) send(w http.ResponseWriter, req *http.Request, transp
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != responseType {
+	mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if resp.StatusCode != http.StatusOK || mediaErr != nil || mediaType != responseType {
 		relay.fail(w, xerror.Unavailable(xerror.DataSource).Detailf("Git HTTPS returned an invalid smart HTTP response (status %d)", resp.StatusCode))
 		return
 	}

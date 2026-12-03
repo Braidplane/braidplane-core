@@ -184,9 +184,10 @@ Each refresh binds the original grant and access credential to one member's
 saved PR or MR, repository selection, source configuration and credential
 revision. The isolated executor checks its active claim and the saved binding
 at provider dispatch. The worker checks authority again before updating the
-draft. A failed or partial read preserves the prior proposal state. Each
-delegated attempt ends after one worker execution. Request a fresh refresh
-to try again.
+draft. A failed or partial read preserves the prior proposal state. A
+delegated job can read the provider only on its first attempt. Later attempts
+can persist terminal state if the journal write failed. Request a fresh
+refresh to read the provider again.
 
 A GitHub App refresh requests one repository's pull-request read permission.
 GitLab OAuth renewal can advance the revision of the same credential. Core
@@ -277,6 +278,9 @@ HTTPS destination that matches the saved project backend. Saving a different
 repository replaces the old binding. An ordinary revision change on the same
 credential keeps its identity. Saving an eligible connection replaces a legacy
 GitLab publication identity on the project. [GitLab OAuth scopes](https://docs.gitlab.com/integration/oauth_provider/)
+
+A GitLab backend can serve reads without a publication binding. The draft
+and creation routes require the binding before publishing.
 
 `TestGitLabProjectProposalBindingRequiresExactScopedConnection` covers both
 missing scopes, credential revision, a stale connection attachment, saved
@@ -911,9 +915,11 @@ Delegated S3 requests use the saved bucket and prefix, with one attempt per
 request and redirects disabled. A source must return the entire object. Core
 checks authority again before sealing the retained file.
 
-A sink verifies the bucket and key returned with the new upload ID before
-sending parts. The transport checks authority before each part, completion and
-abort. Core verifies the retained size and digest before sending completion.
+A multipart sink requires a bucket name. It refuses access point identifiers
+before initiating an upload. The sink verifies the bucket and key returned
+with the new upload ID before sending parts. The transport checks authority
+before each part, completion and abort. Core verifies the retained size and
+digest before sending completion.
 It confirms publication only when the completion reply matches the same bucket
 and key and supplies an ETag. If completion may have arrived without a matching
 reply, Core leaves the write unresolved and suppresses automatic retry.
@@ -1021,7 +1027,9 @@ revision, and rechecks authority before OAuth renewal, identity verification
 and append dispatch. Delegated append writes outside a sink and SQL jobs in a
 BigQuery sink stop before provider dispatch.
 
-A confirmed append closes the effect claim while authority is current. A
+A confirmed append closes the effect claim while authority is current. If
+authority changes before the acknowledgement can be returned, Core cancels
+the run and records the unresolved sink outcome without publishing results. A
 response that explicitly rejects every row keeps the existing failure
 classification. Partial success or an interrupted acknowledgement keeps the
 claim unresolved, marks the write outcome uncertain and disables automatic
@@ -1122,6 +1130,7 @@ acceptance on the target MongoDB version.
 
 Delegated sinks admit `insert_one`, `insert_many`, `update_one`, `update_many`,
 `delete_one` and `delete_many` on a literal collection in the saved database.
+Use update operators such as `$set` for updates.
 Core verifies the source configuration and static credential revision, looks
 up the ordinary collection and sends its UUID with each mutation. A missing
 collection, view or replacement cannot receive the write. The guarded
@@ -1197,6 +1206,8 @@ network.
 ## Snowflake saved reads
 
 Core admits an inline `SELECT` from one table in the saved database and schema.
+Snowflake resolves unquoted SQL identifiers in uppercase. Use quoted SQL
+identifiers when the saved database or schema has case-sensitive names.
 The statement can project columns, filter with scalar values or named
 parameters, order rows and set a limit. The isolated claim pins the saved
 statement and revision, connection configuration and static credential
@@ -1394,6 +1405,12 @@ authority. Signed ingress, schedules and committed-event fan-out use receiver
 or system authority.
 
 ## Upgrade
+
+If delegated operations are enabled, stop admitting them before the upgrade.
+Use the old release to drain queued delegated schema refreshes, Proof
+publications and connector requests, including running BigQuery jobs. Wait for
+running attempts to finish before applying migrations. After restarting both
+roles, request fresh attempts for any work you canceled during the drain.
 
 Apply migrations 22 through 53 and reapply the installed executor grants before
 starting the matching control and executor processes. The delegated schema

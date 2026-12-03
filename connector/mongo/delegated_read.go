@@ -287,6 +287,7 @@ func aggregateCollectionUUID(ctx context.Context, db *mongo.Database, collection
 	if err != nil {
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
 	}
+	cursor.SetBatchSize(batchSize)
 	return cursor, nil
 }
 
@@ -359,6 +360,9 @@ func (c *Connector) executeDelegatedRead(ctx context.Context, q mongoQueryData, 
 		command = append(command, bson.E{Key: "sort", Value: q.Sort})
 	}
 	cursor, err := db.RunCommandCursor(ctx, command)
+	if err == nil {
+		cursor.SetBatchSize(16)
+	}
 	return readDelegatedCursor(ctx, cursor, limits, err)
 }
 

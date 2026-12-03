@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -302,6 +303,33 @@ func TestPipelineGitRefreshProposalWorkerRecordsFailureBeforeReturning(t *testin
 			}, recorder.refreshFailed)
 		})
 	}
+}
+
+func TestDelegatedProposalRefreshRetriesOnlyRefusalJournal(t *testing.T) {
+	executor := &recordingPipelineGitExecutor{publishErr: authorization.ErrQueuedAuthorityLost}
+	persistErr := xerror.Unexpected().Detail("synthetic journal temporarily unavailable")
+	recorder := &recordingPipelineGitProposalRecorder{err: persistErr}
+	worker := pipelineGitRefreshProposalWorker{pipelineGit: executor, authorizer: recorder, recorder: recorder, logger: slog.New(slog.DiscardHandler)}
+	job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{
+		JobRow: &rivertype.JobRow{ID: 1, Queue: jobs.DelegatedPipelineGitRefreshQueue, Attempt: 1},
+	}
+	job.Args.Delegated = true
+	job.Args.CredentialVersion = "fixture/1"
+	require.Greater(t, job.Args.InsertOpts().MaxAttempts, 1)
+	err := worker.Work(t.Context(), job)
+	require.ErrorIs(t, err, persistErr)
+	require.Equal(t, 1, executor.publishCalls)
+	require.Equal(t, 1, recorder.failureCalls)
+
+	job.Attempt++
+	recorder.err = nil
+	err = worker.Work(t.Context(), job)
+	var canceled *river.JobCancelError
+	require.ErrorAs(t, err, &canceled)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	require.Equal(t, 1, executor.publishCalls)
+	require.Equal(t, 2, recorder.failureCalls)
+	require.Equal(t, pipelinegit.ProposalAuthorityRevokedCode, recorder.refreshFailed.FailureCode)
 }
 
 func TestPipelineGitPublishProposalWorkerRecordsSafeFailureStateBeforeRetry(t *testing.T) {

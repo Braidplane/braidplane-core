@@ -281,8 +281,16 @@ func (s *service) publishLocked(ctx context.Context, publisher gitprovider.Proof
 		}
 	}
 	publicationErr := publisher.PublishProofCheck(ctx, check)
-	if (publicationErr == nil && (creationStarted || check.CreatePending)) ||
-		(creationStarted && xerror.Is(publicationErr, gitprovider.ErrProofCreationRefused)) {
+	var dispatchDenied providercall.DispatchDeniedError
+	if creationStarted && (xerror.Is(publicationErr, gitprovider.ErrProofCreationRefused) || xerror.As(publicationErr, &dispatchDenied)) {
+		// A refused creation can release its reservation after the provider authority expires.
+		cleanupCtx, cancel := context.WithTimeout(postgres.WithoutTransaction(context.WithoutCancel(ctx)), 5*time.Second)
+		defer cancel()
+		if err := s.txm.RunInTx(cleanupCtx, checkIdentity.ConfirmCreation); err != nil {
+			return xerror.Join(publicationErr, err)
+		}
+	}
+	if publicationErr == nil && (creationStarted || check.CreatePending) {
 		if err := providercall.Check(ctx); err != nil {
 			return err
 		}

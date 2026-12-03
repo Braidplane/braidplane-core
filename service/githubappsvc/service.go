@@ -533,8 +533,17 @@ func matchesScopedToken(token InstallationToken, scope ProposalTokenScope) bool 
 		return token.ContentsPermission == "read" && token.PullRequestsPermission == "" && token.ChecksPermission == "" &&
 			token.RepositoryID == scope.RepositoryID && token.RepositoryName == scope.RepositoryName
 	}
-	return token.PullRequestsPermission == "read" &&
-		(scope.Purpose != RepositoryTokenProofChecks || (token.ChecksPermission == "write" && token.AppID > 0))
+	if token.ContentsPermission != "" || token.PullRequestsPermission != "read" {
+		return false
+	}
+	switch scope.Purpose {
+	case RepositoryTokenProposalRead:
+		return token.ChecksPermission == ""
+	case RepositoryTokenProofChecks:
+		return token.ChecksPermission == "write" && token.AppID > 0
+	default:
+		return false
+	}
 }
 
 func (s *Service) validateIntent(intent githubapps.Intent, actor model.EventActor) error {

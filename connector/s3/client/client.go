@@ -229,6 +229,9 @@ func (c *Client) ListObjects(ctx context.Context, req ListObjectsRequest) ([]Obj
 		}
 	}
 
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
 	return objects, nil
 }
 

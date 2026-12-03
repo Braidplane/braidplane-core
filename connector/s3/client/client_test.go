@@ -141,6 +141,17 @@ func TestGuardedListObjectsDiscardsResultsWhenAuthorityIsRevoked(t *testing.T) {
 	require.ErrorIs(t, err, revoked)
 	require.Nil(t, got)
 	require.EqualValues(t, 3, calls.Load())
+
+	guarded = providercall.WithCheck(ctx, func(context.Context) error {
+		if calls.Load() == 5 {
+			return revoked
+		}
+		return nil
+	})
+	got, err = client.ListObjects(guarded, request)
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, got)
+	require.EqualValues(t, 5, calls.Load())
 }
 
 func TestGuardedReadUsesRegionalEndpointInsteadOfAmbientOverride(t *testing.T) {
@@ -178,6 +189,19 @@ func TestGuardedReadUsesRegionalEndpointInsteadOfAmbientOverride(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `[{"id":"fixture"}]`, string(got.Content))
 	require.EqualValues(t, 1, calls.Load())
+}
+
+func TestGuardedMultipartRequiresBucketName(t *testing.T) {
+	for _, target := range []string{"fixture-s3alias", "fixture.mrap", "fixture--ol-s3", "arn:aws:s3:us-east-1:123456789012:accesspoint/fixture"} {
+		t.Run(target, func(t *testing.T) {
+			ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+			got, err := (&Client{}).PutObjectStream(ctx, StreamWriteRequest{
+				Bucket: target, Body: strings.NewReader(""), MaxBytes: 1, SHA256: strings.Repeat("0", 64),
+			})
+			require.ErrorIs(t, err, xerror.ValidationFailed())
+			require.Nil(t, got)
+		})
+	}
 }
 
 func TestClientExecutesPathStyleProviderOperations(t *testing.T) {

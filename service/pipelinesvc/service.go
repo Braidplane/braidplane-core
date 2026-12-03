@@ -19,6 +19,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -3507,7 +3508,14 @@ func (s *service) completeQueuedRunFailure(
 		timeline.Status = status
 		timeline.Events[len(timeline.Events)-1].Status = status
 		var progress *crm.UpsertBatchError
-		if xerror.As(runErr, &progress) {
+		if xerror.Is(runErr, writegate.ErrAcknowledgementUncertain) {
+			timeline.Failure.Error = writegate.ErrAcknowledgementUncertain.Message()
+			timeline.Failure.ActionHint = xerror.PublicDetail(writegate.ErrAcknowledgementUncertain)
+			timeline.Failure.Side = "sink"
+			timeline.Failure.ReasonCode = pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain
+			timeline.Failure.OutcomeUncertain = true
+			timeline.Failure.AutomaticRetryProhibited = true
+		} else if xerror.As(runErr, &progress) {
 			timeline.Failure.Error = progress.PublicDetail()
 			timeline.Failure.Side = "sink"
 			timeline.Failure.OutcomeUncertain = progress.Unresolved > 0

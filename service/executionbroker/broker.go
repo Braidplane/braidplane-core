@@ -1824,8 +1824,8 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				err = providercall.Check(execCtx)
 				if err != nil && queued && payload.SinkExecution && response.Result != nil {
 					switch payload.DataSourceType {
-					case model.DataSourceTypeGit:
-						err = writegate.ErrAcknowledgementUncertain.Detail("Authority changed before the push result could be returned")
+					case model.DataSourceTypeGit, model.DataSourceTypeBigQuery:
+						err = writegate.ErrAcknowledgementUncertain.Detail("Authority changed before the write result could be returned")
 					case model.DataSourceTypeHubSpot:
 						if rows, ok := response.Result.ObjectRows(); ok && rows != nil && rows.Operation == "upsert" {
 							err = &crm.UpsertBatchError{Confirmed: rows.RowCount, Cause: err}

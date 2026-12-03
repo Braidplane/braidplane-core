@@ -292,6 +292,7 @@ func TestDelegatedObservedProofPublication(t *testing.T) {
 		var exposeCreated, refuse bool
 		var refusedID string
 		var revoke func(context.Context) error
+		var revokeAfterRefusal func(context.Context) error
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fixtureMu.Lock()
 			defer fixtureMu.Unlock()
@@ -341,6 +342,9 @@ func TestDelegatedObservedProofPublication(t *testing.T) {
 				}
 				if refuse {
 					refusedID = input.ExternalID
+					if revokeAfterRefusal != nil {
+						assert.NoError(t, revokeAfterRefusal(r.Context()))
+					}
 					w.WriteHeader(http.StatusTooManyRequests)
 					_, _ = w.Write([]byte(`{"message":"synthetic rate limit"}`))
 					return
@@ -379,20 +383,25 @@ func TestDelegatedObservedProofPublication(t *testing.T) {
 
 		token = issue(t, mcpauthsvc.ConsentReadWrite)
 		receipt = request(t, org, token, http.StatusOK)
-		job, _ = jobFor(t, receipt, token)
+		job, grantID = jobFor(t, receipt, token)
 		fixtureMu.Lock()
 		refuse = true
+		revokeAfterRefusal = func(ctx context.Context) error { return mcpauth.RevokeGrant(ctx, f.pool, grantID) }
 		fixtureMu.Unlock()
 		require.ErrorAs(t, worker.Work(t.Context(), job), &snooze)
 		fixtureMu.Lock()
 		identity := proofreceipts.PublicationCheckIdentity{Organization: org, Provider: "github", RepositoryID: "42", ExternalID: refusedID}
 		refuse = false
+		revokeAfterRefusal = nil
 		fixtureMu.Unlock()
 		require.NotEmpty(t, identity.ExternalID)
 		pending, err := identity.CreationPending(t.Context(), f.pool)
 		require.NoError(t, err)
 		require.False(t, pending, "a confirmed refusal permits another authorized attempt")
 
+		token = issue(t, mcpauthsvc.ConsentReadWrite)
+		receipt = request(t, org, token, http.StatusOK)
+		job, _ = jobFor(t, receipt, token)
 		require.ErrorAs(t, worker.Work(t.Context(), job), &snooze)
 		fixtureMu.Lock()
 		externalID, writeCount := marker, writes

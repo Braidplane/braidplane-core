@@ -34,6 +34,9 @@ func (b *Broker) checkQueuedGitConnector(kind string, plaintext []byte) error {
 	if b.registry == nil {
 		return nil
 	}
+	if isGitLabProposalWrite(kind) {
+		return b.registry.Require(model.DataSourceTypeGitlab, "")
+	}
 	switch kind {
 	case kindGitWrite, kindGitDelete, kindGitProposal, kindGitCreationProposal, kindDelegatedGitHubDraft, kindDelegatedGitHubCreation, kindDelegatedGitDraft, kindDelegatedGitCreation, kindGitProposalRefresh, kindDelegatedProposalRefresh, kindGitRepository, kindGitSource, kindGitBranchList:
 		var request struct {

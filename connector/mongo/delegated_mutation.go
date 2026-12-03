@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -20,8 +21,9 @@ func DelegatedMutationCollection(raw []byte) (string, bool) {
 }
 
 type mongoMutationTarget struct {
-	Operation  Operation `json:"operation"`
-	Collection string    `json:"collection"`
+	Operation  Operation      `json:"operation"`
+	Collection string         `json:"collection"`
+	Update     map[string]any `json:"update"`
 }
 
 func delegatedMutationFrom(raw []byte) (mongoMutationTarget, bool) {
@@ -30,16 +32,34 @@ func delegatedMutationFrom(raw []byte) (mongoMutationTarget, bool) {
 		return mongoMutationTarget{}, false
 	}
 	switch q.Operation {
-	case OperationInsertOne, OperationInsertMany, OperationUpdateOne, OperationUpdateMany, OperationDeleteOne, OperationDeleteMany:
+	case OperationUpdateOne, OperationUpdateMany:
+		if delegatedUpdateDocument(q.Update) {
+			return q, true
+		}
+	case OperationInsertOne, OperationInsertMany, OperationDeleteOne, OperationDeleteMany:
 		return q, true
 	default:
 		return mongoMutationTarget{}, false
 	}
+	return mongoMutationTarget{}, false
+}
+
+func delegatedUpdateDocument(update map[string]any) bool {
+	if len(update) == 0 {
+		return false
+	}
+	for operator := range update {
+		if !strings.HasPrefix(operator, "$") {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Connector) executeDelegatedMutation(ctx context.Context, db *mongo.Database, raw []byte, q mongoQueryData, filter map[string]any) (*result.MongoDBResult, error) {
 	target, ok := delegatedMutationFrom(raw)
-	if !ok || q.Collection != target.Collection || q.Operation != target.Operation {
+	if !ok || q.Collection != target.Collection || q.Operation != target.Operation ||
+		((q.Operation == OperationUpdateOne || q.Operation == OperationUpdateMany) && !delegatedUpdateDocument(q.Update)) {
 		return nil, xerror.SourceQueryInvalid().Detail("Delegated MongoDB sinks require a mutation on one saved collection")
 	}
 	collection := target.Collection
@@ -56,9 +76,6 @@ func (c *Connector) executeDelegatedMutation(ctx context.Context, db *mongo.Data
 	case OperationInsertMany:
 		return c.insertDelegatedDocuments(ctx, db, collection, id, q.Documents, false)
 	case OperationUpdateOne, OperationUpdateMany:
-		if q.Update == nil {
-			return nil, xerror.InvalidInput(xerror.Query).Detail("MongoDB update requires an update document")
-		}
 		multi := q.Operation == OperationUpdateMany
 		update := bson.D{{Key: "q", Value: filter}, {Key: "u", Value: q.Update}, {Key: "multi", Value: multi}}
 		count, modified, err := c.runDelegatedMutation(ctx, db, "update", "updates", collection, id, []bson.D{update}, false, multi)

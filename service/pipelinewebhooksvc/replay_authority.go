@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -112,7 +113,11 @@ func (s *Service) refuseReplay(ctx context.Context, args jobs.PipelineWebhookDel
 			return err
 		}
 		// A refused replay must not become a failed-run trigger for another pipeline.
-		return s.complete(ctx, args, "rejected", "platform", "queued_authority_unavailable", now, delivery.EnvelopeExpiresAt)
+		reason := "queued_authority_unavailable"
+		if xerror.Is(cause, writegate.ErrAcknowledgementUncertain) {
+			reason = "provider_outcome_uncertain"
+		}
+		return s.complete(ctx, args, "rejected", "platform", reason, now, delivery.EnvelopeExpiresAt)
 	})
 	if xerror.Is(err, pipelinewebhooks.ErrDeliveryNotFound) {
 		return nil

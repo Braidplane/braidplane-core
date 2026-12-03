@@ -317,6 +317,29 @@ func TestInstallationTokenForRepositoryReadChecksExactScope(t *testing.T) {
 	}
 }
 
+func TestInstallationTokenRejectsUnknownPermissionForProposalAndProof(t *testing.T) {
+	t.Parallel()
+	for _, purpose := range []RepositoryTokenPurpose{RepositoryTokenProposalRead, RepositoryTokenProofChecks} {
+		t.Run(string(purpose), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				permissions := map[string]string{"pull_requests": "read", "metadata": "read", "future_permission": "write"}
+				if purpose == RepositoryTokenProofChecks {
+					permissions["checks"] = "write"
+				}
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"token": "synthetic", "permissions": permissions}))
+			}))
+			t.Cleanup(server.Close)
+			client := gogithub.NewClient(server.Client())
+			client.BaseURL, _ = url.Parse(server.URL + "/")
+			ctx := context.WithValue(t.Context(), repositoryTokenPurposeKey{}, purpose)
+			got, err := (&GitHubProvider{appID: 3}).installationToken(ctx, client, 9, []int64{42})
+			require.ErrorIs(t, err, ErrInvalidInstall)
+			require.Empty(t, got.Token)
+		})
+	}
+}
+
 type fakeRepositoryBootstrapper struct {
 	result *gitprovider.RepositoryBootstrapResult
 	err    error

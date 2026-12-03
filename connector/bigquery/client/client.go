@@ -304,13 +304,21 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 	}
 	rows, pageToken, complete, providerErrors := response.Rows, response.PageToken, response.JobComplete, response.Errors
 	var completion guardedQueryCompletion
+	checkJobStatus := false
+	jobStatusChecked := false
 	for {
 		remainingBytes -= int64(len(body))
-		if guarded && len(providerErrors) > 0 {
-			return nil, xerror.SourceQueryInvalid().Detail("BigQuery reported a query error")
-		}
 		if !guarded || complete {
 			if guarded {
+				checkJobStatus = checkJobStatus || len(providerErrors) > 0
+				if checkJobStatus && !jobStatusChecked {
+					statusBytes, err := c.checkGuardedQueryStatus(ctx, req, job, remainingBytes)
+					if err != nil {
+						return nil, err
+					}
+					remainingBytes -= statusBytes
+					jobStatusChecked = true
+				}
 				if err := completion.checkPage(body, len(queryResult.Rows), len(rows), req.MaxResultRows, pageToken); err != nil {
 					return nil, err
 				}
@@ -342,6 +350,7 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 			return nil, xerror.ExecutionResponseSizeExceeded()
 		}
 		if guarded && !complete {
+			checkJobStatus = checkJobStatus || len(providerErrors) > 0
 			// Pending jobs can return immediately with no cursor.
 			pageToken = ""
 			timer := time.NewTimer(100 * time.Millisecond)
@@ -378,6 +387,35 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 		}
 		rows, pageToken, complete, providerErrors = next.Rows, next.PageToken, next.JobComplete, next.Errors
 	}
+}
+
+func (c *Client) checkGuardedQueryStatus(ctx context.Context, req QueryRequest, job *bigquery.JobReference, budget int64) (int64, error) {
+	if !validGuardedJob(job, req.ProjectID, req.Location) {
+		return 0, xerror.Unavailable(xerror.Query).Detail("BigQuery did not identify the query job")
+	}
+	if budget <= 0 {
+		return 0, xerror.ExecutionResponseSizeExceeded()
+	}
+	location := firstNonEmpty(job.Location, req.Location)
+	response, body, err := callSDK(ctx, 0, budget, func(ctx context.Context) (*bigquery.Job, error) {
+		call := c.api.Jobs.Get(req.ProjectID, job.JobId).Fields("jobReference,status")
+		if location != "" {
+			call.Location(location)
+		}
+		return call.Context(ctx).Do()
+	})
+	if err != nil {
+		return 0, err
+	}
+	ref := response.JobReference
+	if !validGuardedJob(ref, req.ProjectID, location) || ref.JobId != job.JobId ||
+		response.Status == nil || response.Status.State != "DONE" {
+		return 0, xerror.Unavailable(xerror.Query).Detail("BigQuery did not confirm the query job status")
+	}
+	if response.Status.ErrorResult != nil {
+		return 0, xerror.SourceQueryInvalid().Detail("BigQuery reported a query error")
+	}
+	return int64(len(body)), nil
 }
 
 func matchingJobLocation(expected, actual string) bool {

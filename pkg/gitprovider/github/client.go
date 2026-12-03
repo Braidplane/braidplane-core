@@ -84,6 +84,10 @@ func (c *Client) PublishProofCheck(ctx context.Context, check gitprovider.ProofC
 		ExternalID: &check.ExternalID, Status: &status, Conclusion: &check.Conclusion, Output: output, Actions: actions,
 	})
 	if err != nil && check.BeforeCreate != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return denied
+		}
 		if response != nil && gitprovider.ConfirmedProofCreationRefusal(response.StatusCode) {
 			return gitprovider.ErrProofCreationRefused.With(mapProviderError(err, c.token))
 		}

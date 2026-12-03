@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/bigquery/v2"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
@@ -83,7 +84,7 @@ INSERT INTO data_source_bindings (project_environment_id,data_source_ref_id,data
 			{"partial", "failed", "in_progress", 1, 1, true},
 			{"lost-ack", "failed", "in_progress", 1, 2, true},
 			{"lost-broker-ack", "failed", "in_progress", 1, 2, true},
-			{"revoked-after-commit", "canceled", "in_progress", 1, 2, false},
+			{"revoked-after-commit", "canceled", "in_progress", 1, 2, true},
 			{"changed-project-after-handoff", "canceled", "in_progress", 0, 0, false},
 			{"rotated-credential-after-handoff", "canceled", "in_progress", 0, 0, false},
 			{"revoked-during-renewal", "canceled", "in_progress", 0, 0, false},
@@ -265,7 +266,11 @@ INSERT INTO data_source_bindings (project_environment_id,data_source_ref_id,data
 					}
 				}
 				if tc.runStatus == "canceled" {
-					require.ErrorIs(t, <-done, authorization.ErrQueuedAuthorityLost)
+					err := <-done
+					require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+					if tc.uncertain {
+						require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+					}
 				} else {
 					require.NoError(t, <-done)
 				}
@@ -290,8 +295,14 @@ INSERT INTO data_source_bindings (project_environment_id,data_source_ref_id,data
 						require.Equal(t, pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain, timeline.Failure.ReasonCode)
 						require.True(t, timeline.Failure.AutomaticRetryProhibited)
 						if entry.replay {
-							require.ErrorIs(t, work(), authorization.ErrQueuedAuthorityLost)
+							if tc.runStatus == "canceled" {
+								require.NoError(t, work(), "a rejected replay has no work left")
+							} else {
+								require.ErrorIs(t, work(), authorization.ErrQueuedAuthorityLost)
+							}
 							replay.checkUncertainOutcome(t, ctx, run)
+						} else if tc.runStatus == "canceled" {
+							require.ErrorIs(t, work(), authorization.ErrQueuedAuthorityLost)
 						} else {
 							require.NoError(t, work())
 						}

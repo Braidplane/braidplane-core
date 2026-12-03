@@ -20,6 +20,9 @@ func TestDelegatedMutationCollection(t *testing.T) {
 		{"literal collection", `{"operation":"insert_many","collection":"orders","documents":"{{input}}"}`, "orders"},
 		{"dynamic collection", `{"operation":"insert_many","collection":"{{target}}"}`, ""},
 		{"system collection", `{"operation":"delete_many","collection":"system.users"}`, ""},
+		{"operator update", `{"operation":"update_many","collection":"orders","update":{"$set":{"active":false}}}`, "orders"},
+		{"replacement update", `{"operation":"update_one","collection":"orders","update":{"active":false}}`, ""},
+		{"mixed update", `{"operation":"update_many","collection":"orders","update":{"$set":{"active":false},"active":true}}`, ""},
 		{"aggregate write", `{"operation":"aggregate","collection":"orders","pipeline":[{"$out":"other"}]}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

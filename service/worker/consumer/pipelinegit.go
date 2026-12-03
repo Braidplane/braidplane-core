@@ -483,18 +483,18 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
 			return w.handleRefreshAuthorizationError(ctx, args, err)
 		}
-		w.recordRefreshFailure(ctx, args, err)
+		_ = w.recordRefreshFailure(ctx, args, err)
 		w.logger.ErrorContext(ctx, "pipeline git proposal refresh failed", logging.ErrorAttr(err))
 		return pipelineGitJobError(err)
 	}
 	if result == nil {
 		err := xerror.Unexpected().Detail("pipeline git proposal refresh returned nil result")
-		w.recordRefreshFailure(ctx, args, err)
+		_ = w.recordRefreshFailure(ctx, args, err)
 		return err
 	}
 	if result.ProposalID != args.ProposalID {
 		err := xerror.Unexpected().Detail("provider proposal refresh returned a different proposal ID")
-		w.recordRefreshFailure(ctx, args, err)
+		_ = w.recordRefreshFailure(ctx, args, err)
 		return err
 	}
 	completed := pipelinegit.ProposalRefreshCompletion{
@@ -525,7 +525,9 @@ func (w *pipelineGitRefreshProposalWorker) Work(
 
 func (w *pipelineGitRefreshProposalWorker) handleRefreshAuthorizationError(ctx context.Context, args jobs.PipelineGitRefreshProposalArgs, err error) error {
 	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-		w.recordRefreshFailure(ctx, args, err)
+		if persistErr := w.recordRefreshFailure(ctx, args, err); persistErr != nil {
+			return xerror.Wrapf("persist refused proposal refresh: %w", persistErr)
+		}
 		return cancelQueuedOperation(err)
 	}
 	if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
@@ -542,7 +544,7 @@ func (w *pipelineGitRefreshProposalWorker) recordRefreshFailure(
 	ctx context.Context,
 	args jobs.PipelineGitRefreshProposalArgs,
 	failure error,
-) {
+) error {
 	failed := proposalFailure(args.OrganizationSlug, args.ProjectSlug, args.PipelineSlug, args.MemberSlug, "", failure)
 	if xerror.Is(failure, authorization.ErrQueuedAuthorityLost) {
 		failed.FailureCode = pipelinegit.ProposalAuthorityRevokedCode
@@ -556,7 +558,9 @@ func (w *pipelineGitRefreshProposalWorker) recordRefreshFailure(
 		FailureCode: failed.FailureCode, FailureMessage: failed.FailureMessage,
 	}); err != nil {
 		w.logger.ErrorContext(ctx, "pipeline git proposal refresh failure state persistence failed", logging.ErrorAttr(err))
+		return err
 	}
+	return nil
 }
 
 func pipelineGitJobError(err error) error {

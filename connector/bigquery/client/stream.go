@@ -79,11 +79,13 @@ func (c *Client) QueryPages(ctx context.Context, req QueryRequest, consume func(
 	rows, token, complete := response.Rows, response.PageToken, response.JobComplete
 	count := 0
 	var completion guardedQueryCompletion
+	checkJobStatus := len(response.Errors) > 0
+	jobStatusChecked := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(response.Errors) > 0 {
+		if !guarded && len(response.Errors) > 0 {
 			return xerror.SourceQueryInvalid().WithPublicDetail("BigQuery could not complete the SQL file query.")
 		}
 		if complete {
@@ -99,6 +101,12 @@ func (c *Client) QueryPages(ctx context.Context, req QueryRequest, consume func(
 				return xerror.ExecutionRowLimitExceeded().WithPublicDetail("execution_limits.stream_max_rows (or saved row_limit) exceeded.")
 			}
 			if guarded {
+				if checkJobStatus && !jobStatusChecked {
+					if _, err := c.checkGuardedQueryStatus(ctx, req, response.JobReference, budget); err != nil {
+						return err
+					}
+					jobStatusChecked = true
+				}
 				if err := completion.checkPage(body, count, len(page.Rows), req.MaxResultRows, token); err != nil {
 					return err
 				}
@@ -145,9 +153,10 @@ func (c *Client) QueryPages(ctx context.Context, req QueryRequest, consume func(
 		if guarded && (!validGuardedJob(next.JobReference, req.ProjectID, location) || next.JobReference.JobId != jobID || complete && !next.JobComplete) {
 			return xerror.Unavailable(xerror.Query).Detail("BigQuery changed the query job during result retrieval")
 		}
-		if len(next.Errors) > 0 {
+		if !guarded && len(next.Errors) > 0 {
 			return xerror.SourceQueryInvalid().WithPublicDetail("BigQuery could not complete the SQL file query.")
 		}
+		checkJobStatus = checkJobStatus || len(next.Errors) > 0
 		fields, err := fieldsFromResponse(nextBody)
 		if err != nil {
 			return err

@@ -54,6 +54,49 @@ func TestGuardedQueryRejectsPartialHTTPResponse(t *testing.T) {
 	require.Nil(t, got)
 }
 
+func TestGuardedQueryChecksJobOutcomeAfterWarnings(t *testing.T) {
+	const job = `"jobReference":{"projectId":"fixture","jobId":"fixture-job","location":"EU"}`
+	for _, status := range []struct {
+		name, response string
+		wantErr        error
+	}{
+		{"warning only", `{"state":"DONE"}`, nil},
+		{"terminal error", `{"state":"DONE","errorResult":{"reason":"backendError"}}`, xerror.SourceQueryInvalid()},
+	} {
+		t.Run(status.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch calls.Add(1) {
+				case 1:
+					assert.Equal(t, "/bigquery/v2/projects/fixture/queries", r.URL.Path)
+					_, _ = io.WriteString(w, `{"jobComplete":false,`+job+`,"errors":[{"reason":"warning"}]}`)
+				case 2:
+					assert.Equal(t, "/bigquery/v2/projects/fixture/queries/fixture-job", r.URL.Path)
+					_, _ = io.WriteString(w, `{"jobComplete":true,`+job+`,"schema":{"fields":[{"name":"id","type":"STRING"}]},"totalRows":"1","rows":[{"f":[{"v":"first"}]}]}`)
+				case 3:
+					assert.Equal(t, "/bigquery/v2/projects/fixture/jobs/fixture-job", r.URL.Path)
+					assert.Equal(t, "EU", r.URL.Query().Get("location"))
+					_, _ = io.WriteString(w, `{`+job+`,"status":`+status.response+`}`)
+				default:
+					t.Error("unexpected provider call")
+					http.NotFound(w, r)
+				}
+			})
+			client := newBudgetTestClient(t, server.URL)
+			ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error { return nil })
+			got, err := client.Query(ctx, QueryRequest{ProjectID: "fixture", Location: "EU", SQL: "SELECT id"})
+			require.EqualValues(t, 3, calls.Load())
+			if status.wantErr != nil {
+				require.ErrorIs(t, err, status.wantErr)
+				require.Nil(t, got)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []map[string]any{{"id": "first"}}, got.Rows)
+		})
+	}
+}
+
 func TestGuardedQueryPollsOnlyTheBoundPendingJob(t *testing.T) {
 	const reference = `"jobReference":{"projectId":"fixture","jobId":"pending-job","location":"EU"}`
 	const pending = `{"jobComplete":false,` + reference + `}`

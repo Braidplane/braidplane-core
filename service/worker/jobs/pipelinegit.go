@@ -131,7 +131,8 @@ func (PipelineGitRefreshProposalArgs) Kind() string { return "pipeline_git_refre
 
 func (a PipelineGitRefreshProposalArgs) InsertOpts() river.InsertOpts {
 	if a.Delegated {
-		return river.InsertOpts{Queue: DelegatedPipelineGitRefreshQueue, MaxAttempts: 1}
+		// Retries persist terminal state without reading the provider again.
+		return river.InsertOpts{Queue: DelegatedPipelineGitRefreshQueue, MaxAttempts: 3}
 	}
 	return river.InsertOpts{Queue: PipelineGitQueue}
 }

@@ -2760,6 +2760,10 @@ func (r *Runner) Run(
 	var batchProgress *crm.UpsertBatchError
 	if !refused || !xerror.As(runErr, &batchProgress) {
 		if err := journal.persist(ctx); err != nil {
+			if refused || xerror.Is(runErr, writegate.ErrAcknowledgementUncertain) {
+				finalized = true
+				return nil, xerror.Join(runErr, err)
+			}
 			return nil, err
 		}
 	}

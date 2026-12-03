@@ -2530,6 +2530,20 @@ func TestDisabledRegisteredConnectorCannotDispatch(t *testing.T) {
 	require.Nil(t, response.Result)
 }
 
+func TestQueuedGitLabProposalRequiresEnabledConnector(t *testing.T) {
+	enabled, err := connector.NewRegistry([]string{"gitlab"}, nil)
+	require.NoError(t, err)
+	disabled, err := connector.NewRegistry([]string{}, nil)
+	require.NoError(t, err)
+	for _, kind := range []string{kindGitLabDraft, kindGitLabCreation, kindDelegatedGitLabDraft, kindDelegatedGitLabCreation} {
+		t.Run(kind, func(t *testing.T) {
+			require.ErrorIs(t, (&Broker{registry: disabled}).checkQueuedGitConnector(kind, nil), connector.ErrConnectorUnavailable)
+			require.NoError(t, (&Broker{registry: enabled}).checkQueuedGitConnector(kind, nil))
+			require.NoError(t, (&Broker{}).checkQueuedGitConnector(kind, nil))
+		})
+	}
+}
+
 func TestDestinationConstraintSurvivesWorkerBoundary(t *testing.T) {
 	t.Parallel()
 	original := xerror.DestinationConstraintViolation().Detail("private-row-value").WithPublicDetail("Review destination constraints before retrying.")
