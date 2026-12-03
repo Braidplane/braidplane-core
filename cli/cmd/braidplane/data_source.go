@@ -660,7 +660,7 @@ func (c *createDataSourceCommand) createGitLikeBody(
 	if err != nil {
 		return api.CreateDataSourceRequest{}, nil, err
 	}
-	credentials, secrets, err := c.gitCredentials(true)
+	credentials, secrets, err := c.gitCredentials(true, true)
 	if err != nil {
 		return api.CreateDataSourceRequest{}, nil, err
 	}
@@ -821,7 +821,7 @@ func (f dataSourceRequestFlags) gitLikeTestBody(
 	if err != nil {
 		return api.TestDataSourceConnectionRequest{}, nil, err
 	}
-	credentials, secrets, err := f.gitCredentials(true)
+	credentials, secrets, err := f.gitCredentials(true, true)
 	if err != nil {
 		return api.TestDataSourceConnectionRequest{}, nil, err
 	}
@@ -952,7 +952,7 @@ func (f dataSourceRequestFlags) credentialsBody(
 		return api.DataSourceCredentials{}, nil, xerror.Unsupported(xerror.DataSource).
 			Detail("managed Git credentials are provided by the organization connection")
 	case api.DataSourceTypeGit:
-		credentials, secrets, err := f.gitCredentials(required)
+		credentials, secrets, err := f.gitCredentials(required, false)
 		return body, secrets, joinUnionError(err, body.FromGitCredentials(credentials))
 	case api.DataSourceTypeS3:
 		credentials, secrets, err := f.s3Credentials(required)
@@ -1370,8 +1370,8 @@ func (f dataSourceRequestFlags) ftpCredentials(required bool) (api.FTPCredential
 	return api.FTPCredentials{Username: f.Username, Password: password}, secrets, nil
 }
 
-// gitCredentials builds typed Git credentials from HTTPS token or SSH key inputs.
-func (f dataSourceRequestFlags) gitCredentials(required bool) (api.GitCredentials, []string, error) {
+// gitCredentials builds typed Git credentials for HTTPS or SSH.
+func (f dataSourceRequestFlags) gitCredentials(required, allowAnonymousHTTPS bool) (api.GitCredentials, []string, error) {
 	authType := api.GitCredentialsAuthType(strings.TrimSpace(f.GitAuthType))
 	if authType == "" && required {
 		return api.GitCredentials{}, nil, xerror.InvalidRequired(xerror.DataSource).Detail("set --git-auth-type")
@@ -1383,7 +1383,8 @@ func (f dataSourceRequestFlags) gitCredentials(required bool) (api.GitCredential
 	var secrets []string
 	switch authType {
 	case api.Https:
-		token, tokenSecrets, err := readSecretValue("git token", f.GitToken, required)
+		tokenRequired := required && (!allowAnonymousHTTPS || credentials.Username != nil)
+		token, tokenSecrets, err := readSecretValue("git token", f.GitToken, tokenRequired)
 		if err != nil {
 			return api.GitCredentials{}, nil, err
 		}

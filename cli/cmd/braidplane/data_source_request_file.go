@@ -585,7 +585,7 @@ func applyGitCredentialFile(
 	var secrets []string
 	switch authType {
 	case api.Https:
-		token, tokenSecrets, err := readSecretFileValue("git token", credentials.Token, credentials.TokenFile, baseDir, required)
+		token, tokenSecrets, err := readSecretFileValue("git token", credentials.Token, credentials.TokenFile, baseDir, false)
 		if err != nil {
 			return nil, err
 		}
