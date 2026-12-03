@@ -2,7 +2,6 @@ package consumer
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"github.com/riverqueue/river"
@@ -451,8 +450,10 @@ func (w *pipelineGitPublishProposalWorker) failPublishJob(
 	return jobError
 }
 
-var errPersistProposalRefreshFailure = errors.New("persist delegated proposal refresh failure")
-var errPersistProposalRefreshRefusal = errors.New("persist refused delegated proposal refresh")
+var (
+	errPersistProposalRefreshFailure = xerror.New(xerror.KindUnavailable, "PROPOSAL_REFRESH_FAILURE_PERSISTENCE", "persist delegated proposal refresh failure")
+	errPersistProposalRefreshRefusal = xerror.New(xerror.KindUnavailable, "PROPOSAL_REFRESH_REFUSAL_PERSISTENCE", "persist refused delegated proposal refresh")
+)
 
 func (w *pipelineGitRefreshProposalWorker) Work(
 	ctx context.Context,
@@ -559,7 +560,7 @@ func (w *pipelineGitRefreshProposalWorker) finishRefreshFailure(ctx context.Cont
 	if persistErr != nil {
 		return errPersistProposalRefreshFailure
 	}
-	return river.JobCancel(xerror.ExecutionUnavailable().Detail("Delegated proposal refresh failed"))
+	return xerror.Wrapf("cancel failed delegated proposal refresh: %w", river.JobCancel(xerror.ExecutionUnavailable()))
 }
 
 func (w *pipelineGitRefreshProposalWorker) recordRefreshFailure(
