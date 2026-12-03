@@ -110,6 +110,9 @@ func annotateStepResultPayload(
 		runtimePayload,
 		declaredContract,
 	)
+	if step.Query != nil && step.Query.IncludeCSVRecordOrdinal {
+		pipelinespec.AddCSVRecordOrdinal(runtimePayload.Contract)
+	}
 	runtimePayload.VerificationStatus = runtimePayloadVerificationStatus(
 		originalStep,
 		step,

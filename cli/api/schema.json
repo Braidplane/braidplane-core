@@ -11307,6 +11307,10 @@
             ],
             "description": ""
           },
+          "include_csv_record_ordinal": {
+            "description": "",
+            "type": "boolean"
+          },
           "incremental": {
             "$ref": "#/components/schemas/PipelineIncrementalSourceContract"
           },

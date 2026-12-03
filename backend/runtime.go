@@ -1076,7 +1076,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		Timeout:              cfg.ExecutionLimits.TransformTimeout.TimeDuration(),
 	})}
 
-	pipelineOptions = append(pipelineOptions, pipelinesvc.WithTransformExecutor(executionRequestBroker), artifactExecution)
+	pipelineOptions = append(pipelineOptions, pipelinesvc.WithTransformExecutor(executionRequestBroker), pipelinesvc.WithQueryResponseLimit(cfg.ExecutionLimits.MaxResponseBytes), artifactExecution)
 
 	pipelinesService, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		pipelineStore,

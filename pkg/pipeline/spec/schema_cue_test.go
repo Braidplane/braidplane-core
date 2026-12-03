@@ -15,6 +15,12 @@ import (
 // CUE vet subprocesses are intentionally serialized to avoid CI runner CPU contention.
 func TestPipelineSpecCUESchemaValidationBoundaries(t *testing.T) {
 	validSpecs := map[string]string{
+		"AcceptsCSVRecordOrdinal": `{
+  "metadata":{"slug":"catalog","name":"Catalog"},
+  "steps":[
+    {"kind":"query","slug":"fetch","query":{"data_source_ref":"catalog","operation_type":"s3","operation_ref":"read-catalog","include_csv_record_ordinal":true}}
+  ]
+}`,
 		"AcceptsArtifactProducerDeclaration": `{
   "metadata":{"slug":"orders","name":"Orders"},
   "steps":[

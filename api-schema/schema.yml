@@ -21538,6 +21538,9 @@ components:
           type: object
           description: Optional inline operation definition.
           additionalProperties: true
+        include_csv_record_ordinal:
+          type: boolean
+          description: For structured FTP, Git, and S3 CSV reads, append the 1-based integer csv_record_ordinal column to the pipeline query result.
         output_contract:
           $ref: '#/components/schemas/PipelineSchemaContract'
         output_contract_ref:

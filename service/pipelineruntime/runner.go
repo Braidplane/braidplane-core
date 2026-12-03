@@ -202,6 +202,13 @@ type EnvironmentSecretResolver interface {
 
 type RunnerOption func(*Runner)
 
+// WithQueryResponseLimit sets the response budget for enriched queries. Non-positive values use the default.
+func WithQueryResponseLimit(maxBytes int64) RunnerOption {
+	return func(r *Runner) {
+		r.maxQueryResponseBytes = maxBytes
+	}
+}
+
 // WithEnvironmentSecretResolver enables runtime resolution for {{runtime.secrets.KEY}} placeholders.
 func WithEnvironmentSecretResolver(resolver EnvironmentSecretResolver) RunnerOption {
 	return func(r *Runner) {
@@ -229,6 +236,7 @@ func WithTransformExecutor(executor TransformExecutor, limits transformsql.Limit
 
 // Runner executes a minimal pipeline by delegating query steps to the existing query service.
 type Runner struct {
+	maxQueryResponseBytes     int64
 	transformLimits           transformsql.Limits
 	executor                  queryExecutor
 	transformRuntime          transformRuntime
@@ -274,6 +282,9 @@ func NewRunner(
 		if option != nil {
 			option(runner)
 		}
+	}
+	if runner.maxQueryResponseBytes <= 0 {
+		runner.maxQueryResponseBytes = result.DefaultMaxResponseBytes
 	}
 
 	return runner, nil
@@ -473,29 +484,29 @@ func (r *Runner) preValidateTransforms(ctx context.Context, orgSlug slug.Slug, p
 				)
 			}
 			schema := ds.Schema
+			var derivedContract *payload.Contract
+			var dataSourceType model.DataSourceType
 			if schema == nil {
-				if composition {
-					// Unknown provider shape retains the declared runtime checks.
-					stepSchemas[step.Slug] = stepSchema{inputFieldTypes: outputContractToFieldTypes(step.Query.OutputContract), contract: step.Query.OutputContract}
-					continue
+				if !composition {
+					return xerror.Unexpected().Detailf(
+						"step[%d] %q cached schema is unavailable for datasource %q",
+						i,
+						step.Slug,
+						step.Query.DataSourceSlug,
+					)
 				}
-				return xerror.Unexpected().Detailf(
-					"step[%d] %q cached schema is unavailable for datasource %q",
-					i,
-					step.Slug,
-					step.Query.DataSourceSlug,
-				)
+				derivedContract = step.Query.OutputContract
+			} else {
+				nativeFieldTypes, sourceType, err := transformSchemaFieldTypes(schema)
+				if err != nil {
+					return xerror.Wrapf("step[%d] %q schema mapping failed: %w", i, step.Slug, err)
+				}
+				dataSourceType = sourceType
+				derivedContract = outputContractFromNativeFieldTypes(dataSourceType, nativeFieldTypes)
 			}
-
-			nativeFieldTypes, dataSourceType, err := transformSchemaFieldTypes(schema)
-			if err != nil {
-				return xerror.Wrapf("step[%d] %q schema mapping failed: %w", i, step.Slug, err)
+			if step.Query.IncludeCSVRecordOrdinal {
+				derivedContract = contractWithCSVRecordOrdinal(derivedContract)
 			}
-
-			derivedContract := outputContractFromNativeFieldTypes(
-				dataSourceType,
-				nativeFieldTypes,
-			)
 
 			queryOutputContract := step.Query.OutputContract
 			if queryOutputContract != nil && len(queryOutputContract.Fields) > 0 {
@@ -2626,6 +2637,9 @@ func (r *Runner) Run(
 		}
 		stepCompletedAt := r.clock.Now()
 
+		if step.Query.IncludeCSVRecordOrdinal && execErr == nil && (execResult == nil || execResult.IsSuccess()) {
+			execResult, execErr = withCSVRecordOrdinal(execResult, r.maxQueryResponseBytes)
+		}
 		var queryStepResult *pipelinerun.StepResult
 		if execResult != nil {
 			queryStepResult = pipelinerun.NewStepResult(execResult)

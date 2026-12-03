@@ -6,6 +6,9 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
+// DefaultMaxResponseBytes bounds normalized query responses by default.
+const DefaultMaxResponseBytes int64 = 10 << 20
+
 // ResponseBudget bounds retained connector output before appending another value.
 type ResponseBudget struct {
 	limit int64

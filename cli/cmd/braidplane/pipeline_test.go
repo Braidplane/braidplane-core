@@ -852,6 +852,28 @@ func TestRunWithArgsPipelineFormatRequiresInferableFormat(t *testing.T) {
 func TestLoadPipelineValidationSpec(t *testing.T) {
 	t.Parallel()
 
+	t.Run("PreservesCSVRecordOrdinal", func(t *testing.T) {
+		t.Parallel()
+		specPath := filepath.Join(t.TempDir(), "catalog.pipeline.yaml")
+		require.NoError(t, os.WriteFile(specPath, []byte(`
+metadata: {slug: catalog, name: Catalog}
+steps:
+  - kind: query
+    slug: fetch
+    query:
+      data_source_ref: catalog
+      operation_type: s3
+      operation_ref: read-catalog
+      include_csv_record_ordinal: true
+`), 0o600))
+		spec, err := loadPipelineValidationSpec(specPath)
+		require.NoError(t, err)
+		step, err := spec.Steps[0].AsPipelineQueryStep()
+		require.NoError(t, err)
+		require.NotNil(t, step.Query.IncludeCsvRecordOrdinal)
+		require.True(t, *step.Query.IncludeCsvRecordOrdinal)
+	})
+
 	t.Run("ReturnsReadError", func(t *testing.T) {
 		t.Parallel()
 

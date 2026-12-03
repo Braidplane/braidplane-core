@@ -14688,6 +14688,9 @@ type PipelineQueryRef struct {
 	// DataSourceRef Pipeline-scoped logical data-source reference resolved through environment bindings.
 	DataSourceRef Slug `json:"data_source_ref"`
 
+	// IncludeCsvRecordOrdinal For structured FTP, Git, and S3 CSV reads, append the 1-based integer csv_record_ordinal column to the pipeline query result.
+	IncludeCsvRecordOrdinal *bool `json:"include_csv_record_ordinal,omitempty"`
+
 	// Incremental Optional source-step checkpoint contract for incremental execution. Only query steps can own source checkpoints; absence of this object means a full source read.
 	Incremental *PipelineIncrementalSourceContract `json:"incremental,omitempty"`
 

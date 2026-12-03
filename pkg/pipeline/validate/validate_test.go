@@ -3331,6 +3331,34 @@ func TestValidatePipeline_ExplicitEdgeContracts(t *testing.T) {
 	})
 }
 
+func TestValidateCSVRecordOrdinalQuery(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, connector, format, operation string
+		include, wantError                 bool
+	}{
+		{name: "csv read", connector: "s3", format: "csv", operation: "read", include: true},
+		{name: "auto read", connector: "git", format: "auto", include: true},
+		{name: "opaque", connector: "ftp", format: "file", include: true, wantError: true},
+		{name: "write", connector: "ftp", format: "csv", operation: "write", include: true, wantError: true},
+		{name: "wrong connector", connector: "http", include: true, wantError: true},
+		{name: "disabled", connector: "ftp", format: "file"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			query := &pipelinespec.QueryRef{
+				OperationType: tt.connector, IncludeCSVRecordOrdinal: tt.include,
+				OperationInline: map[string]any{"format": tt.format, "operation": tt.operation},
+			}
+			err := validateQueryOperationContract(query)
+			if tt.wantError {
+				require.ErrorContains(t, err, "include_csv_record_ordinal")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestValidatePipeline_QueryParameterReferences(t *testing.T) {
 	t.Parallel()
 

@@ -1195,14 +1195,15 @@ func canonicalizeStep(step pipelinespec.Step) pipelinespec.Step {
 	}
 	if step.Query != nil {
 		canonical.Query = &pipelinespec.QueryRef{
-			DataSourceSlug:    slug.FromString(strings.TrimSpace(step.Query.DataSourceSlug.String())),
-			OperationType:     strings.ToLower(strings.TrimSpace(step.Query.OperationType)),
-			OperationRef:      slug.FromString(strings.TrimSpace(step.Query.OperationRef.String())),
-			OperationInline:   cloneOperationInline(step.Query.OperationInline),
-			OutputContract:    cloneSchemaContract(step.Query.OutputContract),
-			OutputContractRef: cloneODCSContractRef(step.Query.OutputContractRef),
-			Parameters:        cloneOperationInline(step.Query.Parameters),
-			Incremental:       cloneIncrementalSourceContract(step.Query.Incremental),
+			IncludeCSVRecordOrdinal: step.Query.IncludeCSVRecordOrdinal,
+			DataSourceSlug:          slug.FromString(strings.TrimSpace(step.Query.DataSourceSlug.String())),
+			OperationType:           strings.ToLower(strings.TrimSpace(step.Query.OperationType)),
+			OperationRef:            slug.FromString(strings.TrimSpace(step.Query.OperationRef.String())),
+			OperationInline:         cloneOperationInline(step.Query.OperationInline),
+			OutputContract:          cloneSchemaContract(step.Query.OutputContract),
+			OutputContractRef:       cloneODCSContractRef(step.Query.OutputContractRef),
+			Parameters:              cloneOperationInline(step.Query.Parameters),
+			Incremental:             cloneIncrementalSourceContract(step.Query.Incremental),
 		}
 		if canonical.Query.OperationRef != "" {
 			canonical.Query.OperationInline = nil
