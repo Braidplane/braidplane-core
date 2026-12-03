@@ -105,6 +105,41 @@ func TestIndexedJoinPreservesErrors(t *testing.T) {
 	}
 }
 
+func TestJoinColumnReferencesPreferExactCase(t *testing.T) {
+	t.Parallel()
+
+	const from = " FROM a AS l JOIN b AS r ON l.Code = r.code"
+	inputs := map[string]*pipepayload.Payload{
+		"a": {Representation: model.ContractRepresentationRows, Rows: []map[string]any{
+			{"Code": "left", "code": "wrong"}, {"Code": "a1"}, {"Code": "a2"}, {"Code": "a3"}, {"Code": "a4"},
+		}},
+		"b": {Representation: model.ContractRepresentationRows, Rows: []map[string]any{
+			{"code": "left", "label": "match"}, {"code": "b1"}, {"code": "b2"}, {"code": "b3"}, {"code": "b4"},
+		}},
+	}
+	types := map[string]model.ContractFieldType{
+		"a.Code": model.ContractFieldTypeValueString, "a.code": model.ContractFieldTypeValueString,
+		"b.code": model.ContractFieldTypeValueString, "b.label": model.ContractFieldTypeValueString,
+	}
+	statement := "SELECT Code AS winner, r.label AS label" + from
+	contract, err := InferOutputContractWithInputSchema(statement, model.TransformOutputKindRows, model.DataSourceTypeFTP, types)
+	require.NoError(t, err)
+	var usage Usage
+	runtime := NewRuntime().WithObserver(func(u Usage, _ error) { usage = u })
+	output, err := runtime.Execute(Transform{SQL: statement, OutputContract: contract}, inputs)
+	require.NoError(t, err)
+	require.Equal(t, []map[string]any{{"winner": "left", "label": "match"}}, output.Rows)
+	require.Less(t, usage.Work, int64(25), "join uses the index")
+
+	for _, column := range []string{"CODE", "code", "l.CODE"} {
+		statement := "SELECT " + column + " AS winner" + from
+		_, err := InferOutputContractWithInputSchema(statement, model.TransformOutputKindRows, model.DataSourceTypeFTP, types)
+		require.ErrorContains(t, err, "ambiguous column reference")
+		_, err = runtime.Execute(Transform{SQL: statement}, inputs)
+		require.ErrorContains(t, err, "is ambiguous")
+	}
+}
+
 func TestSelectiveJoinDefaultLimits(t *testing.T) {
 	t.Parallel()
 	for _, size := range []int{128, 1000} {

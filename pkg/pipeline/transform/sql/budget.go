@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/decimal"
@@ -142,6 +143,9 @@ func estimateQualifiedTransformRowBytes(
 			return 0, err
 		}
 		fieldSize := int64(len(key)+len(qualifier)+len(key)+1) + 2*valueSize + 8
+		if strings.ContainsRune(key, '\x00') {
+			fieldSize++
+		}
 		total, err = checkedAddSize(total, fieldSize, ErrIntermediateBytesExceeded)
 		if err != nil {
 			return 0, err

@@ -622,6 +622,11 @@ Set `output_kind` to `rows`, `json`, or `csv` to control serialization. Local
 validation reports unsupported syntax before the spec is committed. The
 [API reference](../api/index.md) defines the pipeline contract.
 
+SQL column references prefer the exact spelling from the input. If there is no
+exact match, a single case-insensitive match works. If a CSV has both `Code`
+and `code` headers, use either spelling exactly. A reference such as `CODE`
+is ambiguous. The same rule applies to qualified and backtick-quoted references.
+
 ### Test SQL with an offline fixture
 
 Run the SQL with synthetic inputs before applying a mapping or deploying a

@@ -60,6 +60,48 @@ func TestHavingRejectsUngroupedAndUnknownReferences(t *testing.T) {
 	require.ErrorContains(t, err, "missing")
 }
 
+func TestGroupedReferencesUseResolvedColumnSpelling(t *testing.T) {
+	t.Parallel()
+
+	const grouping = " FROM input GROUP BY Code"
+	for _, tc := range []struct {
+		name, statement, csv, errorText string
+		fields                          []string
+	}{
+		{
+			name: "case-distinct projection", statement: "SELECT code AS chosen, COUNT(*) AS n" + grouping,
+			csv: "Code,code\nA,x\nA,y\n", fields: []string{"Code", "code"}, errorText: "must appear in GROUP BY",
+		},
+		{
+			name: "case-distinct having", statement: "SELECT Code AS chosen, COUNT(*) AS n" + grouping + " HAVING input.code = 'x'",
+			csv: "Code,code\nA,x\nA,y\n", fields: []string{"Code", "code"}, errorText: "must be grouped",
+		},
+		{
+			name: "same column via folded lookup", statement: "SELECT input.code AS chosen, COUNT(*) AS n" + grouping + " HAVING input.CODE = 'A'",
+			csv: "Code\nA\nA\n", fields: []string{"Code"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			types := make(map[string]model.ContractFieldType, len(tc.fields))
+			for _, name := range tc.fields {
+				types["input."+name] = model.ContractFieldTypeValueString
+			}
+			_, preflightErr := InferOutputContractWithInputSchema(tc.statement, model.TransformOutputKindRows, model.DataSourceTypeFTP, types)
+			output, runtimeErr := NewRuntime().Execute(Transform{SQL: tc.statement}, map[string]*pipepayload.Payload{
+				"input": {Representation: model.ContractRepresentationCSV, CSV: tc.csv},
+			})
+			if tc.errorText != "" {
+				require.ErrorContains(t, preflightErr, tc.errorText)
+				require.ErrorContains(t, runtimeErr, tc.errorText)
+				return
+			}
+			require.NoError(t, preflightErr)
+			require.NoError(t, runtimeErr)
+			require.Equal(t, []map[string]any{{"chosen": "A", "n": int64(2)}}, output.Rows)
+		})
+	}
+}
+
 func TestHavingBudgetsAndCancellation(t *testing.T) {
 	inputs := map[string]*pipepayload.Payload{"input": {Representation: model.ContractRepresentationRows, Rows: []map[string]any{{"id": 1}, {"id": 2}}}}
 	transform := Transform{SQL: "SELECT COUNT(*) AS n FROM input HAVING MAX(id) - MIN(id) > 0"}

@@ -1,13 +1,23 @@
 package sql
 
-import (
-	"strings"
-
-	"github.com/pingcap/tidb/pkg/parser/ast"
-)
+import "github.com/pingcap/tidb/pkg/parser/ast"
 
 // HAVING resolves unqualified projection aliases before grouped input columns.
 func validateHavingSubset(stmt *transformSelect) error {
+	if stmt.Having != nil {
+		syntax := &havingSyntaxVisitor{}
+		stmt.Having.Expr.Accept(syntax)
+		if syntax.err != nil {
+			return syntax.err
+		}
+	}
+	return validateGroupedReferences(stmt, nil)
+}
+
+func validateGroupedReferences(stmt *transformSelect, resolvedName func(*ast.ColumnName) (string, bool)) error {
+	if stmt.GroupBy == nil && resolvedName != nil {
+		return nil
+	}
 	if stmt.Having == nil && stmt.GroupBy == nil {
 		hasAggregate := false
 		for _, field := range stmt.Fields.Fields {
@@ -17,11 +27,18 @@ func validateHavingSubset(stmt *transformSelect) error {
 			return nil
 		}
 	}
-	grouped := make(map[string]bool)
+	grouped := make(map[string]map[string]bool)
 	if stmt.GroupBy != nil {
 		for _, item := range stmt.GroupBy.Items {
 			if col, ok := item.Expr.(*ast.ColumnNameExpr); ok {
-				grouped[transformColumnReferenceName(col.Name)] = true
+				name := col.Name.Name.L
+				if resolvedName != nil {
+					name, _ = resolvedName(col.Name)
+				}
+				if grouped[name] == nil {
+					grouped[name] = make(map[string]bool)
+				}
+				grouped[name][col.Name.Table.L] = true
 			}
 		}
 	}
@@ -32,7 +49,7 @@ func validateHavingSubset(stmt *transformSelect) error {
 			return err
 		}
 		aliases[name] = true
-		v := &havingReferenceVisitor{grouped: grouped}
+		v := &havingReferenceVisitor{grouped: grouped, resolvedName: resolvedName}
 		field.Expr.Accept(v)
 		if v.err != nil {
 			return v.err
@@ -41,12 +58,7 @@ func validateHavingSubset(stmt *transformSelect) error {
 	if stmt.Having == nil {
 		return nil
 	}
-	syntax := &havingSyntaxVisitor{}
-	stmt.Having.Expr.Accept(syntax)
-	if syntax.err != nil {
-		return syntax.err
-	}
-	v := &havingReferenceVisitor{grouped: grouped, aliases: aliases}
+	v := &havingReferenceVisitor{grouped: grouped, aliases: aliases, resolvedName: resolvedName}
 	stmt.Having.Expr.Accept(v)
 	return v.err
 }
@@ -68,9 +80,10 @@ func (v *havingSyntaxVisitor) Enter(n ast.Node) (ast.Node, bool) {
 func (v *havingSyntaxVisitor) Leave(n ast.Node) (ast.Node, bool) { return n, v.err == nil }
 
 type havingReferenceVisitor struct {
-	grouped map[string]bool
-	aliases map[string]bool
-	err     error
+	grouped      map[string]map[string]bool
+	aliases      map[string]bool
+	resolvedName func(*ast.ColumnName) (string, bool)
+	err          error
 }
 
 func (v *havingReferenceVisitor) Enter(n ast.Node) (ast.Node, bool) {
@@ -78,28 +91,31 @@ func (v *havingReferenceVisitor) Enter(n ast.Node) (ast.Node, bool) {
 	case *ast.AggregateFuncExpr:
 		return n, true
 	case *ast.ColumnNameExpr:
-		name := transformColumnReferenceName(node.Name)
-		if !havingGroupedColumn(name, v.grouped) && (node.Name.Table.L != "" || !v.aliases[name]) {
-			v.err = ErrFeatureNotAllowed.Detailf("HAVING column %q must be grouped or a projection alias", name)
+		if (node.Name.Table.L != "" || !v.aliases[node.Name.Name.L]) && !v.isGrouped(node.Name) {
+			name := transformColumnReferenceName(node.Name)
+			if v.aliases == nil && v.resolvedName != nil {
+				v.err = ErrFeatureNotAllowed.Detailf("projection column %q must appear in GROUP BY", name)
+			} else {
+				v.err = ErrFeatureNotAllowed.Detailf("HAVING column %q must be grouped or a projection alias", name)
+			}
 		}
 		return n, true
 	}
 	return n, false
 }
 
-func havingGroupedColumn(name string, grouped map[string]bool) bool {
-	for key := range grouped {
-		if key == name {
-			return true
-		}
-		if !strings.Contains(key, ".") && strings.HasSuffix(name, "."+key) {
-			return true
-		}
-		if !strings.Contains(name, ".") && strings.HasSuffix(key, "."+name) {
+func (v *havingReferenceVisitor) isGrouped(column *ast.ColumnName) bool {
+	name := column.Name.L
+	if v.resolvedName != nil {
+		var found bool
+		name, found = v.resolvedName(column)
+		if !found {
+			// Leave unknown or ambiguous columns to the ordinary reference check.
 			return true
 		}
 	}
-	return false
+	qualifiers := v.grouped[name]
+	return qualifiers[""] || qualifiers[column.Table.L] || (column.Table.L == "" && len(qualifiers) > 0)
 }
 
 func (v *havingReferenceVisitor) Leave(n ast.Node) (ast.Node, bool) {
@@ -179,22 +195,21 @@ func (v *havingValueVisitor) Leave(n ast.Node) (ast.Node, bool) {
 }
 
 type havingSchemaVisitor struct {
-	types     transformInputFieldTypes
-	aliases   transformInputRelationAliases
-	projected map[string]bool
-	err       error
+	validateReference func(ast.ExprNode) error
+	projected         map[string]bool
+	err               error
 }
 
 func (v *havingSchemaVisitor) Enter(n ast.Node) (ast.Node, bool) {
 	switch node := n.(type) {
 	case *ast.AggregateFuncExpr:
-		v.err = validateTransformInputExpressionReferences(node, v.types, v.aliases)
+		v.err = v.validateReference(node)
 		return n, true
 	case *ast.ColumnNameExpr:
 		if node.Name.Table.L == "" && v.projected[node.Name.Name.L] {
 			return n, true
 		}
-		v.err = validateTransformInputExpressionReferences(node, v.types, v.aliases)
+		v.err = v.validateReference(node)
 		return n, true
 	}
 	return n, false
