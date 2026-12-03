@@ -62,11 +62,11 @@ VALUES (71,124,'retained-fire',1,'catalog','latest_deployed','0 0 * * *','UTC','
 INSERT INTO pipeline_schedule_preflights (pipeline_trigger_id,trigger_revision,scheduled_fire_at,preflight_at,pipeline_slug,diagnostics,completed_at)
 VALUES (124,1,'2026-01-01 00:00:00Z','2025-12-31 23:55:00Z','catalog',
     '[{"code":"SOURCE_FAILED","message":"synthetic-preflight-diagnostic","data_source_slug":"private-source"}]','2025-12-31 23:55:01Z');
-INSERT INTO pipeline_webhook_deliveries (id,organization_id,project_id,project_environment_id,pipeline_trigger_id,receiver_id,delivery_id,
+INSERT INTO pipeline_webhook_deliveries (organization_id,project_id,project_environment_id,pipeline_trigger_id,receiver_id,delivery_id,
     payload_digest,payload_size_bytes,key_version,trigger_revision,pipeline_slug,version_policy,run_slug,status,decision_reason,encrypted_envelope,received_at) VALUES
-    (121,10,11,71,121,'local-receiver','current-delivery',repeat('a',64),1,1,2,'catalog','latest_deployed','current-run','failed','synthetic-private-diagnostic','synthetic-private-envelope'::bytea,now()),
-    (122,10,11,71,121,'local-receiver','earlier-delivery',repeat('a',64),1,1,1,'catalog','latest_deployed','earlier-run','failed',NULL,NULL,now()),
-    (123,20,21,73,123,'foreign-receiver','current-delivery',repeat('a',64),1,1,2,'catalog','latest_deployed','foreign-run','failed',NULL,NULL,now());
+    (10,11,71,121,'local-receiver','current-delivery',repeat('a',64),1,1,2,'catalog','latest_deployed','current-run','failed','synthetic-private-diagnostic','synthetic-private-envelope'::bytea,now()),
+    (10,11,71,121,'local-receiver','earlier-delivery',repeat('a',64),1,1,1,'catalog','latest_deployed','earlier-run','failed',NULL,NULL,now()),
+    (20,21,73,123,'foreign-receiver','current-delivery',repeat('a',64),1,1,2,'catalog','latest_deployed','foreign-run','failed',NULL,NULL,now());
 INSERT INTO roles (id,organization_id,name,slug) VALUES
     (121,10,'Trigger reader','trigger-reader'),(122,10,'Completion reader','completion-reader');
 INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','read'),('pipelines','read') ON CONFLICT DO NOTHING;

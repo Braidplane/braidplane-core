@@ -10,10 +10,13 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
+	bigquery "github.com/Braidplane/braidplane-core/connector/bigquery/client"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
+	snowflakeclient "github.com/Braidplane/braidplane-core/connector/sql/snowflake/client"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
@@ -86,6 +89,9 @@ type GitExecutionAuth struct {
 	CredentialsJSON          []byte                   `json:"credentials_json"`
 	GitHubContentsPermission *string                  `json:"github_contents_permission,omitempty"`
 	GitHubProposalAuthority  *GitHubProposalAuthority `json:"github_proposal_authority,omitempty"`
+	ProviderAPI              *GitProviderAPIAccess    `json:"provider_api,omitempty"`
+	GitHubFileRead           *GitHubFileReadAccess    `json:"github_file_read,omitempty"`
+	GitLabFileRead           *GitLabFileRead          `json:"gitlab_file_read,omitempty"`
 }
 
 // Service defines the interface for data source business logic.
@@ -541,6 +547,7 @@ type ConnectionTestExecutor interface {
 // live connector schema read. Remote implementations must encrypt it before
 // persistence and must not place credentials in queue arguments.
 type SchemaIntrospectionRequest struct {
+	DelegatedJobID      int64                `json:"delegated_job_id,omitempty"`
 	CredentialReference string               `json:"credential_reference,omitempty"`
 	OrganizationSlug    slug.Slug            `json:"organization_slug"`
 	DataSourceSlug      slug.Slug            `json:"data_source_slug"`
@@ -549,6 +556,9 @@ type SchemaIntrospectionRequest struct {
 	CredentialsJSON     []byte               `json:"credentials_json"`
 	MaxResultBytes      int                  `json:"max_result_bytes"`
 	MaxResultItems      int                  `json:"max_result_items"`
+	GitHubToken         *GitHubFileReadToken `json:"github_token,omitempty"`
+	GitLabRead          *GitLabFileRead      `json:"gitlab_read,omitempty"`
+	BigQueryOAuth       bool                 `json:"bigquery_oauth,omitempty"`
 }
 
 // SchemaIntrospectionExecutor crosses the connector-capable execution boundary.
@@ -1868,6 +1878,21 @@ func (s *service) ResolveGitExecutionAuth(
 	if expected, ok := ctx.Value(githubProposalCredentialKey{}).(githubProposalCredential); ok {
 		return s.resolveGitHubProposalAuth(ctx, orgSlug, repoDS, expected)
 	}
+	if guard, ok := ctx.Value(gitBranchProposalCredentialKey{}).(*gitBranchProposalCredential); ok {
+		if guard.authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth {
+			return s.resolveGitLabProposalAuth(ctx, orgSlug, repoDS, guard)
+		}
+		return s.resolveGitBranchProposalAuth(ctx, orgSlug, repoDS, guard.authority)
+	}
+	if expected, ok := ctx.Value(gitProviderCredentialKey{}).(*gitProviderCredential); ok {
+		return s.resolveBoundGitProviderAuth(ctx, orgSlug, repoDS, expected)
+	}
+	if scope, ok := ctx.Value(gitHubFileReadScopeKey{}).(*gitHubFileReadScope); ok {
+		return s.resolveScopedGitHubFileRead(ctx, orgSlug, repoDS, scope)
+	}
+	if scope, ok := ctx.Value(gitLabFileReadScopeKey{}).(gitLabFileReadScope); ok {
+		return s.resolveScopedGitLabFileRead(ctx, orgSlug, repoDS, scope)
+	}
 	if repoDS.Type != model.DataSourceTypeGit &&
 		repoDS.Type != model.DataSourceTypeGithub &&
 		repoDS.Type != model.DataSourceTypeGitlab {
@@ -2088,6 +2113,44 @@ func (s *service) RefreshSchema(
 			return err
 		}
 
+		var provider *jobs.SchemaImportProvider
+		delegated := authorization.DelegatedSource(ctx) != ""
+		if delegated {
+			version := schemaProviderVersion(ds)
+			if !supportsDelegatedSchema(ds.Type) || version == "" {
+				return ErrDelegatedSchemaUnavailable
+			}
+			provider = &jobs.SchemaImportProvider{
+				ConnectionRevision: ds.ConnectionTestRevision, ConfigDigest: schemaProviderConfig(ds), CredentialVersion: version,
+				MySQL:     ds.Type == model.DataSourceTypeMySQL,
+				HubSpot:   ds.Type == model.DataSourceTypeHubSpot,
+				Stripe:    ds.Type == model.DataSourceTypeStripe,
+				S3:        ds.Type == model.DataSourceTypeS3,
+				FTP:       ds.Type == model.DataSourceTypeFTP,
+				Git:       ds.Type == model.DataSourceTypeGit && gitconnector.SupportsGuardedHTTPSRead(ds.Config),
+				GitSSH:    ds.Type == model.DataSourceTypeGit && gitconnector.SupportsGuardedSSHRead(ds.Config),
+				BigQuery:  ds.Type == model.DataSourceTypeBigQuery,
+				MongoDB:   ds.Type == model.DataSourceTypeMongoDB,
+				Snowflake: ds.Type == model.DataSourceTypeSnowflake,
+			}
+			if ds.Type == model.DataSourceTypeGithub {
+				binding, err := s.gitHubFileReadBinding(ctx, orgSlug, ds.Config)
+				if err != nil {
+					return err
+				}
+				provider.GitHub = &binding
+			}
+			if ds.Type == model.DataSourceTypeGitlab {
+				provider.GitLabAccountID = ds.Credential.Account.ID
+			}
+			if ds.Type == model.DataSourceTypeGoogleWorkspace {
+				provider.WorkspaceAccountID = ds.Credential.Account.ID
+			}
+			if provider.BigQuery {
+				provider.BigQueryAccountID = ds.Credential.Account.ID
+			}
+		}
+
 		state, err := s.schemaRepo.StartImportByDataSourceSlug(ctx, tx, orgSlug, dsSlug, attemptID, requestedAt)
 		if err != nil {
 			return xerror.Wrapf("start data source schema import: %w", err)
@@ -2099,12 +2162,13 @@ func (s *service) RefreshSchema(
 		}
 
 		args := jobs.DataSourceSchemaImportArgs{
-			Delegated:        authorization.DelegatedSource(ctx) != "",
+			Delegated:        delegated,
 			OrganizationSlug: orgSlug,
 			DataSourceSlug:   dsSlug,
 			AttemptID:        attemptID,
 			RequestedAt:      requestedAt,
 			Actor:            actor,
+			Provider:         provider,
 		}
 		queued, err := s.schemaImportProducer.EnqueueDataSourceSchemaImport(ctx, tx, args)
 		if err != nil {
@@ -2163,7 +2227,13 @@ func (s *service) ExecuteQueuedSchemaImport(
 		}
 		var err error
 		ds, previous, hasPrevious, err = s.loadSchemaImportInputs(ctx, args.OrganizationSlug, args.DataSourceSlug)
-		return err
+		if err != nil {
+			return err
+		}
+		if args.Delegated && (args.Provider == nil || !schemaProviderMatches(ds, args.Provider, args.Provider.CredentialVersion)) {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		return nil
 	})
 	if err != nil {
 		if xerror.Is(err, repods.ErrDataSourceNotFound) || xerror.Is(err, repods.ErrSchemaImportAttemptNotCurrent) {
@@ -2172,9 +2242,28 @@ func (s *service) ExecuteQueuedSchemaImport(
 		return nil, s.recordSchemaAuthorityLoss(ctx, args, err)
 	}
 
-	schema, providerErr := s.introspectSchema(ctx, args.OrganizationSlug, ds)
+	var schema SchemaResult
+	var providerErr error
+	var version string
+	if args.Delegated {
+		schema, version, providerErr = s.introspectDelegatedSchema(ctx, jobID, args, ds)
+		if xerror.Is(providerErr, authorization.ErrQueuedAuthorityLost) {
+			return nil, s.recordSchemaAuthorityLoss(ctx, args, providerErr)
+		}
+		if xerror.Is(providerErr, repods.ErrSchemaImportAttemptNotCurrent) {
+			return &SchemaImportResult{Skipped: true}, nil
+		}
+	} else {
+		schema, providerErr = s.introspectSchema(ctx, args.OrganizationSlug, ds)
+	}
 	var result *SchemaImportResult
 	err = authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(ctx context.Context) error {
+		if args.Delegated {
+			live := args.IsDelegatedGitLab() || args.IsDelegatedWorkspace() || args.IsDelegatedBigQuery() && args.Provider.BigQueryAccountID != ""
+			if err := s.verifySchemaProvider(ctx, args, version, live && providerErr == nil); err != nil {
+				return err
+			}
+		}
 		var err error
 		if providerErr != nil {
 			result, err = s.markSchemaImportFailed(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, providerErr)
@@ -2184,6 +2273,9 @@ func (s *service) ExecuteQueuedSchemaImport(
 		return err
 	})
 	if err != nil {
+		if xerror.Is(err, repods.ErrSchemaImportAttemptNotCurrent) {
+			return &SchemaImportResult{Skipped: true}, nil
+		}
 		return nil, s.recordSchemaAuthorityLoss(ctx, args, err)
 	}
 	return result, nil
@@ -2706,9 +2798,14 @@ func (s *service) resolveCredentialPayload(
 	orgSlug slug.Slug,
 	ds *repods.DataSource,
 ) ([]byte, string, error) {
+	return s.resolveVersionedCredentialPayload(ctx, orgSlug, ds, "")
+}
+
+func (s *service) resolveVersionedCredentialPayload(ctx context.Context, orgSlug slug.Slug, ds *repods.DataSource, version string) ([]byte, string, error) {
 	runtimeCredential, err := s.credentials.ResolveRuntimeCredential(
 		ctx,
 		credentialssvc.ResolveRuntimeCredentialParams{
+			ExpectedVersion: version,
 			Owner: credentialssvc.CredentialOwner{
 				OrgSlug:        orgSlug,
 				DataSourceSlug: ds.Slug,
@@ -2721,6 +2818,7 @@ func (s *service) resolveCredentialPayload(
 	if runtimeCredential.Kind != credentialssvc.CredentialKindOAuth2Grant || ds.Type != model.DataSourceTypeGitlab {
 		return runtimeCredential.PlaintextJSON, runtimeCredential.Version, nil
 	}
+	defer clear(runtimeCredential.PlaintextJSON)
 	var tokenSet credentialssvc.OAuthTokenSet
 	if err := json.Unmarshal(runtimeCredential.PlaintextJSON, &tokenSet); err != nil {
 		return nil, "", xerror.Unexpected().Detail("invalid GitLab OAuth credential")
@@ -2745,15 +2843,25 @@ func (s *service) resolveRuntimeConnectorPayload(
 		return nil, nil, "", nil, err
 	}
 
-	credentialsJSON, credentialReference, err := s.resolveCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, ds)
+	check, guarded := ctx.Value(gitExecutionCredentialKey{}).(gitExecutionCredentialCheck)
+	credentialsJSON, credentialReference, err := s.resolveVersionedCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, ds, check.version)
 	if err != nil {
 		return nil, nil, "", nil, xerror.Wrapf("resolve credentials: %w", err)
 	}
+	if guarded {
+		if err := check.accept(ctx, credentialReference); err != nil {
+			clear(credentialsJSON)
+			return nil, nil, "", nil, err
+		}
+	}
 
 	runtimeDS := *ds
-	credentialsJSON, installationToken, err := s.resolveManagedProviderGitConfig(ctx, orgSlug, &runtimeDS, credentialsJSON)
+	runtimeCredentials, installationToken, err := s.resolveManagedProviderGitConfig(ctx, orgSlug, &runtimeDS, credentialsJSON)
 	if err != nil {
-		if xerror.Is(err, credentialssvc.ErrCredentialAuditUnavailable) {
+		if guarded {
+			clear(credentialsJSON)
+		}
+		if guarded || xerror.Is(err, credentialssvc.ErrCredentialAuditUnavailable) {
 			return nil, nil, "", nil, err
 		}
 		if markErr := s.markProviderRepositoryUnavailable(ctx, orgSlug, ds); markErr != nil {
@@ -2762,7 +2870,7 @@ func (s *service) resolveRuntimeConnectorPayload(
 		return nil, nil, "", nil, err
 	}
 
-	return runtimeDS.Config, credentialsJSON, credentialReference, installationToken, nil
+	return runtimeDS.Config, runtimeCredentials, credentialReference, installationToken, nil
 }
 
 func (s *service) snapshotDataSourceAndCredentials(
@@ -2867,10 +2975,14 @@ func (s *service) resolveManagedProviderGitConfig(
 	if !ok {
 		return credentialsJSON, nil, nil
 	}
+	_, guarded := ctx.Value(gitExecutionCredentialKey{}).(gitExecutionCredentialCheck)
 	if ds.Type == model.DataSourceTypeGithub {
 		repository, err := s.githubRepository(ctx, orgSlug, managed.Repository.ID)
 		if err != nil {
 			return nil, nil, xerror.Wrapf("resolve selected GitHub repository: %w", err)
+		}
+		if guarded && (repository.FullName != managed.Repository.FullName || repository.WebURL != managed.Repository.WebURL) {
+			return nil, nil, authorization.ErrQueuedAuthorityLost
 		}
 		repositoryID, _ := strconv.ParseInt(repository.ID, 10, 64)
 		token, err := s.githubApps.Token(ctx, orgSlug, []int64{repositoryID})
@@ -2886,7 +2998,7 @@ func (s *service) resolveManagedProviderGitConfig(
 	}
 	var repository credentialssvc.ProviderRepository
 	var err error
-	if ds.Credential != nil && ds.Credential.Kind == credentialssvc.CredentialKindStaticSecret.String() {
+	if guarded || (ds.Credential != nil && ds.Credential.Kind == credentialssvc.CredentialKindStaticSecret.String()) {
 		var credentials gitconnector.Credentials
 		if decodeErr := json.Unmarshal(credentialsJSON, &credentials); decodeErr != nil {
 			return nil, nil, xerror.Unexpected().With(decodeErr)
@@ -2905,6 +3017,10 @@ func (s *service) resolveManagedProviderGitConfig(
 	}
 	if err != nil {
 		return nil, nil, xerror.Wrapf("resolve selected provider repository: %w", err)
+	}
+	if guarded && (repository.ID != managed.Repository.ID || repository.FullName != managed.Repository.FullName ||
+		repository.WebURL != managed.Repository.WebURL || repostore.NormalizeRemoteURL(repository.CloneURL) != repostore.NormalizeRemoteURL(managed.Repository.WebURL)) {
+		return nil, nil, authorization.ErrQueuedAuthorityLost
 	}
 	runtimeConfig, err := json.Marshal(gitconnector.Config{
 		RepoURL:       repository.CloneURL,
@@ -2966,7 +3082,7 @@ func (s *service) introspectSchema(
 		return nil, err
 	}
 
-	encoded, err := s.schemaIntrospector.IntrospectSchema(ctx, SchemaIntrospectionRequest{
+	return s.readIsolatedSchema(ctx, SchemaIntrospectionRequest{
 		OrganizationSlug:    orgSlug,
 		DataSourceSlug:      ds.Slug,
 		DataSourceType:      ds.Type,
@@ -2976,8 +3092,12 @@ func (s *service) introspectSchema(
 		MaxResultBytes:      s.schemaMaxBytes,
 		MaxResultItems:      s.schemaMaxItems,
 	})
+}
+
+func (s *service) readIsolatedSchema(ctx context.Context, request SchemaIntrospectionRequest) (SchemaResult, error) {
+	encoded, err := s.schemaIntrospector.IntrospectSchema(ctx, request)
 	if err != nil {
-		if isSchemaDiagnosticError(err) {
+		if isSchemaDiagnosticError(err) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 			return nil, err
 		}
 		return nil, ErrConnectionFailed.With(err)
@@ -2998,6 +3118,43 @@ func ExecuteSchemaIntrospection(
 	request SchemaIntrospectionRequest,
 	registries ...*connector.Registry,
 ) ([]byte, error) {
+	if request.DelegatedJobID != 0 && (request.DataSourceType == model.DataSourceTypeStripe ||
+		!supportsDelegatedSchema(request.DataSourceType) || !providercall.HasCheck(ctx)) {
+		return nil, authorization.ErrQueuedAuthorityLost
+	}
+	githubRead := request.DelegatedJobID > 0 && request.DataSourceType == model.DataSourceTypeGithub
+	gitlabRead := request.DelegatedJobID > 0 && request.DataSourceType == model.DataSourceTypeGitlab
+	if githubRead != (request.GitHubToken != nil) || gitlabRead != (request.GitLabRead != nil) {
+		return nil, authorization.ErrQueuedAuthorityLost
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
+	if request.DelegatedJobID > 0 && request.DataSourceType == model.DataSourceTypeBigQuery {
+		if !bigquery.ValidDelegatedReadConfig(request.ConfigJSON) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := bigquery.ValidateDelegatedReadCredential(request.CredentialsJSON, request.BigQueryOAuth); err != nil {
+			return nil, err
+		}
+	}
+	if request.DelegatedJobID > 0 && request.DataSourceType == model.DataSourceTypeSnowflake {
+		ctx = snowflakeclient.WithDelegatedSchema(ctx)
+	}
+	if githubRead {
+		config, err := GitHubFileReadConfig(request.ConfigJSON, request.GitHubToken)
+		if err != nil {
+			return nil, err
+		}
+		request.ConfigJSON = config
+	}
+	if gitlabRead {
+		config, err := GitLabFileReadConfig(request.ConfigJSON, request.GitLabRead)
+		if err != nil {
+			return nil, err
+		}
+		request.ConfigJSON = config
+	}
 	if request.MaxResultBytes <= 0 {
 		return nil, xerror.ExecutionUnavailable().Detail("schema result exceeds configured byte limit")
 	}
@@ -3029,19 +3186,26 @@ func ExecuteSchemaIntrospection(
 			return nil, ErrConnectionFailed.With(err)
 		}
 		defer func() { _ = conn.Close() }()
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
 		result, err = adapter.introspect(ctx, conn, request.DataSourceType)
 		if err != nil {
 			return nil, err
 		}
 	}
+	return encodeSchemaResult(result, request.MaxResultBytes, request.MaxResultItems)
+}
+
+func encodeSchemaResult(result SchemaResult, maxBytes, maxItems int) ([]byte, error) {
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return nil, xerror.Wrapf("encode normalized schema: %w", err)
 	}
-	if request.MaxResultBytes <= 0 || len(encoded) > request.MaxResultBytes {
+	if maxBytes <= 0 || len(encoded) > maxBytes {
 		return nil, xerror.ExecutionUnavailable().Detail("schema result exceeds configured byte limit")
 	}
-	if request.MaxResultItems <= 0 || schemaResultItems(result) > request.MaxResultItems {
+	if maxItems <= 0 || schemaResultItems(result) > maxItems {
 		return nil, xerror.ExecutionUnavailable().Detail("schema result exceeds configured item limit")
 	}
 	return encoded, nil

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"crypto/x509"
 	stdsql "database/sql"
 	"database/sql/driver"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/snowflakedb/gosnowflake/v2"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/snowflakewif"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -25,12 +27,17 @@ const (
 	connectionMaxLifetime = 30 * time.Minute
 )
 
-var listColumnsQuery = fmt.Sprintf(`
+const listColumnsSQL = `
 SELECT table_schema, table_name, column_name, data_type, is_nullable
-FROM information_schema.columns
+FROM %s
 WHERE table_schema = ?
 ORDER BY table_schema, table_name, ordinal_position
-LIMIT %d`, maxSchemaColumns+1)
+LIMIT %d`
+
+var (
+	listColumnsQuery          = fmt.Sprintf(listColumnsSQL, "information_schema.columns", maxSchemaColumns+1)
+	delegatedListColumnsQuery = fmt.Sprintf(listColumnsSQL, "IDENTIFIER(?)", maxSchemaColumns+1)
+)
 
 type Config struct {
 	WIFObjects     []snowflakewif.ObjectGrant            `json:"wif_objects,omitempty"`
@@ -73,9 +80,17 @@ type Client struct {
 	connectTimeoutSeconds int
 	schema                string
 	wifSetup              *snowflakewif.Setup
+	delegated             *delegatedTransport
 }
 
 func New(ctx context.Context, config Config, credentials Credentials) (*Client, error) {
+	schemaOnly, _ := ctx.Value(delegatedSchemaKey{}).(bool)
+	read, _ := ctx.Value(savedReadKey{}).(*SavedRead)
+	guarded := schemaOnly || read != nil
+	if providercall.HasCheck(ctx) != guarded || schemaOnly && read != nil ||
+		read != nil && (read.Account != config.Account || read.Database != config.Database || read.Schema != config.Schema) {
+		return nil, xerror.Forbidden(xerror.DataSource).Detail("Snowflake does not support delegated dispatch")
+	}
 	if strings.TrimSpace(config.Account) == "" ||
 		strings.TrimSpace(config.Warehouse) == "" ||
 		strings.TrimSpace(config.Database) == "" ||
@@ -91,22 +106,41 @@ func New(ctx context.Context, config Config, credentials Credentials) (*Client, 
 	if err != nil {
 		return nil, err
 	}
+	return openClient(ctx, config, credentials, driverConfig, guarded, publicSchemaDial, nil)
+}
+
+func openClient(ctx context.Context, config Config, credentials Credentials, driverConfig *gosnowflake.Config, guarded bool, dial schemaDial, roots *x509.CertPool) (*Client, error) {
+	client := &Client{connectTimeoutSeconds: config.ConnectTimeout, schema: config.Schema}
+	if guarded {
+		if driverConfig.Authenticator == gosnowflake.AuthTypeWorkloadIdentityFederation && config.WIFTokenSource == nil {
+			return nil, xerror.Forbidden(xerror.DataSource).Detail("Delegated Snowflake sessions require a customer workload identity")
+		}
+		driverConfig.LoginTimeout = time.Duration(config.ConnectTimeout) * time.Second
+		transport, err := newDelegatedTransport(ctx, driverConfig, dial, roots)
+		if err != nil {
+			return nil, err
+		}
+		client.delegated = transport
+	}
 	driverConnector := gosnowflake.NewConnector(gosnowflake.SnowflakeDriver{}, *driverConfig)
 	if strings.TrimSpace(credentials.AuthType) == AuthTypeWorkloadIdentity && config.WIFTokenSource != nil {
-		driverConnector = &workloadConnector{config: *driverConfig, token: config.WIFTokenSource}
+		driverConnector = &workloadConnector{config: *driverConfig, token: config.WIFTokenSource, authority: client.delegated}
 	}
 	db := stdsql.OpenDB(driverConnector)
 	db.SetMaxOpenConns(maxOpenConnections)
 	db.SetMaxIdleConns(maxIdleConnections)
 	db.SetConnMaxIdleTime(connectionMaxIdleTime)
 	db.SetConnMaxLifetime(connectionMaxLifetime)
+	client.db = db
+	if guarded {
+		return client, nil
+	}
 	timeoutCtx, cancel := context.WithTimeout(ctx, time.Duration(config.ConnectTimeout)*time.Second)
 	defer cancel()
 	if err := db.PingContext(timeoutCtx); err != nil {
 		_ = db.Close()
 		return nil, mapConnectionError(err, credentials.AuthType)
 	}
-	client := &Client{db: db, connectTimeoutSeconds: config.ConnectTimeout, schema: config.Schema}
 	if credentials.AuthType == AuthTypeWorkloadIdentity && config.WIFTokenSource != nil {
 		client.wifSetup = &snowflakewif.Setup{Warehouse: config.Warehouse, Database: config.Database, Schema: config.Schema, Role: config.Role, Objects: config.WIFObjects}
 	}
@@ -147,17 +181,27 @@ func newDriverConfig(config Config, credentials Credentials) (*gosnowflake.Confi
 // A new physical session must fetch its own identity; a long-running SQL
 // operation can outlive the JWT used to open its first session.
 type workloadConnector struct {
-	config gosnowflake.Config
-	token  func(context.Context) (string, error)
+	config    gosnowflake.Config
+	token     func(context.Context) (string, error)
+	authority *delegatedTransport
 }
 
 func (c *workloadConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	if c.authority != nil {
+		ctx = providercall.WithCheck(ctx, func(context.Context) error { return c.authority.check() })
+	}
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		return nil, err
+	}
 	token, err := c.token(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if token == "" {
 		return nil, xerror.Unavailable(xerror.DataSource).Detail("Snowflake runtime identity is unavailable")
+	}
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		return nil, err
 	}
 	config := c.config
 	config.Token = token
@@ -224,6 +268,10 @@ func mapProviderError(err error, fallback *xerror.Error, safeDetail string) erro
 }
 
 func (c *Client) Close() error {
+	if c.delegated != nil {
+		defer c.delegated.stop(nil)
+		defer c.delegated.CloseIdleConnections()
+	}
 	if err := c.db.Close(); err != nil {
 		return mapProviderError(
 			err, xerror.Unavailable(xerror.DataSource), "Snowflake connection close failed",
@@ -233,6 +281,9 @@ func (c *Client) Close() error {
 }
 
 func (c *Client) TestConnection(ctx context.Context) error {
+	if c.delegated != nil {
+		return xerror.Forbidden(xerror.DataSource).Detail("Delegated Snowflake sessions cannot test connections")
+	}
 	timeoutCtx, cancel := context.WithTimeout(
 		ctx, time.Duration(c.connectTimeoutSeconds)*time.Second,
 	)
@@ -259,8 +310,37 @@ func (c *Client) TestConnection(ctx context.Context) error {
 func (c *Client) Execute(
 	ctx context.Context, statement string, args []any, query bool, scanRows RowScanner,
 ) (Result, error) {
+	var read *SavedRead
+	if c.delegated != nil {
+		read = c.delegated.read
+		if read == nil || !query || statement != read.Original {
+			return Result{}, xerror.Forbidden(xerror.DataSource).Detail("Statement is outside the authorized Snowflake saved query")
+		}
+	}
+	if query && scanRows == nil {
+		return Result{}, xerror.Unexpected().Detail("Snowflake row scanner is required")
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	queryRows := c.db.QueryContext
+	if read != nil {
+		if err := c.delegated.check(); err != nil {
+			return Result{}, err
+		}
+		//nolint:contextcheck // A provider refusal also stops driver retries during the authorized read.
+		stop := context.AfterFunc(c.delegated.ctx, cancel)
+		defer stop()
+		conn, err := c.db.Conn(ctx)
+		if err != nil {
+			return Result{}, mapProviderError(c.providerError(err), xerror.Unexpected(), "Snowflake login failed")
+		}
+		defer func() { _ = conn.Close() }()
+		reference, err := read.reference(ctx, conn)
+		if err != nil {
+			return Result{}, mapProviderError(c.providerError(err), xerror.Unexpected(), "Snowflake table reference failed")
+		}
+		queryRows, statement, args = conn.QueryContext, read.Referencing, append([]any{reference}, args...)
+	}
 	if !query {
 		execResult, err := c.db.ExecContext(ctx, statement, args...)
 		if err != nil {
@@ -269,12 +349,9 @@ func (c *Client) Execute(
 		rowsAffected, _ := execResult.RowsAffected()
 		return Result{Rows: []map[string]any{}, ColumnNames: []string{}, RowCount: int(rowsAffected)}, nil
 	}
-	if scanRows == nil {
-		return Result{}, xerror.Unexpected().Detail("Snowflake row scanner is required")
-	}
-	rows, err := c.db.QueryContext(ctx, statement, args...)
+	rows, err := queryRows(ctx, statement, args...)
 	if err != nil {
-		return Result{}, mapProviderError(err, xerror.Unexpected(), "Snowflake query failed")
+		return Result{}, mapProviderError(c.providerError(err), xerror.Unexpected(), "Snowflake query failed")
 	}
 	defer func() { _ = rows.Close() }()
 	providerResult, err := scanRows(rows)
@@ -290,15 +367,37 @@ func (c *Client) Execute(
 				return Result{}, limitErr
 			}
 		}
-		return Result{}, xerror.Unexpected().Detail("Snowflake result decoding failed")
+		return Result{}, c.providerError(xerror.Unexpected().Detail("Snowflake result decoding failed"))
+	}
+	if c.delegated != nil {
+		if err := c.delegated.check(); err != nil {
+			return Result{}, err
+		}
 	}
 	return providerResult, nil
 }
 
 func (c *Client) ListColumns(ctx context.Context) ([]Column, error) {
-	rows, err := c.db.QueryContext(ctx, listColumnsQuery, c.schema)
+	statement, args := listColumnsQuery, []any{c.schema}
+	if c.delegated != nil {
+		if c.delegated.read != nil {
+			return nil, xerror.Forbidden(xerror.DataSource).Detail("Snowflake saved queries cannot refresh the schema")
+		}
+		if err := c.delegated.check(); err != nil {
+			return nil, err
+		}
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		//nolint:contextcheck // A provider refusal also stops driver retries during the catalog read.
+		stop := context.AfterFunc(c.delegated.ctx, cancel)
+		defer stop()
+		ctx = callCtx
+		statement = delegatedListColumnsQuery
+		args = []any{snowflakewif.QuoteIdentifier(c.delegated.session.DatabaseName) + ".INFORMATION_SCHEMA.COLUMNS", c.schema}
+	}
+	rows, err := c.db.QueryContext(ctx, statement, args...)
 	if err != nil {
-		return nil, mapProviderError(err, xerror.Unexpected(), "Snowflake schema query failed")
+		return nil, mapProviderError(c.providerError(err), xerror.Unexpected(), "Snowflake schema query failed")
 	}
 	defer func() { _ = rows.Close() }()
 	var columns []Column
@@ -306,6 +405,9 @@ func (c *Client) ListColumns(ctx context.Context) ([]Column, error) {
 		var column Column
 		if err := rows.Scan(&column.Schema, &column.Table, &column.Name, &column.DataType, &column.IsNullable); err != nil {
 			return nil, mapProviderError(err, xerror.Unexpected(), "Snowflake schema result decoding failed")
+		}
+		if c.delegated != nil && column.Schema != c.schema {
+			return nil, xerror.Forbidden(xerror.DataSource).Detail("Snowflake catalog result is outside the saved schema")
 		}
 		columns = append(columns, column)
 		if len(columns) > maxSchemaColumns {
@@ -317,7 +419,21 @@ func (c *Client) ListColumns(ctx context.Context) ([]Column, error) {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, mapProviderError(err, xerror.Unexpected(), "Snowflake schema result iteration failed")
+		return nil, mapProviderError(c.providerError(err), xerror.Unexpected(), "Snowflake schema result iteration failed")
+	}
+	if c.delegated != nil {
+		if err := c.delegated.check(); err != nil {
+			return nil, err
+		}
 	}
 	return columns, nil
+}
+
+func (c *Client) providerError(err error) error {
+	if c.delegated != nil {
+		if cause := context.Cause(c.delegated.ctx); cause != nil {
+			return xerror.Wrapf("Snowflake provider request: %w", cause)
+		}
+	}
+	return err
 }

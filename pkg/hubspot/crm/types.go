@@ -67,7 +67,7 @@ type UpsertInput struct {
 	Properties map[string]any
 }
 
-// UpsertBatchError counts only fully acknowledged earlier batches as confirmed.
+// UpsertBatchError counts only fully acknowledged batches as confirmed.
 type UpsertBatchError struct {
 	Confirmed    int   `json:"confirmed"`
 	Unresolved   int   `json:"unresolved"`
@@ -76,6 +76,9 @@ type UpsertBatchError struct {
 }
 
 func (e *UpsertBatchError) Error() string {
+	if e.Unresolved == 0 {
+		return fmt.Sprintf("HubSpot upsert stopped: %d inputs confirmed, %d never dispatched. Verify provider state before replay.", e.Confirmed, e.Undispatched)
+	}
 	return fmt.Sprintf("HubSpot upsert stopped: %d inputs confirmed in prior batches, %d in the unresolved batch (outcomes unknown), %d never dispatched. Verify provider state before replay.", e.Confirmed, e.Unresolved, e.Undispatched)
 }
 

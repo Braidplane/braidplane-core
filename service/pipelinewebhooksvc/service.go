@@ -58,6 +58,7 @@ type Producer interface {
 
 type PipelineExecutor interface {
 	FailUnadmittedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
+	CancelRefusedReplayRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int64, error) error
 	AcceptQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error
 	EnsureQueuedTriggerRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error
 	StartQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, time.Time) error
@@ -302,6 +303,9 @@ func (s *Service) ReplayDelivery(ctx context.Context, orgSlug, projectSlug, envi
 			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, deliveryInput, replayAuthorizationRequest(retained), pipelineInput); err != nil {
 				return err
 			}
+			if err := pipelinewebhooks.SaveWebhookReplayProviderAuthority(ctx, tx, queued.ID); err != nil {
+				return err
+			}
 		}
 		return s.acceptQueuedDelivery(ctx, tx, replay.ReceiverID, replay.DeliveryID, replay.AttemptNumber, now, queued.ID)
 	})
@@ -373,7 +377,7 @@ func safeDecisionReason(value *string) *string {
 	case "invalid_json", "input_mapping_failed", "envelope_decryption_failed", "execution_envelope_invalid",
 		"invalid_version_policy", "execution_rejected", "execution_returned_no_run", "non_retryable_failure_kind",
 		"retryable_failure_kind", "retry_policy_disabled", "max_attempts_exhausted", "max_elapsed_exhausted",
-		"execution_envelope_expired", "operator_replay":
+		"execution_envelope_expired", "operator_replay", "provider_outcome_uncertain":
 		return value
 	default:
 		fallback := "delivery_failed"
@@ -423,11 +427,14 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		refusalCtx := ctx
 		defer func() {
 			if xerror.Is(retErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(retErr, authorization.ErrQueuedDelegationDenied) {
-				if err := s.refuseReplay(refusalCtx, args, delivery); err != nil {
+				if err := s.refuseReplay(refusalCtx, args, delivery, retErr); err != nil {
 					retErr = err
 				}
 			}
 		}()
+		if !args.FinalizeOnly && authorization.QueuedJobQueue(ctx) == jobs.LegacyDelegatedWebhookReplayQueue {
+			return authorization.ErrQueuedAuthorityLost
+		}
 		deliveryInput, pipelineInput := replayAuthorizationInputs(delivery)
 		ctx = authorization.WithQueuedPublication(ctx, authorization.QueuedPublication{
 			JobID: delivery.DelegatedReplayJobID, Input: deliveryInput, Request: replayAuthorizationRequest(delivery),
@@ -473,7 +480,11 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		if err != nil {
 			return xerror.Wrapf("load webhook attempt for finalization: %w", err)
 		}
-		if run == nil || (run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain) || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
+		if run == nil || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
+			return xerror.Unexpected().Detail("webhook finalization is awaiting a terminal attempt")
+		}
+		if failure := run.Timeline.Failure; failure != nil && failure.OutcomeUncertain &&
+			failure.ReasonCode != pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
 			return xerror.Unexpected().Detail("webhook finalization is awaiting a terminal attempt")
 		}
 	} else {
@@ -550,6 +561,9 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	}
 	failureKind := runFailureKind(run)
 	decisionReason := "execution_response_limit_exceeded"
+	if run.Timeline.Failure != nil && run.Timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
+		decisionReason = "provider_outcome_uncertain"
+	}
 	if run.Timeline.Failure == nil || !run.Timeline.Failure.AutomaticRetryProhibited {
 		scheduledAt, reason, shouldRetry := s.retryDecision(
 			delivery, failureKind, args.RunAttempt, run.Metadata.StartedAt, s.clock.Now().UTC(),

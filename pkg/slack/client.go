@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -175,6 +177,9 @@ func (c *WebhookClient) SendWebhook(ctx context.Context, webhookURL, text string
 		return xerror.Unexpected().With(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if err := providercall.Check(ctx); err != nil {
+		return executiondelivery.MarkNotExecuted(err)
+	}
 	response, err := c.client.Do(req)
 	if err != nil {
 		logging.LogError(ctx, "Slack webhook request failed", err)

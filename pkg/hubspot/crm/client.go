@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
@@ -116,7 +117,7 @@ func New(ctx context.Context, config Config, accessToken string) (*Client, error
 		token:   token,
 		client: &http.Client{
 			Timeout:       timeout,
-			Transport:     transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx)),
+			Transport:     providercall.HTTPTransport{Base: transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx))},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
@@ -194,6 +195,9 @@ func (c *Client) ListPropertiesBounded(ctx context.Context, objectType string, m
 	if _, err := c.doJSON(req, &payload, maxBytes); err != nil {
 		return nil, err
 	}
+	if err := checkCollection(ctx, payload.Results); err != nil {
+		return nil, err
+	}
 
 	properties := make([]Property, 0, len(payload.Results))
 	for _, property := range payload.Results {
@@ -234,6 +238,9 @@ func (c *Client) ListCustomObjectSchemasBounded(
 	}
 	var payload customObjectSchemasResponse
 	if _, err := c.doJSON(req, &payload, maxBytes); err != nil {
+		return nil, err
+	}
+	if err := checkCollection(ctx, payload.Results); err != nil {
 		return nil, err
 	}
 
@@ -300,6 +307,9 @@ func (c *Client) List(ctx context.Context, req ListRequest) (*Page, error) {
 	if _, err := c.doJSON(request, &response, effectiveMaxResponseBytes(req.MaxResponseBytes)); err != nil {
 		return nil, err
 	}
+	if err := checkCollection(ctx, response.Results); err != nil {
+		return nil, err
+	}
 
 	return pageFromResponse(objectType, response), nil
 }
@@ -347,6 +357,9 @@ func (c *Client) Search(ctx context.Context, req SearchRequest) (*Page, error) {
 
 	var response objectsResponse
 	if _, err := c.doJSON(request, &response, effectiveMaxResponseBytes(req.MaxResponseBytes)); err != nil {
+		return nil, err
+	}
+	if err := checkCollection(ctx, response.Results); err != nil {
 		return nil, err
 	}
 
@@ -425,7 +438,10 @@ func (c *Client) Upsert(ctx context.Context, req UpsertRequest) (*UpsertResult, 
 }
 
 func sanitizeUpsertError(err error) error {
+	var denied providercall.DispatchDeniedError
 	switch {
+	case xerror.As(err, &denied):
+		return denied
 	case xerror.Is(err, xerror.InvalidCredentials()):
 		return xerror.InvalidCredentials().With(err)
 	case xerror.Is(err, xerror.Forbidden(xerror.DataSource)):
@@ -513,6 +529,9 @@ func (c *Client) newRequest(
 	path string,
 	body []byte,
 ) (*http.Request, error) {
+	if providercall.HasCheck(ctx) && c.baseURL != defaultBaseURL {
+		return nil, xerror.Forbidden(xerror.DataSource).Detail("guarded HubSpot requests require the official HubSpot API origin")
+	}
 	targetURL := c.baseURL + path
 	var reader io.Reader
 	if len(body) > 0 {
@@ -544,10 +563,21 @@ func (c *Client) doJSONStatus(
 	target any,
 	maxResponseBytes int64,
 ) (int, []byte, error) {
+	guarded := providercall.HasCheck(req.Context())
 	resp, err := c.client.Do(req)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return 0, nil, denied
+		}
 		if deadlineExceeded(req.Context(), err) {
+			if guarded {
+				return 0, nil, xerror.Timeout(xerror.DataSource)
+			}
 			return 0, nil, xerror.Timeout(xerror.DataSource).With(err)
+		}
+		if guarded {
+			return 0, nil, xerror.ConnectionFailed(xerror.DataSource)
 		}
 		return 0, nil, xerror.ConnectionFailed(xerror.DataSource).With(err)
 	}
@@ -564,6 +594,10 @@ func (c *Client) doJSONStatus(
 		)
 	}
 
+	if guarded && (resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices) {
+		err := mapProviderError(&http.Response{StatusCode: resp.StatusCode}, nil)
+		return resp.StatusCode, nil, err.WithPublicDetail("HubSpot request failed: " + err.Message())
+	}
 	if err := mapProviderError(resp, body); err != nil {
 		return resp.StatusCode, nil, err.WithPublicDetail("HubSpot request failed: " + err.Message())
 	}
@@ -577,6 +611,13 @@ func (c *Client) doJSONStatus(
 	}
 
 	return resp.StatusCode, body, nil
+}
+
+func checkCollection[T any](ctx context.Context, rows []T) error {
+	if providercall.HasCheck(ctx) && rows == nil {
+		return xerror.Unavailable(xerror.DataSource).Detail("HubSpot response did not contain a result list")
+	}
+	return nil
 }
 
 func effectiveMaxResponseBytes(limit int64) int64 {

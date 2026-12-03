@@ -92,7 +92,7 @@ func TestDeployedCompatibilityPublicationRemainsAdvisoryAndRefreshes(t *testing.
 	require.Contains(t, client.check.Summary, "compatibility (static, advisory) is superseded")
 }
 
-type gitlabAuth struct{}
+type gitlabAuth struct{ GitAuthResolver }
 
 func (gitlabAuth) ResolveGitAuth(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.GitDataSourceAuth, error) {
 	return &datasourcessvc.GitDataSourceAuth{Provider: "gitlab", RepoURL: "https://gitlab.com/acme/pipelines.git", Env: []string{"GITLAB_TOKEN=managed-oauth"}}, nil
@@ -235,7 +235,7 @@ func TestPermissionLossPreservesReceiptAndRetries(t *testing.T) {
 	require.Equal(t, model.ProofVerdictPassed, svc.receipts.(fakeReceiptReader).receipt.AggregateVerdict)
 }
 
-type deniedAuth struct{}
+type deniedAuth struct{ GitAuthResolver }
 
 func (deniedAuth) ResolveGitAuth(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.GitDataSourceAuth, error) {
 	return nil, gitprovider.ErrChangePermissionLost
@@ -309,7 +309,7 @@ func TestProviderRerequestRestoresMonitoringAfterPublishingWasDisabled(t *testin
 	require.Equal(t, receipt.Candidate.HeadSHA, client.check.HeadSHA)
 }
 
-type fakeAuth struct{}
+type fakeAuth struct{ GitAuthResolver }
 
 func (fakeAuth) ResolveGitAuth(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.GitDataSourceAuth, error) {
 	return &datasourcessvc.GitDataSourceAuth{Provider: "github", RepoURL: "https://github.com/acme/pipelines.git"}, nil

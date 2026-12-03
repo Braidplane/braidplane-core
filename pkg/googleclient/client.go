@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -63,6 +64,10 @@ func StatusError(status int) error {
 
 // TransportError keeps cancellation and timeouts typed without retaining URLs or credentials.
 func TransportError(ctx context.Context, err error) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return denied
+	}
 	var transport *url.Error
 	if ctx.Err() != nil || xerror.As(err, &transport) && transport.Timeout() {
 		return xerror.Timeout(xerror.DataSource)

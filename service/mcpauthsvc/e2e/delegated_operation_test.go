@@ -39,6 +39,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
 	"github.com/Braidplane/braidplane-core/postgres/events"
+	"github.com/Braidplane/braidplane-core/postgres/githubapps"
 	"github.com/Braidplane/braidplane-core/postgres/memberinvitations"
 	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
@@ -58,6 +59,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
@@ -77,6 +79,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
@@ -115,6 +118,10 @@ func TestDelegatedCoreOperations(t *testing.T) {
 	}
 	db := e2edb.OpenIsolatedPostgresPool(t, "delegated Core operations")
 	_, err := db.Exec(t.Context(), `
+-- Keep service-created IDs separate from the fixed IDs used by the subtests.
+ALTER SEQUENCE roles_id_seq RESTART WITH 10000;
+ALTER SEQUENCE credentials_id_seq RESTART WITH 10000;
+ALTER SEQUENCE data_sources_id_seq RESTART WITH 10000;
 INSERT INTO organizations (id,name,slug) VALUES (10,'First','first'),(20,'Second','second');
 INSERT INTO projects (id,organization_id,name,slug)
 VALUES (11,10,'Visible first','visible'),(12,10,'Hidden first','hidden'),(21,20,'Visible second','visible');
@@ -220,10 +227,15 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	enqueuer := queue.NewEnqueuer(queueClient)
 	schemaJobs, err := workerproducer.NewDataSourceSchemaImportProducer(enqueuer)
 	require.NoError(t, err)
-	sourceStack := datasourcee2e.NewStack(t, db)
+	providerFixtures := credentialssvc.ProviderRegistry{}
+	sourceStack := datasourcee2e.NewStack(t, db, providerFixtures)
+	githubReadProvider := &githubFileReadProvider{}
+	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(nil), "")
+	require.NoError(t, err)
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
 		SchemaImportProducer: schemaJobs,
+		GitHubApps:           githubApps,
 		ConnectorFactory: func(ctx context.Context, dsType model.DataSourceType, config, credential []byte) (connector.Connector, error) {
 			if dsType == model.DataSourceTypePostgres && strings.Contains(string(config), "queued-schema.example.test") {
 				synthetic := testutil.NewFakeSQLConnector()
@@ -234,8 +246,23 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		},
 	})
 	var executePipelineQuery func(context.Context) (*result.ExecutionResult, error)
+	var delegatedQueryExecutor queriessvc.ConnectorExecutor
+	var queuedConnectorExecutor queriessvc.ConnectorExecutor
+	var nativeConnectorExecutor queriessvc.ConnectorExecutor
 	queryService := newQueryCatalog(t, sourceStack, dataSources, queuedRunConnector(func(ctx context.Context, req queriessvc.ConnectorExecutionRequest) (*result.ExecutionResult, error) {
-		if req.DataSourceSlug != "queued-run-source" || executePipelineQuery == nil {
+		if req.DataSourceSlug == "queued-sink-source" && executePipelineQuery != nil {
+			return executePipelineQuery(ctx)
+		}
+		if req.DelegatedQuery != nil && delegatedQueryExecutor != nil {
+			return delegatedQueryExecutor.ExecuteConnector(ctx, req)
+		}
+		if req.QueuedSource != nil && queuedConnectorExecutor != nil {
+			return queuedConnectorExecutor.ExecuteConnector(ctx, req)
+		}
+		if req.DelegatedQuery == nil && req.QueuedSource == nil && nativeConnectorExecutor != nil {
+			return nativeConnectorExecutor.ExecuteConnector(ctx, req)
+		}
+		if (req.DataSourceSlug != "queued-run-source" && req.DataSourceSlug != "queued-replay-source") || executePipelineQuery == nil {
 			return nil, xerror.Unexpected().Detail("unexpected connector execution in delegated API fixture")
 		}
 		return executePipelineQuery(ctx)
@@ -249,8 +276,8 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
-	slackTest := &queuedSlackTest{}
-	notificationService := newNotificationCatalog(txm, enqueuer, slackTest)
+	slackTest := newQueuedSlackTest(t, db)
+	notificationService := newNotificationCatalog(txm, enqueuer, slackTest.adapter)
 	eventsService := eventssvc.New(txm, events.New(), nil)
 	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
 	require.NoError(t, err)
@@ -303,14 +330,18 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		resp, err := app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 12 * time.Second, FailOnTimeout: true})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, resp.Body.Close()) }()
 		data, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
 		require.Equal(t, wantStatus, resp.StatusCode, "%s %s: %s", method, path, data)
 		if wantStatus == http.StatusUnauthorized {
-			require.Equal(t, `Bearer resource_metadata="https://api.example.test/.well-known/oauth-protected-resource/mcp"`, resp.Header.Get("WWW-Authenticate"))
+			challenge := `Bearer resource_metadata="https://api.example.test/.well-known/oauth-protected-resource/mcp"`
+			if strings.Contains(string(data), jobs.ErrPipelineProposalAuthorityDenied.Code()) {
+				challenge = ""
+			}
+			require.Equal(t, challenge, resp.Header.Get("WWW-Authenticate"))
 		}
 		return string(data)
 	}
@@ -1211,6 +1242,23 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		})
 	})
 
+	t.Run("legacy managed Git source authority", func(t *testing.T) {
+		grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+		require.NoError(t, err)
+		user := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite)
+		checkLegacyManagedGitSources(t, db, sourceStack, dataSources, &nativeConnectorExecutor, request, nativeKey, user.AccessToken, grant.AccessToken)
+	})
+	t.Run("isolated GitLab file provider authority", func(t *testing.T) {
+		checkDelegatedGitLabFileReads(t, db, sourceStack, providerFixtures, schemaJobs, queryService, &delegatedQueryExecutor, pipelineService, &queuedConnectorExecutor,
+			webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
 	t.Run("queued GitHub draft proposal", func(t *testing.T) {
 		lifecycle, err := pipelinesvc.NewProposalLifecycle(txm, pipelineStore, pipelineService, creations)
 		require.NoError(t, err)
@@ -1218,6 +1266,9 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			rotated, err := tokens.RotateUserRefreshToken(t.Context(), refresh, clientID, resource)
 			require.NoError(t, err)
 			return rotated.AccessToken
+		}, func(t *testing.T) {
+			_, err := pipelineService.PublishDraft(t.Context(), "first", "visible", "queued-proposal", "member", model.UserEventActor("member"), nil, false)
+			require.NoError(t, err)
 		})
 	})
 	t.Run("queued schema refresh", func(t *testing.T) {
@@ -1225,12 +1276,352 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		require.NoError(t, err)
 		checkQueuedSchemaRefresh(t, db, dataSources, request, issueUserToken, grant.AccessToken, &schemaIntrospection)
 	})
+	t.Run("isolated schema provider authority", func(t *testing.T) {
+		checkDelegatedSchemaProviderCalls(t, db, sourceStack, schemaJobs, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated saved query provider authority", func(t *testing.T) {
+		checkDelegatedSavedQueryProvider(t, db, sourceStack, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated MySQL provider authority", func(t *testing.T) {
+		checkDelegatedMySQLProvider(t, db, sourceStack, schemaJobs, queryService, &delegatedQueryExecutor, &queuedConnectorExecutor,
+			pipelineService, webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated PostgreSQL saved query authority", func(t *testing.T) {
+		checkDelegatedPostgresSavedQuery(t, db, sourceStack, queryService, &delegatedQueryExecutor, &queuedConnectorExecutor,
+			pipelineService, webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated HubSpot provider authority", func(t *testing.T) {
+		checkDelegatedHubSpotProvider(t, db, sourceStack, providerFixtures, schemaJobs, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated Workspace schema authority", func(t *testing.T) {
+		checkDelegatedWorkspaceSchema(t, db, sourceStack, providerFixtures, schemaJobs, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated Workspace saved query authority", func(t *testing.T) {
+		checkDelegatedWorkspaceSavedQueries(t, db, sourceStack, providerFixtures, schemaJobs, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated Workspace worksheet sink authority", func(t *testing.T) {
+		checkQueuedWorksheet(t, db, sourceStack, providerFixtures, schemaJobs, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated Workspace buffered Drive sink authority", func(t *testing.T) {
+		checkQueuedDriveBuffered(t, db, sourceStack, providerFixtures, schemaJobs, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated Workspace streamed Drive sink authority", func(t *testing.T) {
+		checkQueuedDriveStream(t, db, sourceStack, providerFixtures, schemaJobs, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated Workspace native sink authority", func(t *testing.T) {
+		checkQueuedWorkspaceNative(t, db, sourceStack, providerFixtures, schemaJobs, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated BigQuery schema authority", func(t *testing.T) {
+		checkDelegatedBigQuerySchema(t, db, sourceStack, providerFixtures, schemaJobs, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated MongoDB schema authority", func(t *testing.T) {
+		checkDelegatedMongoDBSchema(t, db, sourceStack, schemaJobs, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated Snowflake schema authority", func(t *testing.T) {
+		t.Setenv("SNOWFLAKE_DISABLE_PLATFORM_DETECTION", "true")
+		checkDelegatedSnowflakeSchema(t, db, sourceStack, schemaJobs, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated MongoDB saved query authority", func(t *testing.T) {
+		checkDelegatedMongoDBSavedQueries(t, db, sourceStack, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated MongoDB mutation authority", func(t *testing.T) {
+		checkQueuedMongoMutation(t, db, sourceStack, pipelineService, webhookService, webhookCipher, &queuedConnectorExecutor,
+			request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated MongoDB queued read authority", func(t *testing.T) {
+		checkQueuedMongoRead(t, db, sourceStack, pipelineService, webhookService, webhookCipher, &queuedConnectorExecutor,
+			request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated Snowflake saved query authority", func(t *testing.T) {
+		t.Setenv("SNOWFLAKE_DISABLE_PLATFORM_DETECTION", "true")
+		checkDelegatedSnowflakeSavedQueries(t, db, sourceStack, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated Snowflake queued read authority", func(t *testing.T) {
+		t.Setenv("SNOWFLAKE_DISABLE_PLATFORM_DETECTION", "true")
+		checkQueuedSnowflakeRead(t, db, sourceStack, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated BigQuery saved query authority", func(t *testing.T) {
+		checkDelegatedBigQuerySavedQueries(t, db, sourceStack, providerFixtures, schemaJobs, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated BigQuery append authority", func(t *testing.T) {
+		checkQueuedBigQueryAppend(t, db, sourceStack, providerFixtures, schemaJobs, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated BigQuery queued read authority", func(t *testing.T) {
+		checkQueuedBigQueryRead(t, db, sourceStack, providerFixtures, schemaJobs, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("Stripe schema projection authority", func(t *testing.T) {
+		checkDelegatedStripeSchema(t, db, sourceStack, providerFixtures, schemaJobs, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated Stripe saved query authority", func(t *testing.T) {
+		checkDelegatedStripeSavedQuery(t, db, sourceStack, providerFixtures, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated S3 streamed transfer authority", func(t *testing.T) {
+		checkQueuedS3Stream(t, db, sourceStack, pipelineService, webhookService, webhookCipher,
+			&queuedConnectorExecutor, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated S3 provider authority", func(t *testing.T) {
+		checkDelegatedS3Provider(t, db, sourceStack, schemaJobs, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	t.Run("isolated FTP provider authority", func(t *testing.T) {
+		checkDelegatedFTPProvider(t, db, sourceStack, schemaJobs, queryService, &delegatedQueryExecutor, request, func(t *testing.T, machineActor bool) string {
+			if machineActor {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				return grant.AccessToken
+			}
+			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		})
+	})
+	for _, ftpMode := range []struct {
+		name      string
+		streaming bool
+	}{{"isolated FTP sink authority", false}, {"isolated FTP stream authority", true}} {
+		t.Run(ftpMode.name, func(t *testing.T) {
+			checkQueuedFTPSink(t, db, sourceStack, ftpMode.streaming, pipelineService, webhookService, webhookCipher, &queuedConnectorExecutor,
+				request, func(t *testing.T, machineActor bool) string {
+					if machineActor {
+						grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+						require.NoError(t, err)
+						return grant.AccessToken
+					}
+					return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+				})
+		})
+	}
+	t.Run("isolated Git HTTPS provider authority", func(t *testing.T) {
+		checkDelegatedGitProvider(t, db, sourceStack, schemaJobs, queryService, &delegatedQueryExecutor, &queuedConnectorExecutor,
+			pipelineService, webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated Git SSH provider authority", func(t *testing.T) {
+		checkDelegatedGitSSHProvider(t, db, sourceStack, schemaJobs, queryService, &delegatedQueryExecutor, &queuedConnectorExecutor,
+			pipelineService, webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
+	t.Run("isolated GitHub file provider authority", func(t *testing.T) {
+		checkDelegatedGitHubFileReads(t, db, sourceStack, githubApps, githubReadProvider, schemaJobs, queryService, &delegatedQueryExecutor, pipelineService, &queuedConnectorExecutor,
+			webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+				if machineActor {
+					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+					require.NoError(t, err)
+					return grant.AccessToken
+				}
+				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			})
+	})
 	t.Run("queued manual pipeline run", func(t *testing.T) {
 		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery)
 	})
+	t.Run("isolated manual connector provider calls", func(t *testing.T) {
+		checkIsolatedManualConnectorCalls(t, db, pipelineService, bindingService, sourceStack, request, issueUserToken, machineToken, &queuedConnectorExecutor)
+	})
 	t.Run("queued webhook replay", func(t *testing.T) {
 		scheduler := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineService, scheduleJobs, nil)
-		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, request, issueUserToken, machineToken)
+		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor)
+	})
+	t.Run("isolated pipeline sinks", func(t *testing.T) {
+		checkIsolatedPipelineSinks(t, db, pipelineService, sourceStack, dataSources, providerFixtures, request, issueUserToken, &queuedConnectorExecutor, &executePipelineQuery)
 	})
 	t.Run("queued alert destination tests", func(t *testing.T) {
 		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken)

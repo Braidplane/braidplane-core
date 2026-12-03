@@ -9,10 +9,12 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -303,6 +305,51 @@ func TestPipelineGitRefreshProposalWorkerRecordsFailureBeforeReturning(t *testin
 	}
 }
 
+func TestDelegatedProposalRefreshRetriesOnlyRefusalJournal(t *testing.T) {
+	executor := &recordingPipelineGitExecutor{publishErr: authorization.ErrQueuedAuthorityLost}
+	persistErr := xerror.Unexpected().Detail("synthetic journal temporarily unavailable")
+	recorder := &recordingPipelineGitProposalRecorder{err: persistErr}
+	worker := pipelineGitRefreshProposalWorker{pipelineGit: executor, authorizer: recorder, recorder: recorder, logger: slog.New(slog.DiscardHandler)}
+	job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{
+		JobRow: &rivertype.JobRow{ID: 1, Queue: jobs.DelegatedPipelineGitRefreshQueue, Attempt: 1},
+	}
+	job.Args.Delegated = true
+	job.Args.CredentialVersion = "fixture/1"
+	require.Greater(t, job.Args.InsertOpts().MaxAttempts, 1)
+	err := worker.Work(t.Context(), job)
+	require.ErrorIs(t, err, errPersistProposalRefreshRefusal)
+	require.Equal(t, 1, executor.publishCalls)
+	require.Equal(t, 1, recorder.failureCalls)
+
+	job.Attempt++
+	job.Errors = []rivertype.AttemptError{{Attempt: 1, Error: err.Error()}}
+	recorder.err = nil
+	err = worker.Work(t.Context(), job)
+	var canceled *river.JobCancelError
+	require.ErrorAs(t, err, &canceled)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	require.Equal(t, 1, executor.publishCalls)
+	require.Equal(t, 2, recorder.failureCalls)
+	require.Equal(t, pipelinegit.ProposalAuthorityRevokedCode, recorder.refreshFailed.FailureCode)
+}
+
+func TestDelegatedProposalRefreshCancelsAfterPersistingProviderFailure(t *testing.T) {
+	executor := &recordingPipelineGitExecutor{publishErr: xerror.ExecutionUnavailable()}
+	recorder := &recordingPipelineGitProposalRecorder{}
+	worker := pipelineGitRefreshProposalWorker{pipelineGit: executor, authorizer: recorder, recorder: recorder, logger: slog.New(slog.DiscardHandler)}
+	job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{
+		JobRow: &rivertype.JobRow{ID: 1, Queue: jobs.DelegatedPipelineGitRefreshQueue, Attempt: 1},
+	}
+	job.Args.Delegated = true
+	job.Args.CredentialVersion = "fixture/1"
+	err := worker.Work(t.Context(), job)
+	var canceled *river.JobCancelError
+	require.ErrorAs(t, err, &canceled)
+	require.Equal(t, 1, executor.publishCalls)
+	require.Equal(t, 1, recorder.failureCalls)
+	require.Equal(t, "provider_unavailable", recorder.refreshFailed.FailureCode)
+}
+
 func TestPipelineGitPublishProposalWorkerRecordsSafeFailureStateBeforeRetry(t *testing.T) {
 	t.Parallel()
 
@@ -457,6 +504,27 @@ func TestPipelineGitPublishProposalWorkerRechecksAuthorityBeforeProviderMutation
 	require.ErrorAs(t, err, &cancelErr)
 	require.Zero(t, executor.publishCalls)
 	require.Equal(t, 1, recorder.failureCalls)
+}
+
+func TestPipelineGitPublishProposalWorkerRetiresUnscopedDelegatedGitLabJob(t *testing.T) {
+	t.Parallel()
+
+	executor := &recordingPipelineGitExecutor{}
+	recorder := &recordingPipelineGitProposalRecorder{}
+	worker := NewPipelineGitPublishProposalWorker(executor, recorder, recorder, slog.New(slog.DiscardHandler))
+	err := worker.Work(t.Context(), &river.Job[jobs.PipelineGitPublishProposalArgs]{
+		JobRow: &rivertype.JobRow{ID: 42, Queue: jobs.DelegatedPipelineGitQueue},
+		Args: jobs.PipelineGitPublishProposalArgs{
+			Delegated: true, MemberSlug: "synthetic-member", PublishAttemptID: "previous-attempt",
+			Authority: model.PipelineProposalAuthorityPayload{
+				ProviderHost: "gitlab.com", AuthoritySource: "gitlab_oauth", PublicationMode: model.PipelineProposalModeOrganizationService,
+			},
+		},
+	})
+	require.ErrorIs(t, err, jobs.ErrPipelineProposalAuthorityDenied)
+	require.ErrorAs(t, err, new(*river.JobCancelError))
+	require.Zero(t, executor.publishCalls)
+	require.Equal(t, pipelinegit.ProposalAuthorityRevokedCode, recorder.failed.FailureCode)
 }
 
 func TestPipelineGitPublishProposalWorkerRetriesTransientAuthorizationFailure(t *testing.T) {
@@ -648,7 +716,7 @@ func (r *recordingPipelineGitProposalRecorder) RunQueuedProposal(ctx context.Con
 	return run(ctx)
 }
 
-func (r *recordingPipelineGitProposalRecorder) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+func (r *recordingPipelineGitProposalRecorder) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, _ string, run func(context.Context) error) error {
 	return run(ctx)
 }
 

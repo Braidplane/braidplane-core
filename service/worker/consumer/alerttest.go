@@ -27,7 +27,7 @@ func NewAlertTestWorker(tester DelegatedAlertTester, send func(context.Context, 
 }
 
 func (w *alertTestWorker) Work(ctx context.Context, job *river.Job[jobs.AlertTestArgs]) error {
-	if job.JobRow == nil || job.Queue != jobs.DelegatedAlertTestQueue {
+	if job.JobRow == nil || job.Queue != jobs.DelegatedAlertTestQueue || job.Attempt != 1 || job.MaxAttempts != 1 {
 		return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
 	}
 	err := w.tester.DeliverDelegatedAlertTest(ctx, job.ID, job.Args, w.send)

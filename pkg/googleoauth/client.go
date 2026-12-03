@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/googleclient"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -21,6 +23,7 @@ const (
 	defaultRevokeURL   = "https://oauth2.googleapis.com/revoke"
 	defaultUserInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 	maxTokenLifetime   = 24 * time.Hour
+	maxResponseBytes   = 64 * 1024
 )
 
 var ErrInvalidGrant = xerror.New(xerror.KindInvalidInput, "GOOGLE_INVALID_GRANT", "Google OAuth invalid grant")
@@ -66,7 +69,7 @@ func New(config Config) (*Client, error) {
 		clientID: id, clientSecret: secret, redirectURI: redirect,
 		authorizationURL: defaultAuthorizationURL, tokenURL: defaultTokenURL,
 		revokeURL: defaultRevokeURL, userInfoURL: defaultUserInfoURL,
-		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		client: googleclient.NewHTTPClient(10*time.Second, providercall.HTTPTransport{MaxResponseBytes: maxResponseBytes}),
 	}, nil
 }
 
@@ -135,14 +138,14 @@ func (c *Client) exchange(ctx context.Context, form url.Values, requireRefresh b
 	resp, err := c.client.Do(req)
 	if err != nil {
 		logging.LogError(ctx, "Google OAuth token request failed", err)
-		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("Google OAuth provider request failed")
+		return TokenSet{}, requestError(err, "Google OAuth provider request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
 	}
 	var token tokenResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&token); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&token); err != nil {
 		logging.LogError(ctx, "decode Google OAuth token response", err)
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("Google OAuth provider returned an invalid response")
 	}
@@ -174,14 +177,14 @@ func (c *Client) populateIdentity(ctx context.Context, set *TokenSet) error {
 	resp, err := c.client.Do(req)
 	if err != nil {
 		logging.LogError(ctx, "Google identity request failed", err)
-		return xerror.Unavailable(xerror.DataSource).Detail("Google identity provider request failed")
+		return requestError(err, "Google identity provider request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return xerror.InvalidCredentials().Detail("Google identity provider rejected the access token")
 	}
 	var info userInfoResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&info); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&info); err != nil {
 		logging.LogError(ctx, "decode Google identity response", err)
 		return xerror.Unavailable(xerror.DataSource).Detail("Google identity provider returned an invalid response")
 	}
@@ -190,6 +193,14 @@ func (c *Client) populateIdentity(ctx context.Context, set *TokenSet) error {
 	}
 	set.Subject, set.Email, set.Name = info.Subject, info.Email, info.Name
 	return nil
+}
+
+func requestError(err error, detail string) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return denied
+	}
+	return xerror.Unavailable(xerror.DataSource).Detail(detail)
 }
 
 func hasRequiredScopes(scopes, required []string) bool {
@@ -212,7 +223,7 @@ func providerError(status int, body io.Reader) error {
 	var response struct {
 		Error string `json:"error"`
 	}
-	_ = json.NewDecoder(io.LimitReader(body, 64*1024)).Decode(&response)
+	_ = json.NewDecoder(io.LimitReader(body, maxResponseBytes)).Decode(&response)
 	if response.Error == "invalid_grant" {
 		return ErrInvalidGrant
 	}

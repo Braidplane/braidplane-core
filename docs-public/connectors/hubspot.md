@@ -170,6 +170,10 @@ confirmed, how many were in the unresolved batch, and how many were never
 dispatched. Individual outcomes in the unresolved batch remain unknown. Replay
 uses the same unique keys.
 
+For a delegated pipeline run, a lost acknowledgement stops automatic retry.
+An existing unconfirmed effect claim blocks replay of the same write. Use the
+stable unique keys to inspect the affected records in HubSpot before recovery.
+
 ## Limits and troubleshooting
 
 - Upsert is the only write operation. No create-only, update-by-record-ID,

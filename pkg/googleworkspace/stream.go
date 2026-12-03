@@ -10,6 +10,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/googleclient"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -56,6 +57,9 @@ func (c *Client) downloadTo(ctx context.Context, id string, limits Limits, maxBy
 	if response.ContentLength >= 0 && metadata.SizeBytes != response.ContentLength {
 		return nil, xerror.ExecutionFailed().With(io.ErrUnexpectedEOF)
 	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
 	metadata.ContentType = response.Header.Get("Content-Type")
 	return metadata, nil
 }
@@ -71,6 +75,9 @@ func (c *Client) UploadFrom(ctx context.Context, id, folder, name, contentType s
 	}
 	ctx, cancel := operationContext(ctx, limits)
 	defer cancel()
+	if providercall.HasCheck(ctx) {
+		return c.uploadGuardedStream(ctx, id, folder, name, contentType, body, size, limits)
+	}
 	input := &io.LimitedReader{R: body, N: size + 1}
 	options := []googleapi.MediaOption{googleapi.ChunkSize(filestream.ChunkBytes), googleapi.ContentType(contentType)}
 	var output *drive.File
@@ -82,7 +89,7 @@ func (c *Client) UploadFrom(ctx context.Context, id, folder, name, contentType s
 	}
 	if err != nil {
 		googleclient.LogError(ctx, err)
-		return nil, nativeWriteError(err)
+		return nil, nativeWriteError(ctx, err)
 	}
 	if output == nil || output.Id == "" || id != "" && output.Id != id || output.Size != size || input.N != 1 {
 		return nil, xerror.ExecutionFailed().WithPublicDetail("Drive file write acknowledgement is incomplete; verify the destination before retrying.")

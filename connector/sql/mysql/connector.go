@@ -108,7 +108,7 @@ func New(ctx context.Context, config Config) (*Connector, error) {
 	if err != nil {
 		return nil, sqlconnector.ErrInvalidConfig.With(err)
 	}
-	db := stdsql.OpenDB(driverConnector)
+	db := stdsql.OpenDB(providerConnector{driverConnector})
 	db, err = sqlconnector.ConfigureAndPingDB(ctx, db, sqlconnector.OpenDBConfig{
 		DriverName:            "mysql",
 		ConnectTimeoutSeconds: config.ConnectTimeout,

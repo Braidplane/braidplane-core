@@ -2117,7 +2117,7 @@ func TestDelegatedFailedQueryResultWithholdsReturnedData(t *testing.T) {
 			for _, status := range []string{"failed", "success"} {
 				var response api.QueryExecutionResult
 				require.NoError(t, json.Unmarshal([]byte(saved), &response))
-				require.NoError(t, redactRetainedQueryResult(&response, status))
+				require.NoError(t, redactDelegatedQueryResult(&response, status))
 				raw, err := json.Marshal(response)
 				require.NoError(t, err)
 				require.Contains(t, string(raw), tc.metadata)

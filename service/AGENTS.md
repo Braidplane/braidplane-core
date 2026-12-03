@@ -24,9 +24,12 @@ This guide applies inside `service/` and supplements the root `AGENTS.md`.
   and delegated queued reauthorization at claim, retry, and publication for
   pipeline proposals, schema imports, manually started pipeline runs, webhook
   replays, alert destination tests, and observed Proof receipt publication.
-  Proposal provider mutations also use their existing isolated checks
-  (`doc/PROPOSAL_AUTHORITY.md`). Other exceptions
-  require an accepted architecture change.
+  Provider calls for delegated GitHub, GitLab and plain Git draft and creation
+  publication, draft refresh, schema imports, saved queries, manual runs,
+  retained webhook replay, alert tests and observed Proof publication also
+  recheck authority at dispatch. See
+  `doc/PROPOSAL_AUTHORITY.md` and `doc/DELEGATED_PROVIDER_CALLS.md`.
+  Other exceptions require an accepted architecture change.
 - Wrap dependency failures with the existing typed `xerror` constructors and
   reuse existing services and `internal/model` contracts before adding abstractions.
 

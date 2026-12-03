@@ -1,0 +1,39 @@
+package authorization
+
+import (
+	"context"
+
+	"github.com/Braidplane/braidplane-core/postgres"
+	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
+	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
+)
+
+// DelegatedProviderBinding resolves the exact principal and target for a provider
+// request in its admission transaction. Workers recheck the binding separately.
+func DelegatedProviderBinding(ctx context.Context, db postgres.DBTX, input Input) (mcpauth.QueuedAuthorization, error) {
+	principal, matches := delegationMatchesInput(ctx, input)
+	binding, ok := ctx.Value(delegatedCredentialKey{}).(mcpauth.QueuedAuthorization)
+	if !matches || !ok || input.OrgSlug == nil || binding.GrantID <= 0 {
+		return mcpauth.QueuedAuthorization{}, ErrQueuedDelegationDenied
+	}
+	facts, err := authstore.Resolve(ctx, db, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+	if err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	if !facts.Valid || facts.PrincipalID != principal.PrincipalID || facts.TargetID == "" || !permitsOperation(input, facts) {
+		return mcpauth.QueuedAuthorization{}, ErrQueuedAuthorityLost
+	}
+	allowed, err := evaluateTenant(ctx, input, facts)
+	if err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	if !allowed {
+		return mcpauth.QueuedAuthorization{}, ErrQueuedAuthorityLost
+	}
+	binding.PrincipalID, binding.OrganizationID, binding.TargetID = facts.PrincipalID, facts.OrganizationID, facts.TargetID
+	binding.OperationScopeKey = DelegationScopeKey(input.Source, input.Operation)
+	if err := checkQueuedCredential(ctx, db, binding, input, binding.OperationScopeKey); err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	return binding, nil
+}

@@ -45,10 +45,11 @@ func (w *pipelineRunExecutionWorker) Work(
 	job *river.Job[jobs.PipelineRunExecutionArgs],
 ) error {
 	if job.JobRow != nil {
-		if job.Queue == jobs.DelegatedPipelineRunQueue && !job.Args.Delegated {
+		if (job.Queue == jobs.DelegatedPipelineRunQueue || job.Queue == jobs.LegacyDelegatedPipelineRunQueue) && !job.Args.Delegated {
 			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
 		}
 		ctx = authorization.WithQueuedJobID(ctx, job.ID)
+		ctx = authorization.WithQueuedJobQueue(ctx, job.Queue)
 	}
 	if err := w.service.ExecuteQueuedPipelineRun(ctx, job.Args); err != nil {
 		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {

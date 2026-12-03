@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/Braidplane/braidplane-core/connector/param"
@@ -163,7 +164,7 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 						return ErrInvalidConfig.With(err)
 					}
 				}
-				if authenticated && len(via) > 0 && !sameOrigin(req.URL, via[0].URL) {
+				if (authenticated || providercall.HasCheck(req.Context())) && len(via) > 0 && !sameOrigin(req.URL, via[0].URL) {
 					return ErrInvalidConfig.Detail("authenticated redirects must remain on the original origin")
 				}
 				if _, err := policy.Resolve(req.Context(), req.URL.Hostname()); err != nil {
@@ -820,6 +821,9 @@ func doWithLimits(
 	writeRetry bool,
 ) (*http.Response, error) {
 	client := *baseClient
+	if providercall.HasCheck(ctx) {
+		client.Transport = providercall.HTTPTransport{Base: client.Transport}
+	}
 	timeout := limits.HTTPTimeout
 	if timeout <= 0 {
 		timeout = limits.ConnectorTimeout

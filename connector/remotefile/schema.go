@@ -30,7 +30,14 @@ type SchemaFile struct {
 
 // SchemaOptions controls schema sampling guardrails and compatibility behavior.
 type SchemaOptions struct {
-	MaxBytes int64
+	MaxBytes              int64
+	RequireCompletedReads bool
+}
+
+type fileSchemaSample struct {
+	file       filedata.File
+	diagnostic filedata.SchemaDiagnostic
+	err        error
 }
 
 // IntrospectSchema samples provider-listed files and maps them into normalized schema metadata.
@@ -50,16 +57,17 @@ func (adapter Adapter) IntrospectSchema(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		file, diagnostic, ok := adapter.introspectFile(ctx, provider, candidate, opts)
-		if !ok {
-			file = filedata.File{Name: candidate.Name, Fields: []filedata.Field{}}
+		sample := adapter.introspectFile(ctx, provider, candidate, opts)
+		if sample.err != nil {
+			return nil, sample.err
 		}
-		file.SizeBytes = candidate.SizeBytes
-		file.MIMEType = filedata.MIMETypeForPath(candidate.Target, "application/octet-stream")
-		if diagnostic.Code != "" {
-			diagnostics = append(diagnostics, diagnostic)
+		if sample.diagnostic.Code != "" {
+			sample.file = filedata.File{Name: candidate.Name, Fields: []filedata.Field{}}
+			diagnostics = append(diagnostics, sample.diagnostic)
 		}
-		files = append(files, file)
+		sample.file.SizeBytes = candidate.SizeBytes
+		sample.file.MIMEType = filedata.MIMETypeForPath(candidate.Target, "application/octet-stream")
+		files = append(files, sample.file)
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -78,47 +86,50 @@ func (adapter Adapter) introspectFile(
 	provider SchemaProvider,
 	candidate SchemaFile,
 	opts SchemaOptions,
-) (filedata.File, filedata.SchemaDiagnostic, bool) {
+) fileSchemaSample {
 	format, err := filedata.DetectFormat(filedata.QueryFormatAuto, candidate.Target)
 	if err != nil || strings.HasSuffix(candidate.Target, "/") {
-		return filedata.File{Name: candidate.Name, Fields: []filedata.Field{}}, filedata.SchemaDiagnostic{}, true
+		return fileSchemaSample{file: filedata.File{Name: candidate.Name, Fields: []filedata.Field{}}}
 	}
 	readLimit := opts.MaxBytes
 	if schemaquota.Attached(ctx) {
 		remaining := schemaquota.RemainingBytes(ctx, int(opts.MaxBytes))
 		if remaining <= 0 {
-			return filedata.File{}, schemaDiagnostic(candidate, "budget_exhausted", "Fields were not inferred because the schema byte budget was exhausted."), false
+			return fileSchemaSample{diagnostic: schemaDiagnostic(candidate, "budget_exhausted", "Fields were not inferred because the schema byte budget was exhausted.")}
 		}
 		readLimit = int64(remaining)
 	}
 	content, err := provider.ReadFile(ctx, candidate.Target, readLimit)
 	if err != nil {
-		return filedata.File{}, schemaDiagnostic(
+		if opts.RequireCompletedReads && !xerror.Is(err, xerror.ExecutionResponseSizeExceeded()) {
+			return fileSchemaSample{err: err}
+		}
+		return fileSchemaSample{diagnostic: schemaDiagnostic(
 			candidate,
 			"read_failed",
 			"Fields were not inferred because the sample could not be read.",
-		), false
+		)}
 	}
 	if opts.MaxBytes > 0 && int64(len(content.Content)) > opts.MaxBytes {
-		return filedata.File{}, schemaDiagnostic(
+		return fileSchemaSample{diagnostic: schemaDiagnostic(
 			candidate,
 			"sample_too_large",
 			fmt.Sprintf("Fields were not inferred because the sample exceeded the %d byte limit.", opts.MaxBytes),
-		), false
+		)}
 	}
 	if err := schemaquota.Charge(ctx, 0, len(content.Content)); err != nil {
-		return filedata.File{}, schemaDiagnostic(candidate, "budget_exhausted", "Fields were not inferred because the schema byte budget was exhausted."), false
+		return fileSchemaSample{diagnostic: schemaDiagnostic(candidate, "budget_exhausted", "Fields were not inferred because the schema byte budget was exhausted.")}
 	}
 
 	fields, err := adapter.inferSchemaFields(candidate.Target, content.Content, format, readLimit)
 	if err != nil {
-		return filedata.File{}, schemaDiagnostic(
+		return fileSchemaSample{diagnostic: schemaDiagnostic(
 			candidate,
 			"parse_failed",
 			"Fields were not inferred because the sample could not be parsed.",
-		), false
+		)}
 	}
-	return filedata.File{Name: candidate.Name, Fields: fields}, filedata.SchemaDiagnostic{}, true
+	return fileSchemaSample{file: filedata.File{Name: candidate.Name, Fields: fields}}
 }
 
 // inferSchemaFields parses a sample using the format selected from its extension.

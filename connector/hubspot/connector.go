@@ -14,6 +14,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	hubspotclient "github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
@@ -657,9 +658,15 @@ func (c *Connector) executeUpsert(
 			MaxResponseBytes: maxResponseBytes,
 		})
 		if upsertErr != nil {
-			return hubSpotFailureResult(start, objectType, OperationUpsert, nil, &hubspotclient.UpsertBatchError{
+			progress := &hubspotclient.UpsertBatchError{
 				Confirmed: offset, Unresolved: end - offset, Undispatched: len(inputs) - end, Cause: upsertErr,
-			})
+			}
+			var denied providercall.DispatchDeniedError
+			if xerror.As(upsertErr, &denied) {
+				progress.Undispatched += progress.Unresolved
+				progress.Unresolved = 0
+			}
+			return hubSpotFailureResult(start, objectType, OperationUpsert, nil, progress)
 		}
 		for _, record := range upsertResult.Records {
 			outputRows = append(outputRows, map[string]any{

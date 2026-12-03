@@ -14,6 +14,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -217,8 +218,12 @@ type listPage struct {
 }
 
 func (c *Connector) list(ctx context.Context, r resource, cursor string, limit int, budget int64) (*result.ObjectRowsResult, error) {
+	if providercall.HasCheck(ctx) && c.apiURL != nil {
+		return nil, xerror.Forbidden(xerror.DataSource).Detail("guarded Stripe reads require the official Stripe API origin")
+	}
 	client := &http.Client{
-		Transport: boundedTransport{c.transport, budget}, Timeout: 30 * time.Second,
+		Transport:     providercall.HTTPTransport{Base: boundedTransport{c.transport, budget}},
+		Timeout:       30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	backend := sdk.GetBackendWithConfig(sdk.APIBackend, &sdk.BackendConfig{
@@ -238,6 +243,10 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 	}
 	var page listPage
 	if err := backend.Call(http.MethodGet, r.path, c.key, args, &page); err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return nil, denied
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

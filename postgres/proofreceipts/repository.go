@@ -374,6 +374,87 @@ func (*repository) DelegatedPublicationEnabled(ctx context.Context, db postgres.
 	return enabled, nil
 }
 
+type PublicationProvider struct {
+	Source              slug.Slug
+	Binding             model.GitProviderBinding
+	CredentialSlug      slug.Slug
+	CredentialUpdatedAt time.Time
+}
+
+func FindPublicationProvider(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug) (PublicationProvider, error) {
+	row, err := dbgen.New(db).FindProofPublicationProvider(ctx, dbgen.FindProofPublicationProviderParams{OrgSlug: org, ReceiptSlug: receipt})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return PublicationProvider{}, ErrReceiptNotFound.With(err)
+	}
+	if err != nil {
+		return PublicationProvider{}, xerror.Unexpected().With(err)
+	}
+	return PublicationProvider{
+		Source: slug.Slug(row.SourceSlug), CredentialSlug: slug.Slug(row.CredentialSlug), CredentialUpdatedAt: row.CredentialUpdatedAt.Time,
+		Binding: model.GitProviderBinding{
+			Provider: row.Provider, ProviderRepositoryID: row.RepositoryID, ConfigDigest: row.ConfigDigest,
+			GitHubInstallationID: row.GithubInstallationID, GitHubAccountID: row.GithubAccountID, GitHubRepositoryName: row.GithubRepositoryName,
+		},
+	}, nil
+}
+
+func PublicationCredentialVersion(ctx context.Context, db postgres.DBTX, jobID int64) (string, error) {
+	version, err := dbgen.New(db).ProofPublicationCredentialVersion(ctx, jobID)
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return "", ErrReceiptNotFound.With(err)
+	}
+	if err != nil {
+		return "", xerror.Unexpected().With(err)
+	}
+	return version, nil
+}
+
+func AdvancePublicationCredentialVersion(ctx context.Context, tx postgres.DBTX, jobID int64, previous, next string) (bool, error) {
+	count, err := dbgen.New(tx).AdvanceProofPublicationCredentialVersion(ctx, dbgen.AdvanceProofPublicationCredentialVersionParams{
+		JobID: jobID, PreviousVersion: previous, NextVersion: next,
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return count == 1, nil
+}
+
+type PublicationCheckIdentity struct {
+	Organization slug.Slug
+	Provider     string
+	RepositoryID string
+	ExternalID   string
+}
+
+func (i PublicationCheckIdentity) CreationPending(ctx context.Context, db postgres.DBTX) (bool, error) {
+	pending, err := dbgen.New(db).ProofPublicationCreationPending(ctx, dbgen.ProofPublicationCreationPendingParams{
+		OrgSlug: i.Organization, Provider: i.Provider, RepositoryID: i.RepositoryID, ExternalID: i.ExternalID,
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return pending, nil
+}
+
+func (i PublicationCheckIdentity) MarkCreationPending(ctx context.Context, db postgres.DBTX) (bool, error) {
+	rows, err := dbgen.New(db).MarkProofPublicationCreationPending(ctx, dbgen.MarkProofPublicationCreationPendingParams{
+		OrgSlug: i.Organization, Provider: i.Provider, RepositoryID: i.RepositoryID, ExternalID: i.ExternalID,
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return rows == 1, nil
+}
+
+func (i PublicationCheckIdentity) ConfirmCreation(ctx context.Context, db postgres.DBTX) error {
+	if err := dbgen.New(db).ConfirmProofPublicationCreation(ctx, dbgen.ConfirmProofPublicationCreationParams{
+		OrgSlug: i.Organization, Provider: i.Provider, RepositoryID: i.RepositoryID, ExternalID: i.ExternalID,
+	}); err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}
+
 func BindDelegatedPublication(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug, previousJobID, jobID int64) error {
 	if jobID <= 0 {
 		return xerror.Unexpected().Detail("invalid delegated Proof publication job")

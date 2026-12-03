@@ -34,6 +34,13 @@ func ValidFileScopes(scopes []string) bool {
 	return true
 }
 
+// ValidGrantScopes requires both selected-file consent and the scopes needed to verify the account.
+func ValidGrantScopes(scopes []string) bool {
+	return slices.Contains(scopes, "openid") &&
+		(slices.Contains(scopes, "email") || slices.Contains(scopes, "https://www.googleapis.com/auth/userinfo.email")) &&
+		ValidFileScopes(scopes)
+}
+
 type Config struct {
 	AccessMode string `json:"access_mode,omitempty" validate:"omitempty,oneof=selected_files"`
 }

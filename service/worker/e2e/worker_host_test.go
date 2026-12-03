@@ -1822,7 +1822,7 @@ func (noopPipelineGitProposalAuthorizer) RunQueuedProposal(ctx context.Context, 
 	return run(ctx)
 }
 
-func (noopPipelineGitProposalAuthorizer) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, run func(context.Context) error) error {
+func (noopPipelineGitProposalAuthorizer) RunQueuedRefresh(ctx context.Context, _ int64, _ jobs.PipelineGitRefreshProposalArgs, _ string, run func(context.Context) error) error {
 	return run(ctx)
 }
 

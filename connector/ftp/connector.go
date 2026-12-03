@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"io"
 	"net"
 	"net/textproto"
 	"path"
@@ -22,8 +23,11 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -60,9 +64,11 @@ type Connector struct {
 	operationCtx context.Context
 	control      net.Conn
 	data         net.Conn
+	store        *ftpStoreDispatch
 	closed       bool
 	config       Config
 	credentials  Credentials
+	tlsConfig    *tls.Config
 }
 
 // QueryFormat is an alias for filedata.QueryFormat.
@@ -93,8 +99,19 @@ var ftpFileAdapter = remotefile.Adapter{
 
 // New creates a new FTP connector.
 func New(ctx context.Context, config Config, creds Credentials) (*Connector, error) {
+	var tlsConfig *tls.Config
+	if !transportsecurity.PlaintextAllowed(ctx) {
+		tlsConfig = transportsecurity.TLS(config.Host)
+	}
+	return dialFTP(ctx, config, creds, tlsConfig)
+}
+
+func dialFTP(ctx context.Context, config Config, creds Credentials, tlsConfig *tls.Config) (*Connector, error) {
 	if err := config.ValidateBasePath(); err != nil {
 		return nil, err
+	}
+	if strings.ContainsAny(creds.Username, "\r\n") || strings.ContainsAny(creds.Password, "\r\n") {
+		return nil, xerror.InvalidCredentials().Detail("FTP credentials must fit on one protocol line")
 	}
 	if config.ConnectTimeout == 0 {
 		config.ConnectTimeout = 5
@@ -110,7 +127,7 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 
 	addr := net.JoinHostPort(config.Host, strconv.Itoa(config.Port))
 	dialer := &net.Dialer{Timeout: connectTimeout}
-	connector := &Connector{operation: make(chan struct{}, 1)}
+	connector := &Connector{operation: make(chan struct{}, 1), operationCtx: connectCtx}
 	var control net.Conn
 	var stopHandshake func() bool
 	defer func() {
@@ -122,6 +139,9 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 		if control != nil {
 			return connector.dialData(policy, dialer, network, address)
 		}
+		if err := providercall.CheckDispatch(connectCtx); err != nil {
+			return nil, err
+		}
 		socket, err := ftpDialFunc(connectCtx, policy, dialer)(network, address)
 		if err != nil {
 			return nil, err
@@ -132,15 +152,15 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 			return nil, xerror.Wrapf("set FTP control connection deadline: %w", err)
 		}
 		control = socket
+		connector.control = socket
 		stopHandshake = context.AfterFunc(connectCtx, func() { _ = socket.Close() })
-		return socket, nil
+		return ftpAuthorityConn{Conn: socket, connector: connector, control: true}, nil
 	}
 	options := []ftpclient.DialOption{
 		ftpclient.DialWithContext(ctx),
 		ftpclient.DialWithTimeout(connectTimeout),
 	}
-	if !transportsecurity.PlaintextAllowed(ctx) {
-		tlsConfig := transportsecurity.TLS(config.Host)
+	if tlsConfig != nil {
 		options = append(options, ftpclient.DialWithExplicitTLS(tlsConfig))
 		dial = ftpTLSDataDialFunc(dial, tlsConfig)
 	}
@@ -166,8 +186,8 @@ func New(ctx context.Context, config Config, creds Credentials) (*Connector, err
 		return nil, mapConnectionError(err)
 	}
 
-	connector.conn, connector.basePath, connector.control = conn, config.BasePath, control
-	connector.config, connector.credentials = config, creds
+	connector.conn, connector.basePath, connector.operationCtx = conn, config.BasePath, nil
+	connector.config, connector.credentials, connector.tlsConfig = config, creds, tlsConfig
 	return connector, nil
 }
 
@@ -262,7 +282,13 @@ func (c *Connector) Execute(
 	}
 
 	operation := remotefile.OperationOrDefault(qd.Operation)
+	if execLimits.ReadOnly && operation != ftpOperationRead {
+		return result.NewFTPResult(nil, time.Since(start).Milliseconds(), xerror.Forbidden(xerror.DataSource).Detail("FTP data source is read-only")), nil
+	}
 	if operation == remotefile.OperationWrite {
+		if providercall.HasCheck(ctx) && !sinkbinding.IsSinkExecution(ctx) {
+			return nil, xerror.SourceQueryInvalid().Detail("Delegated FTP writes require a sink step")
+		}
 		if err := applyWriteParamOverrides(&qd, normalized); err != nil {
 			return result.NewFTPResult(nil, time.Since(start).Milliseconds(), err), nil
 		}
@@ -438,17 +464,31 @@ func (provider ftpProvider) WriteFile(
 	ctx context.Context,
 	req remotefile.WriteRequest,
 ) (writeResult *remotefile.WriteResult, err error) {
-	finish, err := provider.connector.beginOperation(ctx)
+	c := provider.connector
+	finish, err := c.beginOperation(ctx)
 	if err != nil {
 		return nil, err
 	}
+	guarded := providercall.HasCheck(ctx)
+	var attempted bool
 	defer func() {
-		if ctxErr := finish(); ctxErr != nil {
-			writeResult, err = nil, xerror.Unexpected().With(ctxErr)
+		checkErr := finish()
+		if !guarded {
+			if checkErr != nil {
+				writeResult, err = nil, xerror.Unexpected().With(checkErr)
+			}
+			return
+		}
+		checkErr = xerror.Join(checkErr, providercall.Check(ctx))
+		if checkErr != nil {
+			if attempted {
+				checkErr = xerror.Join(writegate.ErrAcknowledgementUncertain, checkErr)
+			}
+			writeResult, err = nil, xerror.Unexpected().With(xerror.Join(err, checkErr))
 		}
 	}()
 	if !req.Overwrite {
-		exists, err := provider.connector.fileExists(req.Target)
+		exists, err := c.fileExists(req.Target)
 		if err != nil {
 			return nil, err
 		}
@@ -460,11 +500,46 @@ func (provider ftpProvider) WriteFile(
 		return nil, err
 	}
 
-	if err := provider.connector.conn.Stor(req.Target, bytes.NewReader(req.Content)); err != nil {
-		return nil, xerror.Unexpected().With(err)
+	attempted, storeErr := c.storeFile(ctx, req.Target, bytes.NewReader(req.Content))
+	if storeErr != nil {
+		if attempted {
+			_ = c.closeSockets()
+			return nil, writegate.ErrAcknowledgementUncertain.With(storeErr)
+		}
+		return nil, xerror.Unexpected().With(storeErr)
 	}
 
 	return &remotefile.WriteResult{WrittenBytes: len(req.Content)}, nil
+}
+
+func (c *Connector) storeFile(ctx context.Context, target string, content io.Reader) (bool, error) {
+	var dispatch ftpStoreDispatch
+	if providercall.HasCheck(ctx) {
+		c.mu.Lock()
+		c.store = &dispatch
+		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			c.store = nil
+			c.mu.Unlock()
+		}()
+	}
+	err := c.conn.Stor(target, content)
+	// An initial rejection is returned directly. The driver wraps final replies with transfer errors.
+	return dispatch.attempted && !ftpActionNotTaken(err), err //nolint:wrapcheck // Callers classify the protocol error for buffered and staged writes.
+}
+
+func ftpActionNotTaken(err error) bool {
+	reply, ok := err.(*textproto.Error) //nolint:errorlint // Only an unwrapped reply is an initial rejection in the pinned FTP client.
+	if !ok {
+		return false
+	}
+	switch reply.Code {
+	case ftpclient.StatusFileActionIgnored, ftpclient.StatusNotLoggedIn, ftpclient.StatusFileUnavailable, ftpclient.StatusBadFileName:
+		return true
+	default:
+		return false
+	}
 }
 
 // ftpTLSDataDialFunc preserves the control upgrade while encrypting every passive data socket.

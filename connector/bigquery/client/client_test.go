@@ -258,6 +258,7 @@ func TestClientGetTablePreservesObservedIdentityAndResourceType(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, &TableMetadata{
 				ProjectID: "analytics-prod", DatasetID: "analytics", TableID: "contacts", Type: resourceType,
+				Native: resourceType == TableTypeTable,
 				Fields: []Field{{Name: "hs_object_id", Type: "STRING", Mode: "REQUIRED"}, {Name: "amount", Type: "NUMERIC", Precision: "18", Scale: "0"}, {Name: "default_amount", Type: "NUMERIC"}},
 			}, metadata)
 		})

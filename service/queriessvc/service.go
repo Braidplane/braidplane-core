@@ -12,11 +12,18 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/git"
+	mongoconnector "github.com/Braidplane/braidplane-core/connector/mongo"
 	"github.com/Braidplane/braidplane-core/connector/param"
+	"github.com/Braidplane/braidplane-core/connector/remotefile"
+	"github.com/Braidplane/braidplane-core/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -194,6 +201,8 @@ type service struct {
 // ConnectorExecutionRequest is the complete connector payload executed by a
 // worker. Remote implementations must encrypt it before persistence.
 type ConnectorExecutionRequest struct {
+	DelegatedQuery *DelegatedSavedQuery   `json:"delegated_query,omitempty"`
+	QueuedSource   *QueuedConnectorSource `json:"queued_source,omitempty"`
 	// ReconcileOnly is an encrypted executor protocol flag, valid only for S3 preparation requests.
 	ReconcileOnly           bool                        `json:"reconcile_only,omitempty"`
 	SinkExecution           bool                        `json:"sink_execution,omitempty"`
@@ -428,6 +437,37 @@ func (e localConnectorExecutor) ExecuteConnector(
 		return nil, err
 	}
 	defer releaseAdmission()
+
+	if request.DelegatedQuery != nil || authorization.HasQueuedPublication(ctx) {
+		if !providercall.HasCheck(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if request.QueuedSource != nil && (request.DataSourceType == model.DataSourceTypeGithub || request.DataSourceType == model.DataSourceTypeGitlab) {
+		if !authorization.HasQueuedPublication(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		request.ConfigJSON, err = request.QueuedManagedGitConfig()
+		if err != nil {
+			return nil, err
+		}
+		request.ConfigVersion = jsonPayloadVersion(request.ConfigJSON)
+	}
+	ctx, err = request.BindDelegatedMongoRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, err = request.BindDelegatedSnowflakeRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, err = request.BindDelegatedBigQuery(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	conn, release, err := e.manager.Acquire(
 		ctx,
@@ -1128,6 +1168,8 @@ func (s *service) recordQueryEvent(
 }
 
 type preparedExecution struct {
+	savedQuery      *DelegatedSavedQuery
+	savedQueryData  json.RawMessage
 	inline          bool
 	resourceScope   *resourcescope.Scope
 	queryParams     []*QueryParameter
@@ -1175,6 +1217,10 @@ func (s *service) prepareSavedQueryExecution(
 			timeoutSeconds:  parseTimeoutSeconds(q.Data),
 			rowLimit:        parseRowLimit(q.Data),
 			recordQuerySlug: querySlug,
+		}
+		if authorization.DelegatedSource(ctx) != "" {
+			prepared.savedQuery = &DelegatedSavedQuery{Slug: querySlug, UpdatedAt: repoQ.UpdatedAt}
+			prepared.savedQueryData = repoQ.Data
 		}
 
 		return nil
@@ -1242,6 +1288,9 @@ func (s *service) executePrepared(
 		return nil, err
 	}
 	if ds.Type.IsCustom() {
+		if authorization.HasQueuedPublication(ctx) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
 		if sinkbinding.IsSinkExecution(ctx) || len(prepared.queryParams) > 0 || len(paramValues) > 0 {
 			return nil, ErrInvalidInput.Detail("registered connectors require an unparameterized read operation")
 		}
@@ -1304,14 +1353,83 @@ func (s *service) executePrepared(
 		return nil, err
 	}
 
-	configJSON, credentialsJSON, configVersion, credentialVersion, credentialReference, err := s.resolveExecutionPayload(
-		ctx,
-		orgSlug,
-		dsSlug,
-		ds,
-	)
-	if err != nil {
-		return nil, err
+	var configJSON, credentialsJSON []byte
+	var configVersion, credentialVersion, credentialReference string
+	queued := authorization.HasQueuedPublication(ctx)
+	queuedSource := queuedConnectorSource(ctx, ds)
+	switch {
+	case authorization.DelegatedSource(ctx) != "":
+		var runtime credentialssvc.RuntimeCredential
+		ctx, runtime, err = s.resolveDelegatedQueryCredential(ctx, orgSlug, dsSlug, ds, prepared, actor)
+		if err != nil {
+			return nil, err
+		}
+		configJSON, credentialsJSON = ds.Config, runtime.PlaintextJSON
+		configVersion, credentialVersion, credentialReference = jsonPayloadVersion(ds.Config), runtime.Version, runtime.Version
+		defer clear(credentialsJSON)
+	case queued:
+		if ds.Type == model.DataSourceTypeGit {
+			allowed := DirectOperationIsReadOnly(ds.Type, prepared.statementJSON)
+			if sinkbinding.IsSinkExecution(ctx) {
+				branch, _ := paramValues["branch"].(string)
+				allowed = !ds.ReadOnly && git.SupportsGuardedWrite(ds.Config, prepared.statementJSON, branch)
+			}
+			if !allowed || !hasDelegatedQueryCredential(ds) {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		}
+		if (ds.Type == model.DataSourceTypeGithub || ds.Type == model.DataSourceTypeGitlab) && (sinkbinding.IsSinkExecution(ctx) || prepared.resourceScope != nil ||
+			!DirectOperationIsReadOnly(ds.Type, prepared.statementJSON)) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if ds.Type == model.DataSourceTypeGoogleWorkspace {
+			statement, err := workspace.DecodeStatement(prepared.statementJSON)
+			if err != nil || statement.IsRead() == sinkbinding.IsSinkExecution(ctx) ||
+				!datasourcessvc.SupportsDelegatedWorkspaceProvider(ds.Config, ds.Credential) {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		}
+		if ds.Type == model.DataSourceTypeSnowflake && (sinkbinding.IsSinkExecution(ctx) ||
+			!hasDelegatedQueryCredential(ds) || !snowflake.SupportsDelegatedPipelineRead(ds.Config, prepared.statementJSON)) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if ds.Type == model.DataSourceTypeFTP {
+			expected := remotefile.OperationRead
+			if sinkbinding.IsSinkExecution(ctx) {
+				expected = remotefile.OperationWrite
+			}
+			statement, err := remotefile.DecodeStatement(prepared.statementJSON)
+			if err != nil || remotefile.OperationOrDefault(statement.Operation) != expected ||
+				ds.Credential == nil || ds.Credential.Kind != credentialssvc.CredentialKindStaticSecret {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		}
+		if ds.Type == model.DataSourceTypeBigQuery && (!datasourcessvc.SupportsDelegatedBigQueryProvider(ds.Config, ds.Credential) ||
+			!supportsQueuedBigQuery(ds.Config, prepared.statementJSON, sinkbinding.IsSinkExecution(ctx))) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if ds.Type == model.DataSourceTypeMongoDB {
+			if !hasDelegatedQueryCredential(ds) {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+			if sinkbinding.IsSinkExecution(ctx) {
+				if _, ok := mongoconnector.DelegatedMutationCollection(prepared.statementJSON); !ok {
+					return nil, authorization.ErrQueuedAuthorityLost
+				}
+			} else if _, ok := mongoconnector.DelegatedSavedReadCollection(prepared.statementJSON); !ok {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		}
+		ctx, configJSON, credentialsJSON, configVersion, credentialVersion, credentialReference, err = s.resolveQueuedExecutionPayload(ctx, orgSlug, dsSlug, ds, queuedSource)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(credentialsJSON)
+	default:
+		configJSON, credentialsJSON, configVersion, credentialVersion, credentialReference, err = s.resolveExecutionPayload(ctx, orgSlug, dsSlug, ds, "")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if err := deploymentplan.Admit(ctx, dsSlug, credentialReference); err != nil {
@@ -1326,8 +1444,19 @@ func (s *service) executePrepared(
 	defer cancel()
 
 	connectorLimits := s.effectiveConnectorLimits(prepared)
-	connectorLimits.ReadOnly = ds.ReadOnly
+	connectorLimits.ReadOnly = ds.ReadOnly || prepared.savedQuery != nil
+	if prepared.savedQuery != nil {
+		// Delegated saved reads have no retained-file transfer capability.
+		connectorLimits.MaxFileBytes = 0
+	}
+	if queued {
+		if err := providercall.Check(execCtx); err != nil {
+			return nil, err
+		}
+	}
 	execResult, err := s.connectorExecutor.ExecuteConnector(execCtx, ConnectorExecutionRequest{
+		DelegatedQuery:          prepared.savedQuery,
+		QueuedSource:            queuedSource,
 		HTTPRecordUpdate:        update,
 		SinkExecution:           sinkbinding.IsSinkExecution(ctx),
 		PinnedConfigDigest:      pinnedConfig,
@@ -1348,6 +1477,9 @@ func (s *service) executePrepared(
 		Limits:                  connectorLimits,
 	})
 	if err != nil {
+		if xerror.Is(err, writegate.ErrAcknowledgementUncertain) {
+			return nil, err
+		}
 		if xerror.Is(execCtx.Err(), context.Canceled) {
 			return nil, context.Canceled
 		}
@@ -1366,6 +1498,11 @@ func (s *service) executePrepared(
 		}
 		return nil, ErrDataSourceUnavailable.With(err).Detail("connector execution failed")
 	}
+	if queued && !sinkbinding.IsSinkExecution(ctx) && DirectOperationIsReadOnly(ds.Type, prepared.statementJSON) {
+		if err := providercall.Check(execCtx); err != nil {
+			return nil, err
+		}
+	}
 
 	if execResult != nil {
 		if err := s.enforceResultLimits(execResult, connectorLimits); err != nil {
@@ -1382,7 +1519,20 @@ func (s *service) executePrepared(
 		}
 	}
 
-	if prepared.recordQuerySlug != "" && execResult != nil {
+	if prepared.savedQuery != nil {
+		err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if err := providercall.Check(ctx); err != nil {
+				return err
+			}
+			if prepared.recordQuerySlug != "" && execResult != nil && execResult.Error() == nil {
+				s.recordExecution(ctx, tx, orgSlug, dsSlug, prepared.recordQuerySlug, execResult, actor, metadataParameterKeys(paramValues))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	} else if prepared.recordQuerySlug != "" && execResult != nil {
 		s.recordExecutionInNewTx(
 			ctx,
 			orgSlug,
@@ -1395,6 +1545,9 @@ func (s *service) executePrepared(
 	}
 
 	if execResult != nil && execResult.Error() != nil {
+		if xerror.Is(execResult.Error(), writegate.ErrAcknowledgementUncertain) {
+			return nil, execResult.Error()
+		}
 		if xerror.Is(execCtx.Err(), context.Canceled) {
 			return nil, context.Canceled
 		}
@@ -1419,6 +1572,7 @@ func (s *service) resolveExecutionPayload(
 	ctx context.Context,
 	orgSlug, dsSlug slug.Slug,
 	ds *datasourcessvc.DataSource,
+	expectedVersion string,
 ) ([]byte, []byte, string, string, string, error) {
 	if ds.Type == model.DataSourceTypeGithub || ds.Type == model.DataSourceTypeGitlab {
 		auth, err := s.datasourcesSvc.ResolveGitExecutionAuth(ctx, orgSlug, dsSlug)
@@ -1433,7 +1587,7 @@ func (s *service) resolveExecutionPayload(
 			nil
 	}
 
-	runtimeCredential, err := s.resolveCredential(ctx, orgSlug, dsSlug, ds)
+	runtimeCredential, err := s.resolveCredential(ctx, orgSlug, dsSlug, expectedVersion)
 	if err != nil {
 		return nil, nil, "", "", "", xerror.Wrapf("resolve data source credentials: %w", err)
 	}
@@ -1452,11 +1606,12 @@ func (s *service) resolveExecutionPayload(
 func (s *service) resolveCredential(
 	ctx context.Context,
 	orgSlug, dsSlug slug.Slug,
-	ds *datasourcessvc.DataSource,
+	expectedVersion string,
 ) (credentialssvc.RuntimeCredential, error) {
 	runtimeCredential, err := s.credentials.ResolveRuntimeCredential(
 		ctx,
 		credentialssvc.ResolveRuntimeCredentialParams{
+			ExpectedVersion: expectedVersion,
 			Owner: credentialssvc.CredentialOwner{
 				OrgSlug:        orgSlug,
 				DataSourceSlug: dsSlug,
@@ -1589,7 +1744,10 @@ func resultWithError(execResult *result.ExecutionResult, err error) *result.Exec
 }
 
 func isPreservedExecutionError(err error) bool {
-	return xerror.Is(err, xerror.ReplayUnsafe()) ||
+	return xerror.Is(err, authorization.ErrQueuedAuthorityLost) ||
+		xerror.Is(err, authorization.ErrQueuedDelegationDenied) ||
+		xerror.Is(err, authorization.ErrDelegatedAuthorizationChanged) ||
+		xerror.Is(err, xerror.ReplayUnsafe()) ||
 		xerror.Is(err, xerror.ExecutionRowLimitExceeded()) ||
 		xerror.Is(err, xerror.ExecutionResponseSizeExceeded()) ||
 		xerror.Is(err, xerror.ExecutionRequestSizeExceeded()) ||

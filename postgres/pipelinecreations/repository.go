@@ -79,6 +79,17 @@ func (*Repository) Update(ctx context.Context, db postgres.DBTX, org, project sl
 	return n > 0, nil
 }
 
+func (*Repository) Requeue(ctx context.Context, db postgres.DBTX, org, project slug.Slug, row *Row, expectedAttempt string) (bool, error) {
+	n, err := dbgen.New(db).RequeuePipelineCreationProposal(ctx, dbgen.RequeuePipelineCreationProposalParams{
+		OrgSlug: org, ProjectSlug: project, CreationSlug: row.Slug,
+		PublishAttemptID: row.PublishAttemptID, PreviousAttemptID: expectedAttempt, Request: row.Request,
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return n == 1, nil
+}
+
 func fromRow(r dbgen.GetPipelineCreationProposalRow) *Row {
 	return &Row{Slug: r.Slug, PipelineSlug: slug.Slug(r.PipelineSlug), MemberSlug: r.MemberSlug, Request: append(json.RawMessage(nil), r.Request...), Result: append(json.RawMessage(nil), r.Result...), Status: r.Status, FailureCode: r.FailureCode, PublishAttemptID: r.PublishAttemptID}
 }

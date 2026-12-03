@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/stretchr/testify/assert"
@@ -42,6 +43,20 @@ func newTestClient(t *testing.T, baseURL, token string) *Client {
 	require.NoError(t, err)
 
 	return client
+}
+
+func TestGuardedHubSpotPortalTokenIsNeverSentToAnOverride(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("an overridden host received a guarded request")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(server.Close)
+	client := newTestClient(t, server.URL, "synthetic-token")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	page, err := client.List(ctx, ListRequest{ObjectType: "contacts"})
+	require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+	require.Nil(t, page)
 }
 
 // TestNew_RejectsMissingAccessToken verifies client construction rejects empty portal tokens.

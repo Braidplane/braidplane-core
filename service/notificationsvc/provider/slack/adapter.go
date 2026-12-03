@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/slack"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -33,10 +36,26 @@ func New(credentials CredentialResolver, sender WebhookSender) *Adapter {
 }
 
 func (a *Adapter) Send(ctx context.Context, org, connection slug.Slug, text string) error {
+	return a.send(ctx, org, connection, text, "", model.EventActor{})
+}
+
+func (a *Adapter) SendPinned(ctx context.Context, org, connection slug.Slug, text, version string, actor model.EventActor) error {
+	if version == "" || !providercall.HasCheck(ctx) {
+		return executiondelivery.MarkNotExecuted(credentialssvc.ErrRuntimeCredentialChanged)
+	}
+	return a.send(ctx, org, connection, text, version, actor)
+}
+
+func (a *Adapter) send(ctx context.Context, org, connection slug.Slug, text, expectedVersion string, actor model.EventActor) error {
 	credential, err := a.credentials.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{
-		Owner: credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindNotificationConnection, OrgSlug: org, NotificationConnectionSlug: connection},
+		Owner:           credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindNotificationConnection, OrgSlug: org, NotificationConnectionSlug: connection},
+		ExpectedVersion: expectedVersion,
+		Actor:           actor,
 	})
 	if err != nil {
+		if expectedVersion != "" {
+			return executiondelivery.MarkNotExecuted(err)
+		}
 		if xerror.Is(err, credentialssvc.ErrProviderGrantRevoked) || xerror.Is(err, credentialssvc.ErrCredentialNotFound) {
 			return &notificationsvc.DeliveryError{Category: "connection_disconnected", Message: "Reconnect the notification connection before delivering alerts"}
 		}
@@ -49,7 +68,18 @@ func (a *Adapter) Send(ctx context.Context, org, connection slug.Slug, text stri
 	if err := json.Unmarshal(credential.PlaintextJSON, &payload); err != nil || payload.WebhookURL == "" {
 		return &notificationsvc.DeliveryError{Category: "invalid_credentials", Message: "Reconnect the notification connection"}
 	}
+	if expectedVersion != "" {
+		if credential.Version != expectedVersion {
+			return executiondelivery.MarkNotExecuted(credentialssvc.ErrRuntimeCredentialChanged)
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return executiondelivery.MarkNotExecuted(err)
+		}
+	}
 	if err := a.sender.SendWebhook(ctx, payload.WebhookURL, text); err != nil {
+		if executiondelivery.IsNotExecuted(err) {
+			return err
+		}
 		var rateLimit *slack.RateLimitError
 		if xerror.As(err, &rateLimit) {
 			delay := rateLimit.RetryAfter

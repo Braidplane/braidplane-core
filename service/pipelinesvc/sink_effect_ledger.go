@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 // sinkEffectLedgerService keeps durable pre-effect writes in a dedicated
@@ -44,7 +45,7 @@ func (s sinkEffectLedgerService) BeginOrGet(
 	attempt pipelinerun.SinkEffectAttempt,
 ) (*pipelinerun.SinkEffect, error) {
 	var effect *pipelinerun.SinkEffect
-	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		var err error
 		effect, err = s.repo.BeginOrGet(ctx, tx, orgSlug, projectSlug, environmentSlug, attempt)
 		return err
@@ -59,7 +60,7 @@ func (s sinkEffectLedgerService) MarkSucceeded(
 	orgSlug, projectSlug, environmentSlug slug.Slug,
 	attempt pipelinerun.SinkEffectAttempt,
 ) error {
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		return s.repo.MarkSucceeded(ctx, tx, orgSlug, projectSlug, environmentSlug, attempt)
 	})
 }

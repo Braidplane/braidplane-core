@@ -7,6 +7,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -25,12 +26,12 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*filedata.Schema, err
 	if err != nil {
 		return nil, xerror.Wrapf("build Git repo URL: %w", err)
 	}
-	repoURL, env, err = c.prepareRemote(ctx, repoURL, env)
+	ctx, repoURL, env, err = c.prepareFileRemote(ctx, repoURL, env)
 	if err != nil {
 		return nil, xerror.Wrapf("prepare Git destination: %w", err)
 	}
 
-	store, _, cleanup, err := cloneRemoteForSchema(ctx, repoURL, c.config.DefaultBranch, env)
+	store, _, cleanup, err := cloneRemoteForSchema(ctx, repoURL, strings.TrimSpace(c.config.DefaultBranch), env)
 	if err != nil {
 		return nil, xerror.Wrapf("shallow clone for schema introspection: %w", err)
 	}
@@ -40,7 +41,7 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*filedata.Schema, err
 	return gitFileAdapter.IntrospectSchema(ctx, gitSchemaProvider{
 		store:   store,
 		baseDir: baseDir,
-	}, remotefile.SchemaOptions{})
+	}, remotefile.SchemaOptions{RequireCompletedReads: providercall.HasCheck(ctx)})
 }
 
 type gitSchemaProvider struct {

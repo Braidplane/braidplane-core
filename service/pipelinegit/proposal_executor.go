@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"strconv"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	githubprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/github"
@@ -39,6 +41,10 @@ var ErrCreationTargetExists = xerror.New(
 	"pipeline creation cannot replace an existing repository file",
 )
 
+var ErrProposalReviewIncomplete = xerror.New(
+	xerror.KindUnavailable, "PROPOSAL_REVIEW_INCOMPLETE", "the proposal branch exists but its merge request is incomplete",
+)
+
 const (
 	providerGitHub = "github"
 	providerGitLab = "gitlab"
@@ -52,7 +58,9 @@ type ProposalExecutor interface {
 
 // ProposalOperation describes one outbound Git-authored draft proposal publish.
 type ProposalOperation struct {
-	DelegatedGitHubJobID int64 `json:",omitempty"`
+	DelegatedGitHubJobID int64     `json:",omitempty"`
+	DelegatedGitJobID    int64     `json:",omitempty"`
+	CreationSlug         slug.Slug `json:",omitempty"`
 	ProjectSlug          slug.Slug
 	PublishAttemptID     string
 	CreateOnly           bool
@@ -74,8 +82,14 @@ type ProposalOperation struct {
 // ProposalRefreshOperation identifies one provider proposal whose last-known state should be refreshed.
 type ProposalRefreshOperation struct {
 	OrganizationSlug slug.Slug
+	ProjectSlug      slug.Slug
 	DataSourceSlug   slug.Slug
+	PipelineSlug     slug.Slug
+	MemberSlug       slug.Slug
 	ProposalID       string
+	RefreshAttemptID string
+	DelegatedJobID   int64
+	model.GitProposalRefreshBinding
 }
 
 // ProposalResult contains safe provider metadata for persistence.
@@ -92,6 +106,20 @@ type ProposalResult struct {
 func (r *ProposalResult) ValidatePublication(authority model.PipelineProposalAuthorityPayload, branch string) error {
 	if r == nil {
 		return xerror.Unexpected().Detail("pipeline Git proposal executor returned nil result")
+	}
+	if authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth {
+		repositoryURL := authority.GitRepository
+		if strings.HasPrefix(repositoryURL, "gitlab.com/") {
+			repositoryURL = "https://" + repositoryURL
+		}
+		_, hashErr := hex.DecodeString(r.BranchHeadSHA)
+		id, idErr := strconv.ParseInt(r.ProposalID, 10, 64)
+		if r.Provider != providerGitLab || r.BranchName != branch || branch == "" || idErr != nil || id <= 0 || strconv.FormatInt(id, 10) != r.ProposalID ||
+			r.ProposalState != string(gitprovider.ProposalStateOpen) || r.ProposalURL != repositoryURL+"/-/merge_requests/"+r.ProposalID ||
+			hashErr != nil || (len(r.BranchHeadSHA) != 40 && len(r.BranchHeadSHA) != 64) {
+			return gitprovider.ErrProposalWriteUncertain
+		}
+		return nil
 	}
 	if authority.PublicationMode != model.PipelineProposalModeRepositoryCredential {
 		if r.Provider == "git" {
@@ -131,6 +159,8 @@ const ProposalAuthorityRevokedCode = "git_proposal_authority_revoked"
 
 const ProposalWriteUncertainCode = "git_proposal_write_uncertain"
 
+const ProposalReviewIncompleteCode = "git_proposal_review_incomplete"
+
 // ProposalFailure identifies a member-scoped proposal attempt without retaining private provider diagnostics.
 type ProposalFailure struct {
 	CreationSlug     slug.Slug
@@ -156,6 +186,7 @@ type ProposalRefreshCompletion struct {
 	BranchName       string
 	BranchHeadSHA    string
 	RefreshAttemptID string
+	Delegated        bool
 }
 
 // ProposalRefreshFailure identifies an exact refresh without changing proposal lifecycle state.
@@ -166,6 +197,7 @@ type ProposalRefreshFailure struct {
 	MemberSlug       slug.Slug
 	ProposalID       string
 	RefreshAttemptID string
+	Delegated        bool
 	FailureCode      string
 	FailureMessage   string
 }
@@ -249,8 +281,10 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 		return nil, ErrProposalAuthorityInvalid.Detail("GitHub App publishing authority is unavailable")
 	}
 	plainGit := op.Authority.PublicationMode == model.PipelineProposalModeRepositoryCredential
+	gitLab := op.Authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth
 	var provider proposalProvider
-	if plainGit {
+	switch {
+	case plainGit:
 		if auth.Provider != "git" || !auth.GitWritable || auth.GitHubProposalAuthority != nil ||
 			repostore.NormalizeRemoteURL(auth.RepoURL) != op.Authority.GitRepository ||
 			auth.GitConfigurationHash != op.Authority.GitConfigurationHash ||
@@ -258,7 +292,13 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 			auth.GitCredentialSlug != op.Authority.GitCredentialSlug || auth.GitCredentialRevision != op.Authority.GitCredentialRevision {
 			return nil, ErrProposalAuthorityInvalid.Detail("Git repository credential binding changed")
 		}
-	} else {
+	case gitLab:
+		if !providercall.HasCheck(ctx) || e.provider == nil || auth.Provider != providerGitLab || !auth.GitWritable ||
+			auth.GitDataSourceSlug != op.Authority.GitDataSourceSlug || op.DataSourceSlug.String() != op.Authority.GitDataSourceSlug {
+			return nil, ErrProposalAuthorityInvalid
+		}
+		provider = e.provider
+	default:
 		provider, err = e.resolveProvider(ctx, auth.Provider, auth.RepoURL, auth.Env)
 		if err != nil {
 			return nil, err
@@ -282,18 +322,20 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 	if branchName == "" {
 		return nil, xerror.InvalidRequired(xerror.RepoFile).Detail("proposal branch name is required")
 	}
-	if plainGit && (op.Authority.GitBaseRef != "refs/heads/"+baseBranch || !strings.HasPrefix(branchName, "braidplane/") || branchName == baseBranch) {
-		return nil, ErrProposalAuthorityInvalid.Detail("plain Git proposals must use a separate Braidplane proposal branch")
+	if (plainGit || gitLab) && (op.Authority.GitBaseRef != "refs/heads/"+baseBranch || !strings.HasPrefix(branchName, "braidplane/") || branchName == baseBranch) {
+		return nil, ErrProposalAuthorityInvalid.Detail("Git proposals must use a separate Braidplane proposal branch")
 	}
 
 	var beforeRead func(context.Context) error
 	var repositoryID string
-	if delegatedGitHub {
-		if auth.GitHubProposalAuthority == nil {
+	if gitLab || delegatedGitHub || op.DelegatedGitJobID > 0 {
+		if delegatedGitHub && auth.GitHubProposalAuthority == nil {
 			return nil, ErrProposalAuthorityInvalid
 		}
 		beforeRead = e.beforeMutation
-		repositoryID = op.Authority.ProviderRepositoryID
+		if gitLab || delegatedGitHub {
+			repositoryID = op.Authority.ProviderRepositoryID
+		}
 		if err := beforeRead(ctx); err != nil {
 			return nil, err
 		}
@@ -346,7 +388,7 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 			auth.Env,
 			repostore.PushOptions{Refspec: "HEAD:refs/heads/" + branchName},
 		); err != nil {
-			if delegatedGitHub {
+			if beforeRead != nil {
 				return nil, gitprovider.ErrProposalWriteUncertain
 			}
 			return nil, xerror.Wrapf("push proposal branch: %w", err)
@@ -374,6 +416,9 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 		if xerror.Is(err, ErrProposalAuthorityInvalid) || xerror.Is(err, gitprovider.ErrProposalWriteUncertain) {
 			return nil, err
 		}
+		if gitLab {
+			return nil, ErrProposalReviewIncomplete.With(sanitizeProviderError(err))
+		}
 		return nil, sanitizeProviderError(err)
 	}
 	if result == nil {
@@ -385,6 +430,11 @@ func (e *proposalExecutor) PublishProposal(ctx context.Context, op ProposalOpera
 	// Provider proposal responses can lag a successful Git push.
 	if head := e.head(ctx, repoRoot); head != nil {
 		result.BranchHeadSHA = strings.TrimSpace(*head)
+	}
+	if gitLab {
+		if err := result.ValidatePublication(op.Authority, branchName); err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }

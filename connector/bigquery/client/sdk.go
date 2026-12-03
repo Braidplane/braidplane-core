@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/bigquery/v2"
 	"google.golang.org/api/option"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/googleclient"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -40,6 +41,10 @@ func callSDK[T any](ctx context.Context, maxRequestBytes, maxResponseBytes int64
 	policy := &requestPolicy{maxRequestBytes: maxRequestBytes, maxResponseBytes: effectiveMaxResponseBytes(maxResponseBytes)}
 	response, err := call(context.WithValue(ctx, requestPolicyKey{}, policy))
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return nil, nil, denied
+		}
 		googleclient.LogError(ctx, err)
 		if ctx.Err() != nil {
 			return nil, nil, googleclient.TransportError(ctx, err)
@@ -95,12 +100,19 @@ func (t *sdkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
+	attempt, _ := req.Context().Value(insertAttemptKey{}).(*insertAttempt)
+	if attempt != nil {
+		attempt.sent = true
+	}
 	// The inner client preserves resource host/redirect restrictions, including caller-owned Proof transport.
 	// #nosec G704 -- SDK endpoints are hostguarded; Proof's caller-owned transport enforces its exact allowlist.
 	response, err := t.client.client.Do(request)
 	if err != nil {
 		googleclient.LogError(req.Context(), err)
 		return nil, googleclient.TransportError(req.Context(), err)
+	}
+	if attempt != nil {
+		attempt.status = response.StatusCode
 	}
 	body, err := readProviderResponse(req.Context(), response, policy.maxResponseBytes)
 	if err != nil {
@@ -113,6 +125,9 @@ func (t *sdkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func readProviderResponse(ctx context.Context, response *http.Response, limit int64) ([]byte, error) {
 	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode == http.StatusPartialContent && providercall.HasCheck(ctx) {
+		return nil, xerror.Unavailable(xerror.DataSource).Detail("BigQuery returned an incomplete response")
+	}
 	body, err := googleclient.ReadResponse(response.Body, limit)
 	if err != nil {
 		googleclient.LogError(ctx, err)

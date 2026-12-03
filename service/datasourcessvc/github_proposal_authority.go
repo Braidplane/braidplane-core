@@ -9,6 +9,7 @@ import (
 	"time"
 
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -60,6 +61,7 @@ func (s *service) resolveGitHubProposalAuth(ctx context.Context, org slug.Slug, 
 	if !ok {
 		return nil, ErrGitHubProposalCredentialDenied
 	}
+	ctx = providercall.WithCheck(ctx, expected.authorize)
 	token, err := manager.TokenForProposal(ctx, org, githubappsvc.ProposalTokenScope{
 		InstallationID: installationID, AccountID: accountID, RepositoryID: repositoryID,
 		RepositoryName: repositoryName, Authorize: expected.authorize,

@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
+	hubspotoauth "github.com/Braidplane/braidplane-core/pkg/hubspot/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
@@ -615,6 +617,9 @@ func (s *service) ResolveRuntimeCredential(
 }
 
 func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRuntimeCredentialParams) (RuntimeCredential, error) {
+	if err := providercall.Check(ctx); err != nil {
+		return RuntimeCredential{}, err
+	}
 	if params.Owner.Kind == CredentialOwnerKindDataSource || params.Owner.Kind == CredentialOwnerKindOrganizationGitLab || params.Owner.Kind == CredentialOwnerKindNotificationConnection {
 		for attempt := range 2 {
 			grant, err := postgres.InRead(
@@ -629,6 +634,9 @@ func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRu
 				},
 			)
 			if err == nil {
+				if params.ExpectedVersion != "" && RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt) != params.ExpectedVersion {
+					return RuntimeCredential{}, ErrRuntimeCredentialChanged
+				}
 				runtime, err := s.resolveGrant(postgres.WithoutTransaction(ctx), grant)
 				if xerror.Is(err, ErrOAuthGrantConflict) {
 					if attempt == 1 {
@@ -659,10 +667,14 @@ func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRu
 		return RuntimeCredential{}, err
 	}
 	record := fromRepoCredentialRecord(stored)
+	version := RuntimeCredentialVersion(record.Slug, record.UpdatedAt)
+	if params.ExpectedVersion != "" && version != params.ExpectedVersion {
+		return RuntimeCredential{}, ErrRuntimeCredentialChanged
+	}
 	plaintext, err := s.decryptPayload(credentialScope(record.Owner.OrgSlug, record.Slug, "static-secret"), record.EncryptedPayload)
 	return RuntimeCredential{
 		Kind:          CredentialKindStaticSecret,
-		Version:       runtimeCredentialVersion(record.Slug, record.UpdatedAt),
+		Version:       version,
 		PlaintextJSON: plaintext,
 	}, err
 }
@@ -1207,7 +1219,7 @@ func (s *service) resolveGrant(
 	ctx context.Context,
 	grant CredentialGrant,
 ) (RuntimeCredential, error) {
-	revision := RuntimeCredential{Version: runtimeCredentialVersion(grant.Slug, grant.UpdatedAt)}
+	revision := RuntimeCredential{Version: RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt)}
 	if grant.Status == CredentialStatusRevoked {
 		return revision, ErrProviderGrantRevoked
 	}
@@ -1218,6 +1230,10 @@ func (s *service) resolveGrant(
 	tokenSet, err := s.decryptTokenSet(grant)
 	if err != nil {
 		return revision, err
+	}
+	if (grant.Provider == model.DataSourceTypeGoogleWorkspace.String() || grant.Provider == model.DataSourceTypeBigQuery.String()) && providercall.HasCheck(ctx) &&
+		(grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
+		return revision, ErrOAuthIntentConflict.Detail("Google credential requires a bound account")
 	}
 
 	now := s.now()
@@ -1238,7 +1254,7 @@ func (s *service) resolveGrant(
 	if err != nil {
 		return revision, err
 	}
-	revision.Version = runtimeCredentialVersion(updated.Slug, updated.UpdatedAt)
+	revision.Version = RuntimeCredentialVersion(updated.Slug, updated.UpdatedAt)
 	refreshed, err := s.decryptTokenSet(updated)
 	if err != nil {
 		return revision, err
@@ -1271,11 +1287,18 @@ func (s *service) refreshGrantUnlocked(
 	if err != nil {
 		return CredentialGrant{}, err
 	}
+	if err := providercall.Check(ctx); err != nil {
+		return CredentialGrant{}, err
+	}
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
 		RefreshParams{RefreshToken: tokenSet.RefreshToken, Scopes: append([]string(nil), grant.Scopes...)},
 	)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return CredentialGrant{}, denied
+		}
 		if xerror.Is(err, ErrProviderInvalidGrant) {
 			revoked := grant
 			revoked.Status = CredentialStatusRevoked
@@ -1283,7 +1306,7 @@ func (s *service) refreshGrantUnlocked(
 			revoked.FailureCode = "invalid_grant"
 			revoked.FailureMessage = "Provider grant was revoked"
 			revoked.UpdatedAt = now
-			finalizeCtx, cancel := credentialFinalizeContext(ctx)
+			finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
 			defer cancel()
 			updateErr := s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
 				stored, updateErr := s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(revoked))
@@ -1305,6 +1328,17 @@ func (s *service) refreshGrantUnlocked(
 	if stripeOAuthMode(grant.Provider) != "" && (refreshed.Account.ID == "" || refreshed.Account.ID != tokenSet.Account.ID) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Stripe refresh returned a different account")
 	}
+	if grant.Provider == model.DataSourceTypeHubSpot.String() && providercall.HasCheck(ctx) &&
+		(!hubspotoauth.ValidAccountID(refreshed.Account.ID) || refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(now)) {
+		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("HubSpot refresh returned a different account or an expired credential")
+	}
+	if (grant.Provider == model.DataSourceTypeGoogleWorkspace.String() || grant.Provider == model.DataSourceTypeBigQuery.String() && providercall.HasCheck(ctx)) &&
+		(refreshed.Account.ID == "" || (grant.Account.ID != "" && refreshed.Account.ID != grant.Account.ID) || !refreshed.ExpiresAt.After(now)) {
+		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Google refresh returned a different account or an expired credential")
+	}
+	if grant.Provider == "gitlab" && providercall.HasCheck(ctx) {
+		refreshed.Account = tokenSet.Account
+	}
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = tokenSet.RefreshToken
 	}
@@ -1317,7 +1351,7 @@ func (s *service) refreshGrantUnlocked(
 	updated.CreatedAt = grant.CreatedAt
 	updated.GrantUpdatedAt = grant.GrantUpdatedAt
 	updated.LastRefreshedAt = &now
-	finalizeCtx, cancel := credentialFinalizeContext(ctx)
+	finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
 	defer cancel()
 	var repoUpdated repocredentials.CredentialGrant
 	err = s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
@@ -1337,6 +1371,11 @@ func (s *service) refreshGrantUnlocked(
 func credentialFinalizeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	base := postgres.WithoutTransaction(context.WithoutCancel(ctx))
 	return context.WithTimeout(base, 5*time.Second)
+}
+
+func credentialRefreshFinalizeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	// An exchange already sent to the provider may rotate its token after the caller loses access.
+	return credentialFinalizeContext(postgres.WithoutTransactionChecks(ctx))
 }
 
 func (s *service) grantFromTokenSet(
@@ -1463,7 +1502,8 @@ func accessTokenRuntime(accessToken string, scopes []string) (RuntimeCredential,
 	return RuntimeCredential{Kind: CredentialKindOAuth2Grant, PlaintextJSON: payload}, nil
 }
 
-func runtimeCredentialVersion(credentialSlug slug.Slug, updatedAt time.Time) string {
+// RuntimeCredentialVersion identifies the exact credential expected by a runtime caller.
+func RuntimeCredentialVersion(credentialSlug slug.Slug, updatedAt time.Time) string {
 	return credentialSlug.String() + "/" + updatedAt.UTC().Format(time.RFC3339Nano)
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -119,6 +120,24 @@ func TestCancellation(t *testing.T) {
 	})
 	_, err = c.ExchangeCode(ctx, "code")
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestRefreshChecksAuthorityAtDispatch(t *testing.T) {
+	c, err := New(fixtureConfig("test"))
+	require.NoError(t, err)
+	calls := 0
+	c.http.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, xerror.Unexpected()
+	})
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("fixture authority expired")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return revoked })
+	tokens, err := c.Refresh(ctx, "synthetic-refresh")
+	require.ErrorIs(t, err, revoked)
+	var denied providercall.DispatchDeniedError
+	require.ErrorAs(t, err, &denied)
+	require.Empty(t, tokens)
+	require.Zero(t, calls)
 }
 
 func TestAuthorizationURLPreservesExternalTestChannel(t *testing.T) {

@@ -29,6 +29,7 @@ type creationRepository interface {
 	Get(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error)
 	Find(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error)
 	Update(context.Context, postgres.DBTX, slug.Slug, slug.Slug, *pipelinecreations.Row) (bool, error)
+	Requeue(context.Context, postgres.DBTX, slug.Slug, slug.Slug, *pipelinecreations.Row, string) (bool, error)
 }
 
 type creationPipelineStore interface {
@@ -141,6 +142,15 @@ func (s *CreationService) Create(ctx context.Context, org, project, member slug.
 		base := "refs/heads/" + backend.TrackedBranch
 		args := jobs.PipelineGitPublishProposalArgs{CreationSlug: creation, OrganizationSlug: org, ProjectSlug: project, PipelineSlug: spec.Metadata.Slug, MemberSlug: member, DataSourceSlug: backend.DataSourceSlug, BaseRef: &base, BranchName: "braidplane/create/" + creation.String(), Path: sourcePath, Content: content, CommitMessage: "create pipeline " + spec.Metadata.Slug.String(), ProposalTitle: "Create pipeline " + spec.Metadata.Slug.String(), ProposalBody: "New pipeline proposed by Braidplane. Review and merge before syncing it into Braidplane.", DraftSpecHash: fmt.Sprintf("%x", sha256.Sum256(canonicalJSON)), PublishAttemptID: creation.String(), Authority: authority.Payload()}
 		args.Delegated = authorization.DelegatedSource(ctx) != ""
+		if err := args.CheckDelegatedPublication(); err != nil {
+			return err
+		}
+		if args.IsDelegatedGitHubProposal() {
+			if authority.GitHubBinding == nil {
+				return ErrPipelineProposalAuthorityDenied
+			}
+			args.GitHubBinding = authority.GitHubBinding
+		}
 		request, err := json.Marshal(args)
 		if err != nil {
 			return xerror.Unexpected().With(err)
@@ -157,18 +167,38 @@ func (s *CreationService) Create(ctx context.Context, org, project, member slug.
 		if err != nil {
 			return err
 		}
-		if previous.MemberSlug != member || previous.DraftSpecHash != args.DraftSpecHash || previous.Path != args.Path || previous.DataSourceSlug != args.DataSourceSlug || previous.Authority != args.Authority || ptr.Value(previous.BaseRef) != base {
+		previousAuthority := previous.Authority
+		if (args.IsDelegatedGitBranchProposal() || args.IsGitLabOAuthProposal()) && saved.Status == "publish_failed" {
+			previousAuthority.GitCredentialRevision = args.Authority.GitCredentialRevision
+		}
+		if previous.MemberSlug != member || previous.DraftSpecHash != args.DraftSpecHash || previous.Path != args.Path || previous.DataSourceSlug != args.DataSourceSlug || previousAuthority != args.Authority || ptr.Value(previous.BaseRef) != base {
 			return xerror.AlreadyExists(xerror.Pipeline).Detail("another creation proposal exists for this pipeline; inspect or retry its recorded definition, or choose a different pipeline name/slug for a new definition or repository")
 		}
 		if (saved.Status == "proposal_open" || saved.Status == "branch_pushed") || !inserted && saved.Status == "publish_queued" {
 			return nil
 		}
-		saved.Status, saved.FailureCode = "publish_queued", ""
-		if _, err := s.repo.Update(ctx, tx, org, project, saved); err != nil {
-			return err
-		}
 		if previous.Delegated != args.Delegated {
 			return ErrPipelineProposalAuthorityDenied.Detail("retry this proposal with the original type of authorization")
+		}
+		saved.Status, saved.FailureCode = "publish_queued", ""
+		if (args.IsDelegatedGitHubProposal() || args.IsDelegatedGitBranchProposal() || args.IsGitLabOAuthProposal()) && !inserted {
+			oldAttempt := saved.PublishAttemptID
+			previous.GitHubBinding, previous.PublishAttemptID = args.GitHubBinding, args.PublishAttemptID
+			previous.Authority = args.Authority
+			saved.PublishAttemptID = previous.PublishAttemptID
+			saved.Request, err = json.Marshal(previous)
+			if err != nil {
+				return xerror.Unexpected().With(err)
+			}
+			updated, err := s.repo.Requeue(ctx, tx, org, project, saved, oldAttempt)
+			if err != nil {
+				return err
+			}
+			if !updated {
+				return ErrPipelineProposalAuthorityDenied.Detail("the previous creation attempt cannot be requeued")
+			}
+		} else if _, err := s.repo.Update(ctx, tx, org, project, saved); err != nil {
+			return err
 		}
 		queued, err := s.producer.EnqueuePublishProposal(ctx, tx, previous)
 		if err != nil {
@@ -264,8 +294,11 @@ func (s *CreationService) AuthorizeProposalPublish(ctx context.Context, args job
 	if err != nil {
 		return ErrPipelineProposalAuthorityDenied.With(err)
 	}
-	if backend.DataSourceSlug != args.DataSourceSlug || path.Join(backend.PipelineDir, args.PipelineSlug.String()+".pipeline.yaml") != args.Path || "refs/heads/"+backend.TrackedBranch != ptr.Value(args.BaseRef) || authority.Payload() != args.Authority {
+	if backend.DataSourceSlug != args.DataSourceSlug || path.Join(backend.PipelineDir, args.PipelineSlug.String()+".pipeline.yaml") != args.Path || "refs/heads/"+backend.TrackedBranch != ptr.Value(args.BaseRef) || !authorization.MatchesProposalAuthority(ctx, authority.Payload(), args.Authority) {
 		return ErrPipelineProposalAuthorityDenied.Detail("pipeline creation repository or provider authority changed")
+	}
+	if args.IsDelegatedGitHubProposal() && (args.GitHubBinding == nil || authority.GitHubBinding == nil || *args.GitHubBinding != *authority.GitHubBinding) {
+		return ErrPipelineProposalAuthorityDenied.Detail("GitHub repository configuration or credential changed")
 	}
 	exists, err := s.store.Exists(ctx, args.OrganizationSlug, args.ProjectSlug, args.PipelineSlug)
 	if err != nil {
@@ -355,7 +388,8 @@ func creationDetail(project slug.Slug, row *pipelinecreations.Row) (*CreationPro
 		return nil, err
 	}
 	result := &CreationProposal{Slug: row.Slug, ProjectSlug: project, PipelineSlug: row.PipelineSlug, MemberSlug: row.MemberSlug, SourcePath: args.Path, SpecHash: args.DraftSpecHash, Status: row.Status, FailureCode: row.FailureCode}
-	if row.FailureCode == pipelinegit.ProposalAuthorityRevokedCode {
+	if row.FailureCode == pipelinegit.ProposalAuthorityRevokedCode ||
+		(args.IsGitLabOAuthProposal() && (row.FailureCode == pipelinegit.ProposalWriteUncertainCode || row.FailureCode == pipelinegit.ProposalReviewIncompleteCode)) {
 		result.RecoveryBranch = args.BranchName
 	}
 	spec, err := pipelinespec.Load(args.Path, args.Content)

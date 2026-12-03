@@ -47,6 +47,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/postgres/retention"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
@@ -320,6 +321,35 @@ func TestArtifactHandoffRetryUsesPinnedReceiptThroughCompletionLifecycle(t *test
 			model.PipelineTriggerVersionPolicy{Mode: model.PipelineTriggerVersionPolicyModeLatestDeployed}, nil, nil)
 		require.ErrorContains(t, err, "artifact pipelines do not support scheduled preflight")
 		require.Nil(t, target.Pipeline)
+	})
+	t.Run("delegated artifact producer is refused before enqueue", func(t *testing.T) {
+		for _, principal := range []authorization.DelegatedPrincipal{
+			{Organization: org, User: "fixture-member", PrincipalID: "member:1"},
+			{Organization: org, APIKey: "fixture-key", PrincipalID: "api_key:2"},
+		} {
+			source := principal.Source()
+			t.Run(string(source), func(t *testing.T) {
+				delegated := authorization.WithDelegatedPrincipal(t.Context(), principal,
+					[]string{authorization.DelegationScopeKey(source, "executePipeline")}, func(context.Context, postgres.DBTX) error { return nil })
+				actor := authorization.DelegatedActor(delegated)
+				sourceType := model.PipelineRunSourceTypeManual
+				if source == authorization.SourceDelegatedMachine {
+					sourceType = model.PipelineRunSourceTypeAPI
+				}
+				run := slug.Slug("delegated-artifact-attempt")
+				before := len(jobs.args)
+				_, err := svc.StartRun(delegated, org, project, env, "producer", &run, nil, actor, pipelinerun.RunSourceSummary{
+					Type: sourceType, Entrypoint: model.PipelineRunSourceEntrypointAPI, Summary: "Synthetic delegated artifact attempt",
+					ActorType: actor.Type, ActorSlug: actor.Slug,
+				}, nil)
+				require.ErrorIs(t, err, pipelinesvc.ErrDeploymentPreviewDenied)
+				require.Len(t, jobs.args, before)
+				var exists bool
+				require.NoError(t, pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pipeline_runs
+					WHERE project_environment_id=$1 AND run_slug=$2)`, envID, run).Scan(&exists))
+				require.False(t, exists)
+			})
+		}
 	})
 	t.Run("direct refusal leaves no proof-linked run", func(t *testing.T) {
 		deployed, err := svc.GetDeployment(ctx, org, project, env, "consumer")

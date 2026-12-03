@@ -2,9 +2,16 @@ package pipelinegit
 
 import (
 	"context"
+	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
+	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
@@ -115,15 +122,22 @@ func (e *remoteProposalExecutor) PublishProposal(
 	ctx context.Context,
 	op ProposalOperation,
 ) (*ProposalResult, error) {
+	gitLab := op.Authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth
 	if op.DelegatedGitHubJobID > 0 && !datasourcessvc.HasGitHubProposalCredentialCheck(ctx, op.Authority) {
 		return nil, ErrProposalAuthorityInvalid
 	}
+	if (gitLab || op.DelegatedGitJobID > 0) && !datasourcessvc.HasGitBranchProposalCredentialCheck(ctx, op.Authority) {
+		return nil, ErrProposalAuthorityInvalid
+	}
 	auth, err := e.resolver.ResolveGitExecutionAuth(ctx, op.OrganizationSlug, op.DataSourceSlug)
-	if xerror.Is(err, datasourcessvc.ErrGitHubProposalCredentialDenied) {
+	if xerror.Is(err, datasourcessvc.ErrGitHubProposalCredentialDenied) || ((gitLab || op.DelegatedGitJobID > 0) && xerror.Is(err, authorization.ErrQueuedAuthorityLost)) {
 		return nil, ErrProposalAuthorityInvalid
 	}
 	if err != nil {
 		return nil, xerror.Wrapf("resolve git datasource auth: %w", err)
+	}
+	if gitLab || op.DelegatedGitJobID > 0 || op.DelegatedGitHubJobID > 0 {
+		defer clear(auth.CredentialsJSON)
 	}
 	return e.executor.ExecuteGitProposal(ctx, RemoteProposalRequest{
 		Auth:      *auth,
@@ -135,9 +149,18 @@ func (e *remoteProposalExecutor) RefreshProposal(
 	ctx context.Context,
 	op ProposalRefreshOperation,
 ) (*ProposalResult, error) {
+	if op.DelegatedJobID > 0 && !datasourcessvc.HasGitProposalRefreshCredential(ctx, op.GitProposalRefreshBinding) {
+		return nil, ErrProposalAuthorityInvalid
+	}
 	auth, err := e.resolver.ResolveGitExecutionAuth(ctx, op.OrganizationSlug, op.DataSourceSlug)
 	if err != nil {
 		return nil, xerror.Wrapf("resolve git datasource auth: %w", err)
+	}
+	if op.DelegatedJobID > 0 {
+		defer clear(auth.CredentialsJSON)
+		if auth.ProviderAPI == nil {
+			return nil, ErrProposalAuthorityInvalid
+		}
 	}
 	return e.executor.ExecuteGitProposalRefresh(ctx, RemoteProposalRefreshRequest{Auth: *auth, Operation: op})
 }
@@ -237,24 +260,57 @@ func ExecuteResolvedGitProposal(
 	request RemoteProposalRequest,
 	beforeMutation func(context.Context) error,
 ) (*ProposalResult, error) {
-	if request.Operation.DelegatedGitHubJobID > 0 {
+	op := request.Operation
+	gitLab := op.Authority.AuthoritySource == model.PipelineProposalAuthoritySourceGitLabOAuth
+	if op.DelegatedGitJobID > 0 && model.GitConfigurationHash(request.Auth.ConfigJSON) != op.Authority.GitConfigurationHash {
+		return nil, ErrProposalAuthorityInvalid
+	}
+	if gitLab {
+		if beforeMutation == nil || request.Auth.ProviderAPI == nil {
+			return nil, ErrProposalAuthorityInvalid
+		}
+		check, expires := beforeMutation, request.Auth.ProviderAPI.ExpiresAt
+		beforeMutation = func(ctx context.Context) error {
+			if !expires.After(time.Now()) {
+				return ErrProposalAuthorityInvalid
+			}
+			return check(ctx)
+		}
+	}
+	if gitLab || op.DelegatedGitHubJobID > 0 || op.DelegatedGitJobID > 0 {
 		if beforeMutation == nil {
 			return nil, ErrProposalAuthorityInvalid
 		}
 		if err := beforeMutation(ctx); err != nil {
 			return nil, err
 		}
+		ctx = providercall.WithCheck(ctx, beforeMutation)
 	}
-	auth, err := datasourcessvc.PrepareGitExecutionAuth(ctx, request.Auth)
+	var auth *datasourcessvc.GitDataSourceAuth
+	var err error
+	if gitLab {
+		auth, err = datasourcessvc.PrepareGitLabProposalExecutionAuth(ctx, request.Auth, op.Authority)
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			return nil, ErrProposalAuthorityInvalid
+		}
+	} else {
+		auth, err = datasourcessvc.PrepareGitExecutionAuth(ctx, request.Auth)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer auth.Cleanup()
-	executor, err := NewProposalExecutor(staticGitAuthResolver{auth: *auth}, beforeMutation)
-	if err != nil {
-		return nil, err
+	executor := &proposalExecutor{gitAuthResolver: staticGitAuthResolver{auth: *auth}, beforeMutation: beforeMutation, remoteGit: repostore.NewRemoteGit()}
+	if gitLab {
+		client, err := gitlabprovider.NewOAuth(ctx, gitprovider.Config{BaseURL: request.Auth.ProviderAPI.APIBaseURL},
+			gitprovider.Credentials{Token: tokenFromEnv(auth.Env, "GITLAB_TOKEN")},
+			gitprovider.RepositoryRef{Provider: repostore.ProviderGitLab, ProjectPath: op.Authority.ProviderRepositoryID})
+		if err != nil {
+			return nil, sanitizeProviderError(err)
+		}
+		executor.provider = &providerProposalAdapter{client: client}
 	}
-	return executor.PublishProposal(ctx, request.Operation)
+	return executor.PublishProposal(ctx, op)
 }
 
 // ExecuteResolvedGitProposalRefresh reads one exact provider proposal on an isolated host.
@@ -262,6 +318,12 @@ func ExecuteResolvedGitProposalRefresh(
 	ctx context.Context,
 	request RemoteProposalRefreshRequest,
 ) (*ProposalResult, error) {
+	if request.Operation.DelegatedJobID > 0 {
+		return executeDelegatedProposalRefresh(ctx, request)
+	}
+	if request.Auth.ProviderAPI != nil {
+		return nil, ErrProposalAuthorityInvalid
+	}
 	auth, err := datasourcessvc.PrepareGitExecutionAuth(ctx, request.Auth)
 	if err != nil {
 		return nil, err

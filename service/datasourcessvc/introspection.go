@@ -158,6 +158,10 @@ func (stripeAdapter) introspect(ctx context.Context, conn connector.Connector, d
 	if err != nil {
 		return nil, err
 	}
+	return schemaFromStripe(dsType, schema)
+}
+
+func schemaFromStripe(dsType model.DataSourceType, schema *stripeconnector.Schema) (SchemaResult, error) {
 	if schema == nil {
 		return nil, ErrSchemaIntrospectionUnsupported
 	}

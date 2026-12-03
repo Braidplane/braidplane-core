@@ -22,6 +22,9 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 func TestWorkloadAPIRequestsExactIdentityAndRenews(t *testing.T) {
@@ -64,6 +67,48 @@ func TestWorkloadAPIRequestsExactIdentityAndRenews(t *testing.T) {
 	cancel()
 	_, err = Token(ctx, socket, beta)
 	require.ErrorContains(t, err, "runtime identity is unavailable or invalid")
+
+	t.Run("revoke before and during identity renewal", func(t *testing.T) {
+		fake.mu.Lock()
+		issued, bundles := len(fake.subjects), fake.bundles
+		fake.mu.Unlock()
+		refusal := xerror.Forbidden(xerror.DataSource)
+		for _, tc := range []struct {
+			name                 string
+			wantSVID, wantBundle int
+			denied               bool
+		}{
+			{name: "before token issuance", denied: true},
+			{name: "after token issuance", wantSVID: 1, denied: true},
+			{name: "after trust bundle retrieval", wantSVID: 1, wantBundle: 1, denied: true},
+			{name: "allowed", wantSVID: 1, wantBundle: 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx := providercall.WithCheck(t.Context(), func(context.Context) error {
+					fake.mu.Lock()
+					defer fake.mu.Unlock()
+					if tc.denied && len(fake.subjects)-issued >= tc.wantSVID && fake.bundles-bundles >= tc.wantBundle {
+						return refusal
+					}
+					return nil
+				})
+				token, err := Token(ctx, socket, beta)
+				if tc.denied {
+					require.Empty(t, token)
+					require.ErrorIs(t, err, refusal)
+				} else {
+					require.NoError(t, err)
+					require.NotEmpty(t, token)
+				}
+				fake.mu.Lock()
+				currentIssued, currentBundles := len(fake.subjects), fake.bundles
+				fake.mu.Unlock()
+				require.Equal(t, tc.wantSVID, currentIssued-issued)
+				require.Equal(t, tc.wantBundle, currentBundles-bundles)
+				issued, bundles = currentIssued, currentBundles
+			})
+		}
+	})
 }
 
 // Keep sockets within the dedicated Codex allowlist and below macOS's path limit.
@@ -115,6 +160,7 @@ type workloadServer struct {
 	revoked   map[string]bool
 	subjects  []string
 	audiences []string
+	bundles   int
 }
 
 func (s *workloadServer) FetchJWTSVID(_ context.Context, request *workload.JWTSVIDRequest) (*workload.JWTSVIDResponse, error) {
@@ -141,6 +187,9 @@ func (s *workloadServer) FetchJWTSVID(_ context.Context, request *workload.JWTSV
 }
 
 func (s *workloadServer) FetchJWTBundles(_ *workload.JWTBundlesRequest, stream grpc.ServerStreamingServer[workload.JWTBundlesResponse]) error {
+	s.mu.Lock()
+	s.bundles++
+	s.mu.Unlock()
 	bundle, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &s.key.PublicKey, KeyID: "test", Algorithm: "ES256"}}})
 	if err != nil {
 		return err

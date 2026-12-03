@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // MatchObjectRequest describes the prepared output, never a replacement write.
@@ -22,11 +22,14 @@ type MatchObjectRequest struct {
 
 // MatchesObject confirms the complete prepared bytes and configured metadata with bounded memory.
 func (c *Client) MatchesObject(ctx context.Context, req MatchObjectRequest) (bool, error) {
-	resp, err := c.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key)})
+	resp, err := c.getObject(ctx, req.Bucket, req.Key)
 	if err != nil {
-		return false, mapProviderError(err)
+		return false, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if providercall.HasCheck(ctx) && resp.ContentLength == nil {
+		return false, nil
+	}
 	expectedMetadata := make(map[string]string, len(req.Metadata))
 	for key, value := range req.Metadata {
 		key = strings.ToLower(key)
@@ -41,6 +44,9 @@ func (c *Client) MatchesObject(ctx context.Context, req MatchObjectRequest) (boo
 	// Copy's positive limit also handles empty objects without accepting a non-empty body.
 	metadata, err := filestream.Copy(ctx, io.Discard, resp.Body, max(req.SizeBytes, int64(1)))
 	if err != nil {
+		return false, err
+	}
+	if err := providercall.Check(ctx); err != nil {
 		return false, err
 	}
 	return metadata.SizeBytes == req.SizeBytes && metadata.SHA256 == req.SHA256, nil

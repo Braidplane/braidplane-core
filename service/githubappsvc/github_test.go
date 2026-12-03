@@ -13,13 +13,16 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
+	"time"
 
 	gogithub "github.com/google/go-github/v85/github"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -184,6 +187,155 @@ func TestInstallationTokenRechecksAuthorityBeforePublishingIdentityLookups(t *te
 			require.ErrorIs(t, err, ErrInvalidInstall)
 			require.Empty(t, token)
 			require.Equal(t, step.stop, checks)
+		})
+	}
+}
+
+func TestInstallationTokenForProposalReadRequestsOnlyPullRequestPermission(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/app/installations/9/access_tokens", r.URL.Path)
+		var options gogithub.InstallationTokenOptions
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&options))
+		assert.Equal(t, []int64{42}, options.RepositoryIDs)
+		assert.Equal(t, &gogithub.InstallationPermissions{PullRequests: gogithub.Ptr("read")}, options.Permissions)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"token":"synthetic","permissions":{"pull_requests":"read"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := gogithub.NewClient(server.Client())
+	client.BaseURL, _ = url.Parse(server.URL + "/")
+	ctx := context.WithValue(t.Context(), repositoryTokenPurposeKey{}, RepositoryTokenProposalRead)
+	token, err := (&GitHubProvider{appID: 3}).installationToken(ctx, client, 9, []int64{42})
+	require.NoError(t, err)
+	require.Equal(t, "read", token.PullRequestsPermission)
+	require.Empty(t, token.PrincipalID)
+}
+
+func TestInstallationTokenForProofRequestsOnlyPullRequestAndCheckPermissions(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/app/installations/9/access_tokens", r.URL.Path)
+		var options gogithub.InstallationTokenOptions
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&options))
+		assert.Equal(t, []int64{42}, options.RepositoryIDs)
+		assert.Equal(t, &gogithub.InstallationPermissions{PullRequests: gogithub.Ptr("read"), Checks: gogithub.Ptr("write")}, options.Permissions)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"token":"synthetic","permissions":{"pull_requests":"read","checks":"write"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := gogithub.NewClient(server.Client())
+	client.BaseURL, _ = url.Parse(server.URL + "/")
+	ctx := context.WithValue(t.Context(), repositoryTokenPurposeKey{}, RepositoryTokenProofChecks)
+	token, err := (&GitHubProvider{appID: 3}).installationToken(ctx, client, 9, []int64{42})
+	require.NoError(t, err)
+	require.Equal(t, "read", token.PullRequestsPermission)
+	require.Equal(t, "write", token.ChecksPermission)
+	require.EqualValues(t, 3, token.AppID)
+	require.Empty(t, token.PrincipalID)
+}
+
+func TestInstallationTokenForRepositoryReadChecksExactScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		permissions  map[string]string
+		repositories []map[string]any
+		denied       bool
+		truncated    bool
+		wantErr      error
+	}{
+		{
+			name:        "contents read and implicit metadata",
+			permissions: map[string]string{"contents": "read", "metadata": "read"},
+		},
+		{name: "broader contents", permissions: map[string]string{"contents": "write"}, wantErr: ErrInvalidInstall},
+		{name: "unexpected permission", permissions: map[string]string{"contents": "read", "code_quality": "write"}, wantErr: ErrInvalidInstall},
+		{
+			name: "wrong repository", permissions: map[string]string{"contents": "read"}, wantErr: ErrInvalidInstall,
+			repositories: []map[string]any{{"id": 43, "full_name": "fixture/other"}},
+		},
+		{
+			name: "extra repository", permissions: map[string]string{"contents": "read"}, wantErr: ErrInvalidInstall,
+			repositories: []map[string]any{{"id": 42, "full_name": "fixture/selected"}, {"id": 43, "full_name": "fixture/other"}},
+		},
+		{name: "removed authority before dispatch", denied: true, wantErr: xerror.Forbidden(xerror.Organization)},
+		{
+			name: "incomplete response with valid JSON", permissions: map[string]string{"contents": "read"},
+			truncated: true, wantErr: xerror.Unavailable(xerror.Organization),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repositories := tc.repositories
+			if repositories == nil {
+				repositories = []map[string]any{{"id": 42, "full_name": "fixture/selected", "default_branch": "main"}}
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.denied {
+					t.Error("request reached GitHub after authority was removed")
+				}
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "/app/installations/9/access_tokens", r.URL.Path)
+				var options gogithub.InstallationTokenOptions
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&options))
+				assert.Equal(t, []int64{42}, options.RepositoryIDs)
+				assert.Equal(t, &gogithub.InstallationPermissions{Contents: gogithub.Ptr("read")}, options.Permissions)
+				body, err := json.Marshal(map[string]any{
+					"token": "synthetic", "expires_at": time.Now().Add(time.Hour),
+					"permissions": tc.permissions, "repositories": repositories,
+				})
+				assert.NoError(t, err)
+				w.Header().Set("Content-Type", "application/json")
+				if tc.truncated {
+					w.Header().Set("Content-Length", strconv.Itoa(len(body)+32))
+				}
+				_, _ = w.Write(body)
+			}))
+			t.Cleanup(server.Close)
+			client := gogithub.NewClient(&http.Client{Transport: providercall.HTTPTransport{Base: server.Client().Transport, MaxResponseBytes: 1 << 20}})
+			client.BaseURL, _ = url.Parse(server.URL + "/")
+			ctx := context.WithValue(t.Context(), repositoryTokenPurposeKey{}, repositoryTokenContentsRead)
+			ctx = providercall.WithCheck(ctx, func(context.Context) error {
+				if tc.denied {
+					return tc.wantErr
+				}
+				return nil
+			})
+			token, err := (&GitHubProvider{appID: 3}).installationToken(ctx, client, 9, []int64{42})
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				require.Empty(t, token)
+				return
+			}
+			require.NoError(t, err)
+			require.EqualValues(t, 42, token.RepositoryID)
+			require.Equal(t, "fixture/selected", token.RepositoryName)
+			require.Equal(t, "main", token.RepositoryDefaultBranch)
+		})
+	}
+}
+
+func TestInstallationTokenRejectsUnknownPermissionForProposalAndProof(t *testing.T) {
+	t.Parallel()
+	for _, purpose := range []RepositoryTokenPurpose{RepositoryTokenProposalRead, RepositoryTokenProofChecks} {
+		t.Run(string(purpose), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				permissions := map[string]string{"pull_requests": "read", "metadata": "read", "future_permission": "write"}
+				if purpose == RepositoryTokenProofChecks {
+					permissions["checks"] = "write"
+				}
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"token": "synthetic", "permissions": permissions}))
+			}))
+			t.Cleanup(server.Close)
+			client := gogithub.NewClient(server.Client())
+			client.BaseURL, _ = url.Parse(server.URL + "/")
+			ctx := context.WithValue(t.Context(), repositoryTokenPurposeKey{}, purpose)
+			got, err := (&GitHubProvider{appID: 3}).installationToken(ctx, client, 9, []int64{42})
+			require.ErrorIs(t, err, ErrInvalidInstall)
+			require.Empty(t, got.Token)
 		})
 	}
 }

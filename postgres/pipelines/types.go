@@ -240,6 +240,7 @@ type RefreshDraftProposalParams struct {
 	ProposalURL      *string
 	ProposalState    *string
 	RefreshAttemptID string
+	ConsumeAttempt   bool
 }
 
 // FailDraftProposalRefreshParams records safe diagnostics without changing proposal lifecycle state.
@@ -248,6 +249,7 @@ type FailDraftProposalRefreshParams struct {
 	MemberSlug       slug.Slug
 	ProposalID       string
 	RefreshAttemptID string
+	ConsumeAttempt   bool
 	FailureCode      string
 	FailureMessage   string
 }

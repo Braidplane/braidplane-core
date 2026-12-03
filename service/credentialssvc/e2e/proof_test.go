@@ -117,6 +117,9 @@ func TestOAuthRefreshInvalidatesAdmittedProofCredential(t *testing.T) {
 			require.NoError(t, err)
 			org, ds := uniqueCredentialE2ESlug("proof-refresh-org"), uniqueCredentialE2ESlug("proof-refresh-ds")
 			seedCredentialLifecycleDataSource(t, pool, org, ds)
+			_, err = pool.Exec(ctx, `UPDATE data_sources SET type=$3
+WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1) AND slug=$2`, org, ds, providerName)
+			require.NoError(t, err)
 			owner := credentialOwner(org, ds)
 			install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: providerName, RequestedScopes: []string{"metadata.read"}, Intent: credentialssvc.OAuthInstallIntentRotate})
 			require.NoError(t, err)

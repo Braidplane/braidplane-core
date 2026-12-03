@@ -56,7 +56,8 @@ func (w *dataSourceSchemaImportWorker) Work(
 	attrs = append(attrs, logging.ContextAttrs(ctx)...)
 
 	if job.JobRow != nil {
-		if job.Queue == jobs.DelegatedDataSourceSchemaImportQueue && !job.Args.Delegated {
+		delegatedQueue := job.Queue == jobs.DelegatedDataSourceSchemaImportQueue || job.Queue == jobs.LegacyDelegatedSchemaImportQueue
+		if job.Args.Delegated != delegatedQueue || (job.Queue == jobs.LegacyDelegatedSchemaImportQueue && job.Args.Provider != nil) {
 			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
 		}
 		ctx = authorization.WithQueuedJobID(ctx, job.ID)

@@ -391,3 +391,29 @@ func TestPipelineBackendConflictExplainsRepositoryBranchOwnership(t *testing.T) 
 	require.Contains(t, xerror.PublicDetail(err), "already connected to another project")
 	require.Contains(t, xerror.PublicDetail(err), "changing the pipeline path does not create a separate backend")
 }
+
+func TestGitLabBackendBindsOrganizationConnectionInSetupTransaction(t *testing.T) {
+	t.Parallel()
+	var calls []string
+	repo := &fakeProjectsRepo{
+		setBackendFn: func(context.Context, postgres.DBTX, *projects.SetPipelineBackendParams) error {
+			calls = append(calls, "set")
+			return nil
+		},
+		revokeAuthorityFn: func(context.Context, postgres.DBTX, projects.BindProposalAuthorityParams) error {
+			calls = append(calls, "revoke")
+			return nil
+		},
+		bindGitLabAuthorityFn: func(_ context.Context, _ postgres.DBTX, p projects.BindProposalAuthorityParams) error {
+			calls = append(calls, "bind")
+			require.Equal(t, projects.BindProposalAuthorityParams{OrgSlug: "acme", ProjectSlug: "ops", DataSourceSlug: "gitlab-source"}, p)
+			return xerror.Forbidden(xerror.RepoFile)
+		},
+	}
+	svc := &service{txm: testutil.FakeTransactionManager{}, projectsRepo: repo}
+	err := svc.persistProjectPipelineBackendIdentity(t.Context(), "acme", "ops", resolvedProjectPipelineBackend{
+		provider: model.DataSourceTypeGitlab, dataSourceSlug: "gitlab-source", repo: "gitlab.com/acme/pipelines", trackedBranch: "main", pipelineDir: "pipelines",
+	})
+	require.ErrorIs(t, err, xerror.Forbidden(xerror.RepoFile))
+	require.Equal(t, []string{"set", "revoke", "bind"}, calls)
+}

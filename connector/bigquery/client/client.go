@@ -6,19 +6,21 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/jwt"
 	"google.golang.org/api/bigquery/v2"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/googleclient"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -64,6 +66,9 @@ func New(ctx context.Context, config Config, creds Credentials) (*Client, error)
 	if tokenURL == "" {
 		tokenURL = defaultTokenURL
 	}
+	if providercall.HasCheck(ctx) && (config.AllowPrivateHosts || baseURL != defaultBaseURL || tokenURL != defaultTokenURL) {
+		return nil, xerror.Forbidden(xerror.DataSource).Detail("Delegated BigQuery calls require official provider endpoints")
+	}
 
 	parsedBaseURL, err := parseProviderURL(baseURL, "bigquery base_url")
 	if err != nil {
@@ -103,7 +108,9 @@ func New(ctx context.Context, config Config, creds Credentials) (*Client, error)
 		tokenURL:        tokenURL,
 		serviceAccount:  account,
 		accessTokenOnly: creds.AccessToken,
-		client:          googleclient.NewHTTPClient(timeout, transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx))),
+		client: googleclient.NewHTTPClient(timeout, providercall.HTTPTransport{
+			Base: transportsecurity.HTTPTransport(transport, transportsecurity.PlaintextAllowed(ctx)),
+		}),
 	}
 	if err := c.initSDK(ctx); err != nil {
 		return nil, err
@@ -138,12 +145,13 @@ func (c *Client) TestConnection(ctx context.Context, req TestConnectionRequest) 
 func (c *Client) ListDatasets(ctx context.Context, req ListDatasetsRequest) ([]Dataset, error) {
 	datasets := []Dataset{}
 	pageToken := ""
+	guarded := providercall.HasCheck(ctx)
 	for {
 		limit, err := remainingSchemaResponseBytes(ctx)
 		if err != nil {
 			return nil, err
 		}
-		response, _, err := callSDK(ctx, 0, limit, func(ctx context.Context) (*bigquery.DatasetList, error) {
+		response, body, err := callSDK(ctx, 0, limit, func(ctx context.Context) (*bigquery.DatasetList, error) {
 			call := c.api.Datasets.List(req.ProjectID)
 			if pageToken != "" {
 				call.PageToken(pageToken)
@@ -153,8 +161,17 @@ func (c *Client) ListDatasets(ctx context.Context, req ListDatasetsRequest) ([]D
 		if err != nil {
 			return nil, err
 		}
+		if guarded {
+			if err := schemaquota.Charge(ctx, 0, len(body)); err != nil {
+				return nil, err
+			}
+		}
 		for _, item := range response.Datasets {
-			if item == nil || item.DatasetReference == nil || item.DatasetReference.DatasetId == "" {
+			valid := item != nil && item.DatasetReference != nil && item.DatasetReference.DatasetId != ""
+			if guarded && (!valid || item.DatasetReference.ProjectId != req.ProjectID || strings.TrimSpace(item.DatasetReference.DatasetId) == "") {
+				return nil, xerror.Unavailable(xerror.DataSource).Detail("BigQuery returned a missing or mismatched dataset reference")
+			}
+			if !valid {
 				continue
 			}
 			id := item.DatasetReference.DatasetId
@@ -166,6 +183,9 @@ func (c *Client) ListDatasets(ctx context.Context, req ListDatasetsRequest) ([]D
 		if response.NextPageToken == "" {
 			return datasets, nil
 		}
+		if guarded && response.NextPageToken == pageToken {
+			return nil, xerror.Unavailable(xerror.DataSource).Detail("BigQuery repeated a dataset page token")
+		}
 		pageToken = response.NextPageToken
 	}
 }
@@ -174,12 +194,13 @@ func (c *Client) ListDatasets(ctx context.Context, req ListDatasetsRequest) ([]D
 func (c *Client) ListTables(ctx context.Context, req ListTablesRequest) ([]Table, error) {
 	tables := []Table{}
 	pageToken := ""
+	guarded := providercall.HasCheck(ctx)
 	for {
 		limit, err := remainingSchemaResponseBytes(ctx)
 		if err != nil {
 			return nil, err
 		}
-		response, _, err := callSDK(ctx, 0, limit, func(ctx context.Context) (*bigquery.TableList, error) {
+		response, body, err := callSDK(ctx, 0, limit, func(ctx context.Context) (*bigquery.TableList, error) {
 			call := c.api.Tables.List(req.ProjectID, req.DatasetID)
 			if pageToken != "" {
 				call.PageToken(pageToken)
@@ -189,14 +210,20 @@ func (c *Client) ListTables(ctx context.Context, req ListTablesRequest) ([]Table
 		if err != nil {
 			return nil, err
 		}
+		if guarded {
+			if err := schemaquota.Charge(ctx, 0, len(body)); err != nil {
+				return nil, err
+			}
+		}
 		for _, item := range response.Tables {
-			if item == nil || item.TableReference == nil {
+			valid := item != nil && item.TableReference != nil && item.TableReference.DatasetId != "" && item.TableReference.TableId != ""
+			if guarded && (!valid || item.TableReference.ProjectId != req.ProjectID || item.TableReference.DatasetId != req.DatasetID || strings.TrimSpace(item.TableReference.TableId) == "") {
+				return nil, xerror.Unavailable(xerror.DataSource).Detail("BigQuery returned a missing or mismatched table reference")
+			}
+			if !valid {
 				continue
 			}
 			ref := item.TableReference
-			if ref.DatasetId == "" || ref.TableId == "" {
-				continue
-			}
 			if err := schemaquota.Charge(ctx, 1, len(ref.DatasetId)+len(ref.TableId)); err != nil {
 				return nil, err
 			}
@@ -204,6 +231,9 @@ func (c *Client) ListTables(ctx context.Context, req ListTablesRequest) ([]Table
 		}
 		if response.NextPageToken == "" {
 			return tables, nil
+		}
+		if guarded && response.NextPageToken == pageToken {
+			return nil, xerror.Unavailable(xerror.DataSource).Detail("BigQuery repeated a table page token")
 		}
 		pageToken = response.NextPageToken
 	}
@@ -234,11 +264,28 @@ func (c *Client) GetTable(ctx context.Context, req GetTableRequest) (*TableMetad
 	if err != nil {
 		return nil, err
 	}
-	return &TableMetadata{ProjectID: ref.ProjectId, DatasetID: ref.DatasetId, TableID: ref.TableId, Type: resourceType, Fields: fields}, nil
+	return &TableMetadata{
+		ProjectID: ref.ProjectId, DatasetID: ref.DatasetId, TableID: ref.TableId, Type: resourceType, Fields: fields,
+		Native: resourceType == TableTypeTable && response.ExternalDataConfiguration == nil && response.BiglakeConfiguration == nil &&
+			response.ExternalCatalogTableOptions == nil && response.View == nil && response.MaterializedView == nil &&
+			(response.ManagedTableType == "" || response.ManagedTableType == "NATIVE" || response.ManagedTableType == "MANAGED_TABLE_TYPE_UNSPECIFIED"),
+	}, nil
 }
 
 // Query executes jobs.query within cumulative response and retained-row budgets.
 func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, error) {
+	guarded := providercall.HasCheck(ctx)
+	if guarded {
+		timeout := req.Timeout
+		if _, ok := ctx.Deadline(); !ok && timeout <= 0 {
+			timeout = c.client.Timeout
+		}
+		if timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
+	}
 	remainingBytes := effectiveMaxResponseBytes(req.MaxResponseBytes)
 	response, body, err := callSDK(ctx, 0, remainingBytes, func(ctx context.Context) (*bigquery.QueryResponse, error) {
 		return c.api.Jobs.Query(req.ProjectID, buildQueryPayload(req)).Context(ctx).Do()
@@ -246,34 +293,78 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 	if err != nil {
 		return nil, err
 	}
-	schema, err := fieldsFromResponse(body)
-	if err != nil {
-		return nil, err
-	}
-	remainingBytes -= int64(len(body))
-	queryResult := &QueryResult{Schema: schema, Rows: []map[string]any{}}
+	queryResult := &QueryResult{Rows: []map[string]any{}}
 	remainingRowBytes := effectiveMaxResponseBytes(req.MaxResponseBytes) - 2
 	if remainingRowBytes < 0 {
 		return nil, xerror.ExecutionResponseSizeExceeded()
 	}
-	if err := appendProviderRows(queryResult, response.Rows, req.MaxResultRows, &remainingRowBytes); err != nil {
-		return nil, err
+	job := response.JobReference
+	if guarded && job != nil && !validGuardedJob(job, req.ProjectID, req.Location) {
+		return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery returned a query job in a different project or location")
 	}
-	if response.PageToken == "" || req.MaxResultRows > 0 && len(queryResult.Rows) >= req.MaxResultRows {
-		return queryResult, nil
-	}
-	if response.JobReference == nil || strings.TrimSpace(response.JobReference.JobId) == "" {
-		return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery query page missing job id")
-	}
-	jobID := response.JobReference.JobId
-	location := firstNonEmpty(response.JobReference.Location, req.Location)
-	pageToken := response.PageToken
-	for pageToken != "" {
+	rows, pageToken, complete, providerErrors := response.Rows, response.PageToken, response.JobComplete, response.Errors
+	var completion guardedQueryCompletion
+	checkJobStatus := false
+	jobStatusChecked := false
+	for {
+		remainingBytes -= int64(len(body))
+		if !guarded || complete {
+			if guarded {
+				checkJobStatus = checkJobStatus || len(providerErrors) > 0
+				if checkJobStatus && !jobStatusChecked {
+					statusBytes, err := c.checkGuardedQueryStatus(ctx, req, job, remainingBytes)
+					if err != nil {
+						return nil, err
+					}
+					remainingBytes -= statusBytes
+					jobStatusChecked = true
+				}
+				if err := completion.checkPage(body, len(queryResult.Rows), len(rows), req.MaxResultRows, pageToken); err != nil {
+					return nil, err
+				}
+			}
+			fields, err := fieldsFromResponse(body)
+			if err != nil {
+				return nil, err
+			}
+			if guarded && len(queryResult.Schema) > 0 && len(fields) > 0 && !reflect.DeepEqual(queryResult.Schema, fields) {
+				return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery result schema changed between pages")
+			}
+			if queryResult.Schema == nil || len(fields) > 0 {
+				queryResult.Schema = fields
+			}
+			if err := appendProviderRows(queryResult, rows, req.MaxResultRows, &remainingRowBytes); err != nil {
+				return nil, err
+			}
+			if pageToken == "" || req.MaxResultRows > 0 && len(queryResult.Rows) >= req.MaxResultRows {
+				if err := providercall.Check(ctx); err != nil {
+					return nil, err
+				}
+				return queryResult, nil
+			}
+		}
+		if job == nil || strings.TrimSpace(job.JobId) == "" {
+			return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery query page missing job id")
+		}
 		if remainingBytes <= 0 {
 			return nil, xerror.ExecutionResponseSizeExceeded()
 		}
-		next, body, err := callSDK(ctx, 0, remainingBytes, func(ctx context.Context) (*bigquery.GetQueryResultsResponse, error) {
-			call := c.api.Jobs.GetQueryResults(req.ProjectID, jobID).PageToken(pageToken)
+		if guarded && !complete {
+			checkJobStatus = checkJobStatus || len(providerErrors) > 0
+			// Pending jobs can return immediately with no cursor.
+			pageToken = ""
+			timer := time.NewTimer(100 * time.Millisecond)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			}
+		}
+		location := firstNonEmpty(job.Location, req.Location)
+		var next *bigquery.GetQueryResultsResponse
+		next, body, err = callSDK(ctx, 0, remainingBytes, func(ctx context.Context) (*bigquery.GetQueryResultsResponse, error) {
+			call := c.api.Jobs.GetQueryResults(req.ProjectID, job.JobId).PageToken(pageToken)
 			if location != "" {
 				call.Location(location)
 			}
@@ -285,30 +376,74 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResult, err
 		if err != nil {
 			return nil, err
 		}
-		remainingBytes -= int64(len(body))
-		fields, err := fieldsFromResponse(body)
-		if err != nil {
-			return nil, err
+		if guarded {
+			if ref := next.JobReference; ref != nil &&
+				(ref.JobId != job.JobId || !validGuardedJob(ref, req.ProjectID, location)) {
+				return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery changed the query job during result retrieval")
+			}
+			if complete && (!next.JobComplete || pageToken == next.PageToken) {
+				return nil, xerror.Unavailable(xerror.Query).Detail("BigQuery returned an incomplete or repeated result page")
+			}
 		}
-		if len(fields) > 0 {
-			queryResult.Schema = fields
-		}
-		if err := appendProviderRows(queryResult, next.Rows, req.MaxResultRows, &remainingRowBytes); err != nil {
-			return nil, err
-		}
-		if req.MaxResultRows > 0 && len(queryResult.Rows) >= req.MaxResultRows {
-			return queryResult, nil
-		}
-		pageToken = next.PageToken
+		rows, pageToken, complete, providerErrors = next.Rows, next.PageToken, next.JobComplete, next.Errors
 	}
-	return queryResult, nil
+}
+
+func (c *Client) checkGuardedQueryStatus(ctx context.Context, req QueryRequest, job *bigquery.JobReference, budget int64) (int64, error) {
+	if !validGuardedJob(job, req.ProjectID, req.Location) {
+		return 0, xerror.Unavailable(xerror.Query).Detail("BigQuery did not identify the query job")
+	}
+	if budget <= 0 {
+		return 0, xerror.ExecutionResponseSizeExceeded()
+	}
+	location := firstNonEmpty(job.Location, req.Location)
+	response, body, err := callSDK(ctx, 0, budget, func(ctx context.Context) (*bigquery.Job, error) {
+		call := c.api.Jobs.Get(req.ProjectID, job.JobId).Fields("jobReference,status")
+		if location != "" {
+			call.Location(location)
+		}
+		return call.Context(ctx).Do()
+	})
+	if err != nil {
+		return 0, err
+	}
+	ref := response.JobReference
+	if !validGuardedJob(ref, req.ProjectID, location) || ref.JobId != job.JobId ||
+		response.Status == nil || response.Status.State != "DONE" {
+		return 0, xerror.Unavailable(xerror.Query).Detail("BigQuery did not confirm the query job status")
+	}
+	if response.Status.ErrorResult != nil {
+		return 0, xerror.SourceQueryInvalid().Detail("BigQuery reported a query error")
+	}
+	return int64(len(body)), nil
+}
+
+func matchingJobLocation(expected, actual string) bool {
+	return expected == "" || actual == "" || strings.EqualFold(expected, actual)
 }
 
 // InsertRows appends rows with one insertAll attempt.
 func (c *Client) InsertRows(ctx context.Context, req InsertRowsRequest) (*InsertRowsResult, error) {
-	response, _, err := callSDK(ctx, req.MaxRequestBytes, req.MaxResponseBytes, func(ctx context.Context) (*bigquery.TableDataInsertAllResponse, error) {
+	var attempt *insertAttempt
+	if providercall.HasCheck(ctx) && sinkbinding.IsSinkExecution(ctx) {
+		if c.baseURL != defaultBaseURL || c.tokenURL != defaultTokenURL {
+			return nil, xerror.Forbidden(xerror.DataSource).Detail("Delegated BigQuery appends require official provider endpoints")
+		}
+		attempt = &insertAttempt{}
+		ctx = context.WithValue(ctx, insertAttemptKey{}, attempt)
+	}
+	response, body, err := callSDK(ctx, req.MaxRequestBytes, req.MaxResponseBytes, func(ctx context.Context) (*bigquery.TableDataInsertAllResponse, error) {
 		return c.api.Tabledata.InsertAll(req.ProjectID, req.DatasetID, req.TableID, buildInsertRowsPayload(req)).Context(ctx).Do()
 	})
+	if attempt != nil {
+		if err != nil {
+			return nil, attempt.failure(err)
+		}
+		if err := checkInsertAcknowledgement(body, len(req.Rows)); err != nil {
+			return nil, err
+		}
+		return &InsertRowsResult{InsertedRows: len(req.Rows)}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

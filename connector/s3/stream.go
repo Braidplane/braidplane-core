@@ -7,6 +7,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	s3client "github.com/Braidplane/braidplane-core/connector/s3/client"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -29,6 +30,12 @@ func (p s3ObjectProvider) WriteFileFrom(ctx context.Context, req remotefile.Stre
 	if !ok {
 		return 0, filestream.ErrUnavailable
 	}
+	guarded := providercall.HasCheck(ctx)
+	if guarded {
+		if err := p.client.ValidatePut(req.Overwrite); err != nil {
+			return 0, err
+		}
+	}
 	if err := writegate.BeforeWrite(ctx); err != nil {
 		if !xerror.Is(err, writegate.ErrReconcileOnly) {
 			return 0, err
@@ -40,6 +47,9 @@ func (p s3ObjectProvider) WriteFileFrom(ctx context.Context, req remotefile.Stre
 		return req.Reference.SizeBytes, nil
 	}
 	result, err := client.PutObjectStream(ctx, s3client.StreamWriteRequest{Bucket: p.bucket, Key: req.Target, Body: req.Body, SizeBytes: req.Reference.SizeBytes, MaxBytes: max(req.Reference.SizeBytes, int64(1)), SHA256: req.Reference.SHA256, ContentType: req.ContentType, Metadata: req.Metadata, Overwrite: req.Overwrite})
+	if guarded && result != nil && result.OutcomeUnknown {
+		return 0, writegate.ErrAcknowledgementUncertain.With(err)
+	}
 	if err != nil {
 		return 0, err
 	}

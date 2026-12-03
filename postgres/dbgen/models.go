@@ -410,6 +410,21 @@ type DataSourceRef struct {
 	PipelineSpecID       int64
 }
 
+type DelegatedPipelineConnectorAttempt struct {
+	RunID            int64
+	JobID            int64
+	PipelineTargetID string
+	DeliverySlug     pgtype.Text
+	TriggerSlug      pgtype.Text
+}
+
+type DelegatedProofPendingCreation struct {
+	OrganizationID int32
+	Provider       string
+	RepositoryID   string
+	ExternalID     string
+}
+
 type DriftImpactReport struct {
 	ID             int
 	PipelineSpecID pgtype.Int8
@@ -479,6 +494,29 @@ type Event struct {
 	SchemaVersion  int32
 }
 
+type ExecutionPipelineConnectorTarget struct {
+	RequestID            pgtype.UUID
+	JobID                int64
+	RunID                int64
+	SourceID             int64
+	ConfigDigest         string
+	ConnectionRevision   int64
+	CredentialID         int64
+	CredentialRevision   pgtype.Timestamptz
+	ReadOnly             bool
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+	BigqueryAccountID    pgtype.Text
+}
+
+type ExecutionProposalRefreshTarget struct {
+	RequestID           pgtype.UUID
+	JobID               int64
+	CredentialUpdatedAt pgtype.Timestamptz
+}
+
 type ExecutionProposalTarget struct {
 	RequestID      pgtype.UUID
 	MemberID       int32
@@ -513,6 +551,36 @@ type ExecutionRequest struct {
 	InitiatingUserID  pgtype.Int4
 	ScopeDataSourceID pgtype.Int8
 	ClaimToken        pgtype.UUID
+}
+
+type ExecutionSavedQueryTarget struct {
+	RequestID            pgtype.UUID
+	QueryID              int64
+	QueryUpdatedAt       pgtype.Timestamptz
+	QueryDigest          []byte
+	ConfigDigest         []byte
+	ConnectionRevision   int64
+	CredentialID         int64
+	CredentialUpdatedAt  pgtype.Timestamptz
+	GrantID              int64
+	CredentialHash       string
+	Issuer               string
+	Audience             string
+	PrincipalID          string
+	OperationScopeKey    string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+	WorkspaceAccountID   pgtype.Text
+	BigqueryAccountID    pgtype.Text
+}
+
+type ExecutionSchemaTarget struct {
+	RequestID            pgtype.UUID
+	JobID                int64
+	CredentialUpdatedAt  pgtype.Timestamptz
+	GithubTokenExpiresAt pgtype.Timestamptz
 }
 
 type GithubAppInstallIntent struct {
@@ -565,6 +633,20 @@ type GitlabProofWebhook struct {
 	EncryptedSigningToken []byte
 	CreatedAt             pgtype.Timestamptz
 	UpdatedAt             pgtype.Timestamptz
+}
+
+type GitlabProposalConnectionBinding struct {
+	OrganizationID       int32
+	OrgSlug              string
+	ProjectID            int64
+	ProjectSlug          string
+	DataSourceID         int64
+	DataSourceSlug       string
+	CredentialID         int64
+	ProviderHost         string
+	ProviderRepositoryID interface{}
+	ProviderAccountID    interface{}
+	ProviderCredentialID string
 }
 
 type InstanceAdminAudit struct {
@@ -1064,6 +1146,25 @@ type PipelineProposalAuthority struct {
 	RevokedAt                 pgtype.Timestamptz
 	CreatedAt                 pgtype.Timestamptz
 	UpdatedAt                 pgtype.Timestamptz
+}
+
+type PipelineProposalRefreshBinding struct {
+	ProjectID                 int64
+	OrganizationID            int32
+	SourceID                  int64
+	OrganizationSlug          string
+	ProjectSlug               string
+	SourceSlug                string
+	Provider                  string
+	CredentialSlug            string
+	CredentialUpdatedAt       pgtype.Timestamptz
+	CredentialAccessExpiresAt pgtype.Timestamptz
+	ConfigDigest              string
+	RepositoryBinding         string
+	RepositoryID              interface{}
+	GithubInstallationID      int64
+	GithubAccountID           int64
+	GithubRepositoryName      string
 }
 
 type PipelineReference struct {
@@ -1706,6 +1807,12 @@ type QueuedDelegatedAuthorization struct {
 	AdditionalTargetsDigest string
 	OperationScopeKey       string
 	RequestDigest           string
+}
+
+type QueuedWebhookReplayProviderAuthority struct {
+	JobID          int64
+	PipelineID     int64
+	DeliveryDigest []byte
 }
 
 type RetainedFileChunk struct {

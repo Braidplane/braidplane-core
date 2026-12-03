@@ -19,6 +19,7 @@ import (
 	gogithub "github.com/google/go-github/v85/github"
 	"golang.org/x/oauth2"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	githubprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/github"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
@@ -260,17 +261,48 @@ func (p *GitHubProvider) InstallationToken(ctx context.Context, installationID i
 	if err != nil {
 		return InstallationToken{}, err
 	}
-	client := gogithub.NewClient(&http.Client{Timeout: githubRequestTimeout}).WithAuthToken(jwt)
+	client := gogithub.NewClient(&http.Client{
+		Timeout:       githubRequestTimeout,
+		Transport:     providercall.HTTPTransport{MaxResponseBytes: 1 << 20},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}).WithAuthToken(jwt)
 	return p.installationToken(ctx, client, installationID, repositoryIDs)
 }
 
 //nolint:nilerr // Bot metadata is optional for Git reads; missing metadata blocks proposal publishing.
 func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64) (InstallationToken, error) {
 	authorize, guarded := ctx.Value(proposalTokenAuthorizeKey{}).(func(context.Context) error)
+	purpose, _ := ctx.Value(repositoryTokenPurposeKey{}).(RepositoryTokenPurpose)
+	if purpose == repositoryTokenContentsRead {
+		return p.contentsReadToken(ctx, client, installationID, repositoryIDs)
+	}
+	if purpose != "" {
+		permissions := &gogithub.InstallationPermissions{PullRequests: gogithub.Ptr("read")}
+		allowed := map[string]string{"pull_requests": "read", "metadata": "read"}
+		if purpose == RepositoryTokenProofChecks {
+			permissions.Checks = gogithub.Ptr("write")
+			allowed["checks"] = "write"
+		}
+		response, err := requestScopedInstallationToken(ctx, client, installationID, repositoryIDs, permissions)
+		if err != nil {
+			return InstallationToken{}, err
+		}
+		if !onlyScopedTokenPermissions(response.Permissions, allowed) {
+			return InstallationToken{}, ErrInvalidInstall.Detail("GitHub returned an unexpected installation token permission")
+		}
+		return InstallationToken{
+			Token: response.Token, ExpiresAt: response.ExpiresAt, AppID: p.appID,
+			PullRequestsPermission: response.Permissions["pull_requests"], ChecksPermission: response.Permissions["checks"],
+		}, nil
+	}
 	token, _, err := client.Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{RepositoryIDs: repositoryIDs})
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return InstallationToken{}, denied
+		}
 		if guarded {
-			return InstallationToken{}, xerror.Unavailable(xerror.Organization).Detail("GitHub did not issue a proposal token")
+			return InstallationToken{}, xerror.Unavailable(xerror.Organization).Detail("GitHub did not issue a scoped installation token")
 		}
 		return InstallationToken{}, xerror.Unavailable(xerror.Organization).With(err)
 	}
@@ -278,6 +310,8 @@ func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub
 		Token: token.GetToken(), ExpiresAt: token.GetExpiresAt().Time,
 		ContentsPermission:     token.GetPermissions().GetContents(),
 		PullRequestsPermission: token.GetPermissions().GetPullRequests(),
+		ChecksPermission:       token.GetPermissions().GetChecks(),
+		AppID:                  p.appID,
 	}
 	if result.ContentsPermission == "write" && result.PullRequestsPermission == "write" {
 		if guarded {
@@ -294,7 +328,10 @@ func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub
 		}
 		botLogin := app.GetSlug() + "[bot]"
 		// Reusing the App JWT transport would overwrite the installation token header.
-		installationClient := gogithub.NewClient(&http.Client{Timeout: githubRequestTimeout}).WithAuthToken(result.Token)
+		installationClient := gogithub.NewClient(&http.Client{
+			Timeout: githubRequestTimeout, Transport: providercall.HTTPTransport{MaxResponseBytes: 1 << 20},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}).WithAuthToken(result.Token)
 		installationClient.BaseURL = client.BaseURL
 		if guarded {
 			if err := authorize(ctx); err != nil {
@@ -311,6 +348,65 @@ func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub
 		result.PrincipalID, result.PrincipalLogin = bot.GetID(), bot.GetLogin()
 	}
 	return result, nil
+}
+
+func (p *GitHubProvider) contentsReadToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64) (InstallationToken, error) {
+	if len(repositoryIDs) != 1 || repositoryIDs[0] <= 0 {
+		return InstallationToken{}, ErrInvalidInstall
+	}
+	response, err := requestScopedInstallationToken(ctx, client, installationID, repositoryIDs, &gogithub.InstallationPermissions{Contents: gogithub.Ptr("read")})
+	if err != nil {
+		return InstallationToken{}, err
+	}
+	if response.Token == "" || !response.ExpiresAt.After(time.Now()) ||
+		len(response.Repositories) != 1 || response.Repositories[0].GetID() != repositoryIDs[0] ||
+		response.Repositories[0].GetFullName() == "" || response.Permissions["contents"] != "read" {
+		return InstallationToken{}, ErrInvalidInstall.Detail("GitHub did not issue a contents-read token for the selected repository")
+	}
+	if !onlyScopedTokenPermissions(response.Permissions, map[string]string{"contents": "read", "metadata": "read"}) {
+		return InstallationToken{}, ErrInvalidInstall.Detail("GitHub returned an unexpected installation token permission")
+	}
+	repository := response.Repositories[0]
+	return InstallationToken{
+		Token: response.Token, ExpiresAt: response.ExpiresAt, ContentsPermission: "read", AppID: p.appID,
+		RepositoryID: repository.GetID(), RepositoryName: repository.GetFullName(),
+		RepositoryDefaultBranch: repository.GetDefaultBranch(),
+	}, nil
+}
+
+type scopedInstallationToken struct {
+	Token        string                 `json:"token"`
+	ExpiresAt    time.Time              `json:"expires_at"`
+	Permissions  map[string]string      `json:"permissions"`
+	Repositories []*gogithub.Repository `json:"repositories"`
+}
+
+func requestScopedInstallationToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64,
+	permissions *gogithub.InstallationPermissions,
+) (scopedInstallationToken, error) {
+	request, err := client.NewRequest(http.MethodPost, "app/installations/"+strconv.FormatInt(installationID, 10)+"/access_tokens",
+		&gogithub.InstallationTokenOptions{RepositoryIDs: repositoryIDs, Permissions: permissions})
+	if err != nil {
+		return scopedInstallationToken{}, xerror.Unexpected().With(err)
+	}
+	var response scopedInstallationToken
+	if _, err := client.Do(ctx, request, &response); err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return scopedInstallationToken{}, denied
+		}
+		return scopedInstallationToken{}, xerror.Unavailable(xerror.Organization).Detail("GitHub did not issue a scoped installation token")
+	}
+	return response, nil
+}
+
+func onlyScopedTokenPermissions(permissions, allowed map[string]string) bool {
+	for permission, level := range permissions {
+		if expected, ok := allowed[permission]; !ok || level != expected {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *GitHubProvider) appJWT() (string, error) {

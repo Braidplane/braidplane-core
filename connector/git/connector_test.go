@@ -18,6 +18,27 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
+func TestSupportsGuardedSSHRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		remote string
+		branch string
+		want   bool
+	}{
+		{"ssh://git@git.example.com:2222/repo.git", "main", true},
+		{"git@git.example.com:repo.git", "main", true},
+		{"ssh://git.example.com/repo.git", "main", false},
+		{"ssh://git:password@git.example.com/repo.git", "main", false},
+		{"ssh://git@git.example.com/", "main", false},
+		{"ssh://git@git.example.com/repo.git", "", false},
+		{"https://git.example.com/repo.git", "main", false},
+	} {
+		config, err := json.Marshal(Config{RepoURL: tc.remote, DefaultBranch: tc.branch})
+		require.NoError(t, err)
+		require.Equal(t, tc.want, SupportsGuardedSSHRead(config), "repository %q, branch %q", tc.remote, tc.branch)
+	}
+}
+
 func TestGitQueryDataUnmarshal(t *testing.T) {
 	t.Parallel()
 

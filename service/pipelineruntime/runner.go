@@ -15,6 +15,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -34,6 +35,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/resourcescope"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
@@ -437,6 +439,11 @@ func (r *Runner) preValidateTransforms(ctx context.Context, orgSlug slug.Slug, p
 			continue
 		}
 		if step.Query != nil {
+			if output := step.Query.OutputContract; output != nil && output.Representation == model.ContractRepresentationFile {
+				// Cached row schemas cannot describe a native file result.
+				stepSchemas[step.Slug] = stepSchema{contract: output}
+				continue
+			}
 			if !hasTransform &&
 				(step.Query.OutputContract == nil || len(step.Query.OutputContract.Fields) == 0) {
 				continue
@@ -2329,11 +2336,26 @@ func (r *Runner) Run(
 					ReasonCode: sinkReasonCode,
 					Contract:   contractFailureDiagnostic(execErr),
 				}
+				if sinkReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
+					sinkFailure.OutcomeUncertain = true
+					sinkFailure.AutomaticRetryProhibited = true
+				}
+				var progress *crm.UpsertBatchError
+				if authorization.HasQueuedPublication(ctx) && xerror.As(execErr, &progress) {
+					sinkFailure.OutcomeUncertain = progress.Unresolved > 0
+					sinkFailure.AutomaticRetryProhibited = true
+					if sinkFailure.OutcomeUncertain {
+						sinkFailure.ReasonCode = pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain
+					}
+				}
 				switch {
 				case sinkExecKind == "data_source":
 					sinkFailure.Error = dataSourceFailureSummary(execErr, sinkReasonCode)
 					sinkFailure.DataSourceSlug = string(sinkDSSlug)
 					sinkFailure.ActionHint = dataSourceActionHint(execErr)
+					if sinkFailure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
+						sinkFailure.ActionHint = "Check the affected records at the destination before recovering this run. Automatic retry is disabled."
+					}
 				case xerror.Is(execErr, errSinkConfigurationInvalid):
 					sinkFailure.Error = dataSourceIssueSummary(execErr)
 					sinkFailure.ActionHint = "The sink configuration failed before dispatch. Review the named sink.config field, selected operation, and payload format; validate the pipeline before retrying."
@@ -2733,12 +2755,27 @@ func (r *Runner) Run(
 		lastCompletedOutputStep = step.Slug
 	}
 
-	if err := journal.persist(ctx); err != nil {
-		return nil, err
+	refused := authorization.HasQueuedPublication(ctx) &&
+		(xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(runErr, authorization.ErrQueuedDelegationDenied))
+	var batchProgress *crm.UpsertBatchError
+	if !refused || !xerror.As(runErr, &batchProgress) {
+		if err := journal.persist(ctx); err != nil {
+			if refused || xerror.Is(runErr, writegate.ErrAcknowledgementUncertain) {
+				finalized = refused || (authorization.HasQueuedPublication(ctx) &&
+					(xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied)))
+				return nil, xerror.Join(runErr, err)
+			}
+			return nil, err
+		}
+	}
+	if refused {
+		// The owner closes refusals without publishing normal terminal effects.
+		finalized = true
+		return nil, runErr
 	}
 
 	if timeline.Failure != nil {
-		timeline.Failure.AutomaticRetryProhibited = xerror.Is(runErr, xerror.ExecutionRowLimitExceeded()) || xerror.Is(runErr, xerror.ExecutionResponseSizeExceeded()) || xerror.Is(runErr, xerror.HTTPAcknowledgementRejected()) || xerror.Is(runErr, xerror.HTTPAcknowledgementUncertain())
+		timeline.Failure.AutomaticRetryProhibited = timeline.Failure.AutomaticRetryProhibited || xerror.Is(runErr, xerror.ExecutionRowLimitExceeded()) || xerror.Is(runErr, xerror.ExecutionResponseSizeExceeded()) || xerror.Is(runErr, xerror.HTTPAcknowledgementRejected()) || xerror.Is(runErr, xerror.HTTPAcknowledgementUncertain())
 	}
 	runCompletedAt := r.clock.Now()
 	overallStatus := statusFor(runErr)
@@ -3209,6 +3246,8 @@ func sinkFailureReasonCode(
 	failureKind string,
 ) pipelinerun.FailureReasonCode {
 	switch {
+	case xerror.Is(err, writegate.ErrAcknowledgementUncertain):
+		return pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return pipelinerun.FailureReasonCodeDestinationConstraintViolation
 	case xerror.Is(err, resourcescope.ErrInvalid):

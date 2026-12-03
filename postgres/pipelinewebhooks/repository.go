@@ -187,6 +187,17 @@ func BindDelegatedReplay(ctx context.Context, tx postgres.DBTX, replay ReplayRef
 	return nil
 }
 
+func SaveWebhookReplayProviderAuthority(ctx context.Context, tx postgres.DBTX, jobID int64) error {
+	rows, err := dbgen.New(tx).SaveWebhookReplayProviderAuthority(ctx, jobID)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if rows != 1 {
+		return ErrDeliveryNotFound
+	}
+	return nil
+}
+
 func BindDelegatedFinalization(ctx context.Context, tx postgres.DBTX, receiverID, deliveryID string, attempt int, jobID int64) error {
 	rows, err := dbgen.New(tx).BindPipelineWebhookFinalization(ctx, dbgen.BindPipelineWebhookFinalizationParams{
 		ReceiverID: receiverID, DeliveryID: deliveryID,

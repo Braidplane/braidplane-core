@@ -1135,7 +1135,7 @@ func runFailureActionHint(failure *api.PipelineRunFailureContext) string {
 			}
 		case api.DataSourceCredentialsFailed, api.DataSourcePermissionDenied, api.DataSourceConnectionFailed, api.DataSourceTimeout, api.ResourceScopeRejected, api.SinkContractMismatch,
 			api.SourceQueryFailed, api.SourceQueryInvalid, api.SourceSchemaReferenceInvalid, api.TransformContractMismatch, api.TransformRuntimeFailed,
-			api.EventInputRejected, api.DestinationConstraintViolation, api.ArtifactBindingRefused, api.ArtifactChanged,
+			api.EventInputRejected, api.DestinationConstraintViolation, api.SinkAcknowledgementUncertain, api.ArtifactBindingRefused, api.ArtifactChanged,
 			api.ArtifactExpired, api.ArtifactReadTransient, api.ArtifactReadUnavailable:
 		}
 	}

@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -55,6 +57,50 @@ func TestProjectWebURLMatchesConfiguredOrigin(t *testing.T) {
 	require.True(t, client.validRepositoryOrigin("https://xn--bcher-kva.example:0443/repository"))
 	client.baseURL = "https://[2001:db8::1]"
 	require.True(t, client.validRepositoryOrigin("https://[2001:0db8:0:0::1]/repository"))
+}
+
+func TestGitLabProjectLookupChecksAuthorityBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("provider received a request after revocation")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(server.Close)
+	client, err := New(Config{AllowPlaintext: true, ClientID: "id", ClientSecret: "secret", RedirectURI: "https://example.com/callback", BaseURL: server.URL})
+	require.NoError(t, err)
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("test authority revoked")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return revoked })
+	_, err = client.GetProject(ctx, "synthetic-access", "42")
+	require.ErrorIs(t, err, revoked)
+}
+
+func TestGuardedGitLabDiscardsRedirectResponses(t *testing.T) {
+	t.Parallel()
+	var base string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/different")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		switch r.URL.Path {
+		case "/oauth/token":
+			_, _ = w.Write([]byte(`{"access_token":"synthetic-access","refresh_token":"synthetic-refresh","expires_in":3600}`))
+		case "/api/v4/projects/42":
+			_, _ = w.Write([]byte(`{"id":42,"web_url":"` + base + `/group/source","http_url_to_repo":"` + base + `/group/source.git"}`))
+		default:
+			t.Errorf("unexpected GitLab request %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(server.Close)
+	base = server.URL
+	client, err := New(Config{AllowPlaintext: true, ClientID: "id", ClientSecret: "secret", RedirectURI: "https://example.com/callback", BaseURL: base})
+	require.NoError(t, err)
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	refreshed, err := client.Refresh(ctx, "synthetic-refresh")
+	require.Error(t, err)
+	require.Empty(t, refreshed)
+	project, err := client.GetProject(ctx, "synthetic-access", "42")
+	require.Error(t, err)
+	require.Empty(t, project)
 }
 
 func TestGitLabRejectsProjectsOutsideConfiguredCloneOrigin(t *testing.T) {

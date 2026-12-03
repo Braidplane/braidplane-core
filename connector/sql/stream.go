@@ -40,11 +40,17 @@ func (executor StatementExecutor) QueryTo(ctx context.Context, stmt string, args
 		ctx, cancel = context.WithCancel(ctx)
 	}
 	defer cancel()
+	if err := executor.checkDispatch(ctx); err != nil {
+		return StreamResult{}, err
+	}
 	tx, err := executor.DB.BeginTx(ctx, &stdsql.TxOptions{ReadOnly: true, Isolation: stdsql.LevelRepeatableRead})
 	if err != nil {
 		return StreamResult{}, ErrQueryExecutionFailed.With(err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := executor.checkDispatch(ctx); err != nil {
+		return StreamResult{}, err
+	}
 	rows, err := tx.QueryContext(ctx, stmt, args...)
 	if err != nil {
 		return StreamResult{}, ErrQueryExecutionFailed.With(err)

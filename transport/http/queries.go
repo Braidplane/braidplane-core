@@ -470,6 +470,9 @@ func (s *server) ExecuteQuery(
 	}
 
 	httpResult, err := executionResultToHTTP(result)
+	if err == nil && authorization.DelegatedSource(c.Context()) != "" {
+		err = redactDelegatedQueryResult(&httpResult, "success")
+	}
 	if err != nil {
 		slog.Error("failed to convert execution result", logging.ErrorAttr(err))
 		return apierror.InternalServerError()

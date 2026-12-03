@@ -3640,6 +3640,7 @@ const (
 	EventInputRejected             PipelineRunFailureReasonCode = "event_input_rejected"
 	ResourceScopeRejected          PipelineRunFailureReasonCode = "resource_scope_rejected"
 	S3ObjectWriteFailed            PipelineRunFailureReasonCode = "s3_object_write_failed"
+	SinkAcknowledgementUncertain   PipelineRunFailureReasonCode = "sink_acknowledgement_uncertain"
 	SinkContractMismatch           PipelineRunFailureReasonCode = "sink_contract_mismatch"
 	SourceQueryFailed              PipelineRunFailureReasonCode = "source_query_failed"
 	SourceQueryInvalid             PipelineRunFailureReasonCode = "source_query_invalid"
@@ -3678,6 +3679,8 @@ func (e PipelineRunFailureReasonCode) Valid() bool {
 	case ResourceScopeRejected:
 		return true
 	case S3ObjectWriteFailed:
+		return true
+	case SinkAcknowledgementUncertain:
 		return true
 	case SinkContractMismatch:
 		return true

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,7 @@ func checkQueuedDraftProposal(t *testing.T, db *pgxpool.Pool, lifecycle *pipelin
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair, machineToken string,
 	rotate func(*testing.T, string) string,
+	publishNative func(*testing.T),
 ) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/pipelines/queued-proposal/draft:publish"
@@ -93,15 +95,23 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 	request(t, http.MethodPost, path, reader, "{}", http.StatusForbidden)
 	request(t, http.MethodPost, path, machineToken, "{}", http.StatusForbidden)
 	request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), writer, "{}", http.StatusUnauthorized)
-	enqueueDraft := func(t *testing.T, token string) *river.Job[jobs.PipelineGitPublishProposalArgs] {
+	readDraftJob := func(t *testing.T, token, wantQueue string) *river.Job[jobs.PipelineGitPublishProposalArgs] {
 		t.Helper()
-		require.Contains(t, request(t, http.MethodPost, path, token, "{}", http.StatusOK), "publish_queued")
+		if token == "" {
+			publishNative(t)
+		} else {
+			require.Contains(t, request(t, http.MethodPost, path, token, "{}", http.StatusOK), "publish_queued")
+		}
 		job := &river.Job[jobs.PipelineGitPublishProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}}
 		require.NoError(t, db.QueryRow(t.Context(), `
             SELECT j.id,j.args,j.queue FROM river_job j JOIN pipeline_drafts d ON j.args->>'publish_attempt_id'=d.publish_attempt_id
             WHERE j.kind='pipeline_git_publish_proposal' AND d.organization_id=10 AND d.pipeline_slug='queued-proposal'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
-		require.Equal(t, jobs.DelegatedPipelineGitQueue, job.Queue)
+		require.Equal(t, wantQueue, job.Queue)
 		require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+		if token == "" {
+			require.False(t, job.Args.Delegated)
+			return job
+		}
 		require.True(t, job.Args.Delegated)
 		require.NotContains(t, string(job.EncodedArgs), token)
 		require.NotContains(t, string(job.EncodedArgs), oauthflow.HashState(token))
@@ -113,6 +123,10 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 			job.ID, oauthflow.HashState(token)).Scan(&valid))
 		require.True(t, valid)
 		return job
+	}
+	enqueueDraft := func(t *testing.T, token string) *river.Job[jobs.PipelineGitPublishProposalArgs] {
+		t.Helper()
+		return readDraftJob(t, token, jobs.DelegatedPipelineGitQueue)
 	}
 
 	for _, tc := range []struct {
@@ -259,7 +273,7 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 	}
 
 	t.Run("delegated GitHub provider calls", func(t *testing.T) {
-		checkDelegatedGitHubProviderCalls(t, db, lifecycle, seedDraft, func(t *testing.T) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+		checkDelegatedGitHubProviderCalls(t, db, lifecycle, seedDraft, func(t *testing.T, _ string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
 			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			return token, enqueueDraft(t, token)
 		})
@@ -274,8 +288,8 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 			request(t, http.MethodPost, strings.Replace(path, "draft:publish", "draft:refresh-proposal", 1), token, "", http.StatusOK)
 			job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 			require.NoError(t, db.QueryRow(t.Context(), `
-                SELECT j.id,j.args FROM river_job j JOIN pipeline_drafts d ON j.args->>'refresh_attempt_id'=d.refresh_attempt_id
-                WHERE j.kind='pipeline_git_refresh_proposal' AND d.organization_id=10 AND d.pipeline_slug='queued-proposal'`).Scan(&job.ID, &job.EncodedArgs))
+				SELECT j.id,j.args,j.queue FROM river_job j JOIN pipeline_drafts d ON j.args->>'refresh_attempt_id'=d.refresh_attempt_id
+				WHERE j.kind='pipeline_git_refresh_proposal' AND d.organization_id=10 AND d.pipeline_slug='queued-proposal'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
 			require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
 			require.NotEmpty(t, job.Args.RepositoryBinding)
 			changeRepository := func() {
@@ -317,6 +331,40 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT proposal_state FROM pipeline_drafts WHERE organization_id=10 AND pipeline_slug='queued-proposal'`).Scan(&state))
 			require.Equal(t, "closed", state)
 		}
+		t.Run("isolated GitHub request", func(t *testing.T) {
+			checkDelegatedGitHubProposalRefresh(t, db, lifecycle, func(t *testing.T) (string, *river.Job[jobs.PipelineGitRefreshProposalArgs]) {
+				t.Helper()
+				seedDraft(t)
+				exec(t, `UPDATE pipeline_drafts SET proposal_id='123', proposal_provider='github', proposal_state='open',
+                    draft_state='proposal_open', branch_name='bp/refresh', provider_repository_id='942'
+                    WHERE organization_id=10 AND pipeline_slug='queued-proposal'`)
+				token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+				request(t, http.MethodPost, strings.Replace(path, "draft:publish", "draft:refresh-proposal", 1), token, "", http.StatusOK)
+				job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
+				require.NoError(t, db.QueryRow(t.Context(), `SELECT j.id,j.args,j.queue FROM river_job j
+                    JOIN pipeline_drafts d ON j.args->>'refresh_attempt_id'=d.refresh_attempt_id
+                    WHERE j.kind='pipeline_git_refresh_proposal' AND d.organization_id=10 AND d.pipeline_slug='queued-proposal'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
+				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+				return token, job
+			})
+		})
+		t.Run("isolated GitLab OAuth renewal and request", func(t *testing.T) {
+			checkDelegatedGitLabProposalRefresh(t, db, lifecycle, func(t *testing.T) (string, *river.Job[jobs.PipelineGitRefreshProposalArgs]) {
+				t.Helper()
+				seedDraft(t)
+				exec(t, `UPDATE pipeline_drafts SET proposal_id='7', proposal_provider='gitlab', proposal_state='open',
+                    draft_state='proposal_open', branch_name='bp/refresh', provider_repository_id='42'
+                    WHERE organization_id=10 AND pipeline_slug='queued-proposal'`)
+				token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+				request(t, http.MethodPost, strings.Replace(path, "draft:publish", "draft:refresh-proposal", 1), token, "", http.StatusOK)
+				job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
+				require.NoError(t, db.QueryRow(t.Context(), `SELECT j.id,j.args,j.queue FROM river_job j
+                    JOIN pipeline_drafts d ON j.args->>'refresh_attempt_id'=d.refresh_attempt_id
+                    WHERE j.kind='pipeline_git_refresh_proposal' AND d.organization_id=10 AND d.pipeline_slug='queued-proposal'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
+				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+				return token, job
+			})
+		})
 	})
 	t.Run("create a pipeline proposal", func(t *testing.T) {
 		exec(t, `
@@ -326,19 +374,76 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 VALUES (10,19,941,'resource','projects',11);
 `)
 		const creationPath = "/organizations/first/projects/visible/pipeline-creations"
+		readCreationJob := func(t *testing.T, name, wantQueue string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+			t.Helper()
+			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			body := `{"metadata":{"slug":"` + name + `","name":"Synthetic proposal"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+			require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusOK), "publish_queued")
+			job := &river.Job[jobs.PipelineGitPublishProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}}
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT j.id,j.args,j.queue FROM river_job j
+				JOIN pipeline_creation_proposals p ON j.args->>'publish_attempt_id'=p.publish_attempt_id
+				WHERE j.kind='pipeline_git_publish_proposal' AND p.organization_id=10 AND p.pipeline_slug=$1`, name).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
+			require.Equal(t, wantQueue, job.Queue)
+			require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+			return token, job
+		}
+		enqueue := func(t *testing.T, name string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+			t.Helper()
+			return readCreationJob(t, name, jobs.DelegatedGitHubCreationQueue)
+		}
+		t.Run("GitLab requires a delegated publication binding", func(t *testing.T) {
+			exec(t, `
+INSERT INTO credentials (id,organization_id,slug,kind,status,credential_type)
+VALUES (967,10,'gitlab-old-publication','static_secret','active','git');
+INSERT INTO data_sources (id,organization_id,credential_id,name,slug,type,is_active,config)
+VALUES (968,10,967,'Retained GitLab','gitlab-old-publication','gitlab',true,
+    '{"repository":{"id":"42","name":"pipelines","full_name":"synthetic/pipelines","web_url":"https://gitlab.com/synthetic/pipelines"}}');
+UPDATE projects SET pipeline_backend_data_source_id=968,pipeline_backend_repo='gitlab.com/synthetic/pipelines' WHERE id=11;
+`)
+			t.Cleanup(func() {
+				_, err := db.Exec(context.Background(), `
+DELETE FROM pipeline_proposal_authorities WHERE organization_id=10 AND project_id=11 AND data_source_id=968;
+UPDATE pipeline_proposal_authorities SET revoked_at=NULL WHERE organization_id=10 AND project_id=11 AND data_source_id=946;
+UPDATE projects SET pipeline_backend_data_source_id=946,pipeline_backend_repo='github.com/synthetic/pipelines' WHERE id=11;`)
+				require.NoError(t, err)
+			})
+			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			seedDraft(t)
+			body := `{"metadata":{"slug":"creation-gitlab-unbound","name":"Synthetic proposal"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+			for _, retained := range []bool{false, true} {
+				if retained {
+					exec(t, `
+UPDATE pipeline_proposal_authorities SET revoked_at=clock_timestamp() WHERE organization_id=10 AND project_id=11 AND data_source_id=946;
+INSERT INTO pipeline_proposal_authorities (organization_id,project_id,data_source_id,credential_id,publication_mode,
+    provider_host,provider_account_id,provider_repository_id,provider_credential_id,executing_principal_id,executing_principal_display,authority_source)
+VALUES (10,11,968,967,'organization_service','gitlab.com','36','42','967','36','Synthetic GitLab','gitlab_oauth');`)
+					var visible bool
+					require.NoError(t, db.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM active_pipeline_proposal_authorities
+						WHERE organization_id=10 AND project_id=11 AND provider_host='gitlab.com')`).Scan(&visible))
+					require.True(t, visible, "retained authority must reach the delegated admission check")
+				}
+				require.Contains(t, request(t, http.MethodPost, path, token, "{}", http.StatusUnauthorized), "PIPELINE_PROPOSAL_AUTHORITY_DENIED")
+				require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusUnauthorized), "PIPELINE_PROPOSAL_AUTHORITY_DENIED")
+			}
+			var draftState string
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT draft_state FROM pipeline_drafts
+				WHERE organization_id=10 AND pipeline_slug='queued-proposal'`).Scan(&draftState))
+			require.Equal(t, "editing", draftState)
+			var jobsQueued int
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM river_job
+				WHERE kind='pipeline_git_publish_proposal' AND args->>'data_source_slug'='gitlab-old-publication'`).Scan(&jobsQueued))
+			require.Zero(t, jobsQueued)
+			var creationSaved bool
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM pipeline_creation_proposals
+				WHERE organization_id=10 AND project_id=11 AND pipeline_slug='creation-gitlab-unbound')`).Scan(&creationSaved))
+			require.False(t, creationSaved)
+		})
 		for _, expire := range []bool{false, true} {
 			name := "creation-allowed"
 			if expire {
 				name = "creation-denied"
 			}
-			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-			body := `{"metadata":{"slug":"` + name + `","name":"Synthetic proposal"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
-			require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusOK), "publish_queued")
-			job := &river.Job[jobs.PipelineGitPublishProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
-			require.NoError(t, db.QueryRow(t.Context(), `
-                SELECT j.id,j.args FROM river_job j JOIN pipeline_creation_proposals p ON j.args->>'publish_attempt_id'=p.publish_attempt_id
-                WHERE j.kind='pipeline_git_publish_proposal' AND p.organization_id=10 AND p.pipeline_slug=$1`, name).Scan(&job.ID, &job.EncodedArgs))
-			require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+			token, job := enqueue(t, name)
 			calls := 0
 			executor := draftProposalExecutor{publish: func(args jobs.PipelineGitPublishProposalArgs) (*pipelinegit.ProposalResult, error) {
 				calls++
@@ -364,5 +469,79 @@ VALUES (10,19,941,'resource','projects',11);
 				require.Equal(t, "proposal_open", state)
 			}
 		}
+		t.Run("GitHub provider calls", func(t *testing.T) {
+			index := 0
+			checkDelegatedGitHubProviderCalls(t, db, lifecycle, nil, func(t *testing.T, change string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+				if change == "file-exists" {
+					return enqueue(t, "creation-existing")
+				}
+				index++
+				return enqueue(t, "creation-provider-"+strconv.Itoa(index))
+			})
+		})
+		t.Run("explicit retry pins the new credential and retires the old attempt", func(t *testing.T) {
+			const name = "creation-retry-binding"
+			_, original := enqueue(t, name)
+			exec(t, `UPDATE credentials SET updated_at=clock_timestamp() WHERE id=945`)
+			calls := 0
+			executor := draftProposalExecutor{publish: func(args jobs.PipelineGitPublishProposalArgs) (*pipelinegit.ProposalResult, error) {
+				calls++
+				return &pipelinegit.ProposalResult{Provider: "github", ProposalID: "123", ProposalState: "open", BranchName: args.BranchName}, nil
+			}}
+			worker := consumer.NewPipelineGitPublishProposalWorker(executor, lifecycle, lifecycle, slog.New(slog.DiscardHandler))
+			require.ErrorIs(t, worker.Work(t.Context(), original), jobs.ErrPipelineProposalAuthorityDenied)
+			_, replacement := enqueue(t, name)
+			require.NotEqual(t, original.ID, replacement.ID)
+			require.NotEqual(t, original.Args.PublishAttemptID, replacement.Args.PublishAttemptID)
+			require.Equal(t, original.Args.CreationSlug, replacement.Args.CreationSlug)
+			require.Equal(t, original.Args.BranchName, replacement.Args.BranchName)
+			require.Equal(t, original.Args.Path, replacement.Args.Path)
+			require.NotEqual(t, original.Args.GitHubBinding.CredentialRevision, replacement.Args.GitHubBinding.CredentialRevision)
+			require.ErrorIs(t, worker.Work(t.Context(), original), jobs.ErrPipelineProposalAuthorityDenied)
+			require.Zero(t, calls)
+			require.NoError(t, worker.Work(t.Context(), replacement))
+			require.Equal(t, 1, calls)
+		})
+		t.Run("retire a creation on the pre-upgrade queue", func(t *testing.T) {
+			const name = "creation-legacy-queue"
+			_, job := enqueue(t, name)
+			job.Queue = jobs.DelegatedPipelineGitQueue
+			executor := draftProposalExecutor{publish: func(jobs.PipelineGitPublishProposalArgs) (*pipelinegit.ProposalResult, error) {
+				t.Error("legacy creation queue reached the executor")
+				return nil, pipelinegit.ErrProposalAuthorityInvalid
+			}}
+			worker := consumer.NewPipelineGitPublishProposalWorker(executor, lifecycle, lifecycle, slog.New(slog.DiscardHandler))
+			require.ErrorIs(t, worker.Work(t.Context(), job), pipelinegit.ErrProposalAuthorityInvalid)
+			var failure string
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT failure_code FROM pipeline_creation_proposals WHERE organization_id=10 AND pipeline_slug=$1`, name).Scan(&failure))
+			require.Equal(t, pipelinegit.ProposalAuthorityRevokedCode, failure)
+		})
+		t.Run("isolated GitLab publication", func(t *testing.T) {
+			checkDelegatedGitLabPublication(t, db, lifecycle,
+				func(t *testing.T, reseed, native bool) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+					if reseed {
+						seedDraft(t)
+					}
+					var token string
+					if !native {
+						token = issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+					}
+					return token, readDraftJob(t, token, jobs.GitLabProposalQueue)
+				},
+				func(t *testing.T, name string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+					return readCreationJob(t, name, jobs.GitLabProposalQueue)
+				})
+		})
+		t.Run("plain Git draft and creation provider calls", func(t *testing.T) {
+			checkDelegatedGitBranchCalls(t, db, lifecycle,
+				func(t *testing.T) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+					seedDraft(t)
+					token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+					return token, readDraftJob(t, token, jobs.DelegatedGitBranchProposalQueue)
+				},
+				func(t *testing.T, name string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
+					return readCreationJob(t, name, jobs.DelegatedGitBranchProposalQueue)
+				})
+		})
 	})
 }

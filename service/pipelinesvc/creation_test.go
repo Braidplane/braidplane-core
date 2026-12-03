@@ -57,6 +57,14 @@ func (r *creationMemoryRepo) Update(_ context.Context, _ postgres.DBTX, _, _ slu
 	return true, nil
 }
 
+func (r *creationMemoryRepo) Requeue(_ context.Context, _ postgres.DBTX, _, _ slug.Slug, row *pipelinecreations.Row, expected string) (bool, error) {
+	if r.row.PublishAttemptID != expected || r.row.Status != "publish_failed" {
+		return false, nil
+	}
+	*r.row = *row
+	return true, nil
+}
+
 func creationFixture(t *testing.T, auth authorization.Service) (*CreationService, *creationMemoryRepo, *fakeServicePipelineStore, *recordingPipelineGitProducer, *model.Project) {
 	t.Helper()
 	repo, store, producer := &creationMemoryRepo{}, &fakeServicePipelineStore{}, &recordingPipelineGitProducer{}

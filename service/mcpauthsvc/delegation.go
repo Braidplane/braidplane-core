@@ -62,7 +62,7 @@ func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, 
 	ctx = authorization.WithDelegatedPrincipal(ctx, identity.principal, identity.scopeKeys, func(ctx context.Context, db postgres.DBTX) error {
 		current, err := read(ctx, db)
 		if xerror.Is(err, ErrInvalidAccessToken) || (err == nil && (current.grantID != identity.grantID || current.principal != identity.principal || !slices.Equal(current.scopeKeys, identity.scopeKeys))) {
-			return xerror.New(xerror.KindForbidden, "MCP_DELEGATION_CHANGED", "Delegated authorization changed before the operation")
+			return authorization.ErrDelegatedAuthorizationChanged
 		}
 		return err
 	})

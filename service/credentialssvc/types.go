@@ -291,8 +291,9 @@ type CompleteOAuthCallbackResult struct {
 }
 
 type ResolveRuntimeCredentialParams struct {
-	Actor model.EventActor
-	Owner CredentialOwner `validate:"required"`
+	Actor           model.EventActor
+	Owner           CredentialOwner `validate:"required"`
+	ExpectedVersion string
 }
 
 type ProviderRepository struct {

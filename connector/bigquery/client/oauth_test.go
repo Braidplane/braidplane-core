@@ -1,11 +1,14 @@
 package client
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -16,6 +19,71 @@ import (
 type metadataTransport func(*http.Request) (*http.Response, error)
 
 func (f metadataTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDelegatedReadCredentialMatchesAdmittedAuthentication(t *testing.T) {
+	access := []byte(`{"access_token":"fixture"}`)
+	serviceAccount := []byte(`{"service_account_json":"{\"client_email\":\"fixture@example.test\",\"private_key\":\"fixture\"}"}`)
+	require.NoError(t, ValidateDelegatedReadCredential(access, true))
+	require.NoError(t, ValidateDelegatedReadCredential(serviceAccount, false))
+	require.ErrorIs(t, ValidateDelegatedReadCredential(access, false), xerror.InvalidCredentials())
+	require.ErrorIs(t, ValidateDelegatedReadCredential(serviceAccount, true), xerror.InvalidCredentials())
+}
+
+func TestGuardedClientRejectsCustomProviderEndpoints(t *testing.T) {
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	creds := Credentials{AccessToken: "fixture-access"}
+	for _, config := range []Config{
+		{BaseURL: "https://elsewhere.example.test"},
+		{TokenURL: "https://elsewhere.example.test/token"},
+		{AllowPrivateHosts: true},
+	} {
+		_, err := New(ctx, config, creds)
+		require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+	}
+	_, err := New(ctx, Config{}, Credentials{
+		ServiceAccountJSON: `{"client_email":"fixture@example.test","private_key":"fixture","token_uri":"https://elsewhere.example.test/token"}`,
+	})
+	require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+}
+
+func TestGuardedServiceAccountChecksTokenAndAPIDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		tokenCalls int32
+	}{
+		{name: "before_token"},
+		{name: "after_token", tokenCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tokens, requests atomic.Int32
+			serveToken := tokenHandler(t, "guarded-fixture-token")
+			server := newTestServer(t, func(w http.ResponseWriter, request *http.Request) {
+				if request.URL.Path == "/token" {
+					tokens.Add(1)
+					serveToken(w, request)
+					return
+				}
+				requests.Add(1)
+				_, _ = io.WriteString(w, `{}`)
+			})
+			client := newTestClient(t, server.URL, server.URL+"/token")
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
+			revoked := xerror.New(xerror.KindForbidden, "SYNTHETIC_GUARD_DENIED", "Synthetic authority revoked")
+			ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error {
+				if tokens.Load() >= tc.tokenCalls {
+					return revoked
+				}
+				return nil
+			})
+			err := client.TestConnection(ctx, TestConnectionRequest{ProjectID: "fixture"})
+			var denied providercall.DispatchDeniedError
+			require.ErrorAs(t, err, &denied)
+			require.ErrorIs(t, err, revoked)
+			require.Equal(t, tc.tokenCalls, tokens.Load())
+			require.Zero(t, requests.Load())
+		})
+	}
+}
 
 func TestOAuthMetadataUsesOnlyExactReadWithResolvedToken(t *testing.T) {
 	t.Parallel()

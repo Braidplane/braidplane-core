@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/stretchr/testify/assert"
@@ -17,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	githubprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/github"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 func TestClient_ListOpenProposals(t *testing.T) {
@@ -259,6 +262,36 @@ func TestClient_GetProposalIncludesMergedState(t *testing.T) {
 	require.Equal(t, gitprovider.ProposalStateMerged, got.State)
 	require.Equal(t, "8", got.RepositoryID)
 	require.Equal(t, "head-42", got.HeadSHA)
+}
+
+func TestClient_ProposalChecksAuthorityAtDispatch(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		assert.Equal(t, "/repos/acme/pipelines/pulls/42", r.URL.Path)
+		assert.Equal(t, "Bearer ghp_secret", r.Header.Get("Authorization"))
+		writeJSON(t, w, map[string]any{"number": 42, "state": "open"})
+	}))
+	t.Cleanup(server.Close)
+	client := newClient(t, server.URL)
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	req := gitprovider.ProposalGetRequest{ProposalID: "42"}
+	allowed := providercall.WithCheck(ctx, func(context.Context) error { return nil })
+	_, err := client.GetProposal(allowed, req)
+	require.NoError(t, err)
+	revoked := xerror.Forbidden(xerror.DataSource).Detail("test authority revoked")
+	denied := providercall.WithCheck(ctx, func(context.Context) error { return revoked })
+	result, err := client.GetProposal(denied, req)
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, result)
+	result, err = client.CreateProposal(denied, gitprovider.ProposalRequest{SourceBranch: "proposal", TargetBranch: "main"})
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, result)
+	result, err = client.UpdateProposal(denied, gitprovider.ProposalUpdateRequest{ProposalID: "42"})
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, result)
+	require.EqualValues(t, 1, calls.Load())
 }
 
 func TestClient_UpdateProposal(t *testing.T) {

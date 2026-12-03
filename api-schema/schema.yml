@@ -22989,6 +22989,7 @@ components:
         - transform_runtime_failed
         - transform_contract_mismatch
         - sink_contract_mismatch
+        - sink_acknowledgement_uncertain
         - s3_object_write_failed
         - worker_ownership_lost
         - event_input_rejected

@@ -47,9 +47,20 @@ func NewProofCheckPublisher(
 	}
 	switch provider {
 	case repostore.ProviderGitHub:
-		return githubprovider.New(ctx, gitprovider.Config{}, gitprovider.Credentials{Token: tokenFromAuthEnv(authEnv, "GITHUB_TOKEN")}, repo)
+		return NewBoundProofCheckPublisher(ctx, gitprovider.Config{}, gitprovider.Credentials{Token: tokenFromAuthEnv(authEnv, "GITHUB_TOKEN")}, repo)
 	case repostore.ProviderGitLab:
-		return gitlabprovider.NewOAuth(ctx, gitprovider.Config{}, gitprovider.Credentials{Token: tokenFromAuthEnv(authEnv, "GITLAB_TOKEN")}, repo)
+		return NewBoundProofCheckPublisher(ctx, gitprovider.Config{}, gitprovider.Credentials{Token: tokenFromAuthEnv(authEnv, "GITLAB_TOKEN")}, repo)
+	default:
+		return nil, xerror.InvalidInput(xerror.DataSource).Detail("Proof check publication requires GitHub or GitLab")
+	}
+}
+
+func NewBoundProofCheckPublisher(ctx context.Context, config gitprovider.Config, credentials gitprovider.Credentials, repo gitprovider.RepositoryRef) (gitprovider.ProofCheckClient, error) {
+	switch repo.Provider {
+	case repostore.ProviderGitHub:
+		return githubprovider.New(ctx, config, credentials, repo)
+	case repostore.ProviderGitLab:
+		return gitlabprovider.NewOAuth(ctx, config, credentials, repo)
 	default:
 		return nil, xerror.InvalidInput(xerror.DataSource).Detail("Proof check publication requires GitHub or GitLab")
 	}

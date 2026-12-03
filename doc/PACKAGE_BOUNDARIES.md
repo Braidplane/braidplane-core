@@ -161,10 +161,10 @@ Dedicated queues prevent older workers from claiming delegated jobs.
 |---|---|
 | Publish a pipeline draft or propose a new pipeline | The Git proposal worker checks claim and retry authority and gates proposal metadata. |
 | Refresh a draft's existing proposal | The Git worker checks the exact saved proposal and refresh attempt before work and before updating draft state. |
-| Refresh data source schema | The schema worker checks the original grant and current import attempt before work and before writing the cache. |
+| Refresh data source schema | The schema worker checks the original grant and current import attempt. The executor checks the pinned configuration and credential revision before provider calls. |
 | Start a manual or API pipeline run, including backfill intake | The worker checks the captured deployment scope before work. Run results, checkpoints, saved-query history and artifact receipts use the same binding when written. Refused or abandoned runs cannot start downstream failure workflows. |
 | Replay a pipeline webhook delivery | The retained delivery keeps the original authorization through automatic retries and crash finalization, even after River removes the first job. A rejected replay cannot trigger a downstream failure workflow. |
-| Send an alert destination test | The worker checks the saved destination for Slack and for each email recipient. If a send returns before its result can be verified, the worker cancels the job to avoid sending it again. |
+| Send an alert destination test | The worker checks the saved destination and Slack credential revision. SMTP checks authority during dispatch for each email recipient. Unconfirmed sends are not retried. |
 | Create or resend a member invitation | Native principals only. Invitation and credential authority belongs to the sensitive-action review. |
 | Delete a project with remote cleanup | Native principals only. The request deletes the local authorization target when it queues Git cleanup. |
 | Close an account | Session only. Deferred cleanup follows the committed revocation of the account and its credentials. |
@@ -174,7 +174,10 @@ Signed webhook intake, scheduled dispatch, completion triggers and retention
 maintenance use receiver, captured trigger or system authority. Audit and
 notification fan-out from a committed operation records or reports the
 committed outcome. Interactive query execution and connection tests wait for
-the broker response. Their provider-call checks belong at that boundary.
+the broker response. Delegated saved reads use connector-specific execution
+kinds that bind the grant, query, configuration and credential revision. See
+[delegated provider calls](DELEGATED_PROVIDER_CALLS.md) for verified scope and
+the remaining provider effects.
 
 Upgrade schedule dispatch along with the workers before admitting delegated
 webhook replay. A crash finalizer needs the same authorization as its original
@@ -304,7 +307,7 @@ except for queue and named composition below. Shared contracts live in the core 
 | Runtime-neutral / shared domain | `pkg/as`, `pkg/clock`, `pkg/executiondelivery`, `pkg/hostguard`, `pkg/jsonvalue`, `pkg/locale`, `pkg/domain/model`, `pkg/oauthflow`, `pkg/proofevidence`, `pkg/proofidentity`, `pkg/ptr`, `pkg/sinkbinding`, `pkg/uuid` | Application layers/composition. `pkg/domain/model`: backend account types and public pipeline aliases. `pkg/sinkbinding`: names only, including query UI `Input`. Proof evidence has the strict allowlist above. |
 | Pipeline-neutral / pipeline contracts | `pkg/pipeline/drift`, `pkg/pipeline/format`, `pkg/pipeline/run` | Backend/pipeline consumers; no generated API imports. Public spec/graph/payload/validation contracts live in `pkg/pipeline`. |
 | Contracts | `pkg/contractplan`, `pkg/deploymentplan`, `pkg/odcs` | Services/tests; portable templates, environment-specific immutable envelopes, safe dispatch provenance and validation. Contract-compilation depguard rules apply. |
-| Connector-neutral / connector contracts | `pkg/connector/filestream`, `pkg/connector/result`, `pkg/connector/schemaquota`, `pkg/connector/writegate` | Connectors/backend orchestration; frontend uses the public pipeline projection. `filestream` owns byte producers, bounded copy/verification, retained-store contracts; it imports no services, persistence or provider adapters. `writegate` carries a sink execution guard from runtime orchestration to the adapter immediately before a prepared provider write; it owns no ledger or provider logic. |
+| Connector-neutral / connector contracts | `pkg/connector/filestream`, `pkg/connector/providercall`, `pkg/connector/result`, `pkg/connector/schemaquota`, `pkg/connector/writegate` | Connectors and backend orchestration. The frontend uses the public pipeline projection. `filestream` owns byte producers, bounded verification and retained-store contracts. `providercall` carries a check to provider I/O. `writegate` carries a sink execution guard to a prepared write. The guards own no policy, storage or provider logic. |
 | Process-shared / HTTP and process composition | `pkg/apierror`, `pkg/dbpool`, `pkg/httpsecurity`, `pkg/lifecycle`, `pkg/logging`, `pkg/metrics`, `pkg/reqctx`, `pkg/tracing`, `pkg/validate` | Backend/frontend processes. `pkg/dbpool` opens process-owned connections; frontend uses the external session-store adapter. DB/session plumbing grants no repository access. |
 | Backend plumbing / credentials, execution, storage | `pkg/crypto`, `pkg/i18n`, `pkg/queue`, `pkg/repostore` | Backend services/tools; forbidden to frontend. Queue persistence exception below. |
 | Provider protocol / connectors and credential lifecycle | `pkg/gitlab/oauth`, `pkg/gitprovider`, `pkg/googleclient`, `pkg/googleoauth`, `pkg/googleworkspace`, `pkg/hubspot/crm`, `pkg/hubspot/oauth`, `pkg/httpoauth`, `pkg/stripeoauth`, `pkg/slack`, `pkg/snowflakewif` | Backend adapters/composition; forbidden to frontend. Protocol/authentication ownership follows Connector Boundary below. `pkg/gitprovider` includes `github`, `pkg/gitlab`, `providerclient`. |

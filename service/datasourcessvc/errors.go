@@ -19,6 +19,7 @@ var (
 	ErrInvalidDataSourceType          = xerror.InvalidInput(xerror.DataSource)
 	ErrConnectionFailed               = xerror.ConnectionFailed(xerror.DataSource)
 	ErrSchemaIntrospectionUnsupported = xerror.DataSourceSchemaIntrospectionUnsupported()
+	ErrDelegatedSchemaUnavailable     = xerror.New(xerror.KindForbidden, "DELEGATED_SCHEMA_UNAVAILABLE", "Delegated schema refresh is unavailable for this data source")
 	ErrInvalidSchemaURL               = xerror.InvalidSchemaURL()
 	ErrSchemaFetchFailed              = xerror.SchemaFetchFailed()
 	ErrInvalidOpenAPI                 = xerror.InvalidOpenAPI()

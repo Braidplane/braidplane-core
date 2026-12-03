@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
@@ -153,5 +154,25 @@ func (s *service) FailUnadmittedRun(ctx context.Context, org, project, environme
 			PipelineSlug: slug.FromString(row.PipelineSlug), RunSlug: run, Actor: model.SystemEventActor(), AcceptedAt: row.StartedAt,
 		}, row.StartedAt,
 			xerror.Unexpected().Detail("trigger execution was rejected before runtime admission"))
+	})
+}
+
+func (s *service) CancelRefusedReplayRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, cause error) error {
+	return s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+		row, err := s.runRepo.FindRunBySlug(ctx, db, org, project, environment, run.String())
+		if xerror.Is(err, pipelineruns.ErrRunNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if row.Source.Type != model.PipelineRunSourceTypeWebhook || row.WorkerJobID == nil || *row.WorkerJobID != workerJobID ||
+			(row.Status != pipelineRunStatusQueued && row.Status != pipelineRunStatusRunning) {
+			return nil
+		}
+		return s.completeQueuedRunFailure(ctx, jobs.PipelineRunExecutionArgs{
+			Delegated: true, OrganizationSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
+			PipelineSlug: slug.FromString(row.PipelineSlug), RunSlug: run, Actor: model.SystemEventActor(), AcceptedAt: row.StartedAt,
+		}, row.StartedAt, xerror.Join(authorization.ErrQueuedAuthorityLost, cause))
 	})
 }

@@ -646,6 +646,26 @@ func (q *Queries) AddPermissionToRole(ctx context.Context, arg AddPermissionToRo
 	return err
 }
 
+const advanceProofPublicationCredentialVersion = `-- name: AdvanceProofPublicationCredentialVersion :execrows
+UPDATE river_job job SET metadata = jsonb_set(job.metadata, '{proof_credential_version}', to_jsonb($1::text))
+WHERE job.id = $2::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2'
+    AND coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}') = $3::text
+`
+
+type AdvanceProofPublicationCredentialVersionParams struct {
+	NextVersion     string
+	JobID           int64
+	PreviousVersion string
+}
+
+func (q *Queries) AdvanceProofPublicationCredentialVersion(ctx context.Context, arg AdvanceProofPublicationCredentialVersionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, advanceProofPublicationCredentialVersion, arg.NextVersion, arg.JobID, arg.PreviousVersion)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const appendRetainedFileChunk = `-- name: AppendRetainedFileChunk :one
 SELECT append_retained_file_chunk($1::uuid, $2::uuid, $3::text, $4::integer, $5::integer, $6::bytea)::boolean
 `
@@ -1182,36 +1202,95 @@ func (q *Queries) BindAlertPolicyDestination(ctx context.Context, arg BindAlertP
 	return i, err
 }
 
-const bindDelegatedGitHubDraft = `-- name: BindDelegatedGitHubDraft :execrows
-UPDATE execution_proposal_targets b SET delegated_job_id = q.job_id
-FROM execution_requests req, queued_delegated_authorizations q
-JOIN river_job j ON j.id = q.job_id
-WHERE b.request_id = $1::uuid AND req.id = b.request_id
-    AND req.kind = 'git_scoped_delegated_github_draft' AND req.state = 'pending'
-    AND q.job_id = $2::bigint AND b.delegated_job_id IS NULL
-    AND q.organization_id = req.organization_id::text AND q.project_id = b.project_id::text
-    AND q.principal_id = 'member:' || b.member_id::text AND q.target_id = 'pipelines:' || b.pipeline_id::text
-    AND q.operation_scope_key = $3::text
-    AND j.kind = 'pipeline_git_publish_proposal' AND j.queue = 'pipeline_git_delegated' AND j.args->>'delegated' = 'true'
-    AND j.args #>> '{authority,authority_source}' = 'github_app_installation'
-    AND q.request_digest = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
-    AND encode(b.provider_digest, 'hex') = j.args #>> '{github_binding,authority_digest}'
-    AND j.args - ARRAY['delegated', 'member_slug', 'draft_spec_hash', 'github_binding'] = jsonb_strip_nulls($4::jsonb)
+const bindDelegatedPipelineConnector = `-- name: BindDelegatedPipelineConnector :execrows
+INSERT INTO execution_pipeline_connector_targets
+    (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
+        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
+SELECT req.id, q.job_id, run.id, source.id, $1::text,
+    source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
+    $2::bigint, $3::bigint, $4::timestamptz,
+    $5::text, $6::text
+FROM execution_requests req
+JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
+JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
+JOIN queued_delegated_authorizations q ON q.job_id = $7::bigint
+JOIN delegated_pipeline_connector_attempts attempt ON attempt.job_id = q.job_id
+JOIN pipeline_runs run ON run.id = attempt.run_id
+JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
+WHERE req.id = $8::uuid AND req.state = 'pending'
+    AND ((req.kind IN ('delegated_pipeline_connector', 'delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
+        OR (req.kind = 'delegated_pipeline_github_read' AND source.type = 'github'
+            AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
+            AND $4::timestamptz > clock_timestamp()
+            AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
+                (r.organization_id, r.installation_id) = (i.organization_id, i.id)
+                WHERE i.organization_id = source.organization_id AND i.deleted_at IS NULL AND i.suspended_at IS NULL
+                    AND i.installation_id = $2::bigint
+                    AND i.account_id = $3::bigint
+                    AND r.removed_at IS NULL AND r.repository_id::text = source.config #>> '{repository,id}'
+                    AND r.full_name = source.config #>> '{repository,full_name}'
+                    AND 'https://github.com/' || r.full_name = source.config #>> '{repository,web_url}'))
+        OR (req.kind = 'delegated_pipeline_gitlab_read' AND source.type = 'gitlab'
+            AND credential.kind = 'oauth2_grant' AND oauth.provider = 'gitlab'
+            AND oauth.access_token_expires_at > clock_timestamp()
+            AND oauth.account->>'ID' ~ '^[1-9][0-9]*$' AND oauth.account->>'ID' = $5::text
+            AND oauth.scopes && ARRAY['read_api','api']::text[]
+            AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
+        OR (req.kind = 'delegated_pipeline_bigquery' AND source.type = 'bigquery'
+            AND source.config->>'project_id' ~ '^[a-z0-9][a-z0-9-]*$'
+            AND COALESCE(source.config->>'allow_private_hosts', 'false') = 'false'
+            AND COALESCE(NULLIF(source.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
+            AND COALESCE(NULLIF(source.config->>'token_url',''), 'https://oauth2.googleapis.com/token') = 'https://oauth2.googleapis.com/token'
+            AND ((credential.kind = 'static_secret' AND credential.credential_type = 'bigquery' AND $6::text IS NULL)
+                OR (credential.kind = 'oauth2_grant' AND oauth.provider = 'bigquery'
+                    AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = $6::text
+                    AND oauth.access_token_expires_at > clock_timestamp()
+                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
+                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
+    AND q.organization_id = req.organization_id::text AND q.project_id = run.project_id::text
+    AND run.status = 'running'
+    AND source.slug = $9 AND source.type = $10
+    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $11
+    AND source.connection_test_revision = $12::bigint
+    AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = $1::text
+    AND credential.slug = $13 AND credential.updated_at = $14::timestamptz
+    AND credential.status = 'active' AND credential.revoked_at IS NULL
 `
 
-type BindDelegatedGitHubDraftParams struct {
-	RequestID         pgtype.UUID
-	JobID             int64
-	OperationScopeKey string
-	ProposalArgs      []byte
+type BindDelegatedPipelineConnectorParams struct {
+	ConfigDigest         string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+	BigqueryAccountID    pgtype.Text
+	JobID                int64
+	RequestID            pgtype.UUID
+	SourceSlug           slug.Slug
+	SourceType           string
+	ReadOnly             bool
+	ConnectionRevision   int64
+	CredentialSlug       slug.Slug
+	CredentialRevision   pgtype.Timestamptz
 }
 
-func (q *Queries) BindDelegatedGitHubDraft(ctx context.Context, arg BindDelegatedGitHubDraftParams) (int64, error) {
-	result, err := q.db.Exec(ctx, bindDelegatedGitHubDraft,
-		arg.RequestID,
+func (q *Queries) BindDelegatedPipelineConnector(ctx context.Context, arg BindDelegatedPipelineConnectorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedPipelineConnector,
+		arg.ConfigDigest,
+		arg.GithubInstallationID,
+		arg.GithubAccountID,
+		arg.GithubTokenExpiresAt,
+		arg.GitlabAccountID,
+		arg.BigqueryAccountID,
 		arg.JobID,
-		arg.OperationScopeKey,
-		arg.ProposalArgs,
+		arg.RequestID,
+		arg.SourceSlug,
+		arg.SourceType,
+		arg.ReadOnly,
+		arg.ConnectionRevision,
+		arg.CredentialSlug,
+		arg.CredentialRevision,
 	)
 	if err != nil {
 		return 0, err
@@ -1242,6 +1321,349 @@ func (q *Queries) BindDelegatedProofPublication(ctx context.Context, arg BindDel
 		arg.OrgSlug,
 		arg.ReceiptSlug,
 		arg.PreviousJobID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bindDelegatedProposal = `-- name: BindDelegatedProposal :execrows
+UPDATE execution_proposal_targets b SET delegated_job_id = q.job_id
+FROM execution_requests req, active_pipeline_proposal_authorities a, queued_delegated_authorizations q
+JOIN river_job j ON j.id = q.job_id
+WHERE b.request_id = $1::uuid AND req.id = b.request_id
+    AND req.state = 'pending'
+    AND (a.organization_id, a.project_id, a.id) = (req.organization_id, b.project_id, b.authority_id)
+    AND b.provider_digest = proposal_authority_digest(a)
+    AND ((req.kind IN ('git_scoped_delegated_github_draft', 'git_scoped_delegated_git_draft', 'git_scoped_delegated_gitlab_draft')
+            AND q.target_id = 'pipelines:' || b.pipeline_id::text AND j.args->>'creation_slug' IS NULL)
+        OR (req.kind IN ('git_scoped_delegated_github_creation', 'git_scoped_delegated_git_creation', 'git_scoped_delegated_gitlab_creation')
+            AND q.target_id = 'projects:' || b.project_id::text AND j.args->>'creation_slug' <> ''))
+    AND q.job_id = $2::bigint AND b.delegated_job_id IS NULL
+    AND q.organization_id = req.organization_id::text AND q.project_id = b.project_id::text
+    AND q.principal_id = 'member:' || b.member_id::text
+    AND q.operation_scope_key = $3::text
+    AND j.kind = 'pipeline_git_publish_proposal' AND j.args->>'delegated' = 'true'
+    AND ((req.kind IN ('git_scoped_delegated_github_draft', 'git_scoped_delegated_github_creation')
+            AND j.queue = CASE WHEN b.pipeline_id IS NULL THEN 'pipeline_git_creation_delegated_v2' ELSE 'pipeline_git_delegated' END
+            AND j.args #>> '{authority,authority_source}' = 'github_app_installation'
+            AND encode(b.provider_digest, 'hex') = j.args #>> '{github_binding,authority_digest}')
+        OR (req.kind IN ('git_scoped_delegated_git_draft', 'git_scoped_delegated_git_creation')
+            AND j.queue = 'pipeline_git_branch_delegated_v2' AND a.authority_source = 'git_data_source_credential'
+            AND a.publication_mode = 'repository_credential'
+            AND j.args #>> '{authority,authority_source}' = a.authority_source
+            AND j.args #>> '{authority,publication_mode}' = a.publication_mode
+            AND j.args #>> '{authority,id}' = a.id::text
+            AND j.args #>> '{authority,git_data_source_slug}' = a.git_data_source_slug
+            AND j.args #>> '{authority,git_repository}' = a.git_repository
+            AND j.args #>> '{authority,git_base_ref}' = 'refs/heads/' || a.git_base_branch
+            AND j.args #>> '{authority,git_credential_slug}' = a.git_credential_slug
+            AND (j.args #>> '{authority,git_credential_revision}')::timestamptz = a.git_credential_updated_at
+            AND j.args #>> '{authority,git_configuration_hash}' = encode(sha256(convert_to(a.git_configuration::text, 'UTF8')), 'hex'))
+        OR (req.kind IN ('git_scoped_delegated_gitlab_draft', 'git_scoped_delegated_gitlab_creation')
+            AND j.queue = 'pipeline_gitlab_proposal_v1' AND gitlab_proposal_authority_matches(a, j.args->'authority')))
+    AND q.request_digest = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
+    AND j.args - ARRAY['delegated', 'member_slug', 'draft_spec_hash', 'github_binding'] = jsonb_strip_nulls($4::jsonb)
+`
+
+type BindDelegatedProposalParams struct {
+	RequestID         pgtype.UUID
+	JobID             int64
+	OperationScopeKey string
+	ProposalArgs      []byte
+}
+
+func (q *Queries) BindDelegatedProposal(ctx context.Context, arg BindDelegatedProposalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedProposal,
+		arg.RequestID,
+		arg.JobID,
+		arg.OperationScopeKey,
+		arg.ProposalArgs,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bindDelegatedProposalRefresh = `-- name: BindDelegatedProposalRefresh :execrows
+INSERT INTO execution_proposal_refresh_targets (request_id, job_id, credential_updated_at)
+SELECT req.id, job.id, binding.credential_updated_at
+FROM execution_requests req
+JOIN river_job job ON job.id = $1::bigint
+JOIN queued_delegated_authorizations q ON q.job_id = job.id
+JOIN pipeline_proposal_refresh_bindings binding ON binding.organization_id = req.organization_id
+    AND binding.project_slug = job.args->>'project_slug' AND binding.source_slug = job.args->>'data_source_slug'
+JOIN users u ON u.id = req.initiating_user_id AND u.slug = job.args->>'member_slug'
+WHERE req.id = $2::uuid AND req.kind = 'git_delegated_proposal_refresh'
+    AND job.kind = 'pipeline_git_refresh_proposal' AND job.queue = 'pipeline_git_refresh_delegated_v2'
+    AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+    AND job.args = $3::jsonb
+    AND binding.organization_slug = job.args->>'organization_slug' AND binding.repository_binding = job.args->>'repository_binding'
+    AND binding.credential_slug = split_part(job.args->>'credential_version', '/', 1)
+    AND binding.config_digest = $4::text AND binding.provider = $5::text
+    AND binding.credential_slug = $6::text AND binding.credential_updated_at = $7::timestamptz
+`
+
+type BindDelegatedProposalRefreshParams struct {
+	JobID               int64
+	RequestID           pgtype.UUID
+	QueuedArgs          []byte
+	ConfigDigest        string
+	Provider            string
+	CredentialSlug      string
+	CredentialUpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) BindDelegatedProposalRefresh(ctx context.Context, arg BindDelegatedProposalRefreshParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedProposalRefresh,
+		arg.JobID,
+		arg.RequestID,
+		arg.QueuedArgs,
+		arg.ConfigDigest,
+		arg.Provider,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bindDelegatedSavedQuery = `-- name: BindDelegatedSavedQuery :execrows
+INSERT INTO execution_saved_query_targets (request_id, query_id, query_updated_at, query_digest, config_digest, connection_revision,
+    credential_id, credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, workspace_account_id, bigquery_account_id)
+SELECT req.id, q.id, q.updated_at, sha256(convert_to(q.data::text, 'UTF8')), sha256(convert_to(ds.config::text, 'UTF8')),
+    ds.connection_test_revision, c.id, c.updated_at, $1, $2,
+    $3, $4, $5, $6,
+    $7::bigint, $8::bigint, $9::timestamptz,
+    $10::text, $11::text, $12::text
+FROM execution_requests req
+JOIN data_sources ds ON ds.id = req.data_source_id AND ds.organization_id = req.organization_id
+JOIN queries q ON q.data_source_id = ds.id AND q.slug = $13::text
+JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+WHERE req.id = $14::uuid AND req.state = 'pending'
+    AND ((req.kind = 'delegated_saved_query' AND ds.type = 'http')
+        OR (req.kind = 'delegated_mysql_saved_query' AND ds.type = 'mysql')
+        OR (req.kind = 'delegated_postgres_saved_query' AND ds.type = 'postgres')
+        OR (req.kind = 'delegated_hubspot_saved_query' AND ds.type = 'hubspot')
+        OR (req.kind = 'delegated_s3_saved_query' AND ds.type = 's3' AND c.kind = 'static_secret' AND c.credential_type = 's3')
+        OR (req.kind = 'delegated_ftp_saved_query' AND ds.type = 'ftp' AND c.kind = 'static_secret' AND c.credential_type = 'ftp')
+        OR (req.kind = 'delegated_mongodb_saved_query' AND ds.type = 'mongodb' AND c.kind = 'static_secret' AND c.credential_type = 'mongodb')
+        OR (req.kind = 'delegated_snowflake_saved_query' AND ds.type = 'snowflake' AND c.kind = 'static_secret' AND c.credential_type = 'snowflake')
+        OR (req.kind = 'delegated_git_saved_query' AND ds.type = 'git' AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND btrim(ds.config->>'repo_url') ILIKE 'https://%' AND btrim(ds.config->>'default_branch') <> '')
+        OR (req.kind = 'delegated_git_ssh_saved_query' AND ds.type = 'git'
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND (btrim(ds.config->>'repo_url') ILIKE 'ssh://%' OR btrim(ds.config->>'repo_url') ~ '^[^/@[:space:]]+@[^/:[:space:]]+:') AND btrim(ds.config->>'default_branch') <> '')
+        OR (req.kind = 'delegated_github_saved_query' AND ds.type = 'github'
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND $9::timestamptz > clock_timestamp()
+            AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
+                (r.organization_id, r.installation_id) = (i.organization_id, i.id)
+                WHERE i.organization_id = ds.organization_id AND i.deleted_at IS NULL AND i.suspended_at IS NULL
+                    AND i.installation_id = $7::bigint
+                    AND i.account_id = $8::bigint
+                    AND r.removed_at IS NULL AND r.repository_id::text = ds.config #>> '{repository,id}'
+                    AND r.full_name = ds.config #>> '{repository,full_name}'
+                    AND 'https://github.com/' || r.full_name = ds.config #>> '{repository,web_url}'))
+        OR (req.kind = 'delegated_gitlab_saved_query' AND ds.type = 'gitlab'
+            AND c.kind = 'oauth2_grant' AND c.revoked_at IS NULL AND oauth.provider = 'gitlab'
+            AND oauth.access_token_expires_at > clock_timestamp()
+            AND oauth.account->>'ID' ~ '^[1-9][0-9]*$'
+            AND oauth.account->>'ID' = $10::text
+            AND oauth.scopes && ARRAY['read_api','api']::text[]
+            AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
+        OR (req.kind = 'delegated_workspace_saved_query' AND ds.type = 'google_workspace'
+            AND c.kind = 'oauth2_grant' AND c.revoked_at IS NULL AND oauth.provider = 'google_workspace'
+            AND oauth.access_token_expires_at > clock_timestamp()
+            AND COALESCE(NULLIF(ds.config->>'access_mode', ''), 'selected_files') = 'selected_files'
+            AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = $11::text
+            AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/drive.file']::text[]
+            AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]
+            AND oauth.scopes <@ ARRAY['openid','email','https://www.googleapis.com/auth/userinfo.email','profile',
+                'https://www.googleapis.com/auth/userinfo.profile','https://www.googleapis.com/auth/drive.file']::text[])
+        OR (req.kind = 'delegated_bigquery_saved_query' AND ds.type = 'bigquery' AND c.revoked_at IS NULL
+            AND ds.config->>'project_id' ~ '^[a-z0-9][a-z0-9-]*$'
+            AND COALESCE(ds.config->>'allow_private_hosts', 'false') = 'false'
+            AND COALESCE(NULLIF(ds.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
+            AND COALESCE(NULLIF(ds.config->>'token_url',''), 'https://oauth2.googleapis.com/token') = 'https://oauth2.googleapis.com/token'
+            AND ((c.kind = 'static_secret' AND c.credential_type = 'bigquery' AND $12::text IS NULL)
+                OR (c.kind = 'oauth2_grant' AND oauth.provider = 'bigquery' AND oauth.access_token_expires_at > clock_timestamp()
+                    AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = $12::text
+                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
+                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[])))
+        OR (req.kind = 'delegated_stripe_saved_query' AND ds.type = 'stripe' AND ds.read_only))
+    AND req.organization_id::text = $15::text AND 'queries:' || q.id::text = $16::text
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.config = $17::jsonb
+    AND ds.connection_test_revision = $18::bigint
+    AND q.deleted_at IS NULL AND q.updated_at = $19::timestamptz
+    AND q.data->>'statement' = $20::text
+    AND c.slug = $21::text AND c.updated_at = $22::timestamptz
+    AND c.status = 'active'
+`
+
+type BindDelegatedSavedQueryParams struct {
+	GrantID              int64
+	CredentialHash       string
+	Issuer               string
+	Audience             string
+	PrincipalID          string
+	OperationScopeKey    string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+	WorkspaceAccountID   pgtype.Text
+	BigqueryAccountID    pgtype.Text
+	QuerySlug            string
+	RequestID            pgtype.UUID
+	OrganizationID       string
+	TargetID             string
+	ExpectedConfig       []byte
+	ConnectionRevision   int64
+	QueryUpdatedAt       pgtype.Timestamptz
+	Statement            string
+	CredentialSlug       string
+	CredentialUpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) BindDelegatedSavedQuery(ctx context.Context, arg BindDelegatedSavedQueryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedSavedQuery,
+		arg.GrantID,
+		arg.CredentialHash,
+		arg.Issuer,
+		arg.Audience,
+		arg.PrincipalID,
+		arg.OperationScopeKey,
+		arg.GithubInstallationID,
+		arg.GithubAccountID,
+		arg.GithubTokenExpiresAt,
+		arg.GitlabAccountID,
+		arg.WorkspaceAccountID,
+		arg.BigqueryAccountID,
+		arg.QuerySlug,
+		arg.RequestID,
+		arg.OrganizationID,
+		arg.TargetID,
+		arg.ExpectedConfig,
+		arg.ConnectionRevision,
+		arg.QueryUpdatedAt,
+		arg.Statement,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bindDelegatedSchema = `-- name: BindDelegatedSchema :execrows
+INSERT INTO execution_schema_targets (request_id, job_id, credential_updated_at, github_token_expires_at)
+SELECT req.id, q.job_id, c.updated_at, $1::timestamptz
+FROM execution_requests req
+JOIN data_sources ds ON ds.id = req.scope_data_source_id AND ds.organization_id = req.organization_id
+JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+JOIN queued_delegated_authorizations q ON q.job_id = $2::bigint
+JOIN river_job job ON job.id = q.job_id
+WHERE req.id = $3::uuid AND req.state = 'pending'
+    AND ((req.kind = 'delegated_schema_introspection' AND ds.type IN ('http', 'postgres'))
+        OR (req.kind = 'delegated_mysql_schema_introspection' AND ds.type = 'mysql'
+            AND job.args #>> '{provider,mysql}' = 'true')
+        OR (req.kind = 'delegated_hubspot_schema_introspection' AND ds.type = 'hubspot'
+            AND job.args #>> '{provider,hubspot}' = 'true')
+        OR (req.kind = 'delegated_s3_schema_introspection' AND ds.type = 's3' AND c.kind = 'static_secret' AND c.credential_type = 's3'
+            AND job.args #>> '{provider,s3}' = 'true')
+        OR (req.kind = 'delegated_ftp_schema_introspection' AND ds.type = 'ftp' AND c.kind = 'static_secret' AND c.credential_type = 'ftp'
+            AND job.args #>> '{provider,ftp}' = 'true')
+        OR (req.kind = 'delegated_mongodb_schema_introspection' AND ds.type = 'mongodb' AND ds.is_active
+            AND c.kind = 'static_secret' AND c.credential_type = 'mongodb'
+            AND job.args #>> '{provider,mongodb}' = 'true')
+        OR (req.kind = 'delegated_snowflake_schema_introspection' AND ds.type = 'snowflake' AND ds.is_active
+            AND c.kind = 'static_secret' AND c.credential_type = 'snowflake'
+            AND job.args #>> '{provider,snowflake}' = 'true')
+        OR (req.kind = 'delegated_git_schema_introspection' AND ds.type = 'git' AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND btrim(ds.config->>'repo_url') ILIKE 'https://%' AND btrim(ds.config->>'default_branch') <> ''
+            AND job.args #>> '{provider,git}' = 'true')
+        OR (req.kind = 'delegated_git_ssh_schema_introspection' AND ds.type = 'git'
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND (btrim(ds.config->>'repo_url') ILIKE 'ssh://%' OR btrim(ds.config->>'repo_url') ~ '^[^/@[:space:]]+@[^/:[:space:]]+:') AND btrim(ds.config->>'default_branch') <> ''
+            AND job.args #>> '{provider,git_ssh}' = 'true')
+        OR (req.kind = 'delegated_github_schema_introspection' AND ds.type = 'github' AND ds.is_active
+            AND c.kind = 'static_secret' AND c.credential_type = 'git'
+            AND $1::timestamptz > clock_timestamp()
+            AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
+                (r.organization_id, r.installation_id) = (i.organization_id, i.id)
+                WHERE i.organization_id = ds.organization_id AND i.deleted_at IS NULL AND i.suspended_at IS NULL
+                    AND i.installation_id::text = job.args #>> '{provider,github,installation_id}'
+                    AND i.account_id::text = job.args #>> '{provider,github,account_id}'
+                    AND r.removed_at IS NULL AND r.repository_id::text = ds.config #>> '{repository,id}'
+                    AND r.full_name = ds.config #>> '{repository,full_name}'
+                    AND 'https://github.com/' || r.full_name = ds.config #>> '{repository,web_url}'))
+        OR (req.kind = 'delegated_gitlab_schema_introspection' AND ds.type = 'gitlab' AND ds.is_active
+            AND c.kind = 'oauth2_grant' AND oauth.provider = 'gitlab' AND oauth.access_token_expires_at > clock_timestamp()
+            AND oauth.account->>'ID' ~ '^[1-9][0-9]*$'
+            AND oauth.account->>'ID' = job.args #>> '{provider,gitlab_account_id}'
+            AND oauth.scopes && ARRAY['read_api','api']::text[]
+            AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
+        OR (req.kind = 'delegated_workspace_schema_introspection' AND ds.type = 'google_workspace' AND ds.is_active
+            AND c.kind = 'oauth2_grant' AND oauth.provider = 'google_workspace' AND oauth.access_token_expires_at > clock_timestamp()
+            AND COALESCE(NULLIF(ds.config->>'access_mode', ''), 'selected_files') = 'selected_files'
+            AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,workspace_account_id}'
+            AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/drive.file']::text[]
+            AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]
+            AND oauth.scopes <@ ARRAY['openid','email','https://www.googleapis.com/auth/userinfo.email','profile',
+                'https://www.googleapis.com/auth/userinfo.profile','https://www.googleapis.com/auth/drive.file']::text[])
+        OR (req.kind = 'delegated_bigquery_schema_introspection' AND ds.type = 'bigquery' AND ds.is_active
+            AND job.args #>> '{provider,bigquery}' = 'true'
+            AND btrim(ds.config->>'project_id') <> '' AND btrim(ds.config->>'project_id') = ds.config->>'project_id'
+            AND COALESCE(ds.config->>'allow_private_hosts', 'false') = 'false'
+            AND COALESCE(NULLIF(ds.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
+            AND COALESCE(NULLIF(ds.config->>'token_url',''), 'https://oauth2.googleapis.com/token') = 'https://oauth2.googleapis.com/token'
+            AND ((c.kind = 'static_secret' AND c.credential_type = 'bigquery' AND COALESCE(job.args #>> '{provider,bigquery_account_id}', '') = '')
+                OR (c.kind = 'oauth2_grant' AND oauth.provider = 'bigquery' AND oauth.access_token_expires_at > clock_timestamp()
+                    AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,bigquery_account_id}'
+                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
+                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
+    AND q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
+    AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
+    AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+    AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = job.args->>'attempt_id'
+    AND ds.type = $4::text AND ds.config = $5::jsonb
+    AND ds.connection_test_revision = (job.args #>> '{provider,connection_revision}')::bigint + CASE
+        WHEN c.kind = 'oauth2_grant' AND c.updated_at <> (split_part(job.args #>> '{provider,credential_version}', '/', 2))::timestamptz
+        THEN 1 ELSE 0 END
+    AND encode(sha256(convert_to(ds.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
+    AND c.slug = $6::text AND c.updated_at = $7::timestamptz
+    AND c.slug = split_part(job.args #>> '{provider,credential_version}', '/', 1)
+    AND c.status = 'active'
+`
+
+type BindDelegatedSchemaParams struct {
+	GithubTokenExpiresAt pgtype.Timestamptz
+	JobID                int64
+	RequestID            pgtype.UUID
+	SourceType           string
+	ExpectedConfig       []byte
+	CredentialSlug       string
+	CredentialUpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) BindDelegatedSchema(ctx context.Context, arg BindDelegatedSchemaParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedSchema,
+		arg.GithubTokenExpiresAt,
+		arg.JobID,
+		arg.RequestID,
+		arg.SourceType,
+		arg.ExpectedConfig,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
 	)
 	if err != nil {
 		return 0, err
@@ -1501,9 +1923,35 @@ func (q *Queries) BindProjectGitHubProposalAuthority(ctx context.Context, arg Bi
 	return result.RowsAffected(), nil
 }
 
+const bindProjectGitLabProposalAuthority = `-- name: BindProjectGitLabProposalAuthority :exec
+INSERT INTO pipeline_proposal_authorities (
+    organization_id, project_id, data_source_id, credential_id, publication_mode,
+    provider_host, provider_account_id, provider_repository_id, provider_credential_id,
+    executing_principal_id, executing_principal_display, authority_source
+)
+SELECT organization_id, project_id, data_source_id, credential_id, 'organization_service',
+    provider_host, provider_account_id, provider_repository_id, provider_credential_id,
+    provider_account_id, 'Configured GitLab connection', 'gitlab_oauth_connection'
+FROM gitlab_proposal_connection_bindings
+WHERE org_slug = $1 AND project_slug = $2
+    AND data_source_slug = $3
+ON CONFLICT (organization_id, project_id) WHERE revoked_at IS NULL DO NOTHING
+`
+
+type BindProjectGitLabProposalAuthorityParams struct {
+	OrgSlug        string
+	ProjectSlug    string
+	DataSourceSlug string
+}
+
+func (q *Queries) BindProjectGitLabProposalAuthority(ctx context.Context, arg BindProjectGitLabProposalAuthorityParams) error {
+	_, err := q.db.Exec(ctx, bindProjectGitLabProposalAuthority, arg.OrgSlug, arg.ProjectSlug, arg.DataSourceSlug)
+	return err
+}
+
 const bindProposalExecutionTarget = `-- name: BindProposalExecutionTarget :execrows
 INSERT INTO execution_proposal_targets (request_id, member_id, project_id, pipeline_id, pipeline_slug, attempt_id, authority_id, provider_digest)
-SELECT req.id, m.id, a.project_id, CASE WHEN req.kind <> 'git_scoped_creation_proposal' THEN s.id ELSE NULL END,
+SELECT req.id, m.id, a.project_id, s.id,
     $1::text, $2::text, a.id, proposal_authority_digest(a)
 FROM execution_requests req
 JOIN organization_members m ON (m.organization_id,m.user_id) = (req.organization_id,req.initiating_user_id)
@@ -1512,17 +1960,26 @@ LEFT JOIN pipeline_specs s ON s.project_id = a.project_id AND s.slug = $1 AND s.
 WHERE req.id = $4::uuid AND req.state = 'pending'
     AND a.project_slug = $5 AND a.git_data_source_slug = $6
     AND $2::text <> ''
-    AND ((req.kind IN ('git_scoped_proposal', 'git_scoped_delegated_github_draft') AND s.id IS NOT NULL)
-        OR (req.kind = 'git_scoped_creation_proposal' AND s.id IS NULL))
+    AND ((a.authority_source = 'gitlab_oauth_connection') = (req.kind IN (
+        'git_scoped_gitlab_draft', 'git_scoped_gitlab_creation', 'git_scoped_delegated_gitlab_draft', 'git_scoped_delegated_gitlab_creation')))
+    AND (a.authority_source <> 'gitlab_oauth_connection' OR (
+        gitlab_proposal_authority_matches(a, $7::jsonb)
+        AND a.git_credential_updated_at = nullif($8::text, '')::timestamptz))
+    AND ((req.kind IN ('git_scoped_proposal', 'git_scoped_delegated_github_draft', 'git_scoped_delegated_git_draft',
+        'git_scoped_gitlab_draft', 'git_scoped_delegated_gitlab_draft') AND s.id IS NOT NULL)
+        OR (req.kind IN ('git_scoped_creation_proposal', 'git_scoped_delegated_github_creation', 'git_scoped_delegated_git_creation',
+            'git_scoped_gitlab_creation', 'git_scoped_delegated_gitlab_creation') AND s.id IS NULL))
 `
 
 type BindProposalExecutionTargetParams struct {
-	PipelineSlug   string
-	AttemptID      string
-	AuthorityID    int64
-	RequestID      pgtype.UUID
-	ProjectSlug    string
-	DataSourceSlug string
+	PipelineSlug       string
+	AttemptID          string
+	AuthorityID        int64
+	RequestID          pgtype.UUID
+	ProjectSlug        string
+	DataSourceSlug     string
+	Authority          []byte
+	CredentialRevision string
 }
 
 func (q *Queries) BindProposalExecutionTarget(ctx context.Context, arg BindProposalExecutionTargetParams) (int64, error) {
@@ -1533,6 +1990,8 @@ func (q *Queries) BindProposalExecutionTarget(ctx context.Context, arg BindPropo
 		arg.RequestID,
 		arg.ProjectSlug,
 		arg.DataSourceSlug,
+		arg.Authority,
+		arg.CredentialRevision,
 	)
 	if err != nil {
 		return 0, err
@@ -2078,7 +2537,7 @@ WITH claimed AS (
         AND ds.deleted_at IS NULL
         AND (app.refresh_claim_id IS NULL OR app.refresh_claim_expires_at <= NOW())
     RETURNING app.data_source_id
-), stripe_claimed AS (
+), source_claimed AS (
     UPDATE credential_oauth_grants g
     SET refresh_claim_id = $1::text,
         refresh_claim_expires_at = NOW() + INTERVAL '1 minute'
@@ -2088,13 +2547,30 @@ WITH claimed AS (
     WHERE g.credential_id = c.id AND c.status = 'active'
         AND o.slug = $2 AND ds.slug = $3
         AND c.slug = $4 AND ds.deleted_at IS NULL
-        AND ds.type = 'stripe' AND g.provider IN ('stripe_test', 'stripe_live')
-        AND g.provider = 'stripe_' || (ds.config ->> 'mode')
+        AND ((ds.type = 'stripe' AND g.provider IN ('stripe_test', 'stripe_live') AND g.provider = 'stripe_' || (ds.config ->> 'mode'))
+            OR (ds.type = 'hubspot' AND g.provider = 'hubspot')
+            OR (ds.type = 'google_workspace' AND g.provider = 'google_workspace')
+            OR (ds.type = 'bigquery' AND g.provider = 'bigquery'))
         AND g.provider = $6::text AND g.updated_at = $5
         AND (g.refresh_claim_id IS NULL OR g.refresh_claim_expires_at <= NOW())
     RETURNING g.id
+), gitlab_claimed AS (
+    UPDATE credential_oauth_grants g
+    SET refresh_claim_id = $1::text,
+        refresh_claim_expires_at = NOW() + INTERVAL '1 minute'
+    FROM credentials c JOIN organizations o ON o.id = c.organization_id
+    WHERE g.credential_id = c.id AND c.status = 'active' AND c.revoked_at IS NULL
+        AND o.slug = $2 AND c.slug = $4
+        AND $6::text = 'gitlab' AND g.provider = 'gitlab'
+        AND g.updated_at = $5
+        AND (g.refresh_claim_id IS NULL OR g.refresh_claim_expires_at <= NOW())
+        AND (EXISTS (SELECT 1 FROM data_sources ds WHERE ds.organization_id = o.id AND ds.credential_id = c.id
+            AND ds.slug = $3 AND ds.type = 'gitlab' AND ds.deleted_at IS NULL)
+            OR ($3 = '' AND EXISTS (SELECT 1 FROM organization_gitlab_connections connection
+                WHERE connection.organization_id = o.id AND connection.credential_id = c.id)))
+    RETURNING g.id
 )
-SELECT EXISTS (SELECT 1 FROM claimed UNION ALL SELECT 1 FROM stripe_claimed)
+SELECT EXISTS (SELECT 1 FROM claimed UNION ALL SELECT 1 FROM source_claimed UNION ALL SELECT 1 FROM gitlab_claimed)
 `
 
 type ClaimHTTPOAuthRefreshParams struct {
@@ -2378,6 +2854,46 @@ func (q *Queries) ClaimSchedulePreflight(ctx context.Context, arg ClaimScheduleP
 	return result.RowsAffected(), nil
 }
 
+const claimedPipelineConnectorAuthorization = `-- name: ClaimedPipelineConnectorAuthorization :one
+SELECT claimed_pipeline_connector_authorization($1::uuid, $2::uuid,
+    $3::bigint, $4::text, $5::text,
+    $6::text, $7::text, $8::timestamptz,
+    $9::boolean, $10::text, $11::text)::jsonb AS facts
+`
+
+type ClaimedPipelineConnectorAuthorizationParams struct {
+	RequestID          pgtype.UUID
+	ClaimToken         pgtype.UUID
+	JobID              int64
+	SourceSlug         string
+	SourceType         string
+	ConfigDigest       string
+	CredentialSlug     string
+	CredentialRevision pgtype.Timestamptz
+	ReadOnly           bool
+	UserScope          string
+	MachineScope       string
+}
+
+func (q *Queries) ClaimedPipelineConnectorAuthorization(ctx context.Context, arg ClaimedPipelineConnectorAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedPipelineConnectorAuthorization,
+		arg.RequestID,
+		arg.ClaimToken,
+		arg.JobID,
+		arg.SourceSlug,
+		arg.SourceType,
+		arg.ConfigDigest,
+		arg.CredentialSlug,
+		arg.CredentialRevision,
+		arg.ReadOnly,
+		arg.UserScope,
+		arg.MachineScope,
+	)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
 const claimedProposalAuthorization = `-- name: ClaimedProposalAuthorization :one
 SELECT claimed_proposal_authorization($1::uuid,$2::uuid)::jsonb AS facts
 `
@@ -2389,6 +2905,73 @@ type ClaimedProposalAuthorizationParams struct {
 
 func (q *Queries) ClaimedProposalAuthorization(ctx context.Context, arg ClaimedProposalAuthorizationParams) ([]byte, error) {
 	row := q.db.QueryRow(ctx, claimedProposalAuthorization, arg.RequestID, arg.ClaimToken)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
+const claimedProposalRefreshAuthorization = `-- name: ClaimedProposalRefreshAuthorization :one
+SELECT public.claimed_proposal_refresh_authorization(
+    $1::uuid, $2::uuid, $3::text
+)::jsonb AS facts
+`
+
+type ClaimedProposalRefreshAuthorizationParams struct {
+	RequestID      pgtype.UUID
+	ClaimToken     pgtype.UUID
+	OperationScope string
+}
+
+func (q *Queries) ClaimedProposalRefreshAuthorization(ctx context.Context, arg ClaimedProposalRefreshAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedProposalRefreshAuthorization, arg.RequestID, arg.ClaimToken, arg.OperationScope)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
+const claimedSavedQueryAuthorization = `-- name: ClaimedSavedQueryAuthorization :one
+SELECT claimed_saved_query_authorization($1::uuid, $2::uuid,
+    $3::text, $4::text)::jsonb AS facts
+`
+
+type ClaimedSavedQueryAuthorizationParams struct {
+	RequestID    pgtype.UUID
+	ClaimToken   pgtype.UUID
+	UserScope    string
+	MachineScope string
+}
+
+func (q *Queries) ClaimedSavedQueryAuthorization(ctx context.Context, arg ClaimedSavedQueryAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedSavedQueryAuthorization,
+		arg.RequestID,
+		arg.ClaimToken,
+		arg.UserScope,
+		arg.MachineScope,
+	)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
+const claimedSchemaAuthorization = `-- name: ClaimedSchemaAuthorization :one
+SELECT claimed_schema_authorization($1::uuid, $2::uuid,
+    $3::text, $4::text)::jsonb AS facts
+`
+
+type ClaimedSchemaAuthorizationParams struct {
+	RequestID    pgtype.UUID
+	ClaimToken   pgtype.UUID
+	UserScope    string
+	MachineScope string
+}
+
+func (q *Queries) ClaimedSchemaAuthorization(ctx context.Context, arg ClaimedSchemaAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedSchemaAuthorization,
+		arg.RequestID,
+		arg.ClaimToken,
+		arg.UserScope,
+		arg.MachineScope,
+	)
 	var facts []byte
 	err := row.Scan(&facts)
 	return facts, err
@@ -3095,6 +3678,29 @@ func (q *Queries) ConfirmFTPArtifactDelivery(ctx context.Context, arg ConfirmFTP
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const confirmProofPublicationCreation = `-- name: ConfirmProofPublicationCreation :exec
+DELETE FROM delegated_proof_pending_creations pending USING organizations org
+WHERE org.id = pending.organization_id AND org.slug = $1 AND pending.provider = $2::text
+    AND pending.repository_id = $3::text AND pending.external_id = $4::text
+`
+
+type ConfirmProofPublicationCreationParams struct {
+	OrgSlug      slug.Slug
+	Provider     string
+	RepositoryID string
+	ExternalID   string
+}
+
+func (q *Queries) ConfirmProofPublicationCreation(ctx context.Context, arg ConfirmProofPublicationCreationParams) error {
+	_, err := q.db.Exec(ctx, confirmProofPublicationCreation,
+		arg.OrgSlug,
+		arg.Provider,
+		arg.RepositoryID,
+		arg.ExternalID,
+	)
+	return err
 }
 
 const consumeGitHubAppInstallIntent = `-- name: ConsumeGitHubAppInstallIntent :one
@@ -10953,7 +11559,7 @@ func (q *Queries) FailGitLabProofWebhookSetup(ctx context.Context, arg FailGitLa
 
 const failPipelineDraftProposalRefresh = `-- name: FailPipelineDraftProposalRefresh :one
 WITH target AS (
-    SELECT pd.id, pd.proposal_id, pd.refresh_attempt_id
+    SELECT pd.id
     FROM pipeline_drafts pd
     JOIN projects p ON pd.project_id = p.id
     JOIN organizations o ON p.organization_id = o.id
@@ -10969,14 +11575,15 @@ WITH target AS (
         )
 ), updated AS (
 UPDATE pipeline_drafts pd
-SET failure_code = $5,
-    failure_message = $6,
+SET refresh_attempt_id = CASE WHEN $5::boolean THEN NULL ELSE pd.refresh_attempt_id END,
+    failure_code = $6,
+    failure_message = $7,
     failed_at = NOW(),
     updated_at = NOW()
 FROM target
 WHERE pd.id = target.id
-    AND target.proposal_id = $7
-    AND target.refresh_attempt_id = $8
+    AND pd.proposal_id = $8
+    AND pd.refresh_attempt_id = $9
 RETURNING pd.id
 )
 SELECT EXISTS(SELECT 1 FROM target) AS draft_exists,
@@ -10984,10 +11591,11 @@ SELECT EXISTS(SELECT 1 FROM target) AS draft_exists,
 `
 
 type FailPipelineDraftProposalRefreshParams struct {
-	OrgSlug          pgtype.Text
-	ProjectSlug      pgtype.Text
-	PipelineSlug     pgtype.Text
-	MemberSlug       pgtype.Text
+	OrgSlug          slug.Slug
+	ProjectSlug      slug.Slug
+	PipelineSlug     string
+	MemberSlug       slug.Slug
+	ConsumeAttempt   bool
 	FailureCode      pgtype.Text
 	FailureMessage   pgtype.Text
 	ProposalID       pgtype.Text
@@ -11005,6 +11613,7 @@ func (q *Queries) FailPipelineDraftProposalRefresh(ctx context.Context, arg Fail
 		arg.ProjectSlug,
 		arg.PipelineSlug,
 		arg.MemberSlug,
+		arg.ConsumeAttempt,
 		arg.FailureCode,
 		arg.FailureMessage,
 		arg.ProposalID,
@@ -14243,28 +14852,46 @@ func (q *Queries) FindPipelineProposalAuthority(ctx context.Context, arg FindPip
 }
 
 const findPipelineProposalRefreshBinding = `-- name: FindPipelineProposalRefreshBinding :one
-SELECT encode(sha256(convert_to(jsonb_build_array(
-    ds.id, ds.type, ds.config, p.pipeline_backend_repo,
-    p.pipeline_backend_tracked_branch, p.pipeline_backend_pipeline_dir
-)::text, 'UTF8')), 'hex')::text AS binding
-FROM projects p
-JOIN organizations o ON o.id = p.organization_id
-JOIN data_sources ds ON ds.organization_id = o.id AND ds.id = p.pipeline_backend_data_source_id
-WHERE o.slug = $1 AND p.slug = $2
-    AND ds.slug = $3 AND ds.deleted_at IS NULL AND ds.is_active
+SELECT repository_binding::text, config_digest::text, credential_slug::varchar, credential_updated_at::timestamptz,
+    provider::text, repository_id::text, github_account_id::bigint, github_installation_id::bigint, github_repository_name::text
+FROM pipeline_proposal_refresh_bindings
+WHERE organization_slug = $1 AND project_slug = $2
+    AND source_slug = $3
 `
 
 type FindPipelineProposalRefreshBindingParams struct {
-	OrgSlug        slug.Slug
-	ProjectSlug    slug.Slug
-	DataSourceSlug slug.Slug
+	OrgSlug        string
+	ProjectSlug    string
+	DataSourceSlug string
 }
 
-func (q *Queries) FindPipelineProposalRefreshBinding(ctx context.Context, arg FindPipelineProposalRefreshBindingParams) (string, error) {
+type FindPipelineProposalRefreshBindingRow struct {
+	RepositoryBinding    string
+	ConfigDigest         string
+	CredentialSlug       string
+	CredentialUpdatedAt  pgtype.Timestamptz
+	Provider             string
+	RepositoryID         string
+	GithubAccountID      int64
+	GithubInstallationID int64
+	GithubRepositoryName string
+}
+
+func (q *Queries) FindPipelineProposalRefreshBinding(ctx context.Context, arg FindPipelineProposalRefreshBindingParams) (FindPipelineProposalRefreshBindingRow, error) {
 	row := q.db.QueryRow(ctx, findPipelineProposalRefreshBinding, arg.OrgSlug, arg.ProjectSlug, arg.DataSourceSlug)
-	var binding string
-	err := row.Scan(&binding)
-	return binding, err
+	var i FindPipelineProposalRefreshBindingRow
+	err := row.Scan(
+		&i.RepositoryBinding,
+		&i.ConfigDigest,
+		&i.CredentialSlug,
+		&i.CredentialUpdatedAt,
+		&i.Provider,
+		&i.RepositoryID,
+		&i.GithubAccountID,
+		&i.GithubInstallationID,
+		&i.GithubRepositoryName,
+	)
+	return i, err
 }
 
 const findPipelineReferenceBySlug = `-- name: FindPipelineReferenceBySlug :one
@@ -15634,6 +16261,69 @@ func (q *Queries) FindProofOperationalRun(ctx context.Context, arg FindProofOper
 		&i.ResolutionDigest,
 		&i.Materialization,
 		&i.Settings,
+	)
+	return i, err
+}
+
+const findProofPublicationProvider = `-- name: FindProofPublicationProvider :one
+SELECT ds.slug::varchar AS source_slug, mapping.provider::text AS provider, mapping.repository_id::text AS repository_id,
+    credential.slug::varchar AS credential_slug, credential.updated_at AS credential_updated_at,
+    encode(sha256(convert_to(ds.config::text, 'UTF8')), 'hex')::text AS config_digest,
+    coalesce(installation.installation_id, 0)::bigint AS github_installation_id,
+    coalesce(installation.account_id, 0)::bigint AS github_account_id,
+    coalesce(repository.full_name, '')::text AS github_repository_name
+FROM proof_receipts receipt
+JOIN organizations org ON org.id = receipt.organization_id
+JOIN active_proof_candidate_mappings mapping ON (mapping.organization_id, mapping.id) = (receipt.organization_id, receipt.mapping_id)
+JOIN data_sources ds ON (ds.organization_id, ds.id) = (mapping.organization_id, mapping.data_source_id)
+JOIN credentials credential ON (credential.organization_id, credential.id) = (ds.organization_id, ds.credential_id)
+LEFT JOIN github_app_installations installation ON mapping.provider = 'github' AND installation.organization_id = org.id
+    AND installation.installation_id::text = mapping.provider_connection_id
+    AND installation.suspended_at IS NULL AND installation.deleted_at IS NULL
+LEFT JOIN github_app_repositories repository ON (repository.organization_id, repository.installation_id) = (org.id, installation.id)
+    AND repository.repository_id::text = mapping.repository_id AND repository.removed_at IS NULL
+LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
+WHERE org.slug = $1 AND receipt.slug = $2
+    AND ds.proof_checks_enabled AND receipt.receipt->'operational' IS NULL
+    AND LEAST(receipt.retain_until, receipt.created_at + interval '168 hours') > statement_timestamp()
+    AND receipt.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
+    AND receipt.receipt #>> '{candidate,repository_id}' = mapping.repository_id
+    AND receipt.receipt #>> '{candidate,target_ref}' = mapping.target_ref
+    AND receipt.receipt #>> '{candidate,pipeline_path}' = mapping.pipeline_path
+    AND ((mapping.provider = 'github' AND credential.kind = 'static_secret' AND repository.id IS NOT NULL)
+        OR (mapping.provider = 'gitlab' AND credential.kind = 'oauth2_grant' AND oauth.provider = 'gitlab'))
+`
+
+type FindProofPublicationProviderParams struct {
+	OrgSlug     slug.Slug
+	ReceiptSlug slug.Slug
+}
+
+type FindProofPublicationProviderRow struct {
+	SourceSlug           string
+	Provider             string
+	RepositoryID         string
+	CredentialSlug       string
+	CredentialUpdatedAt  pgtype.Timestamptz
+	ConfigDigest         string
+	GithubInstallationID int64
+	GithubAccountID      int64
+	GithubRepositoryName string
+}
+
+func (q *Queries) FindProofPublicationProvider(ctx context.Context, arg FindProofPublicationProviderParams) (FindProofPublicationProviderRow, error) {
+	row := q.db.QueryRow(ctx, findProofPublicationProvider, arg.OrgSlug, arg.ReceiptSlug)
+	var i FindProofPublicationProviderRow
+	err := row.Scan(
+		&i.SourceSlug,
+		&i.Provider,
+		&i.RepositoryID,
+		&i.CredentialSlug,
+		&i.CredentialUpdatedAt,
+		&i.ConfigDigest,
+		&i.GithubInstallationID,
+		&i.GithubAccountID,
+		&i.GithubRepositoryName,
 	)
 	return i, err
 }
@@ -21225,7 +21915,8 @@ func (q *Queries) ListGitHubAppRepositoriesByOrg(ctx context.Context, organizati
 const listInterruptedPipelineRunsForSystem = `-- name: ListInterruptedPipelineRunsForSystem :many
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pr.run_slug, job.state::text AS job_state,
-    (job.queue IN ('pipeline_run_delegated', 'pipeline_webhook_replay_delegated') OR EXISTS (
+    (job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
+        'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
         SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
     ))::boolean AS delegated
 FROM pipeline_runs pr
@@ -29690,6 +30381,33 @@ func (q *Queries) MarkPipelineWebhookDeliveryRunning(ctx context.Context, arg Ma
 	return result.RowsAffected(), nil
 }
 
+const markProofPublicationCreationPending = `-- name: MarkProofPublicationCreationPending :execrows
+INSERT INTO delegated_proof_pending_creations (organization_id, provider, repository_id, external_id)
+SELECT org.id, $1::text, $2::text, $3::text
+FROM organizations org WHERE org.slug = $4
+ON CONFLICT DO NOTHING
+`
+
+type MarkProofPublicationCreationPendingParams struct {
+	Provider     string
+	RepositoryID string
+	ExternalID   string
+	OrgSlug      slug.Slug
+}
+
+func (q *Queries) MarkProofPublicationCreationPending(ctx context.Context, arg MarkProofPublicationCreationPendingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markProofPublicationCreationPending,
+		arg.Provider,
+		arg.RepositoryID,
+		arg.ExternalID,
+		arg.OrgSlug,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markScheduleFireRunning = `-- name: MarkScheduleFireRunning :execrows
 UPDATE pipeline_schedule_fires psf
 SET
@@ -30252,7 +30970,7 @@ func (q *Queries) PipelineTriggerProjectEnvironmentEnabled(ctx context.Context, 
 
 const pollExecutionResponse = `-- name: PollExecutionResponse :one
 SELECT r.state, r.kind, r.cancel_requested_at, r.queue_deadline_at,
-       (CASE WHEN r.state IN ('succeeded', 'failed') AND r.kind = 'query'
+       (CASE WHEN r.state IN ('succeeded', 'failed') AND r.kind IN ('query', 'delegated_saved_query', 'delegated_pipeline_connector', 'delegated_pipeline_github_read', 'delegated_pipeline_gitlab_read', 'delegated_pipeline_bigquery')
              THEN r.request_ciphertext END)::bytea AS request_ciphertext,
        (CASE WHEN r.state IN ('succeeded', 'failed')
              THEN r.result_ciphertext END)::bytea AS result_ciphertext
@@ -30450,6 +31168,46 @@ func (q *Queries) ProofObservationMaintenanceHealth(ctx context.Context) (ProofO
 		&i.MetadataDue,
 	)
 	return i, err
+}
+
+const proofPublicationCreationPending = `-- name: ProofPublicationCreationPending :one
+SELECT EXISTS (
+    SELECT 1 FROM delegated_proof_pending_creations pending
+    JOIN organizations org ON org.id = pending.organization_id
+    WHERE org.slug = $1 AND pending.provider = $2::text
+        AND pending.repository_id = $3::text AND pending.external_id = $4::text
+)::boolean
+`
+
+type ProofPublicationCreationPendingParams struct {
+	OrgSlug      slug.Slug
+	Provider     string
+	RepositoryID string
+	ExternalID   string
+}
+
+func (q *Queries) ProofPublicationCreationPending(ctx context.Context, arg ProofPublicationCreationPendingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, proofPublicationCreationPending,
+		arg.OrgSlug,
+		arg.Provider,
+		arg.RepositoryID,
+		arg.ExternalID,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const proofPublicationCredentialVersion = `-- name: ProofPublicationCredentialVersion :one
+SELECT coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}', '')::text AS credential_version
+FROM river_job job WHERE job.id = $1::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2'
+`
+
+func (q *Queries) ProofPublicationCredentialVersion(ctx context.Context, jobID int64) (string, error) {
+	row := q.db.QueryRow(ctx, proofPublicationCredentialVersion, jobID)
+	var credential_version string
+	err := row.Scan(&credential_version)
+	return credential_version, err
 }
 
 const proofReceiptPublicationEnabled = `-- name: ProofReceiptPublicationEnabled :one
@@ -31520,7 +32278,7 @@ func (q *Queries) RefreshOrganizationMemberInvitationToken(ctx context.Context, 
 
 const refreshPipelineDraftProposal = `-- name: RefreshPipelineDraftProposal :one
 WITH target AS (
-    SELECT pd.id, pd.proposal_id, pd.refresh_attempt_id
+    SELECT pd.id
     FROM pipeline_drafts pd
     JOIN projects p ON pd.project_id = p.id
     JOIN organizations o ON p.organization_id = o.id
@@ -31538,20 +32296,21 @@ WITH target AS (
 UPDATE pipeline_drafts pd
 SET
     draft_state = $5,
+    refresh_attempt_id = CASE WHEN $6::boolean THEN NULL ELSE pd.refresh_attempt_id END,
     failed_at = NULL,
     failure_code = NULL,
     failure_message = NULL,
-    branch_name = $6,
-    branch_head_sha = $7,
-    proposal_provider = $8,
-    proposal_url = $9,
-    proposal_state = $10,
+    branch_name = $7,
+    branch_head_sha = $8,
+    proposal_provider = $9,
+    proposal_url = $10,
+    proposal_state = $11,
     proposal_updated_at = NOW(),
     updated_at = NOW()
 FROM target
 WHERE pd.id = target.id
-    AND target.proposal_id = $11
-    AND target.refresh_attempt_id = $12
+    AND pd.proposal_id = $12
+    AND pd.refresh_attempt_id = $13
 RETURNING pd.id
 )
 SELECT EXISTS(SELECT 1 FROM target) AS draft_exists,
@@ -31559,11 +32318,12 @@ SELECT EXISTS(SELECT 1 FROM target) AS draft_exists,
 `
 
 type RefreshPipelineDraftProposalParams struct {
-	OrgSlug          pgtype.Text
-	ProjectSlug      pgtype.Text
-	PipelineSlug     pgtype.Text
-	MemberSlug       pgtype.Text
+	OrgSlug          slug.Slug
+	ProjectSlug      slug.Slug
+	PipelineSlug     string
+	MemberSlug       slug.Slug
 	DraftState       pgtype.Text
+	ConsumeAttempt   bool
 	BranchName       pgtype.Text
 	BranchHeadSha    pgtype.Text
 	ProposalProvider pgtype.Text
@@ -31585,6 +32345,7 @@ func (q *Queries) RefreshPipelineDraftProposal(ctx context.Context, arg RefreshP
 		arg.PipelineSlug,
 		arg.MemberSlug,
 		arg.DraftState,
+		arg.ConsumeAttempt,
 		arg.BranchName,
 		arg.BranchHeadSha,
 		arg.ProposalProvider,
@@ -31784,14 +32545,24 @@ func (q *Queries) RejectPipelineWebhookDelivery(ctx context.Context, arg RejectP
 }
 
 const releaseHTTPOAuthRefresh = `-- name: ReleaseHTTPOAuthRefresh :exec
-WITH stripe_released AS (
+WITH source_released AS (
     UPDATE credential_oauth_grants g
     SET refresh_claim_id = NULL, refresh_claim_expires_at = NULL
     FROM data_sources ds
     JOIN organizations o ON o.id = ds.organization_id
     JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
-    WHERE g.credential_id = c.id AND g.provider IN ('stripe_test', 'stripe_live')
-        AND ds.type = 'stripe' AND o.slug = $1 AND ds.slug = $2
+    WHERE g.credential_id = c.id
+        AND ((ds.type = 'stripe' AND g.provider IN ('stripe_test', 'stripe_live'))
+            OR (ds.type = 'hubspot' AND g.provider = 'hubspot')
+            OR (ds.type = 'google_workspace' AND g.provider = 'google_workspace')
+            OR (ds.type = 'bigquery' AND g.provider = 'bigquery'))
+        AND o.slug = $1 AND ds.slug = $2
+        AND g.refresh_claim_id = $3::text
+), gitlab_released AS (
+    UPDATE credential_oauth_grants g
+    SET refresh_claim_id = NULL, refresh_claim_expires_at = NULL
+    FROM credentials c JOIN organizations o ON o.id = c.organization_id
+    WHERE g.credential_id = c.id AND g.provider = 'gitlab' AND o.slug = $1
         AND g.refresh_claim_id = $3::text
 )
 UPDATE credential_http_oauth_apps app
@@ -32133,6 +32904,40 @@ func (q *Queries) ReplayPipelineWebhookDelivery(ctx context.Context, arg ReplayP
 	var i ReplayPipelineWebhookDeliveryRow
 	err := row.Scan(&i.ReceiverID, &i.DeliveryID, &i.AttemptNumber)
 	return i, err
+}
+
+const requeuePipelineCreationProposal = `-- name: RequeuePipelineCreationProposal :execrows
+UPDATE pipeline_creation_proposals c
+SET status='publish_queued', result=NULL, failure_code='', request=$1,
+    publish_attempt_id=$2, updated_at=clock_timestamp()
+FROM organizations o, projects p
+WHERE o.id=c.organization_id AND p.id=c.project_id AND p.organization_id=o.id
+    AND o.slug=$3 AND p.slug=$4 AND c.slug=$5
+    AND c.publish_attempt_id=$6::text AND c.status='publish_failed'
+`
+
+type RequeuePipelineCreationProposalParams struct {
+	Request           []byte
+	PublishAttemptID  string
+	OrgSlug           slug.Slug
+	ProjectSlug       slug.Slug
+	CreationSlug      slug.Slug
+	PreviousAttemptID string
+}
+
+func (q *Queries) RequeuePipelineCreationProposal(ctx context.Context, arg RequeuePipelineCreationProposalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requeuePipelineCreationProposal,
+		arg.Request,
+		arg.PublishAttemptID,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.CreationSlug,
+		arg.PreviousAttemptID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const resetDataSourceSchemaImport = `-- name: ResetDataSourceSchemaImport :one
@@ -33004,8 +33809,14 @@ WHERE pa.project_id = p.id AND pa.organization_id = o.id AND p.organization_id =
     AND (
         $3::text <> ''
         OR pa.authority_source = 'github_app_installation'
+        OR pa.authority_source = 'gitlab_oauth_connection'
         OR pa.publication_mode = 'repository_credential'
         OR pa.data_source_id IS DISTINCT FROM p.pipeline_backend_data_source_id
+        OR EXISTS (
+            SELECT 1 FROM gitlab_proposal_connection_bindings binding
+            WHERE (binding.organization_id, binding.project_id) = (pa.organization_id, pa.project_id)
+                AND binding.data_source_slug = $4
+        )
     )
     AND NOT (
         pa.publication_mode = 'repository_credential'
@@ -33015,6 +33826,18 @@ WHERE pa.project_id = p.id AND pa.organization_id = o.id AND p.organization_id =
             WHERE ds.id = pa.data_source_id AND ds.id = p.pipeline_backend_data_source_id
                 AND ds.organization_id = o.id AND ds.slug = $4
                 AND ds.type = 'git' AND c.id = pa.credential_id
+        )
+    )
+    AND NOT (
+        pa.publication_mode = 'organization_service' AND pa.authority_source = 'gitlab_oauth_connection'
+        AND EXISTS (
+            SELECT 1 FROM gitlab_proposal_connection_bindings binding
+            WHERE (binding.organization_id, binding.project_id, binding.data_source_id, binding.credential_id) =
+                (pa.organization_id, pa.project_id, pa.data_source_id, pa.credential_id)
+                AND binding.data_source_slug = $4
+                AND (binding.provider_host, binding.provider_repository_id, binding.provider_account_id, binding.provider_credential_id) =
+                    (pa.provider_host, pa.provider_repository_id, pa.provider_account_id, pa.provider_credential_id)
+                AND pa.executing_principal_id = binding.provider_account_id
         )
     )
     AND NOT (
@@ -33035,7 +33858,7 @@ type RevokeChangedProjectProposalAuthorityParams struct {
 	OrgSlug              slug.Slug
 	ProjectSlug          slug.Slug
 	ExecutingPrincipalID string
-	DataSourceSlug       slug.Slug
+	DataSourceSlug       string
 	CredentialSlug       slug.Slug
 	ProviderAccountID    string
 	ProviderRepositoryID string
@@ -33808,6 +34631,26 @@ func (q *Queries) SaveSchedulePreflight(ctx context.Context, arg SaveSchedulePre
 		arg.TriggerRevision,
 		arg.ScheduledFireAt,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveWebhookReplayProviderAuthority = `-- name: SaveWebhookReplayProviderAuthority :execrows
+INSERT INTO queued_webhook_replay_provider_authorities (job_id, pipeline_id, delivery_digest)
+SELECT q.job_id, pipeline.id, webhook_replay_provider_digest(delivery, trigger.slug::text)
+FROM queued_delegated_authorizations q
+JOIN pipeline_webhook_deliveries delivery ON delivery.id = q.webhook_delivery_id AND delivery.delegated_replay_job_id = q.job_id
+JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_id, trigger.project_environment_id) =
+    (delivery.pipeline_trigger_id, delivery.project_id, delivery.project_environment_id)
+JOIN pipeline_specs pipeline ON (pipeline.project_id,pipeline.slug) = (delivery.project_id,delivery.pipeline_slug) AND pipeline.deleted_at IS NULL
+WHERE q.job_id = $1::bigint AND q.target_id = 'webhook_deliveries:' || delivery.id::text
+    AND delivery.status = 'accepted' AND delivery.encrypted_envelope IS NOT NULL AND delivery.envelope_expires_at > clock_timestamp()
+`
+
+func (q *Queries) SaveWebhookReplayProviderAuthority(ctx context.Context, jobID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, saveWebhookReplayProviderAuthority, jobID)
 	if err != nil {
 		return 0, err
 	}

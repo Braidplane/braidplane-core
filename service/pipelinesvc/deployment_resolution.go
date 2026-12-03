@@ -309,6 +309,28 @@ func sameExecutableResolution(old, current *deploymentplan.Plan) bool {
 	return true
 }
 
+func (s *service) queuedPipelineAtAdmission(ctx context.Context, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, resolutionDigest *string) (*pipelinespec.Pipeline, error) {
+	if authorization.DelegatedSource(ctx) == "" || resolutionDigest == nil {
+		pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, resolutionDigest)
+		return pipeline, err
+	}
+	// The claimed run revalidates the selected plan before resolving provider credentials.
+	raw, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) ([]byte, error) {
+		return s.resolutions.Find(ctx, db, org, project, environment, version.PipelineSlug, *resolutionDigest)
+	})
+	if err != nil {
+		return nil, deploymentplan.ErrInvalid.With(err)
+	}
+	plan, err := deploymentplan.Read(raw, *resolutionDigest)
+	if err != nil || !plan.Matches(org, project, environment, version.PipelineSlug) {
+		return nil, deploymentplan.ErrInvalid.With(err)
+	}
+	if plan.Pipeline.UsesArtifactHandoff() {
+		return nil, ErrDeploymentPreviewDenied
+	}
+	return plan.Pipeline, nil
+}
+
 // Selected resolutions own executable pins; flat snapshots are only for unselected legacy versions.
 func (s *service) executionPipeline(ctx context.Context, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, resolutionDigest *string) (*pipelinespec.Pipeline, []byte, error) {
 	if resolutionDigest != nil {

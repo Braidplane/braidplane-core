@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/Braidplane/braidplane-core/connector/types"
@@ -48,6 +49,32 @@ func TestPaginationDrainsEnvelope(t *testing.T) {
 	require.True(t, ok)
 	require.JSONEq(t, `{"data":{"items":[{"id":9007199254740993},{"id":2}]},"paging":{"next":null},"checkpoint":"complete"}`, string(response.Body))
 	require.Equal(t, int32(2), requests.Load())
+}
+
+func TestPaginationRechecksAuthorityBeforeNextPage(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"data":{"items":[{"id":1}]},"paging":{"next":"next"}}`)
+	}))
+	defer server.Close()
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	connector, err := New(ctx, Config{BaseURL: server.URL, AllowPrivateHosts: true}, Credentials{})
+	require.NoError(t, err)
+	denied := xerror.Forbidden(xerror.DataSource)
+	ctx = providercall.WithCheck(ctx, func(context.Context) error {
+		if requests.Load() > 0 {
+			return denied
+		}
+		return nil
+	})
+	execution, err := connector.Execute(ctx, []byte(paginatedOperation), nil)
+	require.NoError(t, err)
+	require.ErrorIs(t, execution.Error(), denied)
+	response, _ := execution.HTTP()
+	require.Nil(t, response)
+	require.EqualValues(t, 1, requests.Load())
 }
 
 func TestPaginationRejectsPartialResults(t *testing.T) {

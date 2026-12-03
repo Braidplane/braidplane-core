@@ -34,7 +34,7 @@ func (w *proofPublicationWorker) Work(ctx context.Context, job *river.Job[jobs.P
 	a := job.Args
 	expectedQueue := jobs.PipelineGitQueue
 	if a.Delegated {
-		expectedQueue = jobs.DelegatedPipelineGitQueue
+		expectedQueue = jobs.DelegatedProofPublicationQueue
 	}
 	if job.JobRow == nil || job.Queue != expectedQueue {
 		return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)

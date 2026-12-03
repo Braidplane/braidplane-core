@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	PipelineProposalModeRepositoryCredential = "repository_credential"
-	PipelineProposalModeDelegatedUser        = "delegated_user"
-	PipelineProposalModeOrganizationService  = "organization_service"
+	PipelineProposalModeRepositoryCredential   = "repository_credential"
+	PipelineProposalModeDelegatedUser          = "delegated_user"
+	PipelineProposalModeOrganizationService    = "organization_service"
+	PipelineProposalAuthoritySourceGitLabOAuth = "gitlab_oauth_connection"
 )
 
 // PipelineProposalAuthority is the credential-safe provider identity bound to one publish attempt.
@@ -61,6 +62,24 @@ type GitHubProposalBinding struct {
 	CredentialSlug     string `json:"credential_slug"`
 	CredentialRevision string `json:"credential_revision"`
 	Repository         string `json:"repository"`
+}
+
+// GitProviderBinding records the saved provider destination and credential revision without secrets.
+type GitProviderBinding struct {
+	ConfigDigest         string `json:"config_digest,omitempty"`
+	CredentialVersion    string `json:"credential_version,omitempty"`
+	Provider             string `json:"provider,omitempty"`
+	ProviderRepositoryID string `json:"provider_repository_id,omitempty"`
+	GitHubInstallationID int64  `json:"github_installation_id,omitempty"`
+	GitHubAccountID      int64  `json:"github_account_id,omitempty"`
+	GitHubRepositoryName string `json:"github_repository_name,omitempty"`
+}
+
+// GitProposalRefreshBinding pins a saved repository and the credential admitted for a refresh.
+type GitProposalRefreshBinding struct {
+	GitProviderBinding
+	RepositoryBinding string `json:"repository_binding,omitempty"`
+	BranchName        string `json:"branch_name,omitempty"`
 }
 
 func (a PipelineProposalAuthority) Payload() PipelineProposalAuthorityPayload {

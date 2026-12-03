@@ -69,6 +69,41 @@ reauthorize GitHub calls, including the proposal lookup and subsequent write.
 If the write cannot be confirmed, the attempt stops and asks the operator to
 inspect the branch and pull request before retrying.
 
+Delegated GitHub creation binds the original grant and saved creation request
+to the executor claim at project scope. It uses the same repository and
+credential checks as delegated GitHub draft publication. Core rejects an
+overwrite of an existing definition. An explicit retry keeps the original
+creation and branch and assigns a new attempt with the current credential
+revision. Apply migration 23 before admitting jobs on the new delegated
+creation queue.
+
+Delegated plain Git drafts and creations check their original grant before
+releasing the saved static credential and before Git preflight, each clone
+and push. If Core cannot confirm a push, it asks the operator to inspect
+the proposal branch before retrying. Apply migration 23 before admitting
+jobs on the delegated plain Git queue.
+
+GitLab draft and creation publication use the managed organization connection
+with both `api` and `write_repository`. Save the project repository settings
+to bind that connection to the exact GitLab project. The control worker
+reauthorizes against the original delegated job before renewal and can accept
+the new revision of the same credential. The isolated executor rechecks that
+revision and the current grant before Git and merge-request requests. If a
+merge-request write is rejected or cannot be confirmed after a push, inspect
+the proposal branch and merge request. An explicit retry uses the same branch
+and checks for an existing merge request before creating one. Apply migration
+23 and update both workers before using the GitLab publication queue.
+
+A delegated draft refresh pins the existing PR or MR and the selected
+repository configuration and credential revision. It uses a GitHub App
+pull-request read token or the saved GitLab credential. Core checks live
+authority before GitLab renewal and each provider request. A confirmed renewal
+updates the pinned credential revision for this attempt. Core verifies the
+provider result against the saved proposal before updating the draft. A partial
+read leaves the previous proposal state and ends the attempt. Apply migration
+23 and the executor grants for the new delegated refresh queue before
+admitting more refreshes.
+
 Before adopting this schema, drain old executors and coordinate the runtime
 and executor upgrade. Old encrypted proposal requests lack a bound target.
 The new executor refuses them. A retained control-queue job can reauthorize
@@ -107,6 +142,10 @@ integration; tests must not require private source or credentials.
 | Workflow | Acceptance evidence required |
 |---|---|
 | Delegated GitHub draft publication | Use the draft publish route and a synthetic GitHub repository. Verify the exact installation, token scope and proposal request. Cover revocation before credential release, changed authority before write and an unconfirmed response. |
+| Delegated GitHub creation | Use the creation route and a synthetic Git remote and GitHub API. Cover no-overwrite behavior, revocation and changed saved requests, an unconfirmed pull-request write, and recovery of the original branch. |
+| Delegated plain Git branch publication | Exercise draft and creation routes with a synthetic Git remote. Cover credential rotation, revocation before clone fallback and push, and a committed branch with a lost acknowledgement. |
+| Delegated GitLab publication | Exercise draft and creation with the exact repository and renewed credential. Cover denial before a push or merge-request write, an unconfirmed write after a confirmed push, and retry against the same branch. |
+| Delegated GitHub and GitLab draft refresh | Verify the exact PR or MR, credential mint or renewal, revocation before a follow-up read, and preservation of the prior state after an incomplete response. |
 | Data source schema refresh | Verify the provider calls used for schema discovery, including credential renewal, pagination and revocation during discovery. Check partial or uncertain results before writing the cache. |
 | Saved-query execution | Verify the saved query, data source, parameter and credential scope at dispatch and follow-up calls. Test expiry or revocation and distinguish an unconfirmed outcome from a confirmed refusal. |
 | Other provider effects | Record the destination, credential revision, operation and outcome for each effect. Cover revocation at its provider boundary and the recovery path if the effect cannot be confirmed. |

@@ -270,9 +270,10 @@ func grantRuntimeCredential(grant CredentialGrant, tokens OAuthTokenSet) (Runtim
 	return RuntimeCredential{Kind: CredentialKindOAuth2Grant, PlaintextJSON: payload}, nil
 }
 
-// HTTP and Stripe providers may rotate refresh tokens, so only one worker may exchange a stored token at a time.
+// Providers that rotate refresh tokens allow one exchange of a stored token at a time.
 func (s *service) refreshGrant(ctx context.Context, grant CredentialGrant, now time.Time, actor model.EventActor) (CredentialGrant, error) {
-	if grant.Provider != "http" && stripeOAuthMode(grant.Provider) == "" {
+	if grant.Provider != "http" && grant.Provider != "gitlab" && grant.Provider != "hubspot" &&
+		grant.Provider != model.DataSourceTypeGoogleWorkspace.String() && grant.Provider != model.DataSourceTypeBigQuery.String() && stripeOAuthMode(grant.Provider) == "" {
 		return s.refreshGrantUnlocked(ctx, grant, now, actor)
 	}
 	ctx, cancel := context.WithTimeout(postgres.WithoutTransaction(ctx), 65*time.Second)
@@ -294,7 +295,7 @@ func (s *service) refreshGrant(ctx context.Context, grant CredentialGrant, now t
 			defer claimCancel()
 			ctx = claimCtx
 			defer func() {
-				cleanupCtx, cleanupCancel := credentialFinalizeContext(ctx)
+				cleanupCtx, cleanupCancel := credentialRefreshFinalizeContext(ctx)
 				defer cleanupCancel()
 				// Claim expiry recovers failed cleanup without replacing the refresh outcome.
 				_ = s.txm.RunRead(cleanupCtx, func(ctx context.Context, db postgres.DBTX) error {

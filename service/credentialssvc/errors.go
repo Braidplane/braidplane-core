@@ -9,6 +9,7 @@ var (
 	ErrCredentialAuditUnavailable = xerror.New(xerror.KindUnavailable, "CREDENTIAL_AUDIT_UNAVAILABLE", "credential access audit is unavailable")
 	ErrInvalidInput               = xerror.ValidationFailed()
 	ErrCredentialNotFound         = repocredentials.ErrCredentialNotFound
+	ErrRuntimeCredentialChanged   = xerror.New(xerror.KindForbidden, "RUNTIME_CREDENTIAL_CHANGED", "The saved credential changed")
 	ErrOAuthStateInvalid          = repocredentials.ErrOAuthStateInvalid
 	ErrOAuthStateConsumed         = repocredentials.ErrOAuthStateConsumed
 	ErrOAuthStateExpired          = repocredentials.ErrOAuthStateExpired

@@ -2197,6 +2197,7 @@ func TestPipelineRunFailureHelpers(t *testing.T) {
 		pipelinerun.FailureReasonCodeDataSourceTimeout,
 		pipelinerun.FailureReasonCodeEventInputRejected,
 		pipelinerun.FailureReasonCodeDestinationConstraintViolation,
+		pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain,
 	} {
 		require.Equal(t, api.PipelineRunFailureReasonCode(reason.String()), *toAPIFailureReasonCode(reason))
 	}

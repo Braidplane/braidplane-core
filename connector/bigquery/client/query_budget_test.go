@@ -1,17 +1,169 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+func TestGuardedQueryDeniesFollowUpWithoutReturningRows(t *testing.T) {
+	var calls atomic.Int32
+	server := newTestServer(t, func(w http.ResponseWriter, request *http.Request) {
+		calls.Add(1)
+		assert.Equal(t, http.MethodPost, request.Method)
+		assert.Equal(t, "/bigquery/v2/projects/fixture/queries", request.URL.Path)
+		assert.Equal(t, "Bearer synthetic-query-budget-token", request.Header.Get("Authorization"))
+		_, _ = io.WriteString(w, `{"jobComplete":true,"jobReference":{"projectId":"fixture","jobId":"fixture-job"},"schema":{"fields":[{"name":"id","type":"STRING"}]},"totalRows":"2","rows":[{"f":[{"v":"first"}]}],"pageToken":"next"}`)
+	})
+	client := newBudgetTestClient(t, server.URL)
+	revoked := xerror.New(xerror.KindForbidden, "SYNTHETIC_GUARD_DENIED", "Synthetic authority revoked")
+	ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error {
+		if calls.Load() != 0 {
+			return revoked
+		}
+		return nil
+	})
+	got, err := client.Query(ctx, QueryRequest{ProjectID: "fixture", SQL: "SELECT id"})
+	var denied providercall.DispatchDeniedError
+	require.ErrorAs(t, err, &denied)
+	require.ErrorIs(t, err, revoked)
+	require.Nil(t, got)
+	require.EqualValues(t, 1, calls.Load())
+}
+
+func TestGuardedQueryRejectsPartialHTTPResponse(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = io.WriteString(w, `{"jobComplete":true,"schema":{"fields":[{"name":"id","type":"STRING"}]},"rows":[{"f":[{"v":"first"}]}]}`)
+	})
+	client := newBudgetTestClient(t, server.URL)
+	ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error { return nil })
+	got, err := client.Query(ctx, QueryRequest{ProjectID: "fixture", SQL: "SELECT id"})
+	require.ErrorIs(t, err, xerror.Unavailable(xerror.DataSource))
+	require.Nil(t, got)
+}
+
+func TestGuardedQueryChecksJobOutcomeAfterWarnings(t *testing.T) {
+	const job = `"jobReference":{"projectId":"fixture","jobId":"fixture-job","location":"EU"}`
+	for _, status := range []struct {
+		name, response string
+		wantErr        error
+	}{
+		{"warning only", `{"state":"DONE"}`, nil},
+		{"terminal error", `{"state":"DONE","errorResult":{"reason":"backendError"}}`, xerror.SourceQueryInvalid()},
+	} {
+		t.Run(status.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch calls.Add(1) {
+				case 1:
+					assert.Equal(t, "/bigquery/v2/projects/fixture/queries", r.URL.Path)
+					_, _ = io.WriteString(w, `{"jobComplete":false,`+job+`,"errors":[{"reason":"warning"}]}`)
+				case 2:
+					assert.Equal(t, "/bigquery/v2/projects/fixture/queries/fixture-job", r.URL.Path)
+					_, _ = io.WriteString(w, `{"jobComplete":true,`+job+`,"schema":{"fields":[{"name":"id","type":"STRING"}]},"totalRows":"1","rows":[{"f":[{"v":"first"}]}]}`)
+				case 3:
+					assert.Equal(t, "/bigquery/v2/projects/fixture/jobs/fixture-job", r.URL.Path)
+					assert.Equal(t, "EU", r.URL.Query().Get("location"))
+					_, _ = io.WriteString(w, `{`+job+`,"status":`+status.response+`}`)
+				default:
+					t.Error("unexpected provider call")
+					http.NotFound(w, r)
+				}
+			})
+			client := newBudgetTestClient(t, server.URL)
+			ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error { return nil })
+			got, err := client.Query(ctx, QueryRequest{ProjectID: "fixture", Location: "EU", SQL: "SELECT id"})
+			require.EqualValues(t, 3, calls.Load())
+			if status.wantErr != nil {
+				require.ErrorIs(t, err, status.wantErr)
+				require.Nil(t, got)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []map[string]any{{"id": "first"}}, got.Rows)
+		})
+	}
+}
+
+func TestGuardedQueryPollsOnlyTheBoundPendingJob(t *testing.T) {
+	const reference = `"jobReference":{"projectId":"fixture","jobId":"pending-job","location":"EU"}`
+	const pending = `{"jobComplete":false,` + reference + `}`
+	const firstPage = `{"jobComplete":true,` + reference + `,"pageToken":"next","schema":{"fields":[{"name":"id","type":"STRING"}]},"totalRows":"2","rows":[{"f":[{"v":"first"}]}]}`
+	const finalPage = `{"jobComplete":true,` + reference + `,"totalRows":"2","rows":[{"f":[{"v":"second"}]}]}`
+	for _, tc := range []struct {
+		name             string
+		responses        []string
+		revokeAfterStart bool
+		wantErr          error
+	}{
+		{name: "complete_then_page", responses: []string{pending, pending, firstPage, finalPage}},
+		{name: "revoked_before_poll", responses: []string{pending}, revokeAfterStart: true},
+		{name: "foreign_initial_project", responses: []string{strings.ReplaceAll(pending, `"fixture"`, `"other"`)}, wantErr: xerror.Unavailable(xerror.Query)},
+		{name: "changed_job_at_poll", responses: []string{pending, strings.ReplaceAll(firstPage, `"pending-job"`, `"different-job"`)}, wantErr: xerror.Unavailable(xerror.Query)},
+		{name: "changed_schema_at_page", responses: []string{pending, pending, firstPage, strings.Replace(finalPage, `"rows":`, `"schema":{"fields":[{"name":"other","type":"STRING"}]},"rows":`, 1)}, wantErr: xerror.Unavailable(xerror.Query)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				call := int(calls.Add(1))
+				if call > len(tc.responses) {
+					t.Errorf("unexpected query request %d", call)
+					http.NotFound(w, r)
+					return
+				}
+				if call == 1 {
+					assert.Equal(t, http.MethodPost, r.Method)
+					assert.Equal(t, "/bigquery/v2/projects/fixture/queries", r.URL.Path)
+				} else {
+					assert.Equal(t, http.MethodGet, r.Method)
+					assert.Equal(t, "/bigquery/v2/projects/fixture/queries/pending-job", r.URL.Path)
+					assert.Equal(t, "EU", r.URL.Query().Get("location"))
+					if call == 4 {
+						assert.Equal(t, "next", r.URL.Query().Get("pageToken"))
+					} else {
+						assert.Empty(t, r.URL.Query().Get("pageToken"))
+					}
+				}
+				_, _ = io.WriteString(w, tc.responses[call-1])
+			})
+			client := newBudgetTestClient(t, server.URL)
+			revoked := xerror.New(xerror.KindForbidden, "SYNTHETIC_GUARD_DENIED", "Synthetic authority revoked")
+			ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error {
+				if tc.revokeAfterStart && calls.Load() != 0 {
+					return revoked
+				}
+				return nil
+			})
+			got, err := client.Query(ctx, QueryRequest{ProjectID: "fixture", Location: "EU", SQL: "SELECT id"})
+			require.Equal(t, len(tc.responses), int(calls.Load()))
+			switch {
+			case tc.revokeAfterStart:
+				var denied providercall.DispatchDeniedError
+				require.ErrorAs(t, err, &denied)
+				require.ErrorIs(t, err, revoked)
+				require.Nil(t, got)
+			case tc.wantErr != nil:
+				require.ErrorIs(t, err, tc.wantErr)
+				require.Nil(t, got)
+			default:
+				require.NoError(t, err)
+				require.Equal(t, []map[string]any{{"id": "first"}, {"id": "second"}}, got.Rows)
+			}
+		})
+	}
+}
 
 func TestQuerySharesByteBudgetAcrossPages(t *testing.T) {
 	first := `{"jobReference":{"jobId":"fixture-job"},"schema":{"fields":[{"name":"id","type":"STRING"}]},"rows":[{"f":[{"v":"first"}]}],"pageToken":"next"}`

@@ -13,6 +13,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -54,6 +55,9 @@ func NewIdentity(issuerURL string, organization, dataSource slug.Slug, account s
 func Token(ctx context.Context, socketPath string, identity Identity) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		return "", err
+	}
 	client, err := workloadapi.New(ctx, workloadapi.WithAddr("unix://"+socketPath))
 	if err != nil {
 		return "", identityUnavailable()
@@ -63,9 +67,15 @@ func Token(ctx context.Context, socketPath string, identity Identity) (string, e
 	if err != nil {
 		return "", identityUnavailable()
 	}
+	if err := providercall.CheckDispatch(ctx); err != nil {
+		return "", err
+	}
 	bundles, err := client.FetchJWTBundles(ctx)
 	if err != nil {
 		return "", identityUnavailable()
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return "", err
 	}
 	return validateToken(svid.Marshal(), bundles, identity)
 }

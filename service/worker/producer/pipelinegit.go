@@ -55,7 +55,7 @@ func (p *pipelineGitProducer) EnqueueRefreshProposal(
 ) (queue.QueuedJob, error) {
 	queueName := p.queue
 	if args.Delegated {
-		queueName = jobs.DelegatedPipelineGitQueue
+		queueName = jobs.DelegatedPipelineGitRefreshQueue
 	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: queueName, InitiatingAccount: args.MemberSlug})
 }
@@ -142,6 +142,15 @@ func (p *pipelineGitProducer) EnqueuePublishProposal(
 	queueName := p.queue
 	if args.Delegated {
 		queueName = jobs.DelegatedPipelineGitQueue
+	}
+	if args.IsDelegatedGitHubProposal() && args.CreationSlug != "" {
+		queueName = jobs.DelegatedGitHubCreationQueue
+	}
+	if args.IsDelegatedGitBranchProposal() {
+		queueName = jobs.DelegatedGitBranchProposalQueue
+	}
+	if args.IsGitLabOAuthProposal() {
+		queueName = jobs.GitLabProposalQueue
 	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
 		Args:              args,

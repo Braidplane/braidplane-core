@@ -11,13 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	awscredentials "github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
@@ -28,9 +31,10 @@ const defaultTimeout = 5 * time.Second
 
 // Client performs S3-compatible provider requests through the AWS SDK.
 type Client struct {
-	conditionalPut bool
-	client         *s3.Client
-	httpClient     *http.Client
+	conditionalPut   bool
+	explicitEndpoint bool
+	client           *s3.Client
+	httpClient       *http.Client
 }
 
 // New creates an S3 client from runtime configuration and write-only credentials.
@@ -66,7 +70,9 @@ func New(ctx context.Context, config Config, creds Credentials) (*Client, error)
 		return nil, err
 	}
 
-	httpClient.Transport = transportsecurity.HTTPTransport(httpClient.Transport.(*http.Transport), transportsecurity.PlaintextAllowed(ctx))
+	httpClient.Transport = providercall.HTTPTransport{
+		Base: transportsecurity.HTTPTransport(httpClient.Transport.(*http.Transport), transportsecurity.PlaintextAllowed(ctx)),
+	}
 	awsCfg, err := awsconfig.LoadDefaultConfig(
 		ctx,
 		awsconfig.WithRegion(strings.TrimSpace(config.Region)),
@@ -88,7 +94,7 @@ func New(ctx context.Context, config Config, creds Credentials) (*Client, error)
 		options.UsePathStyle = config.ForcePathStyle
 	})
 
-	return &Client{conditionalPut: s3Client.Options().BaseEndpoint == nil, client: s3Client, httpClient: httpClient}, nil
+	return &Client{conditionalPut: s3Client.Options().BaseEndpoint == nil, explicitEndpoint: endpoint != "", client: s3Client, httpClient: httpClient}, nil
 }
 
 // newPinnedHTTPClient keeps URL hostnames intact for TLS and SigV4 while forcing each socket
@@ -132,6 +138,19 @@ func WithRedirectsDisabled(ctx context.Context) context.Context {
 	return context.WithValue(ctx, redirectsDisabledKey{}, true)
 }
 
+func (c *Client) guardedOptions(ctx context.Context) (context.Context, []func(*s3.Options)) {
+	if !providercall.HasCheck(ctx) {
+		return ctx, nil
+	}
+	return WithRedirectsDisabled(ctx), []func(*s3.Options){func(opts *s3.Options) {
+		opts.RetryMaxAttempts = 1
+		if !c.explicitEndpoint {
+			// The saved source selected the regional AWS endpoint.
+			opts.BaseEndpoint = nil
+		}
+	}}
+}
+
 // Close releases idle HTTP connections held by the S3 client.
 func (c *Client) Close() error {
 	if c == nil || c.httpClient == nil {
@@ -162,16 +181,29 @@ func (c *Client) TestConnection(ctx context.Context, req TestConnectionRequest) 
 
 // ListObjects lists object metadata under a bucket/prefix for schema introspection.
 func (c *Client) ListObjects(ctx context.Context, req ListObjectsRequest) ([]Object, error) {
+	ctx, opts := c.guardedOptions(ctx)
 	paginator := s3.NewListObjectsV2Paginator(c.client, &s3.ListObjectsV2Input{
 		Bucket: aws.String(req.Bucket),
 		Prefix: aws.String(req.Prefix),
 	})
 
 	objects := make([]Object, 0)
+	guarded := providercall.HasCheck(ctx)
+	var seen map[string]bool
+	if guarded {
+		seen = make(map[string]bool)
+	}
 	for paginator.HasMorePages() {
-		page, err := paginator.NextPage(ctx)
+		page, err := paginator.NextPage(ctx, opts...)
 		if err != nil {
 			return nil, mapProviderError(err)
+		}
+		if guarded {
+			token := aws.ToString(page.NextContinuationToken)
+			if page.IsTruncated == nil || (aws.ToBool(page.IsTruncated) && (strings.TrimSpace(token) == "" || seen[token])) {
+				return nil, xerror.ConnectionFailed(xerror.DataSource).Detail("S3 returned an incomplete object listing")
+			}
+			seen[token] = true
 		}
 		for _, item := range page.Contents {
 			if item.Key == nil {
@@ -197,22 +229,25 @@ func (c *Client) ListObjects(ctx context.Context, req ListObjectsRequest) ([]Obj
 		}
 	}
 
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
 	return objects, nil
 }
 
 // GetObject reads one S3 object body into memory within the supplied byte limit.
 func (c *Client) GetObject(ctx context.Context, req GetObjectRequest) (*ObjectContent, error) {
-	resp, err := c.client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(req.Bucket),
-		Key:    aws.String(req.Key),
-	})
+	resp, err := c.getObject(ctx, req.Bucket, req.Key)
 	if err != nil {
-		return nil, mapProviderError(err)
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	content, err := readLimited(resp.Body, req.MaxBytes)
 	if err != nil {
+		return nil, err
+	}
+	if err := providercall.Check(ctx); err != nil {
 		return nil, err
 	}
 
@@ -222,6 +257,22 @@ func (c *Client) GetObject(ctx context.Context, req GetObjectRequest) (*ObjectCo
 		ContentType: aws.ToString(resp.ContentType),
 		Metadata:    cloneMetadata(resp.Metadata),
 	}, nil
+}
+
+func (c *Client) getObject(ctx context.Context, bucket, key string) (*s3.GetObjectOutput, error) {
+	ctx, opts := c.guardedOptions(ctx)
+	resp, err := c.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}, opts...)
+	if err != nil {
+		return nil, mapProviderError(err)
+	}
+	if providercall.HasCheck(ctx) {
+		raw, ok := awsmiddleware.GetRawResponse(resp.ResultMetadata).(*smithyhttp.Response)
+		if !ok || raw.StatusCode != http.StatusOK || resp.ContentRange != nil {
+			_ = resp.Body.Close()
+			return nil, xerror.ExecutionFailed().Detail("S3 did not return a complete object")
+		}
+	}
+	return resp, nil
 }
 
 // HeadObject reports whether one S3 object exists without returning its body.
@@ -258,11 +309,13 @@ func (c *Client) PutObject(ctx context.Context, req PutObjectRequest) (*PutObjec
 		Key:    aws.String(req.Key),
 		Body:   bytes.NewReader(req.Content),
 	}
-	var options []func(*s3.Options)
+	ctx, options := c.guardedOptions(ctx)
 	if !req.Overwrite {
 		input.IfNoneMatch = aws.String("*")
-		ctx = WithRedirectsDisabled(ctx)
-		options = append(options, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
+		if len(options) == 0 {
+			ctx = WithRedirectsDisabled(ctx)
+			options = append(options, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
+		}
 	}
 	if strings.TrimSpace(req.ContentType) != "" {
 		input.ContentType = aws.String(strings.TrimSpace(req.ContentType))
@@ -333,6 +386,10 @@ func readLimited(reader io.Reader, maxBytes int64) ([]byte, error) {
 func mapProviderError(err error) error {
 	if err == nil {
 		return nil
+	}
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return denied
 	}
 	if xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
 		return xerror.Timeout(xerror.DataSource).With(err).WithPublicDetail("S3 request timed out or was cancelled; the write outcome may be unknown.")

@@ -7,9 +7,12 @@ import (
 
 	"google.golang.org/api/docs/v1"
 	"google.golang.org/api/drive/v3"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/slides/v1"
 
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/googleclient"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -50,13 +53,23 @@ func (c *Client) CreateNative(ctx context.Context, folder, name, mimeType string
 	}
 	ctx, cancel := operationContext(ctx, limits)
 	defer cancel()
-	f, err := c.drive.Files.Create(&drive.File{Name: name, Parents: []string{folder}, MimeType: mimeType}).SupportsAllDrives(true).Fields(fileFields).Context(ctx).Do()
+	fields := fileFields
+	guarded := providercall.HasCheck(ctx)
+	if guarded {
+		if err := validateDriveUploadTarget("", folder); err != nil {
+			return nil, err
+		}
+		fields += ",parents"
+	}
+	f, err := c.drive.Files.Create(&drive.File{Name: name, Parents: []string{folder}, MimeType: mimeType}).SupportsAllDrives(true).Fields(googleapi.Field(fields)).Context(ctx).Do()
 	if err != nil {
 		googleclient.LogError(ctx, err)
-		return nil, nativeWriteError(err)
+		return nil, nativeWriteError(ctx, err)
 	}
-	if f == nil || workspace.ValidateID(f.Id) != nil || f.MimeType != mimeType || f.Name != name {
-		return nil, xerror.ExecutionFailed().Detail("Native create outcome is ambiguous; inspect the folder before replay")
+	confirmed := f != nil && workspace.ValidateID(f.Id) == nil && f.MimeType == mimeType && f.Name == name &&
+		(!guarded || !f.Trashed && f.Id != "root" && f.Id != folder && len(f.Parents) == 1 && f.Parents[0] == folder)
+	if err := confirmNativeWrite(ctx, confirmed, "Native create outcome is ambiguous; inspect the folder before replay"); err != nil {
+		return nil, err
 	}
 	return fileMetadata(f), nil
 }
@@ -68,26 +81,44 @@ func (c *Client) ReplaceNative(ctx context.Context, resource, id, match, text st
 	}
 	ctx, cancel := operationContext(ctx, limits)
 	defer cancel()
+	if providercall.HasCheck(ctx) && (workspace.ValidateID(id) != nil || id == "root") {
+		return 0, xerror.DestinationConstraintViolation().WithPublicDetail("The native update requires an exact saved file ID.")
+	}
+	var changed int64
+	var confirmed bool
 	if resource == "document" {
-		response, err := c.docs.Documents.BatchUpdate(id, &docs.BatchUpdateDocumentRequest{Requests: []*docs.Request{{ReplaceAllText: &docs.ReplaceAllTextRequest{ContainsText: &docs.SubstringMatchCriteria{Text: match, MatchCase: true}, ReplaceText: text, ForceSendFields: []string{"ReplaceText"}}}}}).Context(ctx).Do()
+		replace := &docs.ReplaceAllTextRequest{
+			ContainsText: &docs.SubstringMatchCriteria{Text: match, MatchCase: true}, ReplaceText: text, ForceSendFields: []string{"ReplaceText"},
+		}
+		request := &docs.BatchUpdateDocumentRequest{Requests: []*docs.Request{{ReplaceAllText: replace}}}
+		response, err := c.docs.Documents.BatchUpdate(id, request).Context(ctx).Do()
 		if err != nil {
 			googleclient.LogError(ctx, err)
-			return 0, nativeWriteError(err)
+			return 0, nativeWriteError(ctx, err)
 		}
-		if response == nil || response.DocumentId != id || len(response.Replies) != 1 || response.Replies[0] == nil || response.Replies[0].ReplaceAllText == nil {
-			return 0, xerror.ExecutionFailed().Detail("Native update outcome is ambiguous; inspect before replay")
+		confirmed = response != nil && response.DocumentId == id && len(response.Replies) == 1 && response.Replies[0] != nil && response.Replies[0].ReplaceAllText != nil
+		if confirmed {
+			changed = response.Replies[0].ReplaceAllText.OccurrencesChanged
 		}
-		return response.Replies[0].ReplaceAllText.OccurrencesChanged, nil
+	} else {
+		replace := &slides.ReplaceAllTextRequest{
+			ContainsText: &slides.SubstringMatchCriteria{Text: match, MatchCase: true}, ReplaceText: text, ForceSendFields: []string{"ReplaceText"},
+		}
+		request := &slides.BatchUpdatePresentationRequest{Requests: []*slides.Request{{ReplaceAllText: replace}}}
+		response, err := c.slides.Presentations.BatchUpdate(id, request).Context(ctx).Do()
+		if err != nil {
+			googleclient.LogError(ctx, err)
+			return 0, nativeWriteError(ctx, err)
+		}
+		confirmed = response != nil && response.PresentationId == id && len(response.Replies) == 1 && response.Replies[0] != nil && response.Replies[0].ReplaceAllText != nil
+		if confirmed {
+			changed = response.Replies[0].ReplaceAllText.OccurrencesChanged
+		}
 	}
-	response, err := c.slides.Presentations.BatchUpdate(id, &slides.BatchUpdatePresentationRequest{Requests: []*slides.Request{{ReplaceAllText: &slides.ReplaceAllTextRequest{ContainsText: &slides.SubstringMatchCriteria{Text: match, MatchCase: true}, ReplaceText: text, ForceSendFields: []string{"ReplaceText"}}}}}).Context(ctx).Do()
-	if err != nil {
-		googleclient.LogError(ctx, err)
-		return 0, nativeWriteError(err)
+	if err := confirmNativeWrite(ctx, confirmed && (changed >= 0 || !providercall.HasCheck(ctx)), "Native update outcome is ambiguous; inspect before replay"); err != nil {
+		return 0, err
 	}
-	if response == nil || response.PresentationId != id || len(response.Replies) != 1 || response.Replies[0] == nil || response.Replies[0].ReplaceAllText == nil {
-		return 0, xerror.ExecutionFailed().Detail("Native update outcome is ambiguous; inspect before replay")
-	}
-	return response.Replies[0].ReplaceAllText.OccurrencesChanged, nil
+	return changed, nil
 }
 
 func (c *Client) ExportPDF(ctx context.Context, id string, limits Limits) ([]byte, error) {
@@ -109,7 +140,23 @@ func (c *Client) ExportPDF(ctx context.Context, id string, limits Limits) ([]byt
 	return body, nil
 }
 
-func nativeWriteError(err error) error {
+func confirmNativeWrite(ctx context.Context, confirmed bool, detail string) error {
+	if !confirmed {
+		if providercall.HasCheck(ctx) {
+			return writegate.ErrAcknowledgementUncertain
+		}
+		return xerror.ExecutionFailed().Detail(detail)
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return writegate.ErrAcknowledgementUncertain.With(err)
+	}
+	return nil
+}
+
+func nativeWriteError(ctx context.Context, err error) error {
+	if providercall.HasCheck(ctx) {
+		return guardedWorkspaceWriteError(err)
+	}
 	mapped := safeError(err)
 	for _, rejection := range []error{xerror.InvalidCredentials(), xerror.Forbidden(xerror.DataSource), xerror.NotFound(xerror.DataSource), xerror.InvalidInput(xerror.DataSource), xerror.ExecutionRequestSizeExceeded()} {
 		if xerror.Is(mapped, rejection) {

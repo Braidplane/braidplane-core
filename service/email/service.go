@@ -298,7 +298,7 @@ func (s service) Notification(
 	message.Subject(localizer.Localize(i18n.NotificationDeliverySubject.ID, templateData))
 	message.SetBodyString(mail.TypeTextPlain, localizer.Localize(i18n.NotificationDelivery.ID, templateData))
 
-	err = s.client.DialAndSendWithContext(ctx, message)
+	err = s.sendNotification(ctx, message)
 	if err != nil {
 		return xerror.Unexpected().With(err)
 	}
