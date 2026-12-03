@@ -95,6 +95,7 @@ func checkQueuedSnowflakeRead(t *testing.T, db *pgxpool.Pool, stack *datasourcee
 		require.NoError(t, control.Close())
 	})
 	worker := consumer.NewPipelineRunExecutionWorker(pipelines, logger)
+	var stuckWorker bool
 	for _, mode := range []string{"manual", "replay"} {
 		for _, tc := range []struct {
 			name, change, status string
@@ -205,13 +206,25 @@ UPDATE data_sources SET config=$4::jsonb WHERE organization_id=10 AND slug=$5`,
 				}
 				before := releases()
 				if tc.handoff {
-					done := make(chan error, 1)
-					go func() { done <- work() }()
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						workErr = work()
+					}()
+					defer func() {
+						cancel()
+						select {
+						case <-done:
+						case <-time.After(5 * time.Second):
+							stuckWorker = true
+							t.Error("Snowflake worker did not stop after cancellation")
+						}
+					}()
 					select {
-					case err := <-done:
+					case <-done:
 						var timeline string
 						require.NoError(t, db.QueryRow(ctx, "SELECT timeline::text FROM pipeline_runs WHERE worker_job_id=$1", jobID).Scan(&timeline))
-						t.Fatalf("run stopped before Snowflake handoff: %v\n%s", err, timeline)
+						t.Fatalf("run stopped before Snowflake handoff: %v\n%s", workErr, timeline)
 					case <-ctx.Done():
 						t.Fatal("run did not dispatch to the Snowflake executor")
 					case id := <-dispatch:
@@ -239,7 +252,7 @@ UPDATE data_sources SET config=$4::jsonb WHERE organization_id=10 AND slug=$5`,
 						require.NoError(t, err)
 					}
 					select {
-					case workErr = <-done:
+					case <-done:
 					case <-dispatch:
 						t.Fatal("unexpected Snowflake executor handoff after the source read")
 					case <-ctx.Done():
@@ -276,6 +289,9 @@ UPDATE data_sources SET config=$4::jsonb WHERE organization_id=10 AND slug=$5`,
 					require.Equal(t, wantFiles, sealed)
 				}
 			})
+			if stuckWorker {
+				return
+			}
 		}
 	}
 }
