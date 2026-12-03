@@ -665,10 +665,8 @@ func qualifiedTransformInputRows(
 		}
 		qualifiedRow := make(map[string]any, len(row)*2)
 		for fieldName, value := range row {
-			if _, exists := qualifiedRow[fieldName]; !exists {
-				qualifiedRow[fieldName] = value
-			}
-			qualifiedRow[qualifier+"."+fieldName] = value
+			qualifiedRow[runtimeColumnKey("", fieldName)] = value
+			qualifiedRow[runtimeColumnKey(qualifier, fieldName)] = value
 		}
 		qualifiedRows = append(qualifiedRows, qualifiedRow)
 	}
@@ -681,14 +679,8 @@ func mergeTransformRows(left, right map[string]any) map[string]any {
 		merged[fieldName] = value
 	}
 	for fieldName, value := range right {
-		existingKey, exists := rowFieldKey(merged, fieldName)
-		if exists {
-			ambiguous := ambiguousTransformFieldValue{fieldName: fieldName}
-			merged[existingKey] = ambiguous
-			if existingKey != fieldName {
-				merged[fieldName] = ambiguous
-			}
-			continue
+		if _, exists := merged[fieldName]; exists {
+			value = ambiguousTransformFieldValue{}
 		}
 		merged[fieldName] = value
 	}
@@ -1231,6 +1223,18 @@ func evaluateTransformGroupedRows(
 		if err := budget.checkContext(); err != nil {
 			return nil, err
 		}
+		err := validateGroupedReferences(selectStmt, func(column *ast.ColumnName) (string, bool) {
+			key, found, _ := resolveColumnKey(bucket.representative, runtimeColumnKey(column.Table.L, column.Name.O))
+			if column.Table.L != "" {
+				_, key, _ = strings.Cut(key, "\x00")
+			} else {
+				key = strings.TrimPrefix(key, "\x00")
+			}
+			return key, found
+		})
+		if err != nil {
+			return nil, err
+		}
 		projected := make(map[string]any, len(selectStmt.Fields.Fields))
 		for _, field := range selectStmt.Fields.Fields {
 			if field == nil || field.Auxiliary {
@@ -1368,15 +1372,14 @@ func groupKeyForRow(groupBy *ast.GroupByClause, row map[string]any) (string, err
 			)
 		}
 
-		fieldName := transformColumnReferenceName(columnExpr.Name)
-		value, exists, err := getRowFieldValueForReference(row, fieldName)
+		value, exists, err := getRowFieldValueForReference(row, columnExpr.Name)
 		if err != nil {
 			return "", err
 		}
 		if !exists {
 			return "", xerror.Wrapf(
 				"field %q not found in transform input row: %w",
-				fieldName,
+				transformColumnReferenceName(columnExpr.Name),
 				ErrRuntimeProjectionFieldNotFound,
 			)
 		}
@@ -1816,8 +1819,7 @@ func evaluateTransformProjectionExpr(
 		)
 	}
 
-	fieldName := transformColumnReferenceName(columnExpr.Name)
-	value, exists, err := getRowFieldValueForReference(row, fieldName)
+	value, exists, err := getRowFieldValueForReference(row, columnExpr.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -1826,19 +1828,9 @@ func evaluateTransformProjectionExpr(
 	}
 	return nil, xerror.Wrapf(
 		"field %q not found in transform input row: %w",
-		fieldName,
+		transformColumnReferenceName(columnExpr.Name),
 		ErrRuntimeProjectionFieldNotFound,
 	)
-}
-
-func transformColumnReferenceName(columnName *ast.ColumnName) string {
-	if columnName == nil {
-		return ""
-	}
-	if columnName.Table.L != "" {
-		return columnName.Table.L + "." + columnName.Name.L
-	}
-	return columnName.Name.L
 }
 
 func evaluateTransformFuncCallExpr(
@@ -2150,14 +2142,13 @@ func evaluateTransformAggregateExpr(
 			return nil, aggregateColumnReferenceRuntimeError("count")
 		}
 
-		fieldName := transformColumnReferenceName(columnExpr.Name)
 		if aggExpr.Distinct {
 			seen := make(map[string]struct{}, len(rows))
 			for _, row := range rows {
 				if err := budget.checkContext(); err != nil {
 					return nil, err
 				}
-				value, exists, err := getRowFieldValueForReference(row, fieldName)
+				value, exists, err := getRowFieldValueForReference(row, columnExpr.Name)
 				if err != nil {
 					return nil, err
 				}
@@ -2174,7 +2165,7 @@ func evaluateTransformAggregateExpr(
 			if err := budget.checkContext(); err != nil {
 				return nil, err
 			}
-			value, exists, err := getRowFieldValueForReference(row, fieldName)
+			value, exists, err := getRowFieldValueForReference(row, columnExpr.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -2344,10 +2335,7 @@ func evaluateNumericAggregateArg(
 
 	columnExpr, ok := expr.(*ast.ColumnNameExpr)
 	if ok && columnExpr != nil && columnExpr.Name != nil {
-		value, exists, err := getRowFieldValueForReference(
-			row,
-			transformColumnReferenceName(columnExpr.Name),
-		)
+		value, exists, err := getRowFieldValueForReference(row, columnExpr.Name)
 		if err != nil {
 			return 0, false, err
 		}
@@ -2373,10 +2361,7 @@ func evaluateNumericAggregateArg(
 		return 0, false, aggregateColumnReferenceRuntimeError("aggregate")
 	}
 
-	value, exists, err := getRowFieldValueForReference(
-		row,
-		transformColumnReferenceName(innerColumn.Name),
-	)
+	value, exists, err := getRowFieldValueForReference(row, innerColumn.Name)
 	if err != nil {
 		return 0, false, err
 	}
@@ -2430,51 +2415,22 @@ func isCountStarArg(expr ast.ExprNode) bool {
 	}
 }
 
-type ambiguousTransformFieldValue struct {
-	fieldName string
-}
+type ambiguousTransformFieldValue struct{}
 
-func getRowFieldValueForReference(row map[string]any, fieldName string) (any, bool, error) {
-	value, exists := getRowFieldValue(row, fieldName)
-	if !exists {
-		return nil, false, nil
-	}
-
-	if ambiguous, ok := value.(ambiguousTransformFieldValue); ok {
-		ambiguousFieldName := ambiguous.fieldName
-		if ambiguousFieldName == "" {
-			ambiguousFieldName = fieldName
-		}
+func getRowFieldValueForReference(row map[string]any, column *ast.ColumnName) (any, bool, error) {
+	key, found, ambiguous := resolveColumnKey(row, runtimeColumnKey(column.Table.L, column.Name.O))
+	value := row[key]
+	if _, duplicate := value.(ambiguousTransformFieldValue); ambiguous || (found && duplicate) {
 		return nil, false, xerror.Wrapf(
 			"field %q is ambiguous in transform input row: %w",
-			ambiguousFieldName,
+			transformColumnReferenceName(column),
 			ErrRuntimeProjectionFieldNotFound,
 		)
 	}
-
+	if !found {
+		return nil, false, nil
+	}
 	return value, true, nil
-}
-
-func getRowFieldValue(row map[string]any, fieldName string) (any, bool) {
-	key, exists := rowFieldKey(row, fieldName)
-	if !exists {
-		return nil, false
-	}
-	return row[key], true
-}
-
-func rowFieldKey(row map[string]any, fieldName string) (string, bool) {
-	if _, exists := row[fieldName]; exists {
-		return fieldName, true
-	}
-
-	for candidateKey := range row {
-		if strings.EqualFold(candidateKey, fieldName) {
-			return candidateKey, true
-		}
-	}
-
-	return "", false
 }
 
 func aggregateColumnReferenceRuntimeError(functionName string) error {

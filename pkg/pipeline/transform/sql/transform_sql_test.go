@@ -1158,6 +1158,42 @@ func TestValidateOutputContractTypesWithInputSchema_AliasedInputInference(t *tes
 	require.NoError(t, err)
 }
 
+func TestTerminalTransformDefersReferencesWithPartialSchema(t *testing.T) {
+	t.Parallel()
+
+	const from = " FROM ftp CROSS JOIN api"
+	schema := map[string]model.ContractFieldType{
+		"ftp.Code": model.ContractFieldTypeValueString,
+		"ftp.code": model.ContractFieldTypeValueString,
+	}
+	inputs := map[string]*pipepayload.Payload{
+		"ftp": {Representation: model.ContractRepresentationCSV, CSV: "Code,code\nA,B\n"},
+		"api": {Representation: model.ContractRepresentationRows, Rows: []map[string]any{{"CODE": "C", "label": "D"}}},
+	}
+	for _, tc := range []struct{ reference, expected string }{
+		{"ftp.Code", "A"}, {"api.LABEL", "D"}, {"CODE", "C"},
+	} {
+		t.Run(tc.reference, func(t *testing.T) {
+			stmt := "SELECT " + tc.reference + " AS chosen" + from
+			require.NoError(t, ValidateOutputContractTypesWithInputSchema(stmt, nil, model.DataSourceTypeFTP, schema))
+			output, err := NewRuntime().Execute(Transform{SQL: stmt}, inputs)
+			require.NoError(t, err)
+			require.Equal(t, []map[string]any{{"chosen": tc.expected}}, output.Rows)
+		})
+	}
+	stmt := "SELECT api.LABEL AS chosen FROM ftp CROSS JOIN api WHERE ftp.CODE = 'A'"
+	err := ValidateOutputContractTypesWithInputSchema(stmt, nil, model.DataSourceTypeFTP, schema)
+	require.ErrorContains(t, err, `ambiguous column reference "ftp.CODE"`)
+	_, err = NewRuntime().Execute(Transform{SQL: stmt}, inputs)
+	require.ErrorContains(t, err, "is ambiguous")
+
+	stmt = "WITH combined AS (SELECT Code AS chosen FROM ftp UNION ALL SELECT label AS chosen FROM api) SELECT chosen FROM combined"
+	require.NoError(t, ValidateOutputContractTypesWithInputSchema(stmt, nil, model.DataSourceTypeFTP, schema))
+	output, err := NewRuntime().Execute(Transform{SQL: stmt}, inputs)
+	require.NoError(t, err)
+	require.Equal(t, []map[string]any{{"chosen": "A"}, {"chosen": "D"}}, output.Rows)
+}
+
 func TestValidateOutputContractTypesWithInputSchema_CTEInference(t *testing.T) {
 	t.Parallel()
 

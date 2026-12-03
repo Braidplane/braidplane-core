@@ -89,8 +89,8 @@ func ValidateOutputContractTypesWithInputSchema(
 	)
 }
 
-// ValidateOutputContractTypesWithInputSchemaForOutputKind validates output
-// contract types after applying output_kind-specific serialization semantics.
+// ValidateOutputContractTypesWithInputSchemaForOutputKind checks input references
+// and validates any output contract against output_kind-specific types.
 func ValidateOutputContractTypesWithInputSchemaForOutputKind(
 	sql string,
 	outputKind model.TransformOutputKind,
@@ -98,7 +98,7 @@ func ValidateOutputContractTypesWithInputSchemaForOutputKind(
 	dataSourceType model.DataSourceType,
 	inputFieldTypes map[string]model.ContractFieldType,
 ) error {
-	if contract == nil {
+	if contract == nil && len(inputFieldTypes) == 0 {
 		return nil
 	}
 	if dataSourceType == model.DataSourceTypeUnknown && len(inputFieldTypes) == 0 {
@@ -115,6 +115,7 @@ func ValidateOutputContractTypesWithInputSchemaForOutputKind(
 		selectStmt,
 		dataSourceType,
 		transformInputTypes,
+		contract == nil,
 	)
 	if err != nil {
 		return err
@@ -127,6 +128,9 @@ func ValidateOutputContractTypesWithInputSchemaForOutputKind(
 		relationScope,
 	); err != nil {
 		return err
+	}
+	if contract == nil {
+		return nil
 	}
 
 	projectionWithTypes, err := extractTransformProjectionWithTypeDetails(
@@ -230,6 +234,7 @@ func InferOutputContractWithInputSchema(
 		selectStmt,
 		dataSourceType,
 		transformInputTypes,
+		false,
 	)
 	if err != nil {
 		return nil, err
@@ -312,8 +317,10 @@ func parseAndValidateOutputContractStructure(
 	if err != nil {
 		return nil, err
 	}
-	if err := validateOutputContractPresence(selectStmt, contract); err != nil {
-		return nil, err
+	if contract != nil {
+		if err := validateOutputContractPresence(selectStmt, contract); err != nil {
+			return nil, err
+		}
 	}
 
 	return selectStmt, nil
@@ -413,25 +420,14 @@ func extractTransformProjectionWithTypeDetails(
 		var precision, scale *int
 		if fieldType == model.ContractFieldTypeValueDecimal {
 			precision, scale = decimalProjectionDeclaration(field.Expr)
-			if precision == nil {
-				if column, ok := field.Expr.(*ast.ColumnNameExpr); ok {
-					for alias, relation := range inputAliases {
-						if column.Name.Table.L != "" && column.Name.Table.L != alias {
-							continue
-						}
-						if detail, ok := selectStmt.typeDetails[relation+"."+column.Name.Name.L]; ok {
-							precision, scale = detail.precision, detail.scale
-						}
-					}
-				}
-			}
 		}
-		if column, ok := field.Expr.(*ast.ColumnNameExpr); ok && selectStmt.From.TableRefs.Right == nil {
-			for alias, relation := range inputAliases {
-				if column.Name.Table.L != "" && column.Name.Table.L != alias {
-					continue
+		if column, ok := field.Expr.(*ast.ColumnNameExpr); ok && len(selectStmt.typeDetails) > 0 {
+			key, found, _ := inputFieldTypes.columnReferenceKey(column.Name, inputAliases)
+			if detail, exists := selectStmt.typeDetails[key]; found && exists {
+				if fieldType == model.ContractFieldTypeValueDecimal && precision == nil {
+					precision, scale = detail.precision, detail.scale
 				}
-				if detail, ok := selectStmt.typeDetails[relation+"."+column.Name.Name.L]; ok {
+				if selectStmt.From.TableRefs.Right == nil {
 					nonNull = detail.nonNull
 				}
 			}
@@ -926,7 +922,7 @@ func validateTransformOrdering(selectStmt *transformSelect) error {
 			if item == nil {
 				continue
 			}
-			if err := validateTransformInputExpressionReferences(item.Expr, projectedTypes, nil); err != nil {
+			if err := (transformInputReferenceVisitor{inputFieldTypes: projectedTypes}).validate(item.Expr); err != nil {
 				return xerror.Wrapf("ORDER BY can reference only unqualified projected fields: %w", err)
 			}
 		}

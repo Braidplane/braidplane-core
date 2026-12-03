@@ -122,6 +122,14 @@ func TestUnionAllKnownContractsAndRuntimeTypes(t *testing.T) {
 	require.ErrorContains(t, err, `input "b" field "price"`)
 }
 
+func TestUnionAllKnownContractResolvesMixedCaseColumn(t *testing.T) {
+	t.Parallel()
+
+	statement := "SELECT a.`Cost` AS price FROM a UNION ALL SELECT COST AS price FROM b"
+	contracts := map[string]*pipepayload.Contract{"a": decimalContract("Cost", 10, 2), "b": decimalContract("Cost", 10, 3)}
+	require.ErrorContains(t, ValidateTransformInputContracts(statement, contracts), "precision/scale")
+}
+
 func TestUnionAllEmptySerializationAndCombinedUniquenessScope(t *testing.T) {
 	inputs := map[string]*pipepayload.Payload{"a": {Representation: model.ContractRepresentationRows}, "b": {Representation: model.ContractRepresentationRows}}
 	out, err := NewRuntime().Execute(Transform{SQL: "SELECT product FROM a UNION ALL SELECT product FROM b", OutputKind: model.TransformOutputKindJSON}, inputs)
