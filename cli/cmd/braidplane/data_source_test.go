@@ -490,6 +490,63 @@ func TestRunWithArgsDataSourceRequestFileCommandsUseExpectedRequests(t *testing.
 	}
 }
 
+func TestRunWithArgsDataSourceTokenlessHTTPSGit(t *testing.T) {
+	t.Parallel()
+
+	const repoURL = "https://git.example.test/acme/public.git"
+	const draftFields = `"type":"git","config":{"repo_url":"` + repoURL + `","default_branch":"main"},"credentials":{"auth_type":"https"}`
+	const createBody = `{"name":"Public Repo","read_only":true,` + draftFields + `}`
+	path := filepath.Join(t.TempDir(), "public-git.json")
+	require.NoError(t, os.WriteFile(path, []byte(createBody), 0o600))
+
+	for _, tt := range []struct {
+		command string
+		flags   []string
+		target  string
+		status  int
+		body    string
+	}{
+		{"create", []string{"--name", "Public Repo", "--read-only"}, "/api/organizations/acme/data-sources", http.StatusCreated, createBody},
+		{"test", nil, "/api/organizations/acme/data-sources/test-connection", http.StatusNoContent, "{" + draftFields + "}"},
+	} {
+		flags := append([]string{"git", "--repo-url", repoURL, "--default-branch", "main", "--git-auth-type", "https"}, tt.flags...)
+		for _, input := range []struct {
+			name string
+			args []string
+		}{
+			{"file", []string{"--file", path}},
+			{"flags", flags},
+		} {
+			t.Run(tt.command+"/"+input.name, func(t *testing.T) {
+				t.Parallel()
+
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, http.MethodPost, r.Method)
+					assert.Equal(t, tt.target, r.URL.Path)
+					body, err := io.ReadAll(r.Body)
+					if assert.NoError(t, err) {
+						assert.JSONEq(t, tt.body, string(body))
+					}
+					if tt.status == http.StatusCreated {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(tt.status)
+						_, _ = io.WriteString(w, `{"slug":"public-repo","type":"git","read_only":true}`)
+						return
+					}
+					w.WriteHeader(tt.status)
+				}))
+				t.Cleanup(server.Close)
+
+				args := append([]string{"braidplane", "data-source", tt.command}, input.args...)
+				stdout, stderr, err := runCLIForDataSourceTest(t, server.URL, args)
+				require.NoError(t, err)
+				require.Empty(t, stderr)
+				require.NotEmpty(t, stdout)
+			})
+		}
+	}
+}
+
 func TestRunWithArgsDataSourceReadCommandsUseExpectedRequests(t *testing.T) {
 	t.Parallel()
 
@@ -858,6 +915,30 @@ func TestDataSourceRequestFilesValidateStrictJSONAndInputs(t *testing.T) {
 				return err
 			},
 			wantErr: "git auth_type must be https or ssh",
+		},
+		{
+			name: "AuthenticatedGitStillRequiresToken",
+			body: `{
+				"type":"git",
+				"name":"Pipeline Repo",
+				"read_only":true,
+				"config":{"repo_url":"https://git.example.test/acme/repo.git"},
+				"credentials":{"auth_type":"https","username":"fixture"}
+			}`,
+			run: func(path string) error {
+				_, _, err := createDataSourceBodyFromFile(path)
+				return err
+			},
+			wantErr: "set git token",
+		},
+		{
+			name: "GitCredentialUpdateStillRequiresToken",
+			body: `{"type":"git","slug":"pipeline-repo","credentials":{"auth_type":"https"}}`,
+			run: func(path string) error {
+				_, _, _, err := dataSourceCredentialsBodyFromFile(path, true)
+				return err
+			},
+			wantErr: "set git token",
 		},
 	}
 

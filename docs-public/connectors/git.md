@@ -9,8 +9,8 @@
 - **Not integrated.** Native issue and pull-request extraction, and incremental file checkpoints.
 
 Read or write data files in a repository using an HTTPS or SSH connection.
-Use Generic Git for manually authenticated repositories, including enterprise
-or self-managed providers without a matching managed onboarding flow.
+Use Generic Git for public HTTPS repositories and manually authenticated
+repositories, including enterprise or self-managed providers.
 
 Use the [shared connection workflow](connect-a-system.md) to create this data
 source in your workspace. You can read this guide without an account or
@@ -33,16 +33,21 @@ streaming operations and operator settings.
 | Field | Required | Notes |
 |---|:---:|---|
 | `auth_type` | yes | `https` or `ssh` |
-| `username` | required for `https` | HTTPS username |
-| `token` | required for `https` | HTTPS token or password |
+| `username` | required for authenticated HTTPS | HTTPS username |
+| `token` | required for authenticated HTTPS | HTTPS token or password |
 | `ssh_private_key` | required for `ssh` | PEM/OpenSSH private key |
 | `ssh_passphrase` | no | Passphrase for encrypted SSH private key |
 | `ssh_known_hosts` | required for `ssh` | OpenSSH `known_hosts` entries used to verify the Git server host key |
 
-Use read-scoped credentials and `read_only: true` for a source. A destination
-needs permission to push to the chosen branch. Verify SSH host keys through a
-trusted channel; do not disable host-key verification. Plain HTTP URLs are
-unsupported. Hosted/default execution blocks private and loopback endpoints.
+For a public HTTPS repository, omit both `username` and `token`. Core saves
+the source as read-only. To test or create it with the CLI, set
+`credentials.auth_type` to `https` in the request file or pass
+`--git-auth-type https` with the repository URL.
+
+Use read-scoped credentials and `read_only: true` for an authenticated source.
+A destination needs permission to push to the chosen branch. Verify SSH host
+keys through a trusted channel; do not disable host-key verification. Plain HTTP
+URLs are unsupported. Hosted/default execution blocks private and loopback endpoints.
 For managed provider setup see [GitHub](github.md) or [GitLab](gitlab.md).
 
 Delegated SSH schema refresh and saved reads require an explicit SSH user and

@@ -19,6 +19,8 @@ func calendarLayout(expr ast.ExprNode) (string, bool) {
 		return "2006-01-02", true
 	case "%d.%m.%Y":
 		return "02.01.2006", true
+	case "%d/%m/%Y":
+		return "02/01/2006", true
 	default:
 		return "", false
 	}
@@ -44,7 +46,22 @@ func validateNormalizationFunction(fn *ast.FuncCallExpr) error {
 				return nil
 			}
 		}
-		return ErrFeatureNotAllowed.Detail("calendar date functions require a literal %Y-%m-%d or %d.%m.%Y format")
+		return ErrFeatureNotAllowed.Detail("calendar date functions require a literal %Y-%m-%d, %d.%m.%Y or %d/%m/%Y format")
+	case "try":
+		if len(fn.Args) == 1 {
+			switch conversion := fn.Args[0].(type) {
+			case *ast.FuncCastExpr:
+				if conversion.FunctionType == ast.CastFunction && conversion.Tp != nil &&
+					isNumericTransformType(contractFieldTypeFromTransformCast(conversion.Tp.String())) {
+					return nil
+				}
+			case *ast.FuncCallExpr:
+				if conversion.FnName.L == "str_to_date" {
+					return nil
+				}
+			}
+		}
+		return ErrFeatureNotAllowed.Detail("TRY requires one numeric CAST or STR_TO_DATE expression")
 	case jsonFuncObject, jsonFuncArray, "json_extract":
 		return nil
 	default:
@@ -133,9 +150,21 @@ func inferNormalizationType(args []ast.ExprNode, fields transformInputFieldTypes
 	return result
 }
 
-func evaluateNormalizationFunction(fn *ast.FuncCallExpr, row map[string]any, budget *executionBudget, depth int) (any, error) {
+func evaluateNormalizationFunction(fn *ast.FuncCallExpr, row map[string]any, budget *executionBudget, depth int, tolerant bool) (any, error) {
 	if err := budget.chargeWork(1); err != nil {
 		return nil, err
+	}
+	if fn.FnName.L == "try" {
+		if err := budget.checkExpression(depth + 1); err != nil {
+			return nil, err
+		}
+		switch conversion := fn.Args[0].(type) {
+		case *ast.FuncCastExpr:
+			return evaluateProjectionCast(conversion, row, budget, depth+1, true)
+		case *ast.FuncCallExpr:
+			return evaluateNormalizationFunction(conversion, row, budget, depth+1, true)
+		}
+		return nil, ErrRuntimeProjectionExpressionUnsupported
 	}
 	first, err := evaluateTransformProjectionExpr(fn.Args[0], row, budget, depth+1)
 	if err != nil {
@@ -198,6 +227,9 @@ func evaluateNormalizationFunction(fn *ast.FuncCallExpr, row map[string]any, bud
 		}
 		parsed, err := time.Parse(inputLayout, value)
 		if err != nil || parsed.Year() < 1 || parsed.Format(inputLayout) != value {
+			if tolerant {
+				return nil, nil //nolint:nilnil // TRY returns SQL NULL on conversion failure.
+			}
 			return nil, ErrRuntimeProjectionExpressionUnsupported.Detailf("%s: invalid calendar date for declared format", fn.FnName.L)
 		}
 		if fn.FnName.L == "str_to_date" {
@@ -210,7 +242,7 @@ func evaluateNormalizationFunction(fn *ast.FuncCallExpr, row map[string]any, bud
 
 func isNormalizationFunction(name string) bool {
 	switch name {
-	case "coalesce", "nullif", "trim", "lower", "upper", "str_to_date", "date_format":
+	case "coalesce", "nullif", "trim", "lower", "upper", "str_to_date", "date_format", "try":
 		return true
 	default:
 		return false
