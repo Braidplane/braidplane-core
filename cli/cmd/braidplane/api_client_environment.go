@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -410,13 +411,57 @@ func (c *cliAPIClient) upsertDataSourceBinding(
 		return nil, xerror.Wrapf("upsert data-source binding: %w", err)
 	}
 	if resp.StatusCode() != http.StatusOK {
-		return nil, decodeAPIError(resp.StatusCode(), resp.Body)
+		bindingErr := decodeAPIError(resp.StatusCode(), resp.Body)
+		var response api.ErrorResponse
+		if resp.StatusCode() == http.StatusForbidden && json.Unmarshal(resp.Body, &response) == nil &&
+			response.Error.Code == "AUTH_FORBIDDEN" && c.confirmsMissingDataSourceRef(ctx, projectSlug, pipelineSlug, refSlug) {
+			return nil, xerror.Wrapf(
+				"Logical data-source reference %q is missing from pipeline %q in project %q. "+
+					"Check the slug in the pipeline spec. To create the reference, use `braidplane data-source-ref create --project %q --pipeline %q --slug %q` "+
+					"with --name, --data-source-type, and --capability, then retry. %w",
+				refSlug, pipelineSlug, projectSlug, projectSlug, pipelineSlug, refSlug, bindingErr,
+			)
+		}
+		return nil, bindingErr
 	}
 	if resp.JSON200 == nil {
 		return nil, xerror.Unexpected().Detail("unexpected API response: missing data-source binding payload")
 	}
 
 	return resp.JSON200, nil
+}
+
+// A direct ref read can also return 403 for a missing ref. Check the visible pipeline and its project's complete ref list.
+func (c *cliAPIClient) confirmsMissingDataSourceRef(ctx context.Context, projectSlug, pipelineSlug, refSlug string) bool {
+	ctx, cancel := context.WithTimeout(ctx, cliAPIClientTimeout)
+	defer cancel()
+
+	pipeline, err := c.getPipeline(ctx, projectSlug, pipelineSlug)
+	if err != nil || pipeline.Slug != pipelineSlug {
+		return false
+	}
+
+	params := api.ListDataSourceRefsParams{}
+	seenCursors := make(map[string]bool)
+	for {
+		page, err := c.listDataSourceRefs(ctx, projectSlug, &params)
+		if err != nil || page.DataSourceRefs == nil {
+			return false
+		}
+		for _, ref := range page.DataSourceRefs {
+			if ref.PipelineSlug == pipelineSlug && ref.Slug == refSlug {
+				return false
+			}
+		}
+		if !page.HasMore {
+			return true
+		}
+		if page.NextCursor == nil || *page.NextCursor == "" || seenCursors[*page.NextCursor] {
+			return false
+		}
+		seenCursors[*page.NextCursor] = true
+		params.Cursor = page.NextCursor
+	}
 }
 
 func (c *cliAPIClient) deleteDataSourceBinding(

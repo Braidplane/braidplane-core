@@ -16776,7 +16776,7 @@ type PipelineTransformSpec struct {
 	// Example: rows
 	OutputKind PipelineTransformSpecOutputKind `json:"output_kind"`
 
-	// Sql SQL SELECT statement for transform execution. Bounded normalization supports searched CASE, COALESCE, NULLIF, one-argument TRIM, LOWER, UPPER, explicit DECIMAL casts, and STR_TO_DATE/DATE_FORMAT with literal %Y-%m-%d or %d.%m.%Y calendar-date formats. Calendar dates are ISO date strings without a timezone; timestamp parsing is not supported. Unsupported functions and date formats reject before execution.
+	// Sql SQL SELECT statement for transform execution. Bounded normalization supports searched CASE, COALESCE, NULLIF, one-argument TRIM, LOWER, UPPER, explicit DECIMAL casts, and STR_TO_DATE/DATE_FORMAT with literal %Y-%m-%d, %d.%m.%Y or %d/%m/%Y calendar-date formats. STR_TO_DATE returns an ISO date string without a timezone. TRY accepts a numeric CAST or STR_TO_DATE and returns NULL on conversion failure. Unsupported functions and date formats reject before execution.
 	//
 	// Example: SELECT id, email FROM input_rows
 	Sql string `json:"sql"`
