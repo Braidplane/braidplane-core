@@ -1,8 +1,6 @@
 package spec
 
 import (
-	"slices"
-
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 )
@@ -17,9 +15,16 @@ func AddCSVRecordOrdinal(contract *payload.Contract) {
 	if contract.Representation == model.ContractRepresentationUnknown {
 		contract.Representation = model.ContractRepresentationRows
 	}
-	if slices.ContainsFunc(contract.Fields, func(field payload.ContractField) bool {
-		return field.Name == CSVRecordOrdinalColumn
-	}) {
+	for i := range contract.Fields {
+		field := &contract.Fields[i]
+		if field.Name != CSVRecordOrdinalColumn {
+			continue
+		}
+		field.Required = true
+		field.Nullable = false
+		if field.Type == model.ContractFieldTypeUnknown {
+			field.Type = model.ContractFieldTypeValueInteger
+		}
 		return
 	}
 	contract.Fields = append(contract.Fields, payload.ContractField{

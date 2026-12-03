@@ -99,10 +99,6 @@ func annotateStepResultPayload(
 	switch {
 	case step.Query != nil:
 		declaredContract = step.Query.OutputContract
-		if step.Query.IncludeCSVRecordOrdinal {
-			declaredContract = payload.CloneContract(declaredContract)
-			pipelinespec.AddCSVRecordOrdinal(declaredContract)
-		}
 	case step.Transform != nil:
 		declaredContract = step.Transform.OutputContract
 	default:
@@ -114,6 +110,9 @@ func annotateStepResultPayload(
 		runtimePayload,
 		declaredContract,
 	)
+	if step.Query != nil && step.Query.IncludeCSVRecordOrdinal {
+		pipelinespec.AddCSVRecordOrdinal(runtimePayload.Contract)
+	}
 	runtimePayload.VerificationStatus = runtimePayloadVerificationStatus(
 		originalStep,
 		step,

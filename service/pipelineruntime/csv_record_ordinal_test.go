@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -220,4 +221,23 @@ func TestCSVRecordOrdinalHonorsResponseLimit(t *testing.T) {
 	enriched, err := withCSVRecordOrdinal(source, limit)
 	require.ErrorIs(t, err, xerror.ExecutionResponseSizeExceeded())
 	require.Nil(t, enriched)
+}
+
+func TestCSVRecordOrdinalAnnotatesHeaderOnlyResult(t *testing.T) {
+	t.Parallel()
+	file, err := filedata.ParseCSV([]byte("sku,label\n"), filedata.ParseCSVOptions{})
+	require.NoError(t, err)
+	enriched, err := withCSVRecordOrdinal(result.NewS3Result(file, 0, nil), result.DefaultMaxResponseBytes)
+	require.NoError(t, err)
+
+	step := pipelinespec.Step{Slug: "read-catalog", Query: &pipelinespec.QueryRef{IncludeCSVRecordOrdinal: true}}
+	source := pipelinerun.NewStepResult(enriched)
+	annotateStepResultPayload(step, step, source, nil)
+	p, ok := source.Payload()
+	require.True(t, ok)
+	require.Equal(t, []payload.ContractField{
+		{Name: "sku"},
+		{Name: "label"},
+		{Name: "csv_record_ordinal", Type: model.ContractFieldTypeValueInteger, Required: true},
+	}, p.Contract.Fields)
 }
