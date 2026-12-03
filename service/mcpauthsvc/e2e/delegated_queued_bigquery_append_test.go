@@ -294,17 +294,17 @@ INSERT INTO data_source_bindings (project_environment_id,data_source_ref_id,data
 					if tc.uncertain {
 						require.Equal(t, pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain, timeline.Failure.ReasonCode)
 						require.True(t, timeline.Failure.AutomaticRetryProhibited)
+						retryErr := work()
+						switch {
+						case entry.replay && tc.runStatus == "canceled":
+							require.NoError(t, retryErr, "a rejected replay has no work left")
+						case entry.replay || tc.runStatus == "canceled":
+							require.ErrorIs(t, retryErr, authorization.ErrQueuedAuthorityLost)
+						default:
+							require.NoError(t, retryErr)
+						}
 						if entry.replay {
-							if tc.runStatus == "canceled" {
-								require.NoError(t, work(), "a rejected replay has no work left")
-							} else {
-								require.ErrorIs(t, work(), authorization.ErrQueuedAuthorityLost)
-							}
 							replay.checkUncertainOutcome(t, ctx, run)
-						} else if tc.runStatus == "canceled" {
-							require.ErrorIs(t, work(), authorization.ErrQueuedAuthorityLost)
-						} else {
-							require.NoError(t, work())
 						}
 					}
 				}
