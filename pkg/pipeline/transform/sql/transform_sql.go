@@ -1386,6 +1386,9 @@ func isNumericCastColumnArg(expr ast.ExprNode) bool {
 // Decimal scale proof is available for literals and explicit casts; schema-only
 // field maps and repeating division require a declared contract or final cast.
 func decimalProjectionDeclaration(expr ast.ExprNode) (*int, *int) {
+	if fn, ok := expr.(*ast.FuncCallExpr); ok && fn.FnName.L == "try" {
+		return decimalProjectionDeclaration(fn.Args[0])
+	}
 	if unary, ok := expr.(*ast.UnaryOperationExpr); ok && (unary.Op == opcode.Plus || unary.Op == opcode.Minus) {
 		return decimalProjectionDeclaration(unary.V)
 	}

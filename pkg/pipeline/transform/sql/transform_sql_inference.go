@@ -534,6 +534,11 @@ func inferTransformRowFieldType(
 	if fn, ok := expr.(*ast.FuncCallExpr); ok && fn != nil && fn.FnName.L != "" {
 		fnName := strings.ToLower(fn.FnName.L)
 		switch fnName {
+		case "try":
+			if cast, ok := fn.Args[0].(*ast.FuncCastExpr); ok && isNullLiteral(cast.Expr) {
+				return contractFieldTypeFromTransformCast(cast.Tp.String())
+			}
+			return inferTransformRowFieldType(fn.Args[0], inputFieldTypes, inputAliases)
 		case "coalesce":
 			return inferNormalizationType(fn.Args, inputFieldTypes, inputAliases)
 		case "nullif":

@@ -1766,15 +1766,7 @@ func evaluateTransformProjectionExpr(
 		return evaluateTransformProjectionExpr(caseExpr.ElseClause, row, budget, depth+1)
 	}
 	if castExpr, ok := expr.(*ast.FuncCastExpr); ok && castExpr != nil {
-		value, err := evaluateTransformProjectionExpr(castExpr.Expr, row, budget, depth+1)
-		if err != nil {
-			return nil, err
-		}
-		result, err := castRuntimeValue(value, castExpr)
-		if err != nil {
-			return nil, err
-		}
-		return chargeDecimalValue(result, budget)
+		return evaluateProjectionCast(castExpr, row, budget, depth, false)
 	}
 
 	if fnExpr, ok := expr.(*ast.FuncCallExpr); ok && fnExpr != nil {
@@ -1862,9 +1854,11 @@ func evaluateTransformFuncCallExpr(
 		)
 	}
 
-	switch strings.ToLower(fnExpr.FnName.L) {
-	case "coalesce", "nullif", "trim", "lower", "upper", "str_to_date", "date_format":
-		return evaluateNormalizationFunction(fnExpr, row, budget, depth)
+	if isNormalizationFunction(fnExpr.FnName.L) {
+		return evaluateNormalizationFunction(fnExpr, row, budget, depth, false)
+	}
+
+	switch fnExpr.FnName.L {
 	case jsonFuncObject:
 		if len(fnExpr.Args)%2 != 0 {
 			return nil, xerror.Wrapf(
@@ -2497,6 +2491,21 @@ func toFloat64(value any) (float64, error) {
 		return 0, err
 	}
 	return numericFloat(numeric)
+}
+
+func evaluateProjectionCast(cast *ast.FuncCastExpr, row map[string]any, budget *executionBudget, depth int, tolerant bool) (any, error) {
+	value, err := evaluateTransformProjectionExpr(cast.Expr, row, budget, depth+1)
+	if err != nil {
+		return nil, err
+	}
+	result, err := castRuntimeValue(value, cast)
+	if err != nil {
+		if tolerant && (xerror.Is(err, ErrNumericConversion) || xerror.Is(err, decimal.ErrConversion)) {
+			return nil, nil //nolint:nilnil // TRY returns SQL NULL on conversion failure.
+		}
+		return nil, err
+	}
+	return chargeDecimalValue(result, budget)
 }
 
 func castRuntimeValue(value any, castExpr *ast.FuncCastExpr) (any, error) {
