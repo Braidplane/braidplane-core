@@ -14405,32 +14405,30 @@ LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
 JOIN queued_delegated_authorizations q ON q.job_id = sqlc.arg('job_id')::bigint
 JOIN river_job job ON job.id = q.job_id
 WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
-    AND ((req.kind = 'delegated_schema_introspection' AND ds.type IN ('http', 'postgres')
-            AND job.queue = 'data_source_schema_import_delegated_v2')
+    AND ((req.kind = 'delegated_schema_introspection' AND ds.type IN ('http', 'postgres'))
         OR (req.kind = 'delegated_mysql_schema_introspection' AND ds.type = 'mysql'
-            AND job.queue = 'data_source_schema_import_mysql_delegated_v1' AND job.args #>> '{provider,mysql}' = 'true')
+            AND job.args #>> '{provider,mysql}' = 'true')
         OR (req.kind = 'delegated_hubspot_schema_introspection' AND ds.type = 'hubspot'
-            AND job.queue = 'data_source_schema_import_hubspot_delegated_v1' AND job.args #>> '{provider,hubspot}' = 'true')
+            AND job.args #>> '{provider,hubspot}' = 'true')
         OR (req.kind = 'delegated_s3_schema_introspection' AND ds.type = 's3' AND c.kind = 'static_secret' AND c.credential_type = 's3'
-            AND job.queue = 'data_source_schema_import_s3_delegated_v1' AND job.args #>> '{provider,s3}' = 'true')
+            AND job.args #>> '{provider,s3}' = 'true')
         OR (req.kind = 'delegated_ftp_schema_introspection' AND ds.type = 'ftp' AND c.kind = 'static_secret' AND c.credential_type = 'ftp'
-            AND job.queue = 'data_source_schema_import_ftp_delegated_v1' AND job.args #>> '{provider,ftp}' = 'true')
+            AND job.args #>> '{provider,ftp}' = 'true')
         OR (req.kind = 'delegated_mongodb_schema_introspection' AND ds.type = 'mongodb' AND ds.is_active
             AND c.kind = 'static_secret' AND c.credential_type = 'mongodb'
-            AND job.queue = 'data_source_schema_import_mongodb_delegated_v1' AND job.args #>> '{provider,mongodb}' = 'true')
+            AND job.args #>> '{provider,mongodb}' = 'true')
         OR (req.kind = 'delegated_snowflake_schema_introspection' AND ds.type = 'snowflake' AND ds.is_active
             AND c.kind = 'static_secret' AND c.credential_type = 'snowflake'
-            AND job.queue = 'data_source_schema_import_snowflake_delegated_v1' AND job.args #>> '{provider,snowflake}' = 'true')
+            AND job.args #>> '{provider,snowflake}' = 'true')
         OR (req.kind = 'delegated_git_schema_introspection' AND ds.type = 'git' AND c.kind = 'static_secret' AND c.credential_type = 'git'
             AND btrim(ds.config->>'repo_url') ILIKE 'https://%' AND btrim(ds.config->>'default_branch') <> ''
-            AND job.queue = 'data_source_schema_import_git_delegated_v1' AND job.args #>> '{provider,git}' = 'true')
+            AND job.args #>> '{provider,git}' = 'true')
         OR (req.kind = 'delegated_git_ssh_schema_introspection' AND ds.type = 'git'
             AND c.kind = 'static_secret' AND c.credential_type = 'git'
             AND (btrim(ds.config->>'repo_url') ILIKE 'ssh://%' OR btrim(ds.config->>'repo_url') ~ '^[^/@[:space:]]+@[^/:[:space:]]+:') AND btrim(ds.config->>'default_branch') <> ''
-            AND job.queue = 'data_source_schema_import_git_ssh_delegated_v1' AND job.args #>> '{provider,git_ssh}' = 'true')
+            AND job.args #>> '{provider,git_ssh}' = 'true')
         OR (req.kind = 'delegated_github_schema_introspection' AND ds.type = 'github' AND ds.is_active
             AND c.kind = 'static_secret' AND c.credential_type = 'git'
-            AND job.queue = 'data_source_schema_import_github_delegated_v1'
             AND sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
             AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
                 (r.organization_id, r.installation_id) = (i.organization_id, i.id)
@@ -14442,14 +14440,12 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
                     AND 'https://github.com/' || r.full_name = ds.config #>> '{repository,web_url}'))
         OR (req.kind = 'delegated_gitlab_schema_introspection' AND ds.type = 'gitlab' AND ds.is_active
             AND c.kind = 'oauth2_grant' AND oauth.provider = 'gitlab' AND oauth.access_token_expires_at > clock_timestamp()
-            AND job.queue = 'data_source_schema_import_gitlab_delegated_v1'
             AND oauth.account->>'ID' ~ '^[1-9][0-9]*$'
             AND oauth.account->>'ID' = job.args #>> '{provider,gitlab_account_id}'
             AND oauth.scopes && ARRAY['read_api','api']::text[]
             AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
         OR (req.kind = 'delegated_workspace_schema_introspection' AND ds.type = 'google_workspace' AND ds.is_active
             AND c.kind = 'oauth2_grant' AND oauth.provider = 'google_workspace' AND oauth.access_token_expires_at > clock_timestamp()
-            AND job.queue = 'data_source_schema_import_workspace_delegated_v1'
             AND COALESCE(NULLIF(ds.config->>'access_mode', ''), 'selected_files') = 'selected_files'
             AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,workspace_account_id}'
             AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/drive.file']::text[]
@@ -14457,7 +14453,7 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
             AND oauth.scopes <@ ARRAY['openid','email','https://www.googleapis.com/auth/userinfo.email','profile',
                 'https://www.googleapis.com/auth/userinfo.profile','https://www.googleapis.com/auth/drive.file']::text[])
         OR (req.kind = 'delegated_bigquery_schema_introspection' AND ds.type = 'bigquery' AND ds.is_active
-            AND job.queue = 'data_source_schema_import_bigquery_delegated_v1' AND job.args #>> '{provider,bigquery}' = 'true'
+            AND job.args #>> '{provider,bigquery}' = 'true'
             AND btrim(ds.config->>'project_id') <> '' AND btrim(ds.config->>'project_id') = ds.config->>'project_id'
             AND COALESCE(ds.config->>'allow_private_hosts', 'false') = 'false'
             AND COALESCE(NULLIF(ds.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
@@ -14468,7 +14464,7 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
     AND q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
-    AND job.kind = 'data_source_schema_import'
+    AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
     AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
     AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = job.args->>'attempt_id'
     AND ds.type = sqlc.arg('source_type')::text AND ds.config = sqlc.arg('expected_config')::jsonb

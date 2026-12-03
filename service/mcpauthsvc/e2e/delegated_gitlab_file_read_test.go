@@ -669,7 +669,7 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slu
 				job := &river.Job[jobs.DataSourceSchemaImportArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 				require.NoError(t, db.QueryRow(ctx, `SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
 					WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug='gitlab-schema-fixture'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
-				require.Equal(t, jobs.DelegatedGitLabSchemaImportQueue, job.Queue)
+				require.Equal(t, jobs.DelegatedDataSourceSchemaImportQueue, job.Queue)
 				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
 				require.Equal(t, "36", job.Args.Provider.GitLabAccountID)
 				require.NotContains(t, string(job.EncodedArgs), initialRefresh)

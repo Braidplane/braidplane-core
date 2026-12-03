@@ -237,9 +237,9 @@ FROM data_sources ds LEFT JOIN schema_metadata sm ON sm.data_source_id=ds.id WHE
 				job := &river.Job[jobs.DataSourceSchemaImportArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 				require.NoError(t, db.QueryRow(ctx, `SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
 WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug=$1`, source).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
-				require.Equal(t, jobs.DelegatedGitSSHSchemaImportQueue, job.Queue)
+				require.Equal(t, jobs.DelegatedDataSourceSchemaImportQueue, job.Queue)
 				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
-				require.True(t, job.Args.IsDelegatedGitSSH())
+				require.True(t, job.Args.Delegated && job.Args.Provider != nil && job.Args.Provider.GitSSH)
 				require.NotContains(t, string(job.EncodedArgs), gitsshfixture.Passphrase)
 				require.NotContains(t, string(job.EncodedArgs), "PRIVATE KEY")
 				workErr := worker.Work(ctx, job)

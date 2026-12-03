@@ -712,7 +712,7 @@ responses and disposable PostgreSQL. The retained-file case verified a sealed
 file with Linux process limits. Carry the manual and retained replay cases
 into installed acceptance.
 [Core acceptance fixture](../service/mcpauthsvc/e2e/delegated_github_file_read_test.go),
-[Pipeline connector claim](../postgres/migrations/000051_delegated_pipeline_github_read.up.sql).
+[Pipeline connector claim](../postgres/migrations/000024_delegated_pipeline_connector.up.sql).
 
 ## Managed GitLab schema refresh
 
@@ -768,7 +768,7 @@ before contacting GitLab. All 15 manual-run cases passed locally on Linux
 ARM64, including a sealed retained file with Linux process limits. Carry the
 manual and retained replay cases into installed #326 acceptance.
 [Core acceptance fixture](../service/mcpauthsvc/e2e/delegated_gitlab_file_read_test.go),
-[Pipeline connector claim](../postgres/migrations/000052_delegated_pipeline_gitlab_read.up.sql).
+[Pipeline connector claim](../postgres/migrations/000024_delegated_pipeline_connector.up.sql).
 
 ## Managed Git retained webhook replay
 
@@ -1331,7 +1331,7 @@ operation requires its own provider scope and outcome checks.
 | Effect | Existing boundary and evidence needed |
 |---|---|
 | GitHub draft proposal publication | [PR #334](https://github.com/Braidplane/braidplane-core/pull/334) qualified the installation token, exact repository, scoped dispatch and unconfirmed write. Carry its fixture into installed acceptance. |
-| GitLab draft and creation writes | Carry the locally verified cases into installed acceptance with matching control and executor processes. [Isolated claim](../postgres/migrations/000030_guarded_gitlab_proposals.up.sql), [fixture](../service/mcpauthsvc/e2e/delegated_gitlab_publication_test.go). |
+| GitLab draft and creation writes | Carry the locally verified cases into installed acceptance with matching control and executor processes. [Isolated claim](../postgres/migrations/000023_delegated_proposal_and_proof.up.sql), [fixture](../service/mcpauthsvc/e2e/delegated_gitlab_publication_test.go). |
 | Schema refresh beyond HTTP, PostgreSQL, MySQL, HubSpot, Stripe, S3, FTP, plain Git HTTPS and SSH, managed GitHub, managed GitLab OAuth, selected-file Google Workspace, BigQuery, MongoDB and public Snowflake inline catalogs | Snowflake external result chunks and other network layouts need separate acceptance. Carry the local raw-URL GitHub and GitLab refusal cases into installed acceptance. [Schema admission](../service/datasourcessvc/schema_provider_authority.go). |
 | Saved queries beyond read-only HTTP, MySQL, PostgreSQL, HubSpot, Stripe, S3, FTP, plain Git HTTPS and SSH, managed GitHub, managed GitLab OAuth, selected-file Google Workspace, direct BigQuery and Snowflake table reads, and bounded MongoDB single-collection reads | Qualify additional Snowflake statement types and result chunk downloads, MongoDB aggregations and BigQuery statements with additional provider effects. Saved writes need confirmed outcomes or recovery from an uncertain write before admission. [Saved-query admission](../service/queriessvc/delegated_execution.go). |
 | Queued pipeline sources | HTTP, read-only MySQL and PostgreSQL, FTP CSV and streamed file reads, Generic Git HTTPS and SSH CSV and streamed file reads, managed GitHub, managed GitLab, Google Sheets worksheets, streamed Drive and S3 reads, single-table BigQuery and Snowflake reads, and bounded MongoDB collection reads have isolated manual-run and retained replay coverage. The shared claim checks the saved source at entry. Qualify the remaining adapters and operations, including connection establishment, provider pagination, cursor fetches and file discovery. [Connector handoff](../service/executionbroker/pipeline_connector.go). |
@@ -1412,7 +1412,7 @@ publications and connector requests, including running BigQuery jobs. Wait for
 running attempts to finish before applying migrations. After restarting both
 roles, request fresh attempts for any work you canceled during the drain.
 
-Apply migrations 22 through 53 and reapply the installed executor grants before
+Apply migrations 22 through 24 and reapply the installed executor grants before
 starting the matching control and executor processes. The delegated schema
 queue changes so older workers cannot claim newly pinned requests. A pending
 schema job from the previous delegated queue needs a fresh refresh request
@@ -1425,31 +1425,18 @@ catalog. `bash scripts/go-toolchain.sh run ./cmd/migrate catalog` reports both
 values. `TestCatalogReportsEmbeddedIdentityWithoutConfig` checks the manifest
 against that catalog.
 
-MySQL, HubSpot, S3, FTP and Git HTTPS use separate schema queues and isolated request kinds for
-schema and saved-query dispatch. PostgreSQL and Stripe saved reads each use a
-separate isolated request kind. Stripe schema refresh uses its own control
-queue. Use matching producers and workers for these operations.
-Managed GitHub schema refresh uses its own queue. Managed GitHub schema and
-saved-query execution use separate isolated request kinds. Migration 51 adds
-the isolated request kind for queued GitHub file reads. Earlier generic
-connector requests for GitHub are refused after the upgrade.
-Managed GitLab schema refresh uses its own queue. Managed GitLab schema and
-saved-query execution use separate isolated request kinds. Migration 52 adds
-the isolated request kind for queued GitLab file reads. Earlier generic
-connector requests for GitLab are refused after the upgrade.
-Google Workspace schema refresh uses its own queue. Workspace schema and
-saved-query execution use separate isolated request kinds.
-BigQuery schema refresh uses its own queue. BigQuery schema and saved-query
-execution use separate isolated request kinds. Migration 53 adds an isolated
-request kind for queued reads and appends. Earlier generic connector requests
-for BigQuery are refused after the upgrade.
-MongoDB schema refresh uses a separate queue. Schema refresh and saved-query
-execution use separate isolated request kinds. Use matching control and
-executor processes for queued reads so both apply the collection binding.
-Snowflake schema refresh uses a separate queue. Schema refresh and saved reads
-use separate isolated request kinds. Both processes need migrations 48 and 49.
-Disable the driver's platform probes in the
-connector-capable process as described in [Snowflake schema refresh](#snowflake-schema-refresh).
+All delegated schema refreshes share the versioned schema queue. The job
+payload pins the provider, saved configuration and credential revision. The
+worker and isolated executor still enforce the provider's own scope checks.
+Native schema refreshes use the native queue. The legacy delegated queue can
+retire older attempts without contacting a provider.
+
+Schema and saved-query execution retain their scoped executor request kinds.
+Migration 24 binds queued GitHub and GitLab file reads and BigQuery reads and
+appends to their dedicated request kinds. Earlier generic connector requests
+for those providers are refused after the upgrade. Disable Snowflake platform
+probes in the connector-capable process as described in
+[Snowflake schema refresh](#snowflake-schema-refresh).
 
 Deploy matching alert producers and workers together. The old delegated
 alert queue is retired by updated workers. Request a fresh test if an older
@@ -1463,21 +1450,21 @@ GitLab proposal publication uses its own control queue and isolated request
 kinds. Update both workers before saving an existing GitLab project binding
 for publication. Use a connection authorized for Git and merge-request writes.
 
-Observed Proof publication uses a new delegated queue. Apply migration 25
+Observed Proof publication uses a new delegated queue. Apply migration 23
 and upgrade producers and workers together. Compile the observed receipt again
 after a matching worker retires an older pending publication job.
 
 Delegated GitHub creation uses a separate queue and isolated execution kind.
-Apply migration 26 and start matching workers before admitting requests.
+Apply migration 23 and start matching workers before admitting requests.
 Retry the creation after a matching control worker retires a legacy job.
 
 Delegated plain Git drafts and creations use a separate queue and isolated
-execution kinds. Apply migration 27 and start matching workers before
+execution kinds. Apply migration 23 and start matching workers before
 admitting new jobs. Request publication again after a matching control worker
 retires a legacy job.
 
 Delegated manual runs and retained webhook replays use new queues and scoped
-isolated requests. Apply migration 28, reapply the executor grants and start
+isolated requests. Apply migration 24, reapply the executor grants and start
 matching workers. Updated workers refuse older queued provider attempts and
 can still finalize terminal webhook runs. Submit a fresh manual run after
 an older queued attempt is refused.

@@ -211,9 +211,9 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 				job := &river.Job[jobs.DataSourceSchemaImportArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 				require.NoError(t, db.QueryRow(ctx, `SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
 					WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug='mysql-provider'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
-				require.Equal(t, jobs.DelegatedMySQLSchemaImportQueue, job.Queue)
+				require.Equal(t, jobs.DelegatedDataSourceSchemaImportQueue, job.Queue)
 				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
-				require.True(t, job.Args.IsDelegatedMySQL())
+				require.True(t, job.Args.Delegated && job.Args.Provider != nil && job.Args.Provider.MySQL)
 				require.NotContains(t, string(job.EncodedArgs), "braidplanepass")
 				err := worker.Work(ctx, job)
 				after, status := cache()

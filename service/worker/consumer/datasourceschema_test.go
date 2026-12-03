@@ -8,15 +8,48 @@ import (
 	"testing"
 
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
+
+func TestDataSourceSchemaImportWorkerChecksVersionedDelegatedQueue(t *testing.T) {
+	pin := &jobs.SchemaImportProvider{MySQL: true}
+	for _, tc := range []struct {
+		name, queue string
+		delegated   bool
+		provider    *jobs.SchemaImportProvider
+		refused     bool
+	}{
+		{"delegated provider", jobs.DelegatedDataSourceSchemaImportQueue, true, pin, false},
+		{"delegated on native queue", jobs.DataSourceSchemaImportQueue, true, pin, true},
+		{"native on delegated queue", jobs.DelegatedDataSourceSchemaImportQueue, false, nil, true},
+		{"legacy attempt can retire", jobs.LegacyDelegatedSchemaImportQueue, true, nil, false},
+		{"legacy queue refuses pinned work", jobs.LegacyDelegatedSchemaImportQueue, true, pin, true},
+		{"legacy queue refuses native work", jobs.LegacyDelegatedSchemaImportQueue, false, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reached := xerror.Unexpected().Detail("reached schema import executor")
+			worker := NewDataSourceSchemaImportWorker(&schemaImportExecutorStub{err: reached}, slog.New(slog.DiscardHandler))
+			err := worker.Work(t.Context(), &river.Job[jobs.DataSourceSchemaImportArgs]{
+				JobRow: &rivertype.JobRow{ID: 1, Queue: tc.queue},
+				Args:   jobs.DataSourceSchemaImportArgs{Delegated: tc.delegated, Provider: tc.provider},
+			})
+			if tc.refused {
+				require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+				return
+			}
+			require.ErrorIs(t, err, reached)
+		})
+	}
+}
 
 func TestDataSourceSchemaImportWorkerLogsQualifiedOutcomes(t *testing.T) {
 	t.Parallel()

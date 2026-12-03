@@ -1,5 +1,35 @@
--- Bind Git SSH schema and saved reads to the admitted repository, branch and static credential.
-CREATE OR REPLACE FUNCTION public.claimed_schema_authorization(
+CREATE TABLE public.execution_schema_targets (
+    request_id uuid PRIMARY KEY REFERENCES public.execution_requests(id) ON DELETE CASCADE,
+    job_id bigint NOT NULL REFERENCES public.queued_delegated_authorizations(job_id) ON DELETE CASCADE,
+    credential_updated_at timestamptz NOT NULL,
+    github_token_expires_at timestamptz
+);
+
+CREATE TABLE public.execution_saved_query_targets (
+    request_id uuid PRIMARY KEY REFERENCES public.execution_requests(id) ON DELETE CASCADE,
+    query_id bigint NOT NULL REFERENCES public.queries(id) ON DELETE CASCADE,
+    query_updated_at timestamptz NOT NULL,
+    query_digest bytea NOT NULL,
+    config_digest bytea NOT NULL,
+    connection_revision bigint NOT NULL,
+    credential_id bigint NOT NULL,
+    credential_updated_at timestamptz NOT NULL,
+    grant_id bigint NOT NULL,
+    credential_hash text NOT NULL,
+    issuer text NOT NULL,
+    audience text NOT NULL,
+    principal_id text NOT NULL,
+    operation_scope_key text NOT NULL,
+    github_installation_id bigint,
+    github_account_id bigint,
+    github_token_expires_at timestamptz,
+    gitlab_account_id text,
+    workspace_account_id text,
+    bigquery_account_id text
+);
+
+-- Only active claims can read operation-specific policy facts.
+CREATE FUNCTION public.claimed_schema_authorization(
     request_id uuid, claim_token uuid, user_scope text, machine_scope text
 ) RETURNS jsonb
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
@@ -15,35 +45,33 @@ WITH targets AS (
     LEFT JOIN public.credential_oauth_grants oauth ON oauth.credential_id = credential.id
     JOIN public.mcp_oauth_credentials access ON (access.grant_id, access.credential_hash) = (q.grant_id, q.credential_hash)
     WHERE req.id = $1 AND req.claim_token = $2
-        AND ((req.kind = 'delegated_schema_introspection' AND source.type IN ('http', 'postgres')
-                AND job.queue = 'data_source_schema_import_delegated_v2')
+        AND ((req.kind = 'delegated_schema_introspection' AND source.type IN ('http', 'postgres'))
             OR (req.kind = 'delegated_mysql_schema_introspection' AND source.type = 'mysql'
-                AND job.queue = 'data_source_schema_import_mysql_delegated_v1' AND job.args #>> '{provider,mysql}' = 'true')
+                AND job.args #>> '{provider,mysql}' = 'true')
             OR (req.kind = 'delegated_hubspot_schema_introspection' AND source.type = 'hubspot'
-                AND job.queue = 'data_source_schema_import_hubspot_delegated_v1' AND job.args #>> '{provider,hubspot}' = 'true')
+                AND job.args #>> '{provider,hubspot}' = 'true')
             OR (req.kind = 'delegated_s3_schema_introspection' AND source.type = 's3'
                 AND credential.kind = 'static_secret' AND credential.credential_type = 's3'
-                AND job.queue = 'data_source_schema_import_s3_delegated_v1' AND job.args #>> '{provider,s3}' = 'true')
+                AND job.args #>> '{provider,s3}' = 'true')
             OR (req.kind = 'delegated_ftp_schema_introspection' AND source.type = 'ftp'
                 AND credential.kind = 'static_secret' AND credential.credential_type = 'ftp'
-                AND job.queue = 'data_source_schema_import_ftp_delegated_v1' AND job.args #>> '{provider,ftp}' = 'true')
+                AND job.args #>> '{provider,ftp}' = 'true')
             OR (req.kind = 'delegated_mongodb_schema_introspection' AND source.type = 'mongodb' AND source.is_active
                 AND credential.kind = 'static_secret' AND credential.credential_type = 'mongodb'
-                AND job.queue = 'data_source_schema_import_mongodb_delegated_v1' AND job.args #>> '{provider,mongodb}' = 'true')
+                AND job.args #>> '{provider,mongodb}' = 'true')
             OR (req.kind = 'delegated_snowflake_schema_introspection' AND source.type = 'snowflake' AND source.is_active
                 AND credential.kind = 'static_secret' AND credential.credential_type = 'snowflake'
-                AND job.queue = 'data_source_schema_import_snowflake_delegated_v1' AND job.args #>> '{provider,snowflake}' = 'true')
+                AND job.args #>> '{provider,snowflake}' = 'true')
             OR (req.kind = 'delegated_git_schema_introspection' AND source.type = 'git'
                 AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
                 AND btrim(source.config->>'repo_url') ILIKE 'https://%' AND btrim(source.config->>'default_branch') <> ''
-                AND job.queue = 'data_source_schema_import_git_delegated_v1' AND job.args #>> '{provider,git}' = 'true')
+                AND job.args #>> '{provider,git}' = 'true')
             OR (req.kind = 'delegated_git_ssh_schema_introspection' AND source.type = 'git'
                 AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
                 AND (btrim(source.config->>'repo_url') ILIKE 'ssh://%' OR btrim(source.config->>'repo_url') ~ '^[^/@[:space:]]+@[^/:[:space:]]+:') AND btrim(source.config->>'default_branch') <> ''
-                AND job.queue = 'data_source_schema_import_git_ssh_delegated_v1' AND job.args #>> '{provider,git_ssh}' = 'true')
+                AND job.args #>> '{provider,git_ssh}' = 'true')
             OR (req.kind = 'delegated_github_schema_introspection' AND source.type = 'github' AND source.is_active
                 AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
-                AND job.queue = 'data_source_schema_import_github_delegated_v1'
                 AND target.github_token_expires_at > clock_timestamp()
                 AND EXISTS (SELECT 1 FROM public.github_app_installations i JOIN public.github_app_repositories r ON
                     (r.organization_id, r.installation_id) = (i.organization_id, i.id)
@@ -55,14 +83,12 @@ WITH targets AS (
                         AND 'https://github.com/' || r.full_name = source.config #>> '{repository,web_url}'))
             OR (req.kind = 'delegated_gitlab_schema_introspection' AND source.type = 'gitlab' AND source.is_active
                 AND credential.kind = 'oauth2_grant' AND oauth.provider = 'gitlab'
-                AND job.queue = 'data_source_schema_import_gitlab_delegated_v1'
                 AND oauth.account->>'ID' ~ '^[1-9][0-9]*$'
                 AND oauth.account->>'ID' = job.args #>> '{provider,gitlab_account_id}'
                 AND oauth.scopes && ARRAY['read_api','api']::text[]
                 AND oauth.scopes && ARRAY['read_repository','write_repository']::text[])
             OR (req.kind = 'delegated_workspace_schema_introspection' AND source.type = 'google_workspace' AND source.is_active
                 AND credential.kind = 'oauth2_grant' AND oauth.provider = 'google_workspace'
-                AND job.queue = 'data_source_schema_import_workspace_delegated_v1'
                 AND COALESCE(NULLIF(source.config->>'access_mode', ''), 'selected_files') = 'selected_files'
                 AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,workspace_account_id}'
                 AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/drive.file']::text[]
@@ -70,7 +96,7 @@ WITH targets AS (
                 AND oauth.scopes <@ ARRAY['openid','email','https://www.googleapis.com/auth/userinfo.email','profile',
                     'https://www.googleapis.com/auth/userinfo.profile','https://www.googleapis.com/auth/drive.file']::text[])
             OR (req.kind = 'delegated_bigquery_schema_introspection' AND source.type = 'bigquery' AND source.is_active
-                AND job.queue = 'data_source_schema_import_bigquery_delegated_v1' AND job.args #>> '{provider,bigquery}' = 'true'
+                AND job.args #>> '{provider,bigquery}' = 'true'
                 AND btrim(source.config->>'project_id') <> '' AND btrim(source.config->>'project_id') = source.config->>'project_id'
                 AND COALESCE(source.config->>'allow_private_hosts', 'false') = 'false'
                 AND COALESCE(NULLIF(source.config->>'base_url',''), 'https://bigquery.googleapis.com') = 'https://bigquery.googleapis.com'
@@ -82,7 +108,7 @@ WITH targets AS (
                         AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
         AND req.state = 'running' AND req.cancel_requested_at IS NULL
         AND req.deadline_at > clock_timestamp() AND req.lease_expires_at > clock_timestamp()
-        AND job.kind = 'data_source_schema_import'
+        AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
         AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
         AND q.organization_id = org.id::text AND q.target_id = 'datasources:' || source.id::text
         AND job.args->>'organization_slug' = org.slug AND job.args->>'data_source_slug' = source.slug
@@ -128,7 +154,7 @@ WHERE facts->>'target_id' = target_id AND facts->>'principal_id' = principal_id
 $$;
 REVOKE ALL ON FUNCTION public.claimed_schema_authorization(uuid, uuid, text, text) FROM PUBLIC;
 
-CREATE OR REPLACE FUNCTION public.claimed_saved_query_authorization(
+CREATE FUNCTION public.claimed_saved_query_authorization(
     request_id uuid, claim_token uuid, user_scope text, machine_scope text
 ) RETURNS jsonb
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$

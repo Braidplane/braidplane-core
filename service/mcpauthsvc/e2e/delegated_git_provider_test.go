@@ -273,9 +273,9 @@ func checkDelegatedGitProvider(t *testing.T, db *pgxpool.Pool, stack *datasource
 				job := &river.Job[jobs.DataSourceSchemaImportArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 				require.NoError(t, db.QueryRow(ctx, `SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
 					WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug='git-https-provider'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
-				require.Equal(t, jobs.DelegatedGitSchemaImportQueue, job.Queue)
+				require.Equal(t, jobs.DelegatedDataSourceSchemaImportQueue, job.Queue)
 				require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
-				require.True(t, job.Args.IsDelegatedGit())
+				require.True(t, job.Args.Delegated && job.Args.Provider != nil && job.Args.Provider.Git)
 				require.NotContains(t, string(job.EncodedArgs), providerToken)
 				err := worker.Work(ctx, job)
 				after, status := cache()

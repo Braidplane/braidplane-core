@@ -74,13 +74,13 @@ to the executor claim at project scope. It uses the same repository and
 credential checks as delegated GitHub draft publication. Core rejects an
 overwrite of an existing definition. An explicit retry keeps the original
 creation and branch and assigns a new attempt with the current credential
-revision. Apply migration 26 before admitting jobs on the new delegated
+revision. Apply migration 23 before admitting jobs on the new delegated
 creation queue.
 
 Delegated plain Git drafts and creations check their original grant before
 releasing the saved static credential and before Git preflight, each clone
 and push. If Core cannot confirm a push, it asks the operator to inspect
-the proposal branch before retrying. Apply migration 27 before admitting
+the proposal branch before retrying. Apply migration 23 before admitting
 jobs on the delegated plain Git queue.
 
 GitLab draft and creation publication use the managed organization connection
@@ -92,7 +92,7 @@ revision and the current grant before Git and merge-request requests. If a
 merge-request write is rejected or cannot be confirmed after a push, inspect
 the proposal branch and merge request. An explicit retry uses the same branch
 and checks for an existing merge request before creating one. Apply migration
-30 and update both workers before using the GitLab publication queue.
+23 and update both workers before using the GitLab publication queue.
 
 A delegated draft refresh pins the existing PR or MR and the selected
 repository configuration and credential revision. It uses a GitHub App
@@ -101,7 +101,7 @@ authority before GitLab renewal and each provider request. A confirmed renewal
 updates the pinned credential revision for this attempt. Core verifies the
 provider result against the saved proposal before updating the draft. A partial
 read leaves the previous proposal state and ends the attempt. Apply migration
-24 and the executor grants for the new delegated refresh queue before
+23 and the executor grants for the new delegated refresh queue before
 admitting more refreshes.
 
 Before adopting this schema, drain old executors and coordinate the runtime

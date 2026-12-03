@@ -226,9 +226,9 @@ FROM data_sources ds LEFT JOIN schema_metadata sm ON sm.data_source_id=ds.id WHE
 			job := &river.Job[jobs.DataSourceSchemaImportArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 			require.NoError(t, db.QueryRow(ctx, `SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
 WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug='mongodb-schema'`).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
-			require.Equal(t, jobs.DelegatedMongoDBSchemaImportQueue, job.Queue)
+			require.Equal(t, jobs.DelegatedDataSourceSchemaImportQueue, job.Queue)
 			require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
-			require.True(t, job.Args.IsDelegatedMongoDB())
+			require.True(t, job.Args.Delegated && job.Args.Provider != nil && job.Args.Provider.MongoDB)
 			require.NotContains(t, string(job.EncodedArgs), "rootpass")
 			processed := make(chan error, 1)
 			go func() {

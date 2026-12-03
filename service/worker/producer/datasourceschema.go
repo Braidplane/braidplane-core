@@ -55,45 +55,6 @@ func (p *dataSourceSchemaImportProducer) EnqueueDataSourceSchemaImport(
 	if args.Delegated {
 		queueName = jobs.DelegatedDataSourceSchemaImportQueue
 	}
-	if args.IsDelegatedMySQL() {
-		queueName = jobs.DelegatedMySQLSchemaImportQueue
-	}
-	if args.IsDelegatedHubSpot() {
-		queueName = jobs.DelegatedHubSpotSchemaImportQueue
-	}
-	if args.IsDelegatedStripe() {
-		queueName = jobs.DelegatedStripeSchemaImportQueue
-	}
-	if args.IsDelegatedS3() {
-		queueName = jobs.DelegatedS3SchemaImportQueue
-	}
-	if args.IsDelegatedFTP() {
-		queueName = jobs.DelegatedFTPSchemaImportQueue
-	}
-	if args.IsDelegatedGit() {
-		queueName = jobs.DelegatedGitSchemaImportQueue
-	}
-	if args.IsDelegatedGitSSH() {
-		queueName = jobs.DelegatedGitSSHSchemaImportQueue
-	}
-	if args.IsDelegatedGitHub() {
-		queueName = jobs.DelegatedGitHubSchemaImportQueue
-	}
-	if args.IsDelegatedGitLab() {
-		queueName = jobs.DelegatedGitLabSchemaImportQueue
-	}
-	if args.IsDelegatedWorkspace() {
-		queueName = jobs.DelegatedWorkspaceSchemaImportQueue
-	}
-	if args.IsDelegatedBigQuery() {
-		queueName = jobs.DelegatedBigQuerySchemaImportQueue
-	}
-	if args.IsDelegatedMongoDB() {
-		queueName = jobs.DelegatedMongoDBSchemaImportQueue
-	}
-	if args.IsDelegatedSnowflake() {
-		queueName = jobs.DelegatedSnowflakeSchemaImportQueue
-	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
 		Args:  args,
 		Queue: queueName,

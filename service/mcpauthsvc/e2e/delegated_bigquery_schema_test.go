@@ -306,7 +306,7 @@ FROM data_sources ds LEFT JOIN schema_metadata sm ON sm.data_source_id=ds.id WHE
 			require.NoError(t, db.QueryRow(ctx, `SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
 WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug=$1`, source).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
 			require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
-			require.Equal(t, jobs.DelegatedBigQuerySchemaImportQueue, job.Queue)
+			require.Equal(t, jobs.DelegatedDataSourceSchemaImportQueue, job.Queue)
 			if source == "bigquery-oauth" {
 				require.Equal(t, "bigquery-account", job.Args.Provider.BigQueryAccountID)
 			} else {
