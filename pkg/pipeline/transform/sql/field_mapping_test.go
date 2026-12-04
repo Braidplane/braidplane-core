@@ -64,6 +64,7 @@ func TestFieldMappingPreservesAdvancedSQLByRefusingIt(t *testing.T) {
 		"SELECT ROW_NUMBER() OVER (ORDER BY id) AS n FROM input",
 		"SELECT id AS duplicate, other AS duplicate FROM input",
 		"SELECT id AS `nested.value` FROM input",
+		"SELECT id AS `MatchDate` FROM input",
 		"SELECT id /* keep this explanation */ FROM input",
 		"SELECT id FROM input; SELECT id FROM input",
 	} {

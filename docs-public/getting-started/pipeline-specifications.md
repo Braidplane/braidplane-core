@@ -627,6 +627,19 @@ exact match, a single case-insensitive match works. If a CSV has both `Code`
 and `code` headers, use either spelling exactly. A reference such as `CODE`
 is ambiguous. The same rule applies to qualified and backtick-quoted references.
 
+Quote an output alias to preserve its spelling. For example,
+`` SELECT d AS `MatchDate` FROM raw `` emits `MatchDate` as a row key, JSON
+property, or CSV header. Use that spelling in its output contract. Unquoted
+aliases and projections without an alias keep their lowercase output names.
+If an existing spec relies on a mixed-case quoted alias emitting a lowercase
+name, change the alias to that lowercase spelling, such as
+`` AS `matchdate` ``, before upgrading. Keep the existing consumer field names.
+
+Each projected name must be unique. Names that differ only by case can coexist.
+Use the exact spelling in downstream transforms, `ORDER BY`, and `HAVING` to
+select one of them. A case-insensitive reference that matches both fails.
+Use advanced SQL editing to keep mixed-case output names.
+
 ### Keep the first CSV record for each key
 
 Set `include_csv_record_ordinal: true` under a pipeline's `query` to append
