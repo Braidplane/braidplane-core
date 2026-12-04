@@ -107,7 +107,9 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
 
 The reviewed inventory in [Core #13](https://github.com/Braidplane/braidplane-core/issues/13)
 distinguishes callable operations, browser and callback stages, blocked authority
-management and pending mappings. Listing uses the current
+management and pending mappings. The frontend matrix can describe one local
+action per HTTP method and route alongside any referenced OpenAPI operation IDs.
+Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
 Use `-require-complete` to check the full coverage milestone. The verification

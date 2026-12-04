@@ -6518,8 +6518,8 @@
     {
       "id": "validatePipeline",
       "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "effects": "read or validation history write",
+      "acceptance": "Verify exact target and REST parity for unrecorded validation and separately authorized history recording",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation",

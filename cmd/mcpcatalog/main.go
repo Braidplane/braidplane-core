@@ -52,8 +52,11 @@ type catalog struct {
 }
 
 const (
-	catalogPath   = "docs-public/api/mcp-coverage.json"
-	referencePath = "docs-public/api/mcp-tools.md"
+	catalogPath       = "docs-public/api/mcp-coverage.json"
+	referencePath     = "docs-public/api/mcp-tools.md"
+	coverageCSVHeader = "id,status,workflow,effects,sensitive_channel,acceptance"
+	restCSVHeader     = "operation,method,route,class,principal,permissions,conditions,selectors"
+	uiCSVHeader       = "method,route,principal,backend operation IDs and local actions (excludes shared page chrome)"
 )
 
 func main() {
@@ -127,7 +130,7 @@ func collect(root string) (catalog, error) {
 	if err != nil {
 		return catalog{}, xerror.Wrapf("read public Core OpenAPI: %w", err)
 	}
-	rest, err := readMatrix(filepath.Join(root, "service/authorization/operations.csv"), 8)
+	rest, err := readMatrix(filepath.Join(root, "service/authorization/operations.csv"), restCSVHeader)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -135,7 +138,7 @@ func collect(root string) (catalog, error) {
 	if err != nil {
 		return catalog{}, err
 	}
-	ui, err := readMatrix(filepath.Join(root, "frontend/authorization_matrix.csv"), 4)
+	ui, err := readMatrix(filepath.Join(root, "frontend/authorization_matrix.csv"), uiCSVHeader)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -149,12 +152,12 @@ func collect(root string) (catalog, error) {
 			}
 			id := "UI " + row[0] + " " + row[1]
 			if _, duplicate := policy[id]; duplicate {
-				return catalog{}, xerror.Unexpected().Detailf("duplicate UI action %s", id)
+				return catalog{}, xerror.Unexpected().Detailf("multiple local UI actions for %s; the MCP inventory allows one local action per method and route", id)
 			}
 			policy[id] = binding{Method: row[0], Path: row[1], Scope: "browser or protocol route", Principals: strings.Split(row[2], ", "), Conditions: action}
 		}
 	}
-	rows, err := readRows("cmd/mcpcatalog/coverage.csv", strings.NewReader(coverageCSV), 6)
+	rows, err := readRows("cmd/mcpcatalog/coverage.csv", strings.NewReader(coverageCSV), coverageCSVHeader)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -273,23 +276,27 @@ func openAPIPath(route string) string {
 	return strings.Join(segments, "/")
 }
 
-func readMatrix(path string, columns int) ([][]string, error) {
+func readMatrix(path, header string) ([][]string, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- The caller supplies one of two fixed repository inventory names.
 	if err != nil {
 		return nil, xerror.Wrapf("read authorization inventory: %w", err)
 	}
-	return readRows(path, bytes.NewReader(data), columns)
+	return readRows(path, bytes.NewReader(data), header)
 }
 
-func readRows(path string, r io.Reader, columns int) ([][]string, error) {
+func readRows(path string, r io.Reader, header string) ([][]string, error) {
+	expected := strings.Split(header, ",")
 	reader := csv.NewReader(r)
-	reader.FieldsPerRecord = columns
+	reader.FieldsPerRecord = len(expected)
 	rows, err := reader.ReadAll()
 	if err != nil {
-		return nil, xerror.Wrapf("read %s: expected %d columns: %w", path, columns, err)
+		return nil, xerror.Wrapf("read %s: expected %d columns: %w", path, len(expected), err)
 	}
 	if len(rows) == 0 {
 		return nil, xerror.Unexpected().Detailf("empty catalog input: %s", path)
+	}
+	if !slices.Equal(rows[0], expected) {
+		return nil, xerror.Unexpected().Detailf("unexpected CSV header in %s; expected %s", path, header)
 	}
 	return rows[1:], nil
 }

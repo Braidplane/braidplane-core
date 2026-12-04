@@ -47,8 +47,11 @@ func TestMCPClassificationRequiresDelegatedToolPolicy(t *testing.T) {
 
 func TestMCPCatalogRejectsMalformedInputs(t *testing.T) {
 	require.Equal(t, "/projects/{slug}:deploy/plan:latest", openAPIPath(`/projects/:slug\:deploy/plan\:latest`))
-	_, err := readRows("coverage.csv", strings.NewReader("one,two,three,four,five\na,b,c,d,e\n"), 6)
+	_, err := readRows("coverage.csv", strings.NewReader("one,two,three,four,five\na,b,c,d,e\n"), coverageCSVHeader)
 	require.ErrorContains(t, err, "read coverage.csv: expected 6 columns")
+	const reordered = "id,status,workflow,sensitive_channel,effects,acceptance"
+	_, err = readRows("coverage.csv", strings.NewReader(reordered+"\n"), coverageCSVHeader)
+	require.ErrorContains(t, err, "unexpected CSV header in coverage.csv")
 	doc, err := openapi3.NewLoader().LoadFromData([]byte(`
 openapi: 3.0.4
 info: {title: Test, version: "1"}
@@ -75,7 +78,7 @@ func TestMCPCatalogOmitsRetiredUIRoutes(t *testing.T) {
 	for _, operation := range inventory.Operations {
 		routes[operation.ID] = true
 	}
-	ui, err := readMatrix("../../frontend/authorization_matrix.csv", 4)
+	ui, err := readMatrix("../../frontend/authorization_matrix.csv", uiCSVHeader)
 	require.NoError(t, err)
 	for _, row := range ui {
 		if row[2] == "retired" {
