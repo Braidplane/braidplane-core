@@ -81,9 +81,9 @@ the branch to your connection.
 ## Write example
 
 This direct write example stores one synthetic record as JSON. With
-`overwrite: false`, an existing target causes the write to fail. For a pipeline
-sink, upstream input replaces the inline content; do not rely on inline sample
-content being written when the pipeline supplies rows.
+`overwrite: false`, an existing target causes the write to fail. A pipeline
+sink gets its content from the upstream step. For both ways to configure the
+destination, see [Generic Git and FTP file sinks](../getting-started/pipeline-specifications.md#generic-git-and-ftp-file-sinks).
 
 ```json
 {

@@ -310,6 +310,56 @@ Define exactly one operation target:
 
 Connector guides define the accepted statement fields.
 
+### Generic Git and FTP file sinks
+
+Bind `file-output` to a writable [Generic Git](../connectors/git.md) or
+[FTP](../connectors/ftp.md) connection. Paths are relative to the connection's
+base path. An inline Git write uses the saved branch. If you include `branch`
+in the statement, it must match that saved branch.
+
+For an inline write, put `path`, `format`, and other file write options in
+`operation_inline`. The sink binds the upstream payload as `input` automatically.
+With `format: csv`, the connector serializes rows as CSV or copies an upstream
+CSV payload byte for byte. Omit `format` to let the connector infer it from the
+resolved file extension.
+
+```yaml
+- kind: sink
+  slug: export-csv
+  sink:
+    input: cleaned
+    data_source_ref: file-output
+    operation_type: ftp
+    operation_inline:
+      type: ftp
+      operation: write
+      path: synthetic.csv
+      format: csv
+    idempotency_class: deduplicated_by_ledger
+```
+
+For a saved write, select `operation_ref` and supply `config.path`. The runtime
+uses that path and keeps the saved statement's explicit format. Set
+`config.format` to choose a format when the saved statement leaves it automatic.
+
+```yaml
+- kind: sink
+  slug: export-csv
+  sink:
+    input: cleaned
+    data_source_ref: file-output
+    operation_type: ftp
+    operation_ref: write-csv
+    config:
+      path: synthetic.csv
+      format: csv
+    idempotency_class: deduplicated_by_ledger
+```
+
+For Generic Git, use `git` for `operation_type` and for the statement's `type`.
+If validation flags a sink path, check that it names a file under the base path
+and appears in the field for the selected authoring form.
+
 ## Parameters and `{{placeholders}}`
 
 Use `{{name}}` in a connector operation when part of the operation must receive

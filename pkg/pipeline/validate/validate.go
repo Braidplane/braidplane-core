@@ -549,6 +549,11 @@ func validateSinkOperationContract(sink *pipelinespec.SinkSpec) error {
 			"sink target must set exactly one of operation_ref or operation_inline",
 		)
 	}
+	if hasInline && (sink.OperationType == pipelinespec.OperationTypeFTP || sink.OperationType == pipelinespec.OperationTypeGit) {
+		if err := InlineFileSink(sink.OperationType, sink.OperationInline, sink.Config); err != nil {
+			return err
+		}
+	}
 
 	if _, present := sink.Config["record_updates"]; !present && sinkbinding.ValidRecordUpdateOperation(sink.OperationInline) {
 		return xerror.InvalidInput(xerror.Pipeline).Detail("runtime.sink.record_id requires record_updates")

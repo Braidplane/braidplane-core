@@ -1333,6 +1333,12 @@ func (s *service) executePrepared(
 	for name, value := range pipelineruntime.LiteralBindingsFrom(ctx) {
 		typedParams[name] = types.TypedParam{Value: value, DataType: ParameterDataTypeText.String()}
 	}
+	fileSink, hasFileSinkClaim := ctx.Value(inlineFileSinkClaimKey{}).(inlineFileSinkClaim)
+	if hasFileSinkClaim {
+		if err := fileSink.validate(ctx, prepared, ds, typedParams); err != nil {
+			return nil, err
+		}
+	}
 	update := sinkbinding.HTTPRecordUpdateFrom(ctx)
 	if update != nil {
 		var operation map[string]any
@@ -1451,6 +1457,11 @@ func (s *service) executePrepared(
 	}
 	if queued {
 		if err := providercall.Check(execCtx); err != nil {
+			return nil, err
+		}
+	}
+	if hasFileSinkClaim {
+		if err := fileSink.claim(execCtx); err != nil {
 			return nil, err
 		}
 	}

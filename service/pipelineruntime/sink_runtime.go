@@ -183,6 +183,9 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 	if _, enabled := input.SinkConfig["record_updates"]; enabled {
 		return s.executeHTTPRecordUpdates(ctx, input)
 	}
+	if (backend == model.SinkBackendFTP || backend == model.SinkBackendGit) && len(input.SinkOperationInline) > 0 {
+		return s.executeInlineFileSink(ctx, input)
+	}
 
 	var reachedWrite, skipWrite bool
 	var claimErr error
@@ -627,6 +630,63 @@ func (s *sinkRuntime) executeDBSink(ctx context.Context, input *SinkRuntimeInput
 	}
 
 	captureSinkExecutionResult(input, execResult)
+	return nil
+}
+
+func (s *sinkRuntime) executeInlineFileSink(ctx context.Context, input *SinkRuntimeInput) error {
+	backend := input.SinkBackend.String()
+	if input.SinkOperationRef != "" || input.SinkDataSourceSlug == "" {
+		return errSinkConfigurationInvalid.WithPublicDetail("An inline file sink requires a data source and exactly one operation target.")
+	}
+	if err := pipelinevalidate.InlineFileSink(backend, input.SinkOperationInline, input.SinkConfig); err != nil {
+		return errSinkConfigurationInvalid.With(err).WithPublicDetail(xerror.PublicDetail(err))
+	}
+	executor, ok := s.queryExecutor.(interface {
+		ExecuteInline(context.Context, slug.Slug, slug.Slug, map[string]any, map[string]any) (*result.ExecutionResult, error)
+	})
+	if !ok {
+		return errSinkNotConfigured.Detail("inline file sink executor is required")
+	}
+	binding, err := buildSinkPayloadBinding(input)
+	if err != nil {
+		return err
+	}
+	params := make(map[string]any, len(input.SinkConfig)+1)
+	for key, value := range input.SinkConfig {
+		params[key] = value
+	}
+	params[binding.name] = binding.value
+	addSinkPayloadBindingMetadataParams(params, binding)
+	addSinkRuntimeMetadataParams(params, input)
+	ctx = queriessvc.WithInlineFileSinkClaim(ctx, backend, func(ctx context.Context) error {
+		skip, err := s.beginEffect(ctx, input)
+		if err != nil {
+			return err
+		}
+		if skip {
+			return writegate.ErrSkipped
+		}
+		input.DeliveryOutcome = "unknown"
+		return nil
+	})
+	execResult, err := executor.ExecuteInline(ctx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationInline, params)
+	if xerror.Is(err, writegate.ErrSkipped) {
+		return nil
+	}
+	captureSinkExecutionResult(input, execResult)
+	if err != nil {
+		return xerror.Wrapf("execute inline %s sink query: %w", backend, err)
+	}
+	if execResult == nil || input.DeliveryOutcome != "unknown" {
+		return xerror.Unexpected().Detail("inline file sink returned without a claimed execution result")
+	}
+	if err := execResult.Error(); err != nil {
+		return err
+	}
+	if err := s.markEffectSucceeded(ctx, input); err != nil {
+		return err
+	}
+	input.DeliveryOutcome = "confirmed"
 	return nil
 }
 

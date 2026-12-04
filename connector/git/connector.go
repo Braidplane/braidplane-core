@@ -165,9 +165,30 @@ func SupportsGuardedWrite(configJSON, statementJSON []byte, override string) boo
 		json.Unmarshal(configJSON, &config) != nil || !config.supportsGuardedHTTPS() && !config.supportsGuardedSSHRead() {
 		return false
 	}
-	saved := strings.TrimSpace(config.DefaultBranch)
-	branch, override := strings.TrimSpace(statement.Branch), strings.TrimSpace(override)
-	return (branch == "" || branch == saved) && (override == "" || override == saved)
+	return config.MatchesSavedWriteBranch(statement.Branch) && config.MatchesSavedWriteBranch(override)
+}
+
+// MatchesSavedWriteBranch checks the branch restriction without contacting Git.
+func (c Config) MatchesSavedWriteBranch(branch string) bool {
+	saved, branch := strings.TrimSpace(c.DefaultBranch), strings.TrimSpace(branch)
+	return saved != "" && (branch == "" || branch == saved)
+}
+
+// ValidateWritePath checks the final repository target without cloning it.
+func (c Config) ValidateWritePath(target string) error {
+	base, err := joinGitPath(".", c.BasePath)
+	if err != nil {
+		return err
+	}
+	joined, err := joinGitPath(base, target)
+	if err != nil {
+		return err
+	}
+	path, err := repoRelativePath(".", joined)
+	if err != nil {
+		return err
+	}
+	return repostore.ValidateRepositoryPath(path)
 }
 
 // SupportsGuardedSSHRead checks the saved login, endpoint and branch.
