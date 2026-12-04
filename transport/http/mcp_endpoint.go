@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"mime"
@@ -40,6 +41,8 @@ type mcpEndpointConfig struct {
 }
 
 type mcpPrincipalKey struct{}
+
+type mcpInboundContextKey struct{}
 
 func (s *server) RegisterMCPEndpoint(app *fiber.App, authority string, tokens *mcpauthsvc.TokenService,
 	limiter httpsecurity.AbuseLimiter, requestLimit int, requestWindow time.Duration, extra []MCPToolRegistration,
@@ -94,9 +97,9 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 		if len(c.Request().URI().QueryString()) != 0 {
 			return c.SendStatus(fiber.StatusBadRequest)
 		}
-		ctx, cancel := context.WithTimeout(c.Context(), mcpRequestTimeout)
+		inbound, cancel := context.WithTimeout(c.Context(), mcpRequestTimeout)
 		defer cancel()
-		decision, err := cfg.limiter.Attempt(ctx, httpsecurity.AbuseLimit{
+		decision, err := cfg.limiter.Attempt(inbound, httpsecurity.AbuseLimit{
 			Scope: "auth.mcp_resource", Key: "ip:" + c.IP(), Limit: cfg.requestLimit, Window: cfg.requestWindow,
 		})
 		if err != nil {
@@ -114,7 +117,7 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 		if !ok {
 			return unauthorized()
 		}
-		ctx, principal, err := cfg.authenticate(ctx, token, cfg.resource)
+		ctx, principal, err := cfg.authenticate(inbound, token, cfg.resource)
 		if xerror.Is(err, mcpauthsvc.ErrInvalidAccessToken) {
 			return unauthorized()
 		}
@@ -124,6 +127,7 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 		if principal.Source() == "" || principal.Organization == "" || principal.PrincipalID == "" {
 			return unauthorized()
 		}
+		ctx = context.WithValue(ctx, mcpInboundContextKey{}, inbound)
 		c.SetContext(context.WithValue(ctx, mcpPrincipalKey{}, principal))
 		id, proceed, err := validateMCPWireRequest(c)
 		if !proceed {
@@ -182,10 +186,20 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 	}
 	var params struct {
 		Meta map[string]json.RawMessage `json:"_meta"`
+		Name json.RawMessage            `json:"name"`
+		URI  json.RawMessage            `json:"uri"`
 	}
 	var metaVersion string
 	if json.Unmarshal(fields["params"], &params) == nil {
 		_ = json.Unmarshal(params.Meta[mcp.MetaKeyProtocolVersion], &metaVersion)
+	}
+	if version == mcpModern && id != nil {
+		// Validate name mirrors for standard methods Core rejects before the SDK sees them.
+		name := c.Get("Mcp-Name")
+		if (method == "resources/read" && !matchesMCPName(name, params.URI)) ||
+			(method == "prompts/get" && !matchesMCPName(name, params.Name)) {
+			return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+		}
 	}
 	switch {
 	case metaVersion != "" && metaVersion != version:
@@ -205,6 +219,20 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 		}
 		return id, false, mcpRPCError(c, 404, id, -32601, "Method not found", nil)
 	}
+}
+
+func matchesMCPName(header string, raw json.RawMessage) bool {
+	var value string
+	if json.Unmarshal(raw, &value) != nil || value == "" {
+		return false
+	}
+	if encoded, ok := strings.CutPrefix(header, "=?base64?"); ok {
+		if encoded, ok := strings.CutSuffix(encoded, "?="); ok {
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			return err == nil && string(decoded) == value
+		}
+	}
+	return header == value
 }
 
 func validMCPRequestID(raw json.RawMessage) bool {
@@ -250,11 +278,18 @@ type mcpWireError struct {
 }
 
 func mcpRPCError(c fiber.Ctx, status int, id json.RawMessage, code int, message string, data any) error {
-	return c.Status(status).JSON(struct {
+	var body bytes.Buffer
+	encoder := json.NewEncoder(&body)
+	// JSON is served directly. Disabling HTML escapes keeps the reflected ID within its request size.
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(struct {
 		JSONRPC string          `json:"jsonrpc"`
 		ID      json.RawMessage `json:"id"`
 		Error   mcpWireError    `json:"error"`
-	}{"2.0", id, mcpWireError{code, message, data}})
+	}{"2.0", id, mcpWireError{code, message, data}}); err != nil {
+		return xerror.Wrapf("encode MCP error: %w", err)
+	}
+	return c.Status(status).Type("json").Send(body.Bytes())
 }
 
 func unsupportedMCPVersion(c fiber.Ctx, id json.RawMessage, requested string) error {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -208,8 +209,19 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if err != nil || invocation.Execute == nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
-	ctx, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
+	deadline := time.Now().Add(mcpRequestTimeout)
+	inbound, _ := ctx.Value(mcpInboundContextKey{}).(context.Context)
+	if inbound != nil {
+		if original, ok := inbound.Deadline(); ok {
+			deadline = original
+		}
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	if inbound != nil {
+		// The SDK detaches the legacy request context from inbound cancellation.
+		defer context.AfterFunc(inbound, cancel)() //nolint:contextcheck // Observe the bounded inbound context stored before SDK dispatch.
+	}
 	if s.authorizationService == nil {
 		return mcpToolError(apierror.CodeInternalServerError, "Authorization is unavailable")
 	}

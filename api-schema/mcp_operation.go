@@ -74,14 +74,15 @@ type MCPResponseContract struct {
 	Example     any      `json:"example,omitempty"`
 }
 
-// MCPOutputOmission removes an optional field the delegated response never emits.
-type MCPOutputOmission struct {
+// MCPFieldOmission removes an optional field from the delegated contract.
+type MCPFieldOmission struct {
 	Component, Property string
+	FromInput           bool
 }
 
 // MCPOperationSchema projects one reviewed tenant operation from the public
 // OpenAPI source. The transport supplies the organization from the access grant.
-func MCPOperationSchema(operationID, successStatus string, omissions ...MCPOutputOmission) (MCPOperationContract, error) {
+func MCPOperationSchema(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
 	doc, err := mcpSource()
 	if err != nil {
 		return MCPOperationContract{}, err
@@ -122,7 +123,7 @@ func MCPOperationSchema(operationID, successStatus string, omissions ...MCPOutpu
 	return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
 }
 
-func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, omissions []MCPOutputOmission) (MCPOperationContract, error) {
+func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	parameters := map[string]mcpParameter{}
 	for _, group := range [][]mcpParameter{inherited, operation.Parameters} {
 		seen := map[string]bool{}
@@ -194,12 +195,16 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			required = append(required, "body")
 		}
 	}
-	input, err := exportMCPSchema(doc.Components.Schemas, mcpObject(fields, required))
+	inputComponents, err := doc.mcpComponents(omissions, true)
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required))
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("input schema: %w", err)
 	}
 	contract.InputSchema = input
-	outputComponents, err := doc.mcpOutputComponents(omissions)
+	outputComponents, err := doc.mcpComponents(omissions, false)
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
@@ -247,20 +252,23 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 	return contract, nil
 }
 
-func (doc mcpDocument) mcpOutputComponents(omissions []MCPOutputOmission) (map[string]map[string]any, error) {
+func (doc mcpDocument) mcpComponents(omissions []MCPFieldOmission, fromInput bool) (map[string]map[string]any, error) {
 	if len(omissions) == 0 {
 		return doc.Components.Schemas, nil
 	}
 	components := maps.Clone(doc.Components.Schemas)
 	for _, omission := range omissions {
+		if omission.FromInput != fromInput {
+			continue
+		}
 		component := maps.Clone(components[omission.Component])
 		properties, _ := component["properties"].(map[string]any)
 		if properties[omission.Property] == nil {
-			return nil, xerror.Unexpected().Detailf("unknown MCP output field %s.%s", omission.Component, omission.Property)
+			return nil, xerror.Unexpected().Detailf("unknown MCP field %s.%s", omission.Component, omission.Property)
 		}
 		required, _ := component["required"].([]any)
 		if slices.Contains(required, any(omission.Property)) {
-			return nil, xerror.Unexpected().Detailf("cannot omit required MCP output field %s.%s", omission.Component, omission.Property)
+			return nil, xerror.Unexpected().Detailf("cannot omit required MCP field %s.%s", omission.Component, omission.Property)
 		}
 		properties = maps.Clone(properties)
 		delete(properties, omission.Property)

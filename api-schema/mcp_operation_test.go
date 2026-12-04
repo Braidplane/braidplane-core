@@ -21,7 +21,7 @@ func TestMCPOperationSchemaExamples(t *testing.T) {
 	require.Error(t, compileExport(t, update.InputSchema).Validate(map[string]any{}))
 	require.NoError(t, compileExport(t, update.OutputSchema).Validate(map[string]any{}))
 	require.Error(t, compileExport(t, update.OutputSchema).Validate(map[string]any{"leaked": true}))
-	_, err = MCPOperationSchema("getProject", "200", MCPOutputOmission{Component: "Project", Property: "pipeline_backend"})
+	_, err = MCPOperationSchema("getProject", "200", MCPFieldOmission{Component: "Project", Property: "pipeline_backend"})
 	require.ErrorContains(t, err, "cannot omit required")
 	_, err = MCPOperationSchema("managedOperation", "200")
 	require.ErrorContains(t, err, "unknown public OpenAPI operation")

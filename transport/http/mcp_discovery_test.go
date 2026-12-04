@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,34 @@ func TestMCPIntegerPreservesWholeNumbers(t *testing.T) {
 		var got mcpInteger
 		require.Error(t, json.Unmarshal([]byte(text), &got), text)
 	}
+}
+
+func TestMCPPaginationAndPreviewInputs(t *testing.T) {
+	s := &server{}
+	for _, number := range []string{"1e0", "1.0"} {
+		projects, err := s.prepareMCPListProjects(json.RawMessage(`{"query":{"limit":` + number + `}}`))
+		require.NoError(t, err)
+		require.NotNil(t, projects.Execute)
+		runs, err := s.prepareMCPListPipelineRuns(json.RawMessage(`{"path":{"project_slug":"fixture","environment_slug":"fixture"},"query":{"limit":` + number + `}}`))
+		require.NoError(t, err)
+		require.NotNil(t, runs.Execute)
+	}
+	_, err := s.prepareMCPListProjects(json.RawMessage(`{"query":{"limit":2147483648}}`))
+	require.Error(t, err)
+
+	contracts, err := PublicMCPToolContracts()
+	require.NoError(t, err)
+	for _, tool := range contracts {
+		if tool.Name == "preview_deployment_targets" {
+			schema, err := compileMCPObject(tool.Contract.InputSchema)
+			require.NoError(t, err)
+			path := `{"path":{"project_slug":"fixture","environment_slug":"fixture","pipeline_slug":"fixture"},"body":`
+			require.True(t, validMCPValue(schema, json.RawMessage(path+`{"spec_hash":"fixture"}}`)))
+			require.False(t, validMCPValue(schema, json.RawMessage(path+`{"spec_hash":"fixture","resolution_digest":"sha256:`+strings.Repeat("0", 64)+`"}}`)))
+			return
+		}
+	}
+	t.Fatal("missing MCP deployment preview contract")
 }
 
 func TestMCPDiscoveryJourneys(t *testing.T) {

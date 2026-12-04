@@ -10,7 +10,39 @@ Each call checks permission again for the selected resource.
 MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.
 Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.
 Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.
-Community supports MCP 2026-07-28 and 2025-11-25 over Streamable HTTP.
+Send one JSON-RPC message per POST. The complete JSON body can be up to 65,536 bytes. Larger requests return HTTP 413.
+
+For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values.
+
+```http
+
+POST /api/mcp HTTP/1.1
+Host: core.example.test
+Authorization: Bearer <access-token>
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/call
+Mcp-Name: get_organization
+
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_organization",
+    "arguments": {},
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {},
+      "io.modelcontextprotocol/clientInfo": {"name": "example-client", "version": "1"}
+    }
+  }
+}
+```
+
+For MCP 2025-11-25, start with `initialize` and then send `notifications/initialized`. Send `MCP-Protocol-Version: 2025-11-25` after initialization.
+
 The product version is separate from the protocol revision and catalog format. Builds without embedded revision metadata report `development`.
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.

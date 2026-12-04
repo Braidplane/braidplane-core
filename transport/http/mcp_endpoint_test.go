@@ -33,12 +33,18 @@ const mcpFixtureMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026
 
 type mcpFixtureProjects struct {
 	projectssvc.Service
-	calls int
-	t     *testing.T
+	calls    int
+	t        *testing.T
+	deadline time.Time
 }
 
 func (s *mcpFixtureProjects) GetProject(ctx context.Context, org, project slug.Slug) (*model.Project, error) {
 	s.calls++
+	if !s.deadline.IsZero() {
+		deadline, ok := ctx.Deadline()
+		assert.True(s.t, ok)
+		assert.Equal(s.t, s.deadline, deadline)
+	}
 	assert.Equal(s.t, slug.Slug("first"), org)
 	assert.Equal(s.t, slug.Slug("visible"), project)
 	assert.NotEmpty(s.t, reqctx.AuditOperation(ctx))
@@ -77,6 +83,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 			if token != "fixture" {
 				return ctx, authorization.DelegatedPrincipal{}, mcpauthsvc.ErrInvalidAccessToken
 			}
+			projects.deadline, _ = ctx.Deadline()
 			principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
 			ctx = authorization.WithDelegatedPrincipal(ctx, principal, authorization.DelegationScopeKeys(principal.Source()),
 				func(context.Context, postgres.DBTX) error { return nil })
@@ -129,7 +136,9 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		{name: "unavailable method with conflicting version metadata", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{` + strings.Replace(mcpFixtureMeta, mcpModern, mcpLegacy, 1) + `}}`, token: "fixture", status: 400, contains: `-32020`},
 		{name: "unavailable method with missing required metadata", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, token: "fixture", status: 400, contains: `-32602`},
 		{name: "no subscriptions", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
-		{name: "no resource mutation methods", protocol: mcpModern, method: "resources/read", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
+		{name: "resource reads are unavailable", protocol: mcpModern, method: "resources/read", mirror: "fixture://resource", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://resource",` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
+		{name: "resource reads require a name mirror", protocol: mcpModern, method: "resources/read", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://resource",` + mcpFixtureMeta + `}}`, token: "fixture", status: 400, contains: `-32020`},
+		{name: "encoded name mirror for an unavailable prompt", protocol: mcpModern, method: "prompts/get", mirror: "=?base64?Zml4dHVyZQ==?=", body: `{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"fixture",` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
 		{name: "foreign origin", protocol: mcpModern, method: "server/discover", body: discover, token: "fixture", origin: "https://other.example.test", status: 403},
 		{name: "missing token", protocol: mcpModern, method: "server/discover", body: discover, status: 401},
 		{name: "invalid token", protocol: mcpModern, method: "server/discover", body: discover, token: "synthetic-secret-token", status: 401},

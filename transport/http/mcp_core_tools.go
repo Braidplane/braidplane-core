@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -17,7 +18,7 @@ import (
 
 type mcpCoreTool struct {
 	Name, Operation, SuccessStatus, Effect, Acceptance string
-	OutputOmissions                                    []apischema.MCPOutputOmission
+	Omissions                                          []apischema.MCPFieldOmission
 }
 
 // MCPPublicToolContract describes a Community tool without installation or grant filtering.
@@ -33,7 +34,7 @@ type MCPPublicToolContract struct {
 func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	tools := make([]MCPPublicToolContract, 0, len(mcpCoreToolDefinitions))
 	for _, tool := range mcpCoreToolDefinitions {
-		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.OutputOmissions...)
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 		if err != nil {
 			return nil, err
 		}
@@ -49,13 +50,16 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{
 		"list_pipeline_runs", "listPipelineRuns", "200", "lists retained runs in the selected project and environment", "failed-run discovery with an authorized environment",
-		[]apischema.MCPOutputOmission{{Component: "PipelineRunMetadata", Property: "source"}},
+		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
 	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
-	{"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity", nil},
+	{
+		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
+		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
+	},
 	{
 		"read_run_progress", "getPipelineRunProgress", "200", "reads a retained page of attempt progress", "bounded polling for one authorized attempt",
-		[]apischema.MCPOutputOmission{{Component: "PipelineRunMetadata", Property: "source"}},
+		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
 	{"update_organization", "updateOrganization", "204", "changes the organization display name", "delegated write scope and admission parity", nil},
 }
@@ -124,15 +128,19 @@ func (s *server) prepareMCPGetOrganization(_ json.RawMessage) (MCPInvocation, er
 
 func (s *server) prepareMCPListProjects(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
-		Query api.ListProjectsParams `json:"query"`
+		Query struct {
+			api.ListProjectsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListProjectsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	return MCPInvocation{
 		Action: model.Read, Resource: model.ResourceProjects,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.listProjects(ctx, org, args.Query)
+			return s.listProjects(ctx, org, args.Query.ListProjectsParams)
 		},
 	}, nil
 }
@@ -192,6 +200,20 @@ func (i *mcpInteger) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+type mcpPageLimit int32
+
+func (i *mcpPageLimit) UnmarshalJSON(raw []byte) error {
+	var value mcpInteger
+	if err := value.UnmarshalJSON(raw); err != nil {
+		return err
+	}
+	if value < math.MinInt32 || value > math.MaxInt32 {
+		return xerror.ValidationFailed().Detail("page limit is out of range")
+	}
+	*i = mcpPageLimit(value)
+	return nil
+}
+
 func (s *server) prepareMCPRunProgress(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
 		Path struct {
@@ -246,7 +268,10 @@ func (s *server) prepareMCPListPipelineRuns(raw json.RawMessage) (MCPInvocation,
 			Project     string `json:"project_slug"`
 			Environment string `json:"environment_slug"`
 		} `json:"path"`
-		Query api.ListPipelineRunsParams `json:"query"`
+		Query struct {
+			api.ListPipelineRunsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
@@ -259,11 +284,12 @@ func (s *server) prepareMCPListPipelineRuns(raw json.RawMessage) (MCPInvocation,
 	if err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListPipelineRunsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	return MCPInvocation{
 		Action: model.Read, Resource: model.ResourcePipelines,
 		Target: model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: project, EnvironmentSlug: env},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.listPipelineRuns(ctx, org, project, env, args.Query)
+			return s.listPipelineRuns(ctx, org, project, env, args.Query.ListPipelineRunsParams)
 		},
 	}, nil
 }

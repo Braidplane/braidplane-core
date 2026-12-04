@@ -310,7 +310,34 @@ func renderReference(catalog catalog) string {
 	out.WriteString("MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.\n")
 	out.WriteString("Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.\n")
 	out.WriteString("Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.\n")
-	out.WriteString("Community supports MCP 2026-07-28 and 2025-11-25 over Streamable HTTP.\n")
+	out.WriteString("Send one JSON-RPC message per POST. The complete JSON body can be up to 65,536 bytes. Larger requests return HTTP 413.\n\n")
+	out.WriteString("For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values.\n\n")
+	out.WriteString("```http\n" + `
+POST /api/mcp HTTP/1.1
+Host: core.example.test
+Authorization: Bearer <access-token>
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/call
+Mcp-Name: get_organization
+
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_organization",
+    "arguments": {},
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {},
+      "io.modelcontextprotocol/clientInfo": {"name": "example-client", "version": "1"}
+    }
+  }
+}
+` + "```\n\n")
+	out.WriteString("For MCP 2025-11-25, start with `initialize` and then send `notifications/initialized`. Send `MCP-Protocol-Version: 2025-11-25` after initialization.\n\n")
 	out.WriteString("The product version is separate from the protocol revision and catalog format. Builds without embedded revision metadata report `development`.\n\n")
 	out.WriteString("The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.\n\n")
 	for _, tool := range catalog.Tools {
