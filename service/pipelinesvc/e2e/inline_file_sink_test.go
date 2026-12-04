@@ -155,6 +155,8 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 				{"invalid-resolved-path", model.TransformOutputKindRows, ""},
 				{"inline-incompatible-format", model.TransformOutputKindCSV, ""},
 				{"inline-invalid-sheet", model.TransformOutputKindRows, ""},
+				{"inline-quoted-sheet", model.TransformOutputKindRows, ""},
+				{"inline-overlong-sheet", model.TransformOutputKindRows, ""},
 				{"inline-invalid-range", model.TransformOutputKindRows, ""},
 			}
 			if backend == "git" {
@@ -211,6 +213,14 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 					case "inline-invalid-sheet":
 						sink.OperationInline["format"] = "spreadsheet"
 						sink.OperationInline["sheet"] = "bad/name"
+						badField = "sink.operation_inline.sheet"
+					case "inline-quoted-sheet":
+						sink.OperationInline["format"] = "spreadsheet"
+						sink.OperationInline["sheet"] = "'Orders"
+						badField = "sink.operation_inline.sheet"
+					case "inline-overlong-sheet":
+						sink.OperationInline["format"] = "spreadsheet"
+						sink.OperationInline["sheet"] = strings.Repeat("😀", 16)
 						badField = "sink.operation_inline.sheet"
 					case "inline-invalid-range":
 						sink.OperationInline["format"] = "spreadsheet"

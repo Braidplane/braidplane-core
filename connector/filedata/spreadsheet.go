@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/xuri/excelize/v2"
 
@@ -742,10 +743,10 @@ func validateSpreadsheetSheetName(sheetName string) error {
 	if strings.TrimSpace(sheetName) == "" {
 		return xerror.Unexpected().Detail("spreadsheet sheet name is required")
 	}
-	if len([]rune(sheetName)) > 31 {
-		return xerror.Unexpected().Detail("spreadsheet sheet name must be 31 characters or fewer")
+	if len(utf16.Encode([]rune(sheetName))) > excelize.MaxSheetNameLength {
+		return xerror.Unexpected().Detailf("spreadsheet sheet name must be %d UTF-16 code units or fewer", excelize.MaxSheetNameLength)
 	}
-	if strings.ContainsAny(sheetName, `:\/?*[]`) {
+	if strings.ContainsAny(sheetName, `:\/?*[]`) || strings.HasPrefix(sheetName, "'") || strings.HasSuffix(sheetName, "'") {
 		return xerror.Unexpected().Detail("spreadsheet sheet name contains unsupported characters")
 	}
 
