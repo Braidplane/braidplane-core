@@ -3,6 +3,10 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math/big"
+	"strconv"
+	"strings"
 
 	apischema "github.com/Braidplane/braidplane-core/api-schema"
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
@@ -157,6 +161,37 @@ func (s *server) prepareMCPConnectorDescriptors(_ json.RawMessage) (MCPInvocatio
 	}, nil
 }
 
+type mcpInteger int64
+
+func (i *mcpInteger) UnmarshalJSON(raw []byte) error {
+	var number json.Number
+	if len(raw) == 0 || raw[0] == '"' || json.Unmarshal(raw, &number) != nil {
+		return errors.New("expected a signed 64-bit integer")
+	}
+	if value, err := number.Int64(); err == nil {
+		*i = mcpInteger(value)
+		return nil
+	}
+	text := number.String()
+	if exponentIndex := strings.IndexAny(text, "eE"); exponentIndex >= 0 {
+		if strings.Trim(text[:exponentIndex], "-0.") == "" {
+			*i = 0
+			return nil
+		}
+		// Larger exponents cannot produce a nonzero int64 from these digits.
+		exponent, err := strconv.Atoi(text[exponentIndex+1:])
+		if err != nil || exponent < -len(raw) || exponent > len(raw)+19 {
+			return errors.New("expected a signed 64-bit integer")
+		}
+	}
+	value, ok := new(big.Rat).SetString(text)
+	if !ok || !value.IsInt() || !value.Num().IsInt64() {
+		return errors.New("expected a signed 64-bit integer")
+	}
+	*i = mcpInteger(value.Num().Int64())
+	return nil
+}
+
 func (s *server) prepareMCPRunProgress(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
 		Path struct {
@@ -164,10 +199,25 @@ func (s *server) prepareMCPRunProgress(raw json.RawMessage) (MCPInvocation, erro
 			Environment string `json:"environment_slug"`
 			Run         string `json:"run_slug"`
 		} `json:"path"`
-		Query api.GetPipelineRunProgressParams `json:"query"`
+		Query struct {
+			AfterEvent *mcpInteger `json:"after_event"`
+			Limit      *mcpInteger `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
+	}
+	var params api.GetPipelineRunProgressParams
+	if args.Query.AfterEvent != nil {
+		after := int64(*args.Query.AfterEvent)
+		params.AfterEvent = &after
+	}
+	if args.Query.Limit != nil {
+		limit := int(*args.Query.Limit)
+		if int64(limit) != int64(*args.Query.Limit) {
+			return MCPInvocation{}, errors.New("run progress limit is out of range")
+		}
+		params.Limit = &limit
 	}
 	project, err := slug.New(args.Path.Project)
 	if err != nil {
@@ -185,7 +235,7 @@ func (s *server) prepareMCPRunProgress(raw json.RawMessage) (MCPInvocation, erro
 		Action: model.Read, Resource: model.ResourcePipelines,
 		Target: model.AuthorizationTarget{Kind: "runs", ProjectSlug: project, EnvironmentSlug: environment, Slug: run},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.getRunProgress(ctx, org, project, environment, run, args.Query)
+			return s.getRunProgress(ctx, org, project, environment, run, params)
 		},
 	}, nil
 }

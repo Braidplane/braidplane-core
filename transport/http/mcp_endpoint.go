@@ -158,9 +158,12 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 	}
 	var method, rpc string
 	id := fields["id"]
-	if !validMCPRequestID(id) || json.Unmarshal(fields["method"], &method) != nil || method == "" ||
-		json.Unmarshal(fields["jsonrpc"], &rpc) != nil || rpc != "2.0" {
+	if !validMCPRequestID(id) {
 		return nil, false, mcpRPCError(c, 400, nil, -32600, "Invalid JSON-RPC request", nil)
+	}
+	if json.Unmarshal(fields["method"], &method) != nil || method == "" ||
+		json.Unmarshal(fields["jsonrpc"], &rpc) != nil || rpc != "2.0" {
+		return id, false, mcpRPCError(c, 400, id, -32600, "Invalid JSON-RPC request", nil)
 	}
 	for _, name := range []string{mcpVersionHeader, "Mcp-Method", "Mcp-Name"} {
 		if len(c.Request().Header.PeekAll(name)) > 1 {
@@ -187,8 +190,11 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 	switch {
 	case metaVersion != "" && metaVersion != version:
 		return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
-	case version == mcpModern && id != nil && metaVersion == "":
-		return id, false, mcpRPCError(c, 400, id, -32602, "MCP protocol version metadata is required", nil)
+	case version == mcpModern && id != nil:
+		capabilities := params.Meta[mcp.MetaKeyClientCapabilities]
+		if metaVersion == "" || len(capabilities) == 0 || capabilities[0] != '{' {
+			return id, false, mcpRPCError(c, 400, id, -32602, "MCP protocol version and client capabilities metadata are required", nil)
+		}
 	}
 	switch method {
 	case "initialize", "notifications/initialized", "notifications/cancelled", "server/discover", "ping", "tools/list", "tools/call":

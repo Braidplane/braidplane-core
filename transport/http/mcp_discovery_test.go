@@ -89,6 +89,20 @@ func (s mcpDiscoveryPipelineService) PreviewDeployment(ctx context.Context, org,
 	}, nil
 }
 
+func TestMCPIntegerPreservesWholeNumbers(t *testing.T) {
+	for text, want := range map[string]mcpInteger{
+		"1": 1, "1.0": 1, "1e2": 100, "0e999999999": 0, "-2.0": -2, "9223372036854775807.0": 9223372036854775807,
+	} {
+		var got mcpInteger
+		require.NoError(t, json.Unmarshal([]byte(text), &got), text)
+		require.Equal(t, want, got, text)
+	}
+	for _, text := range []string{"1.5", "9223372036854775808", "1e999999999", `"1"`} {
+		var got mcpInteger
+		require.Error(t, json.Unmarshal([]byte(text), &got), text)
+	}
+}
+
 func TestMCPDiscoveryJourneys(t *testing.T) {
 	denyAuthored := false
 	policy, err := authorization.New(nil, func(_ context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
@@ -171,7 +185,9 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		require.Len(t, listed.Runs, 1)
 		require.Equal(t, "nightly-failure", listed.Runs[0].RunSlug)
 		progressPath := map[string]any{"project_slug": "finance", "environment_slug": "production", "run_slug": listed.Runs[0].RunSlug}
-		progress := call(t, session, "read_run_progress", map[string]any{"path": progressPath, "query": map[string]any{"limit": 1}})
+		progress := call(t, session, "read_run_progress", map[string]any{
+			"path": progressPath, "query": json.RawMessage(`{"after_event":0.0,"limit":1e0}`),
+		})
 		require.False(t, progress.IsError, "%v", progress.Content)
 		raw, err := json.Marshal(progress.StructuredContent)
 		require.NoError(t, err)
