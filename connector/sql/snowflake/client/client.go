@@ -115,7 +115,6 @@ func openClient(ctx context.Context, config Config, credentials Credentials, dri
 		if driverConfig.Authenticator == gosnowflake.AuthTypeWorkloadIdentityFederation && config.WIFTokenSource == nil {
 			return nil, xerror.Forbidden(xerror.DataSource).Detail("Delegated Snowflake sessions require a customer workload identity")
 		}
-		//lint:ignore SA1019 gosnowflake v2.2.0 uses this field to bound authentication retries.
 		driverConfig.LoginTimeout = time.Duration(config.ConnectTimeout) * time.Second
 		transport, err := newDelegatedTransport(ctx, driverConfig, dial, roots)
 		if err != nil {
