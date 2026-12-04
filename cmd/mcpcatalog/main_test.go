@@ -22,6 +22,12 @@ func TestMCPClassificationRejectsCoverageDrift(t *testing.T) {
 	require.ErrorContains(t, err, "missing workflow mapping")
 	_, err = classify(policy, [][]string{{"newAction", "tool", "", "", "", ""}}, nil)
 	require.ErrorContains(t, err, "missing or inconsistent tool mapping")
+	_, err = classify(policy, nil, []corehttp.MCPPublicToolContract{{Operation: "newAction"}})
+	require.ErrorContains(t, err, "unknown or duplicate Core MCP binding")
+	_, err = classify(policy, nil, []corehttp.MCPPublicToolContract{
+		{Name: "new_action", Operation: "newAction"}, {Name: "another_action", Operation: "newAction"},
+	})
+	require.ErrorContains(t, err, "unknown or duplicate Core MCP binding")
 }
 
 func TestMCPClassificationRequiresDelegatedToolPolicy(t *testing.T) {

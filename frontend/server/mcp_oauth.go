@@ -25,6 +25,7 @@ func registerAPIProxyRoutes(app *fiber.App, backendURL, mcpAuthority string) {
 
 func registerMCPOAuthProxyRoutes(app *fiber.App, backendURL, authority string) {
 	defer frontend.CheckCommunityRoutes(app)()
+	httpsecurity.LimitMCPRequestBody(app)
 	guard := httpsecurity.MCPOAuthIngress(authority)
 	forward := func(c fiber.Ctx) error {
 		injectAPIProxyHeaders(c.Context(), c)

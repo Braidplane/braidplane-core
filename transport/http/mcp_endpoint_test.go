@@ -172,6 +172,9 @@ func TestMCPStreamableHTTP(t *testing.T) {
 			require.NoError(t, res.Body.Close())
 			require.Equal(t, tc.status, res.StatusCode, "%s", body)
 			require.Contains(t, string(body), tc.contains)
+			if tc.name == "malformed" {
+				require.NotContains(t, string(body), `"id":`)
+			}
 			require.NotContains(t, string(body), "synthetic-secret-")
 			require.NotContains(t, res.Header.Get("Content-Type"), "text/event-stream")
 			if tc.status != 403 {

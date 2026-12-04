@@ -210,7 +210,9 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 	byOperation := make(map[string]corehttp.MCPPublicToolContract, len(tools))
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
-		if _, exists := policy[tool.Operation]; !exists || byOperation[tool.Operation].Name != "" || names[tool.Name] {
+		_, known := policy[tool.Operation]
+		_, duplicateOperation := byOperation[tool.Operation]
+		if !known || duplicateOperation || tool.Name == "" || names[tool.Name] {
 			return nil, xerror.Unexpected().Detailf("unknown or duplicate Core MCP binding %s (%s)", tool.Name, tool.Operation)
 		}
 		byOperation[tool.Operation], names[tool.Name] = tool, true

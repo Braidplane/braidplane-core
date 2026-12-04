@@ -59,6 +59,7 @@ func (s *server) RegisterMCPEndpoint(app *fiber.App, authority string, tokens *m
 		authenticate: tokens.AuthenticateResourceRequest, resource: resource.Resource, discovery: discovery,
 		limiter: limiter, requestLimit: requestLimit, requestWindow: requestWindow,
 	}
+	httpsecurity.LimitMCPRequestBody(app)
 	app.All(httpsecurity.MCPResourcePath, httpsecurity.MCPOAuthIngress(authority), newMCPEndpoint(cfg, catalog))
 	return nil
 }
@@ -284,7 +285,7 @@ func mcpRPCError(c fiber.Ctx, status int, id json.RawMessage, code int, message 
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(struct {
 		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
+		ID      json.RawMessage `json:"id,omitempty"`
 		Error   mcpWireError    `json:"error"`
 	}{"2.0", id, mcpWireError{code, message, data}}); err != nil {
 		return xerror.Wrapf("encode MCP error: %w", err)
