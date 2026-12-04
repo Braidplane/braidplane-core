@@ -203,12 +203,12 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 		}
 	}
 	switch {
-	case metaVersion != "" && metaVersion != version:
+	case (metaVersion != "" || (version == mcpModern && id != nil)) && metaVersion != version:
 		return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
 	case version == mcpModern && id != nil:
 		capabilities := params.Meta[mcp.MetaKeyClientCapabilities]
-		if metaVersion == "" || len(capabilities) == 0 || capabilities[0] != '{' {
-			return id, false, mcpRPCError(c, 400, id, -32602, "MCP protocol version and client capabilities metadata are required", nil)
+		if len(capabilities) == 0 || capabilities[0] != '{' {
+			return id, false, mcpRPCError(c, 400, id, -32602, "MCP client capabilities metadata is required", nil)
 		}
 	}
 	switch method {

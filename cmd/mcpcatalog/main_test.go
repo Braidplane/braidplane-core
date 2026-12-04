@@ -40,12 +40,18 @@ func TestMCPClassificationRequiresDelegatedToolPolicy(t *testing.T) {
 		t.Run(principal, func(t *testing.T) {
 			policy := map[string]binding{tool.Operation: {
 				Method: tool.Contract.Method, Path: tool.Contract.Path, Principals: []string{principal},
+				Scope: "tenant", Selectors: []string{"pipelines:read=deployed_pipelines"},
 			}}
 			_, err := classify(policy, rows, tools[:1])
 			if principal == "session" {
 				require.ErrorContains(t, err, "missing delegated policy")
 			} else {
 				require.NoError(t, err)
+				mapping := policy[tool.Operation]
+				mapping.Selectors = nil
+				policy[tool.Operation] = mapping
+				_, err = classify(policy, rows, tools[:1])
+				require.ErrorContains(t, err, "missing tenant authorization selector")
 			}
 		})
 	}

@@ -30005,6 +30005,7 @@
             "schema": {
               "default": 0,
               "format": "int64",
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "type": "integer"
             }
