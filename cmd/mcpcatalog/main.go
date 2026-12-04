@@ -276,9 +276,10 @@ func renderReference(catalog catalog) string {
 	fmt.Fprintf(&out, "Catalog format version %s. Each tool uses the organization bound to the OAuth access grant.\n\n", catalog.Version)
 	out.WriteString("Call `tools/list` to discover tools available to your grant on the running installation.\n")
 	out.WriteString("Each call checks permission again for the selected resource.\n\n")
+	out.WriteString("MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.\n")
 	out.WriteString("Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.\n")
 	out.WriteString("Community supports MCP 2026-07-28 and 2025-11-25 over Streamable HTTP.\n")
-	out.WriteString("The server reports the running product build separately from the protocol revision and catalog format.\n\n")
+	out.WriteString("The product version is separate from the protocol revision and catalog format. Builds without embedded revision metadata report `development`.\n\n")
 	out.WriteString("The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.\n\n")
 	for _, tool := range catalog.Tools {
 		fmt.Fprintf(&out, "## `%s`\n\n%s\n\n", tool.Name, tool.Contract.Description)

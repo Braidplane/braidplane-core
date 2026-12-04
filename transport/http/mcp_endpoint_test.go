@@ -101,6 +101,9 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		{name: "modern list", protocol: mcpModern, method: "tools/list", body: list, token: "fixture", status: 200, contains: `"name":"get_project"`},
 		{name: "modern typed read", protocol: mcpModern, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 200, contains: `"resultType":"complete"`, queries: 1},
 		{name: "legacy initialize", body: initialize, token: "fixture", status: 200, contains: `"protocolVersion":"2025-11-25"`},
+		{name: "legacy initialize negotiates the supported revision", body: strings.Replace(initialize, mcpLegacy, "2025-06-18", 1), token: "fixture", status: 200, contains: `"protocolVersion":"2025-11-25"`},
+		{name: "modern cancellation without method header", protocol: mcpModern, body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`, token: "fixture", status: 202},
+		{name: "modern cancellation with mismatched method header", protocol: mcpModern, method: "notifications/initialized", body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`, token: "fixture", status: 400, contains: `-32020`},
 		{name: "legacy initialized", protocol: mcpLegacy, body: `{"jsonrpc":"2.0","method":"notifications/initialized"}`, token: "fixture", status: 202},
 		{name: "legacy typed read", protocol: mcpLegacy, body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 200, contains: `"structuredContent":`, queries: 1},
 		{name: "legacy without version", body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 400, contains: `-32020`},
@@ -151,6 +154,25 @@ func TestMCPStreamableHTTP(t *testing.T) {
 			require.Equal(t, tc.queries, projects.calls-n)
 		})
 	}
+	t.Run("request budget reports when to retry", func(t *testing.T) {
+		cfg.limiter = httpsecurity.NewMemoryAbuseLimiter()
+		cfg.requestLimit = 1
+		limited := fiber.New()
+		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(cfg, catalog))
+		for _, status := range []int{fiber.StatusOK, fiber.StatusTooManyRequests} {
+			req := httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, "http://backend.test/api/mcp", strings.NewReader(initialize))
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer fixture")
+			res, err := limited.Test(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+			require.Equal(t, status, res.StatusCode)
+			if status == fiber.StatusTooManyRequests {
+				require.NotEmpty(t, res.Header.Get("Retry-After"))
+			}
+		}
+	})
 }
 
 func TestMCPRuntimeCatalogRechecksAvailability(t *testing.T) {

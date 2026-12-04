@@ -6,8 +6,8 @@
       "status": "workflow_stage",
       "workflow": "MCP access and setup",
       "effects": "forward the fixed MCP resource path to Core",
-      "sensitiveChannel": "first-party browser",
-      "acceptance": "Verify route guards and the browser-side effect",
+      "sensitiveChannel": "MCP protocol",
+      "acceptance": "Verify that only the exact HTTPS resource path reaches delegated bearer authentication",
       "policy": {
         "method": "ANY",
         "path": "/api/mcp",
@@ -9757,7 +9757,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress",
-        "description": "Read an append-only event page for one exact attempt. after_event is the number of events already consumed; start or resynchronize with zero. A cursor beyond retained history returns 400. Reconnect with the last next_after_event; duplicate observations are safe to discard by offset. Revision orders boundary snapshots; worker observations can advance independently. Poll no faster than once per second, normally every two seconds, and stop after a terminal attempt and all pages are consumed. Recent worker telemetry is not evidence of completed provider effects. Stale or unavailable observations do not prove worker death. Retention is the same as run history; a missing run returns 404.\n",
+        "description": "Read an append-only event page for one exact attempt. after_event is the number of events already consumed; start or resynchronize with zero. A cursor beyond retained history returns 400. Reconnect with the last next_after_event; duplicate observations are safe to discard by offset. Revision orders boundary snapshots; worker observations can advance independently. For REST, poll no faster than once per second and normally every two seconds. For MCP, start at five-second intervals and honor Retry-After on HTTP 429. Stop after a terminal attempt and all pages are consumed. Recent worker telemetry is not evidence of completed provider effects. Stale or unavailable observations do not prove worker death. Retention is the same as run history; a missing run returns 404.\n",
         "inputSchema": {
           "$defs": {
             "Slug": {

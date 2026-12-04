@@ -1,5 +1,5 @@
 id,status,workflow,effects,sensitive_channel,acceptance
-UI ANY /api/mcp,workflow_stage,MCP access and setup,forward the fixed MCP resource path to Core,first-party browser,Verify route guards and the browser-side effect
+UI ANY /api/mcp,workflow_stage,MCP access and setup,forward the fixed MCP resource path to Core,MCP protocol,Verify that only the exact HTTPS resource path reaches delegated bearer authentication
 UI ANY /api/wishlist-registrations,unsupported,,,,Verify the retired route returns 404
 UI ANY /api/wishlist-registrations/*,unsupported,,,,Verify the retired route returns 404
 UI ANY /orgs/:slug/projects/:projectSlug/settlement-review,unsupported,,,,Verify the retired route returns 404

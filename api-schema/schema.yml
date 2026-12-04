@@ -9476,8 +9476,10 @@ paths:
         A cursor beyond retained history returns 400. Reconnect with the last
         next_after_event; duplicate observations are safe to discard by offset.
         Revision orders boundary snapshots; worker observations can advance
-        independently. Poll no faster than once per second, normally every two
-        seconds, and stop after a terminal attempt and all pages are consumed.
+        independently. For REST, poll no faster than once per second and
+        normally every two seconds. For MCP, start at five-second intervals
+        and honor Retry-After on HTTP 429. Stop after a terminal attempt and
+        all pages are consumed.
         Recent worker telemetry is not evidence of completed provider effects.
         Stale or unavailable observations do not prove worker death. Retention
         is the same as run history; a missing run returns 404.
