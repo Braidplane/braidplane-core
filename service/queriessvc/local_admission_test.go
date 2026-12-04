@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -50,7 +51,7 @@ func TestLocalConnectorAdmissionEnforcesLimitQueueCapacityAndFIFO(t *testing.T) 
 	requireLocalAdmissionState(t, admission, key, 1, 2)
 
 	claimed := false
-	ctx := WithInlineFileSinkClaim(t.Context(), "ftp", func(context.Context) error {
+	ctx := WithFileSinkClaim(t.Context(), model.SinkBackendFTP, func(context.Context) error {
 		claimed = true
 		return nil
 	})

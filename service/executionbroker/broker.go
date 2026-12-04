@@ -1198,7 +1198,7 @@ func (b *Broker) submitAndWait(
 			return err
 		}
 		if isConnectorRequest {
-			if err := queriessvc.ClaimInlineFileSink(ctx); err != nil {
+			if err := queriessvc.ClaimFileSink(ctx); err != nil {
 				return err
 			}
 		}

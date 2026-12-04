@@ -289,7 +289,7 @@ func (c *Connector) Execute(
 		if providercall.HasCheck(ctx) && !sinkbinding.IsSinkExecution(ctx) {
 			return nil, xerror.SourceQueryInvalid().Detail("Delegated FTP writes require a sink step")
 		}
-		if err := applyWriteParamOverrides(&qd, normalized); err != nil {
+		if err := ApplyWriteParamOverrides(&qd, normalized); err != nil {
 			return result.NewFTPResult(nil, time.Since(start).Milliseconds(), err), nil
 		}
 	}
@@ -334,8 +334,8 @@ func (c *Connector) Execute(
 	return result.NewFTPResult(ftpResult, duration, nil), nil
 }
 
-// applyWriteParamOverrides applies shared FTP sink runtime overrides.
-func applyWriteParamOverrides(qd *ftpQueryData, params map[string]any) error {
+// ApplyWriteParamOverrides applies FTP sink parameters to the write statement.
+func ApplyWriteParamOverrides(qd *remotefile.Statement, params map[string]any) error {
 	if value, supplied := params["path"]; supplied {
 		target, ok := value.(string)
 		if !ok || target == "" || !validFTPPathText(target) {
@@ -349,6 +349,18 @@ func applyWriteParamOverrides(qd *ftpQueryData, params map[string]any) error {
 		remotefile.WriteOverrideOptions{TargetParamName: "path"},
 	)
 	return nil
+}
+
+// ValidateWritePath checks the target against the saved FTP base directory.
+func (cfg Config) ValidateWritePath(target string) error {
+	if err := cfg.ValidateBasePath(); err != nil {
+		return err
+	}
+	if target == "" {
+		return xerror.InvalidInput(xerror.Query).WithPublicDetail("FTP write path is required.")
+	}
+	_, err := joinFTPPath(cfg.BasePath, target)
+	return err
 }
 
 // substituteSpreadsheetParams resolves sheet and range placeholders for spreadsheet operations.

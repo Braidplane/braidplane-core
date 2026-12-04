@@ -1484,7 +1484,7 @@ func TestSubmitPersistsQueryAdmissionMetadata(t *testing.T) {
 	require.NotNil(t, repo.created.QueueDeadlineAt)
 }
 
-func TestInlineFileSinkClaimsOnlyAfterBrokerAdmission(t *testing.T) {
+func TestFileSinkClaimsOnlyAfterBrokerAdmission(t *testing.T) {
 	cipher, err := crypto.NewAES256(make([]byte, 32))
 	require.NoError(t, err)
 	queueFull := xerror.ExecutionConcurrencyLimitExceeded().Detail("fixture queue is full")
@@ -1501,7 +1501,7 @@ func TestInlineFileSinkClaimsOnlyAfterBrokerAdmission(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			claimed := false
-			ctx := queriessvc.WithInlineFileSinkClaim(t.Context(), "ftp", func(context.Context) error {
+			ctx := queriessvc.WithFileSinkClaim(t.Context(), model.SinkBackendFTP, func(context.Context) error {
 				claimed = true
 				return writegate.ErrSkipped
 			})

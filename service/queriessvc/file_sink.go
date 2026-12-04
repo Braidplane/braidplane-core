@@ -4,32 +4,34 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/connector/ftp"
 	"github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
-type inlineFileSinkClaimKey struct{}
+type fileSinkClaimKey struct{}
 
-type inlineFileSinkClaim struct {
-	backend string
+type fileSinkClaim struct {
+	backend model.SinkBackend
 	claim   func(context.Context) error
 }
 
-// WithInlineFileSinkClaim registers the effect claim for a prepared Git or FTP sink.
-func WithInlineFileSinkClaim(ctx context.Context, backend string, claim func(context.Context) error) context.Context {
-	return context.WithValue(ctx, inlineFileSinkClaimKey{}, inlineFileSinkClaim{backend: backend, claim: claim})
+// WithFileSinkClaim registers the effect claim for a prepared Git or FTP sink.
+func WithFileSinkClaim(ctx context.Context, backend model.SinkBackend, claim func(context.Context) error) context.Context {
+	return context.WithValue(ctx, fileSinkClaimKey{}, fileSinkClaim{backend: backend, claim: claim})
 }
 
-// ClaimInlineFileSink runs the effect claim after execution admission. Broker callers
+// ClaimFileSink runs the effect claim after execution admission. Broker callers
 // use the submission transaction, so the claim and executable request commit together.
-func ClaimInlineFileSink(ctx context.Context) error {
-	fileSink, ok := ctx.Value(inlineFileSinkClaimKey{}).(inlineFileSinkClaim)
+func ClaimFileSink(ctx context.Context) error {
+	fileSink, ok := ctx.Value(fileSinkClaimKey{}).(fileSinkClaim)
 	if !ok {
 		return nil
 	}
@@ -39,36 +41,60 @@ func ClaimInlineFileSink(ctx context.Context) error {
 	return fileSink.claim(ctx)
 }
 
-func (c inlineFileSinkClaim) validate(ctx context.Context, prepared *preparedExecution, ds *datasourcessvc.DataSource, params map[string]types.TypedParam) error {
+func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution, dataSourceType model.DataSourceType, configJSON []byte, params map[string]types.TypedParam) error {
 	invalid := writegate.ErrPreparationFailed
-	if !prepared.inline || !sinkbinding.IsSinkExecution(ctx) || ds.Type.String() != c.backend {
-		return invalid.WithPublicDetail("The inline file sink requires a matching Generic Git or FTP data source.")
+	descriptor, ok := catalog.DescriptorFor(dataSourceType)
+	if !ok || !sinkbinding.IsSinkExecution(ctx) || !descriptor.SupportsPipelineSink || descriptor.SinkBackend != c.backend ||
+		(prepared.inline && c.backend == model.SinkBackendGit && dataSourceType != model.DataSourceTypeGit) {
+		return invalid.WithPublicDetail("The file sink requires a compatible data source.")
+	}
+	operationField, pathField := "sink.operation_ref", "sink.config.path"
+	if prepared.inline {
+		operationField, pathField = "sink.operation_inline", "sink.operation_inline.path"
 	}
 	stmt, err := remotefile.DecodeStatement(prepared.statementJSON)
 	if err != nil || remotefile.OperationOrDefault(stmt.Operation) != remotefile.OperationWrite {
-		return invalid.With(err).WithPublicDetail("sink.operation_inline must be a file write.")
+		return invalid.With(err).WithPublicDetail(operationField + " must select a file write.")
 	}
 	normalized, err := types.NormalizeParams(params)
 	if err != nil {
-		return invalid.With(err).WithPublicDetail("The inline file sink parameters could not be resolved.")
+		return invalid.With(err).WithPublicDetail("The file sink parameters could not be resolved.")
 	}
+	if c.backend == model.SinkBackendFTP {
+		if err := ftp.ApplyWriteParamOverrides(&stmt, normalized); err != nil {
+			return invalid.With(err).WithPublicDetail(pathField + " must name a relative FTP file.")
+		}
+	} else {
+		git.ApplyWriteParamOverrides(&stmt, normalized)
+	}
+	// Dispatch retains the original statement and bindings so the connector can
+	// enforce its own path checks without interpolating a resolved value again.
 	if err := remotefile.SubstituteCommonParams(&stmt, normalized, "path"); err != nil {
-		return invalid.With(err).WithPublicDetail("Check the parameters in sink.operation_inline.path, sheet, and range.")
+		return invalid.With(err).WithPublicDetail("Check the parameters in " + pathField + " and the file write options.")
 	}
-	if err := pipelinevalidate.InlineFileSinkPath(c.backend, stmt.Path); err != nil {
-		return invalid.With(err).WithPublicDetail(xerror.PublicDetail(err))
+	if prepared.inline {
+		if err := pipelinevalidate.InlineFileSinkPath(c.backend.String(), stmt.Path); err != nil {
+			return invalid.With(err).WithPublicDetail(xerror.PublicDetail(err))
+		}
 	}
-	if c.backend == "git" {
+	if c.backend == model.SinkBackendGit {
 		var config git.Config
-		if err := json.Unmarshal(ds.Config, &config); err != nil {
+		if err := json.Unmarshal(configJSON, &config); err != nil {
 			return invalid.With(err).WithPublicDetail("The Git data source configuration is invalid.")
 		}
-		if !config.MatchesSavedWriteBranch(stmt.Branch) {
+		if prepared.inline && !config.MatchesSavedWriteBranch(stmt.Branch) {
 			return invalid.WithPublicDetail("sink.operation_inline.branch must use the data source's saved branch.")
 		}
-		if err := config.ValidateWritePath(stmt.Path); err != nil {
-			return invalid.With(err).WithPublicDetail("sink.operation_inline.path must name a file inside the Git data source's base path.")
+		err = config.ValidateWritePath(stmt.Path)
+	} else {
+		var config ftp.Config
+		if err := json.Unmarshal(configJSON, &config); err != nil {
+			return invalid.With(err).WithPublicDetail("The FTP data source configuration is invalid.")
 		}
+		err = config.ValidateWritePath(stmt.Path)
+	}
+	if err != nil {
+		return invalid.With(err).WithPublicDetail(pathField + " must name a file inside the data source's base path.")
 	}
 	return nil
 }

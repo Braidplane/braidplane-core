@@ -341,6 +341,8 @@ file extension. Use `format: file` to pass through a native file as bytes.
 For a saved write, select `operation_ref` and supply `config.path`. The runtime
 uses that path and keeps the saved statement's explicit format. Set
 `config.format` to choose a format when the saved statement leaves it automatic.
+Saved parameter defaults can supply values for placeholders in the configured
+path and supported statement fields.
 
 ```yaml
 - kind: sink
@@ -357,6 +359,7 @@ uses that path and keeps the saved statement's explicit format. Set
 ```
 
 For Generic Git, use `git` for `operation_type` and for the statement's `type`.
+Both forms validate the resolved destination before claiming the write.
 If validation flags a sink path, check that it names a file under the base path
 and appears in the field for the selected authoring form.
 

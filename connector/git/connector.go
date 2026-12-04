@@ -367,7 +367,7 @@ func (c *Connector) Execute(
 		if execLimits.ReadOnly {
 			return result.NewGitResult(nil, time.Since(start).Milliseconds(), xerror.DataSourceReadOnly()), nil
 		}
-		applyWriteParamOverrides(&qd, normalized)
+		ApplyWriteParamOverrides(&qd, normalized)
 	}
 
 	if strings.TrimSpace(qd.Path) == "" {
@@ -541,7 +541,8 @@ func repoRelativePath(repoDir, absPath string) (string, error) {
 	return relPath, nil
 }
 
-func applyWriteParamOverrides(qd *gitQueryData, params map[string]any) {
+// ApplyWriteParamOverrides applies Git sink parameters to the write statement.
+func ApplyWriteParamOverrides(qd *remotefile.Statement, params map[string]any) {
 	if qd == nil || len(params) == 0 {
 		return
 	}

@@ -3,6 +3,7 @@ package pipelineruntime
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -64,23 +65,12 @@ type sinkRuntime struct {
 }
 
 type fileWriteSinkConfig struct {
-	Path      *string
 	Format    *string
 	Delimiter *string
 	HasHeader *bool
 	Overwrite *bool
 	Sheet     *string
 	Range     *string
-}
-
-type ftpSinkConfig struct {
-	fileWriteSinkConfig
-}
-
-type gitSinkConfig struct {
-	fileWriteSinkConfig
-	Branch  *string
-	Message *string
 }
 
 type s3SinkConfig struct {
@@ -183,8 +173,8 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 	if _, enabled := input.SinkConfig["record_updates"]; enabled {
 		return s.executeHTTPRecordUpdates(ctx, input)
 	}
-	if (backend == model.SinkBackendFTP || backend == model.SinkBackendGit) && len(input.SinkOperationInline) > 0 {
-		return s.executeInlineFileSink(ctx, input)
+	if backend == model.SinkBackendFTP || backend == model.SinkBackendGit {
+		return s.executeFileSink(ctx, input)
 	}
 
 	var reachedWrite, skipWrite bool
@@ -216,10 +206,6 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 	}
 	var execErr error
 	switch backend {
-	case model.SinkBackendFTP:
-		execErr = s.executeFTPSink(ctx, input)
-	case model.SinkBackendGit:
-		execErr = s.executeGitSink(ctx, input)
 	case model.SinkBackendS3:
 		execErr = s.executeS3Sink(ctx, input)
 	case model.SinkBackendDB:
@@ -633,32 +619,42 @@ func (s *sinkRuntime) executeDBSink(ctx context.Context, input *SinkRuntimeInput
 	return nil
 }
 
-func (s *sinkRuntime) executeInlineFileSink(ctx context.Context, input *SinkRuntimeInput) error {
+func (s *sinkRuntime) executeFileSink(ctx context.Context, input *SinkRuntimeInput) error {
 	backend := input.SinkBackend.String()
-	if input.SinkOperationRef != "" || input.SinkDataSourceSlug == "" {
-		return errSinkConfigurationInvalid.WithPublicDetail("An inline file sink requires a data source and exactly one operation target.")
+	if input.SinkDataSourceSlug == "" {
+		return errSinkNotConfigured.Detailf("sink data_source_slug is required for %s backend", backend)
 	}
-	if err := pipelinevalidate.InlineFileSink(backend, input.SinkOperationInline, input.SinkConfig); err != nil {
-		return errSinkConfigurationInvalid.With(err).WithPublicDetail(xerror.PublicDetail(err))
+
+	var params map[string]any
+	var err error
+	inline := len(input.SinkOperationInline) > 0
+	if inline {
+		if input.SinkOperationRef != "" {
+			return errSinkConfigurationInvalid.WithPublicDetail("The file sink requires exactly one operation target.")
+		}
+		if err := pipelinevalidate.InlineFileSink(backend, input.SinkOperationInline, input.SinkConfig); err != nil {
+			return errSinkConfigurationInvalid.With(err).WithPublicDetail(xerror.PublicDetail(err))
+		}
+		params = make(map[string]any, len(input.SinkConfig)+1)
+		maps.Copy(params, input.SinkConfig)
+	} else {
+		params, err = savedFileSinkParams(input.SinkConfig, input.SinkBackend)
+		if err != nil {
+			return err
+		}
+		if input.SinkOperationRef == "" {
+			return errSinkNotConfigured.Detailf("sink.operation_ref is required for %s backend", backend)
+		}
 	}
-	executor, ok := s.queryExecutor.(interface {
-		ExecuteInline(context.Context, slug.Slug, slug.Slug, map[string]any, map[string]any) (*result.ExecutionResult, error)
-	})
-	if !ok {
-		return errSinkNotConfigured.Detail("inline file sink executor is required")
-	}
+
 	binding, err := buildSinkPayloadBinding(input)
 	if err != nil {
 		return err
 	}
-	params := make(map[string]any, len(input.SinkConfig)+1)
-	for key, value := range input.SinkConfig {
-		params[key] = value
-	}
 	params[binding.name] = binding.value
 	addSinkPayloadBindingMetadataParams(params, binding)
 	addSinkRuntimeMetadataParams(params, input)
-	ctx = queriessvc.WithInlineFileSinkClaim(ctx, backend, func(ctx context.Context) error {
+	ctx = queriessvc.WithFileSinkClaim(ctx, input.SinkBackend, func(ctx context.Context) error {
 		skip, err := s.beginEffect(ctx, input)
 		if err != nil {
 			return err
@@ -669,16 +665,28 @@ func (s *sinkRuntime) executeInlineFileSink(ctx context.Context, input *SinkRunt
 		input.DeliveryOutcome = "unknown"
 		return nil
 	})
-	execResult, err := executor.ExecuteInline(ctx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationInline, params)
+
+	var execResult *result.ExecutionResult
+	if inline {
+		executor, ok := s.queryExecutor.(interface {
+			ExecuteInline(context.Context, slug.Slug, slug.Slug, map[string]any, map[string]any) (*result.ExecutionResult, error)
+		})
+		if !ok {
+			return errSinkNotConfigured.Detail("inline file sink executor is required")
+		}
+		execResult, err = executor.ExecuteInline(ctx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationInline, params)
+	} else {
+		execResult, err = s.queryExecutor.Execute(ctx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationRef, model.SystemEventActor(), params)
+	}
 	if xerror.Is(err, writegate.ErrSkipped) {
 		return nil
 	}
 	captureSinkExecutionResult(input, execResult)
 	if err != nil {
-		return xerror.Wrapf("execute inline %s sink query: %w", backend, err)
+		return xerror.Wrapf("execute %s sink query: %w", backend, err)
 	}
 	if execResult == nil || input.DeliveryOutcome != "unknown" {
-		return xerror.Unexpected().Detail("inline file sink returned without a claimed execution result")
+		return xerror.Unexpected().Detail("file sink returned without a claimed execution result")
 	}
 	if err := execResult.Error(); err != nil {
 		return err
@@ -687,134 +695,6 @@ func (s *sinkRuntime) executeInlineFileSink(ctx context.Context, input *SinkRunt
 		return err
 	}
 	input.DeliveryOutcome = "confirmed"
-	return nil
-}
-
-func (s *sinkRuntime) executeFTPSink(ctx context.Context, input *SinkRuntimeInput) error {
-	if input.SinkDataSourceSlug == "" {
-		return errSinkNotConfigured.Detail("sink data_source_slug is required for ftp backend")
-	}
-
-	config, err := decodeFTPSinkConfig(input.SinkConfig)
-	if err != nil {
-		return err
-	}
-
-	if config.Path == nil || strings.TrimSpace(*config.Path) == "" {
-		return errSinkNotConfigured.Detail("sink.config.path is required for ftp backend")
-	}
-	if input.SinkOperationRef == "" {
-		return errSinkNotConfigured.Detail("sink.operation_ref is required for ftp backend")
-	}
-
-	binding, err := buildSinkPayloadBinding(input)
-	if err != nil {
-		return err
-	}
-
-	params := map[string]any{binding.name: binding.value}
-	addSinkPayloadBindingMetadataParams(params, binding)
-	params["path"] = *config.Path
-	if config.Format != nil {
-		params["format"] = *config.Format
-	}
-	if config.Delimiter != nil {
-		params["delimiter"] = *config.Delimiter
-	}
-	if config.HasHeader != nil {
-		params["has_header"] = *config.HasHeader
-	}
-	if config.Overwrite != nil {
-		params["overwrite"] = *config.Overwrite
-	}
-	if config.Sheet != nil {
-		params["sheet"] = *config.Sheet
-	}
-	if config.Range != nil {
-		params["range"] = *config.Range
-	}
-	addSinkRuntimeMetadataParams(params, input)
-
-	execResult, err := s.queryExecutor.Execute(
-		ctx,
-		input.OrgSlug,
-		input.SinkDataSourceSlug,
-		input.SinkOperationRef,
-		model.SystemEventActor(),
-		params,
-	)
-	captureSinkExecutionResult(input, execResult)
-	if err != nil {
-		return xerror.Wrapf("execute ftp sink query: %w", err)
-	}
-
-	return nil
-}
-
-func (s *sinkRuntime) executeGitSink(ctx context.Context, input *SinkRuntimeInput) error {
-	if input.SinkDataSourceSlug == "" {
-		return errSinkNotConfigured.Detail("sink data_source_slug is required for git backend")
-	}
-
-	config, err := decodeGitSinkConfig(input.SinkConfig)
-	if err != nil {
-		return err
-	}
-
-	if config.Path == nil || strings.TrimSpace(*config.Path) == "" {
-		return errSinkNotConfigured.Detail("sink.config.path is required for git backend")
-	}
-	if input.SinkOperationRef == "" {
-		return errSinkNotConfigured.Detail("sink.operation_ref is required for git backend")
-	}
-
-	binding, err := buildSinkPayloadBinding(input)
-	if err != nil {
-		return err
-	}
-
-	params := map[string]any{binding.name: binding.value}
-	addSinkPayloadBindingMetadataParams(params, binding)
-	params["path"] = *config.Path
-	if config.Format != nil {
-		params["format"] = *config.Format
-	}
-	if config.Delimiter != nil {
-		params["delimiter"] = *config.Delimiter
-	}
-	if config.HasHeader != nil {
-		params["has_header"] = *config.HasHeader
-	}
-	if config.Overwrite != nil {
-		params["overwrite"] = *config.Overwrite
-	}
-	if config.Sheet != nil {
-		params["sheet"] = *config.Sheet
-	}
-	if config.Range != nil {
-		params["range"] = *config.Range
-	}
-	if config.Branch != nil {
-		params["branch"] = *config.Branch
-	}
-	if config.Message != nil {
-		params["message"] = *config.Message
-	}
-	addSinkRuntimeMetadataParams(params, input)
-
-	execResult, err := s.queryExecutor.Execute(
-		ctx,
-		input.OrgSlug,
-		input.SinkDataSourceSlug,
-		input.SinkOperationRef,
-		model.SystemEventActor(),
-		params,
-	)
-	captureSinkExecutionResult(input, execResult)
-	if err != nil {
-		return xerror.Wrapf("execute git sink query: %w", err)
-	}
-
 	return nil
 }
 
@@ -1257,130 +1137,35 @@ func cloneSinkInputValue(value any) any {
 	}
 }
 
-func decodeFTPSinkConfig(config map[string]any) (*ftpSinkConfig, error) {
-	path, hasPath, err := sinkConfigOptionalString(config, "path", "ftp")
-	if err != nil {
-		return nil, err
+// savedFileSinkParams keeps the overrides accepted by the existing saved sink contract.
+func savedFileSinkParams(config map[string]any, backend model.SinkBackend) (map[string]any, error) {
+	params := make(map[string]any, len(config))
+	textFields := []string{"path", "format", "delimiter", "sheet", "range"}
+	if backend == model.SinkBackendGit {
+		textFields = append(textFields, "branch", "message")
 	}
-	format, hasFormat, err := sinkConfigOptionalString(config, "format", "ftp")
-	if err != nil {
-		return nil, err
+	for _, field := range textFields {
+		value, present, err := sinkConfigOptionalString(config, field, backend.String())
+		if err != nil {
+			return nil, err
+		}
+		if present {
+			params[field] = value
+		}
 	}
-	delimiter, hasDelimiter, err := sinkConfigOptionalString(config, "delimiter", "ftp")
-	if err != nil {
-		return nil, err
+	for _, field := range []string{"has_header", "overwrite"} {
+		value, present, err := sinkConfigOptionalBool(config, field, backend.String())
+		if err != nil {
+			return nil, err
+		}
+		if present {
+			params[field] = value
+		}
 	}
-	hasHeader, hasHasHeader, err := sinkConfigOptionalBool(config, "has_header", "ftp")
-	if err != nil {
-		return nil, err
+	if path, _ := params["path"].(string); strings.TrimSpace(path) == "" {
+		return nil, errSinkNotConfigured.Detailf("sink.config.path is required for %s backend", backend)
 	}
-	overwrite, hasOverwrite, err := sinkConfigOptionalBool(config, "overwrite", "ftp")
-	if err != nil {
-		return nil, err
-	}
-	sheet, hasSheet, err := sinkConfigOptionalString(config, "sheet", "ftp")
-	if err != nil {
-		return nil, err
-	}
-	cellRange, hasRange, err := sinkConfigOptionalString(config, "range", "ftp")
-	if err != nil {
-		return nil, err
-	}
-
-	decoded := &ftpSinkConfig{}
-	if hasPath {
-		decoded.Path = &path
-	}
-	if hasFormat {
-		decoded.Format = &format
-	}
-	if hasDelimiter {
-		decoded.Delimiter = &delimiter
-	}
-	if hasHasHeader {
-		decoded.HasHeader = &hasHeader
-	}
-	if hasOverwrite {
-		decoded.Overwrite = &overwrite
-	}
-	if hasSheet {
-		decoded.Sheet = &sheet
-	}
-	if hasRange {
-		decoded.Range = &cellRange
-	}
-
-	return decoded, nil
-}
-
-func decodeGitSinkConfig(config map[string]any) (*gitSinkConfig, error) {
-	path, hasPath, err := sinkConfigOptionalString(config, "path", "git")
-	if err != nil {
-		return nil, err
-	}
-	format, hasFormat, err := sinkConfigOptionalString(config, "format", "git")
-	if err != nil {
-		return nil, err
-	}
-	delimiter, hasDelimiter, err := sinkConfigOptionalString(config, "delimiter", "git")
-	if err != nil {
-		return nil, err
-	}
-	hasHeader, hasHasHeader, err := sinkConfigOptionalBool(config, "has_header", "git")
-	if err != nil {
-		return nil, err
-	}
-	overwrite, hasOverwrite, err := sinkConfigOptionalBool(config, "overwrite", "git")
-	if err != nil {
-		return nil, err
-	}
-	sheet, hasSheet, err := sinkConfigOptionalString(config, "sheet", "git")
-	if err != nil {
-		return nil, err
-	}
-	cellRange, hasRange, err := sinkConfigOptionalString(config, "range", "git")
-	if err != nil {
-		return nil, err
-	}
-	branch, hasBranch, err := sinkConfigOptionalString(config, "branch", "git")
-	if err != nil {
-		return nil, err
-	}
-	message, hasMessage, err := sinkConfigOptionalString(config, "message", "git")
-	if err != nil {
-		return nil, err
-	}
-
-	decoded := &gitSinkConfig{}
-	if hasPath {
-		decoded.Path = &path
-	}
-	if hasFormat {
-		decoded.Format = &format
-	}
-	if hasDelimiter {
-		decoded.Delimiter = &delimiter
-	}
-	if hasHasHeader {
-		decoded.HasHeader = &hasHeader
-	}
-	if hasOverwrite {
-		decoded.Overwrite = &overwrite
-	}
-	if hasSheet {
-		decoded.Sheet = &sheet
-	}
-	if hasRange {
-		decoded.Range = &cellRange
-	}
-	if hasBranch {
-		decoded.Branch = &branch
-	}
-	if hasMessage {
-		decoded.Message = &message
-	}
-
-	return decoded, nil
+	return params, nil
 }
 
 // decodeS3SinkConfig validates S3 sink config keys before they become query parameters.

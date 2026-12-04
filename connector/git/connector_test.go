@@ -194,7 +194,7 @@ func TestApplyWriteParamOverridesUsesReservedInputBindings(t *testing.T) {
 		Operation: gitOperationWrite,
 	}
 
-	applyWriteParamOverrides(qd, map[string]any{
+	ApplyWriteParamOverrides(qd, map[string]any{
 		sinkbinding.Input: "id,email\n1,alice@example.com\n",
 		"format":          "spreadsheet",
 		"delimiter":       ";",
@@ -225,7 +225,7 @@ func TestApplyWriteParamOverridesReservedBindingsOverrideInlineContentAndMetadat
 		Message:   "stale-message",
 	}
 
-	applyWriteParamOverrides(qd, map[string]any{
+	ApplyWriteParamOverrides(qd, map[string]any{
 		sinkbinding.Input: []any{map[string]any{"id": 1}},
 		"path":            "runtime/users.csv",
 		"branch":          "main",
@@ -251,7 +251,7 @@ func TestApplyWriteParamOverridesIgnoresBlankBranchAndMessageOverrides(t *testin
 		Message:   "saved-message",
 	}
 
-	applyWriteParamOverrides(qd, map[string]any{
+	ApplyWriteParamOverrides(qd, map[string]any{
 		"branch":  "   ",
 		"message": "",
 	})
@@ -269,7 +269,7 @@ func TestApplyWriteParamOverridesPreservesExplicitNullInput(t *testing.T) {
 		Format:    QueryFormatJSON,
 	}
 
-	applyWriteParamOverrides(qd, map[string]any{
+	ApplyWriteParamOverrides(qd, map[string]any{
 		sinkbinding.Input: nil,
 	})
 

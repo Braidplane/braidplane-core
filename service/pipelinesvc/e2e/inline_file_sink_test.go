@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/depsports"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -45,7 +47,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 )
 
-func TestInlineGitAndFTPCSVSinks(t *testing.T) {
+func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires disposable PostgreSQL, FTP, and Git SSH fixtures")
 	}
@@ -118,8 +120,21 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 			require.NoError(t, err)
 			stored, err := json.Marshal(map[string]string{"statement": `{"type":"` + backend + `","operation":"write","path":"unused.json"}`})
 			require.NoError(t, err)
-			_, err = queries.Create(ctx, org, source, actor, &queriessvc.CreateParams{Name: "Saved CSV", Data: stored})
+			defaultPath := org.String() + "-saved-captured.csv"
+			_, err = queries.Create(ctx, org, source, actor, &queriessvc.CreateParams{Name: "Saved auto", Data: stored})
 			require.NoError(t, err)
+			stored, err = json.Marshal(map[string]string{"statement": `{"type":"` + backend + `","operation":"write","path":"unused.json","format":"csv"}`})
+			require.NoError(t, err)
+			saved, err := queries.Create(ctx, org, source, actor, &queriessvc.CreateParams{
+				Name: "Saved CSV", Data: stored,
+				Parameters: []*queriessvc.QueryParameter{{Name: "target_name", DataType: queriessvc.ParameterDataTypeText, DefaultValue: &defaultPath}},
+			})
+			require.NoError(t, err)
+			require.Len(t, saved.Parameters, 1)
+			param := saved.Parameters[0]
+			captured := contractplan.OperationContent{Data: saved.Data, Parameters: []contractplan.OperationParameter{
+				{Slug: param.Slug, Name: param.Name, DataType: param.DataType.String(), Default: param.DefaultValue},
+			}}
 
 			type sinkCase struct {
 				name       string
@@ -129,7 +144,9 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 			cases := []sinkCase{
 				{"inline-rows", model.TransformOutputKindRows, "id,name\n1,\"A, sample\"\n2,B\n"},
 				{"inline-csv", model.TransformOutputKindCSV, "name,id\n\"A, sample\",1\nB,2\n"},
-				{"saved", model.TransformOutputKindRows, "id,name\n1,\"A, sample\"\n2,B\n"},
+				{"saved-auto", model.TransformOutputKindCSV, "name,id\n\"A, sample\",1\nB,2\n"},
+				{"saved-captured", model.TransformOutputKindRows, "id,name\n1,\"A, sample\"\n2,B\n"},
+				{"saved-invalid-path", model.TransformOutputKindRows, ""},
 				{"invalid-resolved-path", model.TransformOutputKindRows, ""},
 			}
 			if backend == "git" {
@@ -145,6 +162,7 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 						OperationInline:  map[string]any{"type": backend, "operation": "write", "path": path, "format": "csv"},
 					}
 					var badField string
+					var operationSnapshot *contractplan.OperationContent
 					switch tc.name {
 					case "inline-csv":
 						sink.OperationInline["content"] = "{{input}}"
@@ -153,10 +171,21 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 						if backend == "git" {
 							sink.OperationInline["branch"] = "main"
 						}
-					case "saved":
+					case "saved-auto":
+						path = org.String() + "-saved-auto.json"
+						sink.OperationInline = nil
+						sink.OperationRef = "saved-auto"
+						sink.Config = map[string]any{"path": path, "format": "csv"}
+					case "saved-captured":
 						sink.OperationInline = nil
 						sink.OperationRef = "saved-csv"
-						sink.Config = map[string]any{"path": path, "format": "csv"}
+						sink.Config = map[string]any{"path": "{{target_name}}", "format": "json"}
+						operationSnapshot = &captured
+					case "saved-invalid-path":
+						sink.OperationInline = nil
+						sink.OperationRef = "saved-auto"
+						sink.Config = map[string]any{"path": "../outside.csv", "format": "csv"}
+						badField = "sink.config.path"
 					case "invalid-resolved-path":
 						sink.OperationInline["path"] = "{{destination}}"
 						sink.Config = map[string]any{"destination": "../outside.csv"}
@@ -200,10 +229,27 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 					var requestsBefore int
 					requestCount := `SELECT count(*) FROM execution_requests WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)`
 					require.NoError(t, pool.QueryRow(ctx, requestCount, org).Scan(&requestsBefore))
-					run, err := runner.Run(ctx, pipelineruntime.RunRequest{
+					request := pipelineruntime.RunRequest{
 						OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
 						RunSlug: name, Pipeline: pipeline, PipelineVersionID: *current.CurrentVersionID, EventInput: event,
-					})
+					}
+					if operationSnapshot != nil {
+						authored, err := json.Marshal(pipeline)
+						require.NoError(t, err)
+						content, err := json.Marshal(operationSnapshot)
+						require.NoError(t, err)
+						request.CompiledPlan, request.CompiledPlanDigest, err = contractplan.Compile(contractplan.Input{
+							Source:   contractplan.Source{Commit: strings.Repeat("a", 40), Path: "pipelines/" + name + ".json"},
+							Authored: authored,
+							Operations: []contractplan.Operation{{
+								Step: "write", Role: "sink", DataSource: source, Slug: saved.Slug,
+								Revision: saved.UpdatedAt.UTC().Format(time.RFC3339Nano), Content: content,
+							}},
+						})
+						require.NoError(t, err)
+						request.Pipeline = nil
+					}
+					run, err := runner.Run(ctx, request)
 					if badField != "" {
 						require.ErrorIs(t, err, writegate.ErrPreparationFailed)
 					} else {
@@ -231,7 +277,7 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 					require.Equal(t, 1, effectCount)
 					require.Equal(t, pipelinerun.SinkEffectStateSucceeded, run.Timeline.Snapshots[2].Input.SinkEffectState)
 					require.Equal(t, "confirmed", run.Timeline.Snapshots[2].Input.SinkDeliveryOutcome)
-					if tc.name == "inline-rows" {
+					if tc.name == "inline-rows" || tc.name == "saved-captured" {
 						var requestsAfter int
 						require.NoError(t, pool.QueryRow(ctx, requestCount, org).Scan(&requestsAfter))
 						backend, err := model.SinkBackendString(backend)
@@ -239,6 +285,7 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 						replay := &pipelineruntime.SinkRuntimeInput{
 							OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, RunSlug: name + "-replay", ReplayIdentity: name,
 							SinkStepSlug: "write", SinkBackend: backend, SinkDataSourceSlug: source, SinkOperationInline: sink.OperationInline,
+							SinkOperationRef: sink.OperationRef, SinkConfig: sink.Config, OperationSnapshot: operationSnapshot,
 							SourceResult: run.StepResults["cleaned"], IdempotencyClass: sink.IdempotencyClass, IdempotencyKey: idempotencyKey,
 						}
 						require.NoError(t, sinkRuntime.Execute(ctx, replay))
@@ -257,8 +304,9 @@ func TestInlineGitAndFTPCSVSinks(t *testing.T) {
 						require.NoError(t, err)
 						t.Cleanup(func() { require.NoError(t, ftpRead.Delete(target)) })
 						content, err := io.ReadAll(response)
+						closeErr := response.Close()
 						require.NoError(t, err)
-						require.NoError(t, response.Close())
+						require.NoError(t, closeErr)
 						require.Equal(t, tc.want, string(content))
 					}
 				})
