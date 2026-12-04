@@ -44,3 +44,20 @@ paths:
 	_, err = publicOperationPolicy(doc, rest)
 	require.ErrorContains(t, err, "Core policy path /projects does not match OpenAPI path /projects/{project_slug}")
 }
+
+func TestMCPCatalogOmitsRetiredUIRoutes(t *testing.T) {
+	inventory, err := collect("../..")
+	require.NoError(t, err)
+	routes := make(map[string]bool, len(inventory.Operations))
+	for _, operation := range inventory.Operations {
+		routes[operation.ID] = true
+	}
+	ui, err := readMatrix("../../frontend/authorization_matrix.csv", 4)
+	require.NoError(t, err)
+	for _, row := range ui {
+		if row[2] == "retired" {
+			require.NotContains(t, routes, "UI "+row[0]+" "+row[1])
+		}
+	}
+	require.Contains(t, routes, "UI ANY /api/mcp")
+}

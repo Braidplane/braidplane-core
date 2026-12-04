@@ -140,8 +140,11 @@ func collect(root string) (catalog, error) {
 		return catalog{}, err
 	}
 	for _, row := range ui {
+		if row[2] == "retired" {
+			continue
+		}
 		for _, action := range strings.Split(row[3], ", ") {
-			if !strings.HasPrefix(action, "local: ") && (row[2] != "retired" || action != "404") {
+			if !strings.HasPrefix(action, "local: ") {
 				continue
 			}
 			id := "UI " + row[0] + " " + row[1]

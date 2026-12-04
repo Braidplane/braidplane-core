@@ -1,17 +1,5 @@
 id,status,workflow,effects,sensitive_channel,acceptance
 UI ANY /api/mcp,workflow_stage,MCP access and setup,forward the fixed MCP resource path to Core,MCP protocol,Verify that only the exact HTTPS resource path reaches delegated bearer authentication
-UI ANY /api/wishlist-registrations,unsupported,,,,Verify the retired route returns 404
-UI ANY /api/wishlist-registrations/*,unsupported,,,,Verify the retired route returns 404
-UI ANY /orgs/:slug/projects/:projectSlug/settlement-review,unsupported,,,,Verify the retired route returns 404
-UI ANY /pricing,unsupported,,,,Verify the retired route returns 404
-UI ANY /privacy,unsupported,,,,Verify the retired route returns 404
-UI ANY /roadmap,unsupported,,,,Verify the retired route returns 404
-UI ANY /robots.txt,unsupported,,,,Verify the retired route returns 404
-UI ANY /sitemap.xml,unsupported,,,,Verify the retired route returns 404
-UI ANY /solutions,unsupported,,,,Verify the retired route returns 404
-UI ANY /solutions/*,unsupported,,,,Verify the retired route returns 404
-UI ANY /wishlist,unsupported,,,,Verify the retired route returns 404
-UI ANY /wishlist/*,unsupported,,,,Verify the retired route returns 404
 UI DELETE /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients/:client_id,workflow_stage,MCP access and setup,require CSRF proof plus api_keys:delete on the key bound to the client,first-party browser,Verify route guards and the browser-side effect
 UI GET /,workflow_stage,Core sign-in,redirect to login,first-party browser,Verify route guards and the browser-side effect
 UI GET /.well-known/oauth-authorization-server/oauth/mcp,workflow_stage,MCP access and setup,publish deployment issuer metadata,first-party browser,Verify route guards and the browser-side effect
