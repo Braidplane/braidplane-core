@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/ftp"
 	"github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
@@ -48,10 +49,11 @@ func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution
 		(prepared.inline && c.backend == model.SinkBackendGit && dataSourceType != model.DataSourceTypeGit) {
 		return invalid.WithPublicDetail("The file sink requires a compatible data source.")
 	}
-	operationField, pathField, formatField := "sink.operation_ref", "sink.config.path", "the saved statement or sink.config.format"
+	operationField, optionPrefix := "sink.operation_ref", "sink.config."
 	if prepared.inline {
-		operationField, pathField, formatField = "sink.operation_inline", "sink.operation_inline.path", "sink.operation_inline.format"
+		operationField, optionPrefix = "sink.operation_inline", "sink.operation_inline."
 	}
+	pathField := optionPrefix + "path"
 	stmt, err := remotefile.DecodeStatement(prepared.statementJSON)
 	if err != nil || remotefile.OperationOrDefault(stmt.Operation) != remotefile.OperationWrite {
 		return invalid.With(err).WithPublicDetail(operationField + " must select a file write.")
@@ -98,8 +100,30 @@ func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution
 		return invalid.With(err).WithPublicDetail(pathField + " must name a file inside the data source's base path.")
 	}
 	adapter := remotefile.Adapter{ConnectorName: c.backend.String()}
-	if _, err := adapter.ResolveWriteFormat(stmt, target); err != nil {
-		return invalid.With(err).WithPublicDetail("Select a format compatible with the upstream payload in " + formatField + ".")
+	format, err := adapter.ResolveWriteFormat(stmt, target)
+	if err != nil {
+		return invalid.With(err).WithPublicDetail("Check the upstream payload and " + optionPrefix + "format for the selected write.")
+	}
+	return validateFileSinkFormatOptions(stmt, format, optionPrefix)
+}
+
+func validateFileSinkFormatOptions(stmt remotefile.Statement, format filedata.QueryFormat, prefix string) error {
+	invalid := writegate.ErrPreparationFailed
+	switch format {
+	case filedata.QueryFormatCSV:
+		if _, raw := stmt.Content.(string); !raw {
+			if _, err := filedata.ResolveCSVWriteDelimiter(stmt.Delimiter); err != nil {
+				return invalid.With(err).WithPublicDetail(prefix + "delimiter must be a single valid CSV delimiter.")
+			}
+		}
+	case filedata.QueryFormatSpreadsheet:
+		if _, err := filedata.ResolveSpreadsheetWriteSheet(stmt.Sheet); err != nil {
+			return invalid.With(err).WithPublicDetail(prefix + "sheet must be a valid worksheet name.")
+		}
+		if _, _, err := filedata.ResolveSpreadsheetWriteStartCell(stmt.Range); err != nil {
+			return invalid.With(err).WithPublicDetail(prefix + "range must be a valid A1 cell or range.")
+		}
+	default:
 	}
 	return nil
 }

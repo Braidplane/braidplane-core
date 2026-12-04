@@ -151,8 +151,11 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 				{"saved-captured", model.TransformOutputKindRows, "id,name\n1,\"A, sample\"\n2,B\n"},
 				{"saved-invalid-path", model.TransformOutputKindRows, ""},
 				{"saved-incompatible-format", model.TransformOutputKindCSV, ""},
+				{"saved-invalid-delimiter", model.TransformOutputKindRows, ""},
 				{"invalid-resolved-path", model.TransformOutputKindRows, ""},
 				{"inline-incompatible-format", model.TransformOutputKindCSV, ""},
+				{"inline-invalid-sheet", model.TransformOutputKindRows, ""},
+				{"inline-invalid-range", model.TransformOutputKindRows, ""},
 			}
 			if backend == "git" {
 				cases = append(cases, sinkCase{"wrong-branch", model.TransformOutputKindRows, ""})
@@ -196,10 +199,23 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 						sink.OperationRef = "saved-auto"
 						sink.Config = map[string]any{"path": path, "format": "json"}
 						badField = "sink.config.format"
+					case "saved-invalid-delimiter":
+						sink.OperationInline = nil
+						sink.OperationRef = "saved-auto"
+						sink.Config = map[string]any{"path": path, "format": "csv", "delimiter": "||"}
+						badField = "sink.config.delimiter"
 					case "inline-incompatible-format":
 						sink.OperationInline["path"] = org.String() + "-incompatible.json"
 						delete(sink.OperationInline, "format")
 						badField = "sink.operation_inline.format"
+					case "inline-invalid-sheet":
+						sink.OperationInline["format"] = "spreadsheet"
+						sink.OperationInline["sheet"] = "bad/name"
+						badField = "sink.operation_inline.sheet"
+					case "inline-invalid-range":
+						sink.OperationInline["format"] = "spreadsheet"
+						sink.OperationInline["range"] = "A0"
+						badField = "sink.operation_inline.range"
 					case "invalid-resolved-path":
 						sink.OperationInline["path"] = "{{destination}}"
 						sink.Config = map[string]any{"destination": "../outside.csv"}

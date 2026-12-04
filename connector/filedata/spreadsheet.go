@@ -57,22 +57,26 @@ func ParseSpreadsheet(content []byte, opts SpreadsheetOptions) (*result.FileResu
 	return spreadsheetRowsToFileResult(records, sheetName, cellRange, opts)
 }
 
+// ResolveSpreadsheetWriteSheet chooses and validates the target worksheet name.
+func ResolveSpreadsheetWriteSheet(sheet string) (string, error) {
+	sheetName := strings.TrimSpace(sheet)
+	if sheetName == "" {
+		sheetName = DefaultSpreadsheetSheetName
+	}
+	return sheetName, validateSpreadsheetSheetName(sheetName)
+}
+
 // EncodeSpreadsheetContent serializes row-object content into a workbook.
 func EncodeSpreadsheetContent(content any, opts SpreadsheetOptions) ([]byte, int, error) {
 	objectRows, err := spreadsheetObjectRows(content)
 	if err != nil {
 		return nil, 0, err
 	}
-
-	sheetName := strings.TrimSpace(opts.Sheet)
-	if sheetName == "" {
-		sheetName = DefaultSpreadsheetSheetName
-	}
-	if err := validateSpreadsheetSheetName(sheetName); err != nil {
+	sheetName, err := ResolveSpreadsheetWriteSheet(opts.Sheet)
+	if err != nil {
 		return nil, 0, err
 	}
-
-	startColumn, startRow, err := spreadsheetWriteStartCell(opts.Range)
+	startColumn, startRow, err := ResolveSpreadsheetWriteStartCell(opts.Range)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -603,8 +607,8 @@ func spreadsheetCellCoordinates(cell string) (int, int, error) {
 	return column, row, nil
 }
 
-// spreadsheetWriteStartCell resolves where spreadsheet export should start writing.
-func spreadsheetWriteStartCell(cellRange string) (int, int, error) {
+// ResolveSpreadsheetWriteStartCell validates the range and returns its start cell.
+func ResolveSpreadsheetWriteStartCell(cellRange string) (int, int, error) {
 	cellRange = strings.TrimSpace(cellRange)
 	if cellRange == "" {
 		return 1, 1, nil
