@@ -241,7 +241,12 @@ func validMCPRequestID(raw json.RawMessage) bool {
 		return true
 	}
 	var number json.Number
-	return raw[0] != 'n' && json.Unmarshal(raw, &number) == nil && !strings.ContainsAny(string(number), ".eE")
+	if json.Unmarshal(raw, &number) != nil {
+		return false
+	}
+	// The SDK stores numeric IDs as signed 64-bit integers.
+	_, err := number.Int64()
+	return err == nil
 }
 
 func readMCPMessage(body []byte) (map[string]json.RawMessage, bool) {

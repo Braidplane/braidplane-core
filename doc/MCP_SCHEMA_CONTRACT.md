@@ -69,8 +69,10 @@ as its OAuth issuer. Apply the MCP setting to both Core processes. The
 backend and frontend each enforce it. See [installation configuration](../CONFIG.md#delegated-mcp).
 
 - Streamable HTTP supports modern 2026-07-28 discovery and per-request metadata.
-  For example, send `MCP-Protocol-Version: 2026-07-28` and `Mcp-Method: tools/list`
-  with this request body.
+  For example, send `MCP-Protocol-Version: 2026-07-28`, `Mcp-Method: tools/list`
+  and `Authorization: Bearer <access-token>` with this request body. Use an
+  access token issued by the same installation. After HTTP 401, obtain a valid
+  token before retrying.
 
   ```json
   {

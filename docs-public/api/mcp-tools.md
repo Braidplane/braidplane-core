@@ -6,6 +6,7 @@ Catalog format version 1. Each tool uses the organization bound to the OAuth acc
 
 Call `tools/list` to discover tools available to your grant on the running installation.
 Each call checks permission again for the selected resource.
+A tool call can return HTTP 200 with a JSON-RPC result whose `isError` field is true. Transport failures use HTTP error statuses.
 
 MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.
 Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.
@@ -54,6 +55,8 @@ Read-only semantic comparison against the immutable authored spec selected by th
 
 OpenAPI operation `comparePipelineDeployment` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:compare`.
 
+REST responses
+
 - `200` Comparison against the selected deployment revision
 - `400` Invalid candidate pipeline spec
 - `401` Authentication required
@@ -66,10 +69,12 @@ Returns the organization identified by its slug.
 
 OpenAPI operation `getOrganization` uses `GET /organizations/{slug}`.
 
+REST responses
+
 - `200` Organization details
 - `404` Organization not found
 
-**Structured result**
+**MCP structured result**
 
 ```json
 {
@@ -86,10 +91,12 @@ Returns a project identified by organization slug and project slug.
 
 OpenAPI operation `getProject` uses `GET /organizations/{slug}/projects/{project_slug}`.
 
+REST responses
+
 - `200` Project details
 - `404` Organization or project not found
 
-**Structured result**
+**MCP structured result**
 
 ```json
 {
@@ -107,6 +114,8 @@ Lists connection methods and connector operations supported by this installation
 
 OpenAPI operation `listConnectorDescriptors` uses `GET /organizations/{slug}/connector-descriptors`.
 
+REST responses
+
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
 
@@ -115,6 +124,8 @@ OpenAPI operation `listConnectorDescriptors` uses `GET /organizations/{slug}/con
 List persisted pipeline runs for one project environment with optional filters
 
 OpenAPI operation `listPipelineRuns` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs`.
+
+REST responses
 
 - `200` Paginated list of pipeline runs
 - `400` Bad request
@@ -125,10 +136,12 @@ Lists projects in the organization.
 
 OpenAPI operation `listProjects` uses `GET /organizations/{slug}/projects`.
 
+REST responses
+
 - `200` List of projects
 - `404` Organization not found
 
-**Structured result**
+**MCP structured result**
 
 ```json
 {
@@ -154,6 +167,8 @@ Resolve the selected version in the target environment without executing or depl
 
 OpenAPI operation `previewPipelineDeployment` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview`.
 
+REST responses
+
 - `200` Redacted target preview
 - `400` Invalid selection or unresolved binding
 - `403` Forbidden
@@ -165,6 +180,8 @@ Read an append-only event page for one exact attempt. after_event is the number 
 
 
 OpenAPI operation `getPipelineRunProgress` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress`.
+
+REST responses
 
 - `200` Durable progress page for one pipeline run attempt
 - `400` Bad request
@@ -178,6 +195,8 @@ Updates the organization identified by its slug. Full replacement of mutable fie
 
 OpenAPI operation `updateOrganization` uses `PUT /organizations/{slug}`.
 
+REST responses
+
 - `204` Organization updated
 - `404` Organization not found
 
@@ -189,4 +208,10 @@ OpenAPI operation `updateOrganization` uses `PUT /organizations/{slug}`.
     "name": "Acme Corporation"
   }
 }
+```
+
+**MCP structured result**
+
+```json
+{}
 ```

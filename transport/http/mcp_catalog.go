@@ -183,7 +183,10 @@ func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string,
 		}
 		start = i + 1
 	}
-	result := &mcp.ListToolsResult{Tools: make([]*mcp.Tool, 0, mcpCatalogPageSize)}
+	result := &mcp.ListToolsResult{
+		Cacheable: mcp.Cacheable{CacheScope: "private"},
+		Tools:     make([]*mcp.Tool, 0, mcpCatalogPageSize),
+	}
 	for _, entry := range entries[start:] {
 		if !entry.available() || !authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation) {
 			continue
