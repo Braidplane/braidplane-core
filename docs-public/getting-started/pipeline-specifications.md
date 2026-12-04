@@ -320,8 +320,8 @@ in the statement, it must match that saved branch.
 For an inline write, put `path`, `format`, and other file write options in
 `operation_inline`. The sink binds the upstream payload as `input` automatically.
 With `format: csv`, the connector serializes rows as CSV or copies an upstream
-CSV payload byte for byte. Omit `format` to let the connector infer it from the
-resolved file extension.
+CSV payload byte for byte. For rows, omit `format` to infer it from the resolved
+file extension. Use `format: file` to pass through a native file as bytes.
 
 ```yaml
 - kind: sink

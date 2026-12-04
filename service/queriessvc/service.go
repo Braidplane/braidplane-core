@@ -491,6 +491,9 @@ func (e localConnectorExecutor) ExecuteConnector(
 	if update := request.HTTPRecordUpdate; update != nil {
 		ctx = sinkbinding.WithHTTPRecordUpdate(ctx, update.RecordID, update.Properties, update.Reconcile, update.Readback)
 	}
+	if err := ClaimInlineFileSink(ctx); err != nil {
+		return nil, err
+	}
 	return connector.Execute(ctx, conn, request.StatementJSON, request.Parameters, request.ResourceScope, request.Limits)
 }
 
@@ -1460,11 +1463,6 @@ func (s *service) executePrepared(
 			return nil, err
 		}
 	}
-	if hasFileSinkClaim {
-		if err := fileSink.claim(execCtx); err != nil {
-			return nil, err
-		}
-	}
 	execResult, err := s.connectorExecutor.ExecuteConnector(execCtx, ConnectorExecutionRequest{
 		DelegatedQuery:          prepared.savedQuery,
 		QueuedSource:            queuedSource,
@@ -1488,7 +1486,7 @@ func (s *service) executePrepared(
 		Limits:                  connectorLimits,
 	})
 	if err != nil {
-		if xerror.Is(err, writegate.ErrAcknowledgementUncertain) {
+		if xerror.Is(err, writegate.ErrAcknowledgementUncertain) || hasFileSinkClaim && xerror.Is(err, writegate.ErrSkipped) {
 			return nil, err
 		}
 		if xerror.Is(execCtx.Err(), context.Canceled) {

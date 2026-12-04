@@ -22,9 +22,21 @@ type inlineFileSinkClaim struct {
 }
 
 // WithInlineFileSinkClaim registers the effect claim for a prepared Git or FTP sink.
-// Query execution calls it after local admission and before submitting the connector request.
 func WithInlineFileSinkClaim(ctx context.Context, backend string, claim func(context.Context) error) context.Context {
 	return context.WithValue(ctx, inlineFileSinkClaimKey{}, inlineFileSinkClaim{backend: backend, claim: claim})
+}
+
+// ClaimInlineFileSink runs the effect claim after execution admission. Broker callers
+// use the submission transaction, so the claim and executable request commit together.
+func ClaimInlineFileSink(ctx context.Context) error {
+	fileSink, ok := ctx.Value(inlineFileSinkClaimKey{}).(inlineFileSinkClaim)
+	if !ok {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fileSink.claim(ctx)
 }
 
 func (c inlineFileSinkClaim) validate(ctx context.Context, prepared *preparedExecution, ds *datasourcessvc.DataSource, params map[string]types.TypedParam) error {

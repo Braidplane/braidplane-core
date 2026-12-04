@@ -49,9 +49,18 @@ func TestLocalConnectorAdmissionEnforcesLimitQueueCapacityAndFIFO(t *testing.T) 
 	go acquire("third")
 	requireLocalAdmissionState(t, admission, key, 1, 2)
 
-	_, err = admission.acquire(context.Background(), key, 1, 2, time.Second)
+	claimed := false
+	ctx := WithInlineFileSinkClaim(t.Context(), "ftp", func(context.Context) error {
+		claimed = true
+		return nil
+	})
+	_, err = (localConnectorExecutor{admission: admission}).ExecuteConnector(ctx, ConnectorExecutionRequest{
+		OrganizationSlug: key.organizationSlug, DataSourceSlug: key.dataSourceSlug, SinkExecution: true,
+		ConcurrencyLimit: 1, ConcurrencyQueueLimit: 2, ConcurrencyQueueTimeout: time.Second,
+	})
 	require.Error(t, err)
 	require.True(t, xerror.Is(err, xerror.ExecutionConcurrencyLimitExceeded()), "got %v", err)
+	require.False(t, claimed)
 
 	releaseFirst()
 	second := requireAcquiredSlot(t, acquired)
