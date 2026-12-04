@@ -110,16 +110,6 @@ func createValidator() *validator.Validate {
 		panic(err)
 	}
 
-	err = v.RegisterValidation("wishlistfocus", validateWishlistFocus)
-	if err != nil {
-		panic(err)
-	}
-
-	err = v.RegisterValidation("wishlistcommunicationrequestversion", validateWishlistCommunicationRequestVersion)
-	if err != nil {
-		panic(err)
-	}
-
 	err = structvalidate.RegisterPipelineValidationTags(v)
 	if err != nil {
 		panic(err)
@@ -332,23 +322,6 @@ func validateScheduleMisfireResult(fl validator.FieldLevel) bool {
 
 	return value.IsAPipelineTriggerScheduleMisfireResult() &&
 		value != model.PipelineTriggerScheduleMisfireResultUnknown
-}
-
-// validateSinkIdempotencyClass rejects unknown sink idempotency classes.
-func validateWishlistFocus(fl validator.FieldLevel) bool {
-	value, ok := fl.Field().Interface().(model.WishlistFocus)
-	if !ok {
-		return false
-	}
-
-	return value.IsAWishlistFocus() && value != model.WishlistFocusUnknown
-}
-
-// validateWishlistCommunicationRequestVersion accepts current and historically persisted request wording.
-func validateWishlistCommunicationRequestVersion(fl validator.FieldLevel) bool {
-	value, ok := fl.Field().Interface().(string)
-	return ok && (value == model.WishlistCommunicationRequestVersionPreAlphaInvitationV1 ||
-		value == model.WishlistCommunicationRequestVersionPreAlphaInvitationV2)
 }
 
 func validateRunSourceType(fl validator.FieldLevel) bool {

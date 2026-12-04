@@ -50,7 +50,6 @@ func (w *eventPruneWorker) Work(
 	}
 
 	w.logger.InfoContext(ctx, "customer-data retention job succeeded",
-		slog.Int64("wishlist_registrations", result.WishlistRegistrations),
 		slog.Int64("abuse_control_buckets", result.AbuseControlBuckets),
 		slog.Int64("mcp_oauth_rows_deleted", result.MCPOAuthRowsDeleted),
 		slog.Int64("query_executions", result.QueryExecutions),

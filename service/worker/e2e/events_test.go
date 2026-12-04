@@ -21,7 +21,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	repoevents "github.com/Braidplane/braidplane-core/postgres/events"
 	retentionrepo "github.com/Braidplane/braidplane-core/postgres/retention"
-	"github.com/Braidplane/braidplane-core/postgres/wishlistregistrations"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
@@ -639,10 +638,6 @@ func (workerE2ERetentionRepository) DeleteAbuseControlBucketsBefore(context.Cont
 	return 0, nil
 }
 
-func (workerE2ERetentionRepository) DeleteExpired(context.Context, postgres.DBTX, time.Time) (int64, error) {
-	return 0, nil
-}
-
 func (workerE2ERetentionRepository) DeleteExpiredMCPOAuthMachineClients(context.Context, postgres.DBTX) (int64, error) {
 	return 0, nil
 }
@@ -672,14 +667,13 @@ func (r workerE2ERetentionRepository) ListOrganizationSettings(ctx context.Conte
 
 func newWorkerE2EScopedRetentionService(pool *pgxpool.Pool, repo retentionrepo.Repository, clk clock.Clock, organizations ...slug.Slug) retentionsvc.Service {
 	fixtureRepo := workerE2ERetentionRepository{Repository: repo, organizations: organizations}
-	return retentionsvc.New(postgres.NewTransactionManager(pool), fixtureRepo, fixtureRepo, clk)
+	return retentionsvc.New(postgres.NewTransactionManager(pool), fixtureRepo, clk)
 }
 
 func newWorkerE2ERetentionService(pool *pgxpool.Pool) retentionsvc.Service {
 	return retentionsvc.New(
 		postgres.NewTransactionManager(pool),
 		retentionrepo.New(),
-		wishlistregistrations.NewRepository(),
 		clock.New(),
 	)
 }

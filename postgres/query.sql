@@ -666,38 +666,6 @@ WHERE orr.organization_id = o.id
     AND o.slug = sqlc.arg('org_slug')
     AND orr.completed_at < sqlc.arg('cutoff');
 
--- =====================
--- Wishlist registrations
--- =====================
-
--- name: UpsertWishlistRegistration :one
--- Re-submission refreshes mutable fields with the latest submitted values.
-INSERT INTO
-    wishlist_registrations (
-        work_email,
-        care_most_about,
-        communication_request_version,
-        workflow_to_test_first
-    )
-VALUES (
-    sqlc.arg('work_email'),
-    sqlc.arg('care_most_about'),
-    sqlc.arg('communication_request_version'),
-    NULLIF(sqlc.arg('workflow_to_test_first'), '')
-)
-ON CONFLICT (work_email) DO UPDATE
-SET
-    care_most_about = EXCLUDED.care_most_about,
-    communication_request_version = EXCLUDED.communication_request_version,
-    workflow_to_test_first = EXCLUDED.workflow_to_test_first,
-    updated_at = NOW()
-RETURNING
-    *;
-
--- name: DeleteExpiredWishlistRegistrations :execrows
-DELETE FROM wishlist_registrations
-WHERE updated_at <= sqlc.arg('cutoff');
-
 -- name: DeleteExpiredAbuseControlBuckets :execrows
 DELETE FROM abuse_control_buckets
 WHERE window_started_at < sqlc.arg('cutoff');

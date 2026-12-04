@@ -10239,19 +10239,6 @@ func (q *Queries) DeleteExpiredProofReceipts(ctx context.Context, orgSlug slug.S
 	return items, nil
 }
 
-const deleteExpiredWishlistRegistrations = `-- name: DeleteExpiredWishlistRegistrations :execrows
-DELETE FROM wishlist_registrations
-WHERE updated_at <= $1
-`
-
-func (q *Queries) DeleteExpiredWishlistRegistrations(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredWishlistRegistrations, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteInactiveMCPOAuthGrants = `-- name: DeleteInactiveMCPOAuthGrants :execrows
 DELETE FROM mcp_oauth_grants WHERE expires_at <= statement_timestamp() OR revoked_at IS NOT NULL
 `
@@ -38207,60 +38194,4 @@ func (q *Queries) UpsertSnowflakeWIFBinding(ctx context.Context, arg UpsertSnowf
 		arg.DsSlug,
 	)
 	return err
-}
-
-const upsertWishlistRegistration = `-- name: UpsertWishlistRegistration :one
-
-INSERT INTO
-    wishlist_registrations (
-        work_email,
-        care_most_about,
-        communication_request_version,
-        workflow_to_test_first
-    )
-VALUES (
-    $1,
-    $2,
-    $3,
-    NULLIF($4, '')
-)
-ON CONFLICT (work_email) DO UPDATE
-SET
-    care_most_about = EXCLUDED.care_most_about,
-    communication_request_version = EXCLUDED.communication_request_version,
-    workflow_to_test_first = EXCLUDED.workflow_to_test_first,
-    updated_at = NOW()
-RETURNING
-    id, work_email, care_most_about, workflow_to_test_first, created_at, updated_at, communication_request_version
-`
-
-type UpsertWishlistRegistrationParams struct {
-	WorkEmail                   string
-	CareMostAbout               string
-	CommunicationRequestVersion pgtype.Text
-	WorkflowToTestFirst         pgtype.Text
-}
-
-// =====================
-// Wishlist registrations
-// =====================
-// Re-submission refreshes mutable fields with the latest submitted values.
-func (q *Queries) UpsertWishlistRegistration(ctx context.Context, arg UpsertWishlistRegistrationParams) (WishlistRegistration, error) {
-	row := q.db.QueryRow(ctx, upsertWishlistRegistration,
-		arg.WorkEmail,
-		arg.CareMostAbout,
-		arg.CommunicationRequestVersion,
-		arg.WorkflowToTestFirst,
-	)
-	var i WishlistRegistration
-	err := row.Scan(
-		&i.ID,
-		&i.WorkEmail,
-		&i.CareMostAbout,
-		&i.WorkflowToTestFirst,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.CommunicationRequestVersion,
-	)
-	return i, err
 }

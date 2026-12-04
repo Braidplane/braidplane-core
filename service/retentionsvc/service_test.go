@@ -58,14 +58,13 @@ func TestPruneExpiredCustomerDataDeletesOrganizationScopedRecordsAtPolicyCutoffs
 		}},
 		mcpRowsDeleted: [3]int64{1, 2, 3},
 	}
-	svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{now: now})
+	svc := New(testutil.FakeTransactionManager{}, repo, fixedClock{now: now})
 	execution := MaintenanceExecution{SourceJobID: 41, Attempt: 1, StartedAt: now.Add(-time.Minute)}
 
 	result, err := svc.PruneExpiredCustomerData(t.Context(), execution)
 
 	require.NoError(t, err)
-	require.Equal(t, Result{WishlistRegistrations: 5, AbuseControlBuckets: 6, MCPOAuthRowsDeleted: 6, QueryExecutions: 1, ReplayCheckpoints: 2, PipelineRuns: 3, Events: 4}, result)
-	require.Equal(t, []time.Time{now.AddDate(0, -wishlistRetentionMonths, 0)}, repo.wishlistRegistrations)
+	require.Equal(t, Result{AbuseControlBuckets: 6, MCPOAuthRowsDeleted: 6, QueryExecutions: 1, ReplayCheckpoints: 2, PipelineRuns: 3, Events: 4}, result)
 	require.Equal(t, []time.Time{now.Add(-abuseControlRetention)}, repo.abuseControlBuckets)
 	require.Equal(t, []retentionDeleteCall{{org: org, cutoff: now.AddDate(0, 0, -2)}}, repo.queryExecutions)
 	require.Equal(t, []retentionDeleteCall{{org: org, cutoff: now.AddDate(0, 0, -3)}}, repo.replayCheckpoints)
@@ -99,13 +98,13 @@ func TestPruneExpiredCustomerDataSkipsInvalidPoliciesWithoutDeletes(t *testing.T
 			Settings: []byte(`{"retention":{"event_log_retention_days":0}}`),
 		}},
 	}
-	svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)})
+	svc := New(testutil.FakeTransactionManager{}, repo, fixedClock{now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)})
 	execution := MaintenanceExecution{SourceJobID: 42, Attempt: 1, StartedAt: time.Date(2026, time.July, 22, 11, 59, 0, 0, time.UTC)}
 
 	result, err := svc.PruneExpiredCustomerData(t.Context(), execution)
 
 	require.NoError(t, err)
-	require.Equal(t, Result{WishlistRegistrations: 5, AbuseControlBuckets: 6, SkippedOrgs: []slug.Slug{org}}, result)
+	require.Equal(t, Result{AbuseControlBuckets: 6, SkippedOrgs: []slug.Slug{org}}, result)
 	require.Empty(t, repo.queryExecutions)
 	require.Empty(t, repo.replayCheckpoints)
 	require.Empty(t, repo.pipelineRuns)
@@ -116,27 +115,6 @@ func TestPruneExpiredCustomerDataSkipsInvalidPoliciesWithoutDeletes(t *testing.T
 	require.Nil(t, repo.createdRuns[0].run.PolicySnapshot)
 }
 
-func TestPruneExpiredCustomerDataStopsWhenWishlistPruningFails(t *testing.T) {
-	t.Parallel()
-
-	dependencyErr := xerror.Unexpected().Detail("wishlist retention failed")
-	repo := &recordingRetentionRepository{
-		organizations:       []retention.OrganizationSettings{{Slug: must.Slug("acme")}},
-		deleteWishlistError: dependencyErr,
-	}
-	svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{
-		now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC),
-	})
-
-	result, err := svc.PruneExpiredCustomerData(t.Context(), MaintenanceExecution{})
-
-	require.Equal(t, Result{}, result)
-	require.Error(t, err)
-	require.True(t, xerror.Is(err, dependencyErr))
-	require.Empty(t, repo.queryExecutions)
-	require.Empty(t, repo.createdRuns)
-}
-
 func TestPruneExpiredCustomerDataStopsWhenAbuseControlPruningFails(t *testing.T) {
 	t.Parallel()
 
@@ -145,7 +123,7 @@ func TestPruneExpiredCustomerDataStopsWhenAbuseControlPruningFails(t *testing.T)
 		organizations:    []retention.OrganizationSettings{{Slug: must.Slug("acme")}},
 		deleteAbuseError: dependencyErr,
 	}
-	svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{
+	svc := New(testutil.FakeTransactionManager{}, repo, fixedClock{
 		now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC),
 	})
 
@@ -165,14 +143,14 @@ func TestPruneExpiredCustomerDataRecordsSafeFailureAfterTransactionRollback(t *t
 	transactionErr := xerror.Unexpected().Detail("commit retention pruning transaction")
 	repo := &recordingRetentionRepository{organizations: []retention.OrganizationSettings{{Slug: must.Slug("acme")}}}
 	txm := &failingRetentionTransactionManager{err: transactionErr}
-	svc := New(txm, repo, repo, fixedClock{now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)})
+	svc := New(txm, repo, fixedClock{now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)})
 	execution := MaintenanceExecution{SourceJobID: 43, Attempt: 2, StartedAt: time.Date(2026, time.July, 22, 11, 59, 0, 0, time.UTC)}
 
 	result, err := svc.PruneExpiredCustomerData(t.Context(), execution)
 
 	require.Error(t, err)
 	require.True(t, xerror.Is(err, transactionErr))
-	require.Equal(t, Result{WishlistRegistrations: 5, AbuseControlBuckets: 6}, result)
+	require.Equal(t, Result{AbuseControlBuckets: 6}, result)
 	require.Len(t, repo.queryExecutions, 1)
 	require.Len(t, repo.replayCheckpoints, 1)
 	require.Len(t, repo.pipelineRuns, 1)
@@ -194,7 +172,7 @@ func TestPruneExpiredCustomerDataSkipsOrganizationAlreadySucceededForWorkerJob(t
 		organizations:  []retention.OrganizationSettings{{Slug: org}},
 		succeededByJob: map[retentionJobKey]bool{{org: org, sourceJobID: 44}: true},
 	}
-	svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)})
+	svc := New(testutil.FakeTransactionManager{}, repo, fixedClock{now: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)})
 
 	result, err := svc.PruneExpiredCustomerData(t.Context(), MaintenanceExecution{
 		SourceJobID: 44,
@@ -203,7 +181,7 @@ func TestPruneExpiredCustomerDataSkipsOrganizationAlreadySucceededForWorkerJob(t
 	})
 
 	require.NoError(t, err)
-	require.Equal(t, Result{WishlistRegistrations: 5, AbuseControlBuckets: 6}, result)
+	require.Equal(t, Result{AbuseControlBuckets: 6}, result)
 	require.Empty(t, repo.queryExecutions)
 	require.Empty(t, repo.createdRuns)
 }
@@ -222,7 +200,7 @@ func TestPruneExpiredCustomerDataContinuesAfterOrganizationFailure(t *testing.T)
 		deleteEventsErrors: map[slug.Slug]error{failedOrg: dependencyErr},
 	}
 	now := time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
-	svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{now: now})
+	svc := New(testutil.FakeTransactionManager{}, repo, fixedClock{now: now})
 
 	result, err := svc.PruneExpiredCustomerData(t.Context(), MaintenanceExecution{
 		SourceJobID: 45,
@@ -232,7 +210,7 @@ func TestPruneExpiredCustomerDataContinuesAfterOrganizationFailure(t *testing.T)
 
 	require.Error(t, err)
 	require.True(t, xerror.Is(err, dependencyErr))
-	require.Equal(t, Result{WishlistRegistrations: 5, AbuseControlBuckets: 6, QueryExecutions: 1, ReplayCheckpoints: 2, PipelineRuns: 3, Events: 4}, result)
+	require.Equal(t, Result{AbuseControlBuckets: 6, QueryExecutions: 1, ReplayCheckpoints: 2, PipelineRuns: 3, Events: 4}, result)
 	require.Len(t, repo.createdRuns, 2)
 	require.Equal(t, failedOrg, repo.createdRuns[0].org)
 	require.Equal(t, model.OrganizationRetentionRunStatusFailed, repo.createdRuns[0].run.Status)
@@ -267,14 +245,14 @@ func TestPruneExpiredCustomerDataHandlesDeletedOrganization(t *testing.T) {
 				createRunErrors:    map[slug.Slug]error{deletedOrg: tc.createErr},
 			}
 			now := time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
-			svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{now: now})
+			svc := New(testutil.FakeTransactionManager{}, repo, fixedClock{now: now})
 			result, err := svc.PruneExpiredCustomerData(t.Context(), MaintenanceExecution{SourceJobID: 46, Attempt: 1, StartedAt: now})
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
 			} else {
 				require.NoError(t, err)
 			}
-			want := Result{WishlistRegistrations: 5, AbuseControlBuckets: 6, QueryExecutions: 1, ReplayCheckpoints: 2, PipelineRuns: 3, Events: 4}
+			want := Result{AbuseControlBuckets: 6, QueryExecutions: 1, ReplayCheckpoints: 2, PipelineRuns: 3, Events: 4}
 			if tc.wantSkipped {
 				want.SkippedOrgs = []slug.Slug{deletedOrg}
 			}
@@ -297,7 +275,7 @@ func TestListMaintenanceRunsUsesOrganizationScopedRepositoryRead(t *testing.T) {
 		CompletedAt: time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC),
 	}}
 	repo := &recordingRetentionRepository{listedRuns: map[slug.Slug][]model.OrganizationRetentionRun{org: want}}
-	svc := New(testutil.FakeTransactionManager{}, repo, repo, fixedClock{})
+	svc := New(testutil.FakeTransactionManager{}, repo, fixedClock{})
 
 	got, err := svc.ListMaintenanceRuns(t.Context(), org)
 
@@ -337,23 +315,21 @@ type retentionJobKey struct {
 }
 
 type recordingRetentionRepository struct {
-	organizations         []retention.OrganizationSettings
-	listedRuns            map[slug.Slug][]model.OrganizationRetentionRun
-	listedRunOrgs         []slug.Slug
-	succeededByJob        map[retentionJobKey]bool
-	createdRuns           []retentionRunCall
-	createRunErrors       map[slug.Slug]error
-	retentionRuns         []retentionDeleteCall
-	deleteEventsErrors    map[slug.Slug]error
-	deleteWishlistError   error
-	deleteAbuseError      error
-	queryExecutions       []retentionDeleteCall
-	replayCheckpoints     []retentionDeleteCall
-	pipelineRuns          []retentionDeleteCall
-	events                []retentionDeleteCall
-	wishlistRegistrations []time.Time
-	abuseControlBuckets   []time.Time
-	mcpRowsDeleted        [3]int64
+	organizations       []retention.OrganizationSettings
+	listedRuns          map[slug.Slug][]model.OrganizationRetentionRun
+	listedRunOrgs       []slug.Slug
+	succeededByJob      map[retentionJobKey]bool
+	createdRuns         []retentionRunCall
+	createRunErrors     map[slug.Slug]error
+	retentionRuns       []retentionDeleteCall
+	deleteEventsErrors  map[slug.Slug]error
+	deleteAbuseError    error
+	queryExecutions     []retentionDeleteCall
+	replayCheckpoints   []retentionDeleteCall
+	pipelineRuns        []retentionDeleteCall
+	events              []retentionDeleteCall
+	abuseControlBuckets []time.Time
+	mcpRowsDeleted      [3]int64
 }
 
 func (r *recordingRetentionRepository) ListOrganizationSettings(context.Context, postgres.DBTX) ([]retention.OrganizationSettings, error) {
@@ -447,18 +423,6 @@ func (r *recordingRetentionRepository) DeleteInactiveMCPOAuthGrants(context.Cont
 
 func (r *recordingRetentionRepository) DeleteExpiredMCPOAuthTransientRecords(context.Context, postgres.DBTX) (int64, error) {
 	return r.mcpRowsDeleted[2], nil
-}
-
-func (r *recordingRetentionRepository) DeleteExpired(
-	_ context.Context,
-	_ postgres.DBTX,
-	cutoff time.Time,
-) (int64, error) {
-	r.wishlistRegistrations = append(r.wishlistRegistrations, cutoff)
-	if r.deleteWishlistError != nil {
-		return 0, r.deleteWishlistError
-	}
-	return 5, nil
 }
 
 type failingRetentionTransactionManager struct {

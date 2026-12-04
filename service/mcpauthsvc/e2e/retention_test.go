@@ -12,7 +12,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/retention"
-	"github.com/Braidplane/braidplane-core/postgres/wishlistregistrations"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 )
@@ -120,7 +119,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	disconnected := registerMachine()
 	require.NoError(t, tokens.DisconnectMachineClient(t.Context(), org, "worker", disconnected.ClientID))
 
-	maintenance := retentionsvc.New(txm, retention.New(), wishlistregistrations.NewRepository(), clock.New())
+	maintenance := retentionsvc.New(txm, retention.New(), clock.New())
 	job := retentionsvc.MaintenanceExecution{SourceJobID: 42, Attempt: 1, StartedAt: time.Now()}
 	result, err := maintenance.PruneExpiredCustomerData(t.Context(), job)
 	require.NoError(t, err)
