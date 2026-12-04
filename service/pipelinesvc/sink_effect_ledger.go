@@ -2,6 +2,7 @@ package pipelinesvc
 
 import (
 	"context"
+	"time"
 
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -35,6 +36,17 @@ func NewSinkEffectLedger(
 		)
 	}
 	return sinkEffectLedgerService{txm: txm, repo: repo}, nil
+}
+
+// FindSucceeded rechecks run authority before returning a confirmed effect's start time.
+func (s sinkEffectLedgerService) FindSucceeded(ctx context.Context, orgSlug, projectSlug, environmentSlug slug.Slug, attempt pipelinerun.SinkEffectAttempt) (time.Time, error) {
+	var startedAt time.Time
+	err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
+		var err error
+		startedAt, err = s.repo.FindSucceeded(ctx, tx, orgSlug, projectSlug, environmentSlug, attempt)
+		return err
+	})
+	return startedAt, err
 }
 
 // BeginOrGet claims a side effect before connector dispatch or returns its

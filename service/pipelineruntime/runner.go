@@ -2366,7 +2366,7 @@ func (r *Runner) Run(
 					}
 				case xerror.Is(execErr, errSinkConfigurationInvalid):
 					sinkFailure.Error = dataSourceIssueSummary(execErr)
-					sinkFailure.ActionHint = "The sink configuration failed before dispatch. Review the named sink.config field, selected operation, and payload format; validate the pipeline before retrying."
+					sinkFailure.ActionHint = "The sink configuration failed before dispatch. Review the named sink field, selected operation, and payload format. Validate the pipeline before retrying."
 				case sinkFailure.Contract != nil:
 					sinkFailure.ActionHint = contractFailureActionHint()
 				default:

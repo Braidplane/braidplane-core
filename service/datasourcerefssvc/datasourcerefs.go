@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
@@ -509,6 +510,24 @@ func (s *service) resolvePipelineDataSourceRefs(
 					step.Sink.DataSourceSlug, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
 					fmt.Sprintf("sink data source type %q does not support idempotency_class %q", resolution.DataSourceType, step.Sink.IdempotencyClass),
 				)
+			}
+			if step.Sink.OperationType == pipelinespec.OperationTypeGit && len(step.Sink.OperationInline) > 0 {
+				if resolution.DataSourceType != model.DataSourceTypeGit {
+					return nil, stepResolutionError(ErrDataSourceRefIncompatible, i, step.Slug, "sink.data_source_ref",
+						step.Sink.DataSourceSlug, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
+						"inline Git sinks require a Generic Git data source")
+				}
+				source, err := s.dataSources.FindBySlug(ctx, orgSlug, resolution.DataSourceSlug)
+				if err != nil {
+					return nil, err
+				}
+				branch, _ := step.Sink.OperationInline["branch"].(string)
+				var config git.Config
+				if json.Unmarshal(source.Config, &config) != nil || !config.MatchesSavedWriteBranch(branch) {
+					return nil, stepResolutionError(ErrDataSourceRefIncompatible, i, step.Slug, "sink.operation_inline.branch",
+						step.Sink.DataSourceSlug, environmentSlug, model.DataSourceRefCapabilityPipelineSink,
+						"the Git data source must have a saved branch and the inline write must use it")
+				}
 			}
 			step.Sink.DataSourceSlug = resolution.DataSourceSlug
 			resolutions = append(resolutions, resolution)

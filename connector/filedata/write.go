@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -21,6 +22,23 @@ func EncodeCSVContent(content any, opts ParseCSVOptions) ([]byte, int, error) {
 // EncodeArtifactCSV preserves records that the standard reader would discard as blank lines.
 func EncodeArtifactCSV(content any, opts ParseCSVOptions) ([]byte, int, error) {
 	return encodeCSVContent(content, opts, true)
+}
+
+// ResolveCSVWriteDelimiter checks the delimiter using the CSV writer's rules.
+func ResolveCSVWriteDelimiter(delimiter string) (rune, error) {
+	if delimiter == "" {
+		return ',', nil
+	}
+	runes := []rune(delimiter)
+	if len(runes) != 1 {
+		return 0, xerror.Unexpected().Detail("CSV delimiter must be a single character")
+	}
+	writer := csv.NewWriter(io.Discard)
+	writer.Comma = runes[0]
+	if err := writer.Write(nil); err != nil {
+		return 0, xerror.Unexpected().With(err)
+	}
+	return writer.Comma, nil
 }
 
 func encodeCSVContent(content any, opts ParseCSVOptions, artifact bool) ([]byte, int, error) {
@@ -57,13 +75,11 @@ func encodeCSVContent(content any, opts ParseCSVOptions, artifact bool) ([]byte,
 
 	buffer := csvWriteBuffer{maxBytes: opts.MaxBytes}
 	writer := csv.NewWriter(&buffer)
-	if opts.Delimiter != "" {
-		runes := []rune(opts.Delimiter)
-		if len(runes) != 1 {
-			return nil, 0, xerror.Unexpected().Detail("CSV delimiter must be a single character")
-		}
-		writer.Comma = runes[0]
+	delimiter, err := ResolveCSVWriteDelimiter(opts.Delimiter)
+	if err != nil {
+		return nil, 0, err
 	}
+	writer.Comma = delimiter
 
 	hasHeader := true
 	if opts.HasHeader != nil {

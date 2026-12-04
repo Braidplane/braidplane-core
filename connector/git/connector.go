@@ -165,9 +165,30 @@ func SupportsGuardedWrite(configJSON, statementJSON []byte, override string) boo
 		json.Unmarshal(configJSON, &config) != nil || !config.supportsGuardedHTTPS() && !config.supportsGuardedSSHRead() {
 		return false
 	}
-	saved := strings.TrimSpace(config.DefaultBranch)
-	branch, override := strings.TrimSpace(statement.Branch), strings.TrimSpace(override)
-	return (branch == "" || branch == saved) && (override == "" || override == saved)
+	return config.MatchesSavedWriteBranch(statement.Branch) && config.MatchesSavedWriteBranch(override)
+}
+
+// MatchesSavedWriteBranch checks the branch restriction without contacting Git.
+func (c Config) MatchesSavedWriteBranch(branch string) bool {
+	saved, branch := strings.TrimSpace(c.DefaultBranch), strings.TrimSpace(branch)
+	return saved != "" && (branch == "" || branch == saved)
+}
+
+// ResolveWritePath checks and resolves a repository target without cloning it.
+func (c Config) ResolveWritePath(target string) (string, error) {
+	base, err := joinGitPath(".", c.BasePath)
+	if err != nil {
+		return "", err
+	}
+	joined, err := joinGitPath(base, target)
+	if err != nil {
+		return "", err
+	}
+	path, err := repoRelativePath(".", joined)
+	if err != nil {
+		return "", err
+	}
+	return path, repostore.ValidateRepositoryPath(path)
 }
 
 // SupportsGuardedSSHRead checks the saved login, endpoint and branch.
@@ -346,7 +367,7 @@ func (c *Connector) Execute(
 		if execLimits.ReadOnly {
 			return result.NewGitResult(nil, time.Since(start).Milliseconds(), xerror.DataSourceReadOnly()), nil
 		}
-		applyWriteParamOverrides(&qd, normalized)
+		ApplyWriteParamOverrides(&qd, normalized)
 	}
 
 	if strings.TrimSpace(qd.Path) == "" {
@@ -520,7 +541,8 @@ func repoRelativePath(repoDir, absPath string) (string, error) {
 	return relPath, nil
 }
 
-func applyWriteParamOverrides(qd *gitQueryData, params map[string]any) {
+// ApplyWriteParamOverrides applies Git sink parameters to the write statement.
+func ApplyWriteParamOverrides(qd *remotefile.Statement, params map[string]any) {
 	if qd == nil || len(params) == 0 {
 		return
 	}

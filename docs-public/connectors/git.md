@@ -88,10 +88,10 @@ the branch to your connection.
 
 ## Write example
 
-This direct write example stores one synthetic record as JSON. It commits
-and pushes to `main`; choose a writable test branch before running it. For a pipeline
-sink, upstream input replaces the inline content; do not rely on inline sample
-content being written when the pipeline supplies rows.
+This direct write example stores one synthetic record as JSON and pushes to
+`main`. Choose a writable test branch before running it. A pipeline sink gets
+its content from the upstream step. For both ways to configure the destination,
+see [Generic Git and FTP file sinks](../getting-started/pipeline-specifications.md#generic-git-and-ftp-file-sinks).
 
 ```json
 {

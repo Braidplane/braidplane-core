@@ -491,6 +491,9 @@ func (e localConnectorExecutor) ExecuteConnector(
 	if update := request.HTTPRecordUpdate; update != nil {
 		ctx = sinkbinding.WithHTTPRecordUpdate(ctx, update.RecordID, update.Properties, update.Reconcile, update.Readback)
 	}
+	if err := ClaimFileSink(ctx); err != nil {
+		return nil, err
+	}
 	return connector.Execute(ctx, conn, request.StatementJSON, request.Parameters, request.ResourceScope, request.Limits)
 }
 
@@ -1333,6 +1336,7 @@ func (s *service) executePrepared(
 	for name, value := range pipelineruntime.LiteralBindingsFrom(ctx) {
 		typedParams[name] = types.TypedParam{Value: value, DataType: ParameterDataTypeText.String()}
 	}
+	fileSink, hasFileSinkClaim := ctx.Value(fileSinkClaimKey{}).(fileSinkClaim)
 	update := sinkbinding.HTTPRecordUpdateFrom(ctx)
 	if update != nil {
 		var operation map[string]any
@@ -1371,7 +1375,7 @@ func (s *service) executePrepared(
 		if ds.Type == model.DataSourceTypeGit {
 			allowed := DirectOperationIsReadOnly(ds.Type, prepared.statementJSON)
 			if sinkbinding.IsSinkExecution(ctx) {
-				branch, _ := paramValues["branch"].(string)
+				branch, _ := typedParams["branch"].Value.(string)
 				allowed = !ds.ReadOnly && git.SupportsGuardedWrite(ds.Config, prepared.statementJSON, branch)
 			}
 			if !allowed || !hasDelegatedQueryCredential(ds) {
@@ -1435,6 +1439,11 @@ func (s *service) executePrepared(
 	if err := deploymentplan.Admit(ctx, dsSlug, credentialReference); err != nil {
 		return nil, err
 	}
+	if hasFileSinkClaim {
+		if err := fileSink.validate(ctx, prepared, ds.Type, configJSON, typedParams); err != nil {
+			return nil, err
+		}
+	}
 
 	timeout, timeoutSetting := s.effectiveTimeout(prepared)
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= timeout {
@@ -1477,7 +1486,7 @@ func (s *service) executePrepared(
 		Limits:                  connectorLimits,
 	})
 	if err != nil {
-		if xerror.Is(err, writegate.ErrAcknowledgementUncertain) {
+		if xerror.Is(err, writegate.ErrAcknowledgementUncertain) || hasFileSinkClaim && xerror.Is(err, writegate.ErrSkipped) {
 			return nil, err
 		}
 		if xerror.Is(execCtx.Err(), context.Canceled) {

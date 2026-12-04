@@ -101,6 +101,9 @@ func (f *fakeSinkQueryExecutor) Execute(
 	paramValues map[string]any,
 	opts ...queriessvc.ExecuteOption,
 ) (*result.ExecutionResult, error) {
+	if err := queriessvc.ClaimFileSink(ctx); err != nil {
+		return nil, err
+	}
 	if err := writegate.BeforeWrite(ctx); err != nil {
 		if xerror.Is(err, writegate.ErrReconcileOnly) && f.reconcileFn != nil {
 			return f.reconcileFn(querySlug, paramValues)
@@ -1602,10 +1605,10 @@ func TestCloneSinkInputRowsReturnsIndependentRows(t *testing.T) {
 	require.Equal(t, "one@example.test", rows[0]["email"])
 }
 
-func TestDecodeFTPSinkConfig(t *testing.T) {
+func TestSavedFTPSinkParams(t *testing.T) {
 	t.Parallel()
 
-	config, err := decodeFTPSinkConfig(map[string]any{
+	want := map[string]any{
 		"path":       "exports/users.csv",
 		"format":     "csv",
 		"delimiter":  ";",
@@ -1613,46 +1616,32 @@ func TestDecodeFTPSinkConfig(t *testing.T) {
 		"overwrite":  true,
 		"sheet":      "Orders",
 		"range":      "B2:D20",
-	})
+	}
+	config, err := savedFileSinkParams(want, model.SinkBackendFTP)
 	require.NoError(t, err)
-	require.NotNil(t, config.Path)
-	require.Equal(t, "exports/users.csv", *config.Path)
-	require.NotNil(t, config.Format)
-	require.Equal(t, "csv", *config.Format)
-	require.NotNil(t, config.Delimiter)
-	require.Equal(t, ";", *config.Delimiter)
-	require.NotNil(t, config.HasHeader)
-	require.True(t, *config.HasHeader)
-	require.NotNil(t, config.Overwrite)
-	require.True(t, *config.Overwrite)
-	require.NotNil(t, config.Sheet)
-	require.Equal(t, "Orders", *config.Sheet)
-	require.NotNil(t, config.Range)
-	require.Equal(t, "B2:D20", *config.Range)
+	require.Equal(t, want, config)
 }
 
-func TestDecodeGitSinkConfigIncludesSpreadsheetOptions(t *testing.T) {
+func TestSavedGitSinkParamsIncludeSpreadsheetOptions(t *testing.T) {
 	t.Parallel()
 
-	config, err := decodeGitSinkConfig(map[string]any{
+	want := map[string]any{
 		"path":  "exports/users.xlsx",
 		"sheet": "Orders",
 		"range": "B2",
-	})
+	}
+	config, err := savedFileSinkParams(want, model.SinkBackendGit)
 	require.NoError(t, err)
-	require.NotNil(t, config.Sheet)
-	require.Equal(t, "Orders", *config.Sheet)
-	require.NotNil(t, config.Range)
-	require.Equal(t, "B2", *config.Range)
+	require.Equal(t, want, config)
 }
 
-func TestDecodeGitSinkConfigReturnsErrWhenBranchHasInvalidType(t *testing.T) {
+func TestSavedGitSinkParamsRejectNonTextBranch(t *testing.T) {
 	t.Parallel()
 
-	_, err := decodeGitSinkConfig(map[string]any{
+	_, err := savedFileSinkParams(map[string]any{
 		"path":   "exports/users.csv",
 		"branch": true,
-	})
+	}, model.SinkBackendGit)
 
 	require.Error(t, err)
 	require.ErrorContains(t, err, "sink.config.branch must be a string for git backend")

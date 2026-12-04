@@ -1197,6 +1197,11 @@ func (b *Broker) submitAndWait(
 		if err := b.dispatcher.Dispatch(ctx, tx, id); err != nil {
 			return err
 		}
+		if isConnectorRequest {
+			if err := queriessvc.ClaimFileSink(ctx); err != nil {
+				return err
+			}
+		}
 		commitAttempted = true
 		return nil
 	})
