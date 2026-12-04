@@ -1054,11 +1054,19 @@ func (s *server) ComparePipelineDeployment(
 			return err
 		}
 	}
-	result, err := s.pipelinesService.CompareDeployment(c.Context(), org, project, environment, pipeline, c.Body())
+	result, err := s.compareDeployment(c.Context(), org, project, environment, pipeline, c.Body())
 	if err != nil {
 		return mapServiceError(err)
 	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(result)
+}
 
+func (s *server) compareDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug, candidate json.RawMessage) (api.PipelineDeploymentComparison, error) {
+	result, err := s.pipelinesService.CompareDeployment(ctx, org, project, environment, pipeline, candidate)
+	if err != nil {
+		return api.PipelineDeploymentComparison{}, err
+	}
 	findings := make([]api.PipelineComparisonFinding, 0, len(result.Impact.Findings))
 	for _, finding := range result.Impact.Findings {
 		findings = append(findings, api.PipelineComparisonFinding{
@@ -1066,8 +1074,7 @@ func (s *server) ComparePipelineDeployment(
 			Message:  finding.Message,
 		})
 	}
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.JSON(api.PipelineDeploymentComparison{
+	return api.PipelineDeploymentComparison{
 		OrganizationSlug:   org.String(),
 		ProjectSlug:        project.String(),
 		EnvironmentSlug:    environment.String(),
@@ -1078,7 +1085,7 @@ func (s *server) ComparePipelineDeployment(
 		CandidateSpecHash:  result.CandidateSpecHash,
 		Severity:           api.PipelineComparisonSeverity(result.Impact.Severity.String()),
 		Findings:           findings,
-	})
+	}, nil
 }
 
 // DeployPipeline points an environment at an immutable pipeline version.
@@ -1197,7 +1204,18 @@ func (s *server) ListPipelineRuns(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
+	runs, err := s.listPipelineRuns(c.Context(), orgSlug, projectSlug, environmentSlug, params)
+	if err != nil {
+		var validation *apierror.Error
+		if xerror.As(err, &validation) {
+			return err
+		}
+		return mapServiceError(err)
+	}
+	return c.JSON(runs)
+}
 
+func (s *server) listPipelineRuns(ctx context.Context, org, project, env slug.Slug, params api.ListPipelineRunsParams) (api.PipelineRunListResponse, error) {
 	filters := &pipelinesvc.RunFilters{}
 	if params.Status != nil {
 		status := string(*params.Status)
@@ -1206,7 +1224,7 @@ func (s *server) ListPipelineRuns(
 	if params.PipelineSlug != nil {
 		pipelineSlug, err := slug.New(*params.PipelineSlug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
+			return api.PipelineRunListResponse{}, apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
 		}
 		filters.PipelineSlug = &pipelineSlug
 	}
@@ -1216,41 +1234,41 @@ func (s *server) ListPipelineRuns(
 		case "full", "incremental", "backfill":
 			filters.Mode = &mode
 		default:
-			return apierror.ValidationFailed("Invalid run mode: must be full, incremental, or backfill")
+			return api.PipelineRunListResponse{}, apierror.ValidationFailed("Invalid run mode: must be full, incremental, or backfill")
 		}
 	}
 	if params.BackfillSeriesSlug != nil {
 		backfillSeriesSlug, err := slug.New(*params.BackfillSeriesSlug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid backfill series slug: %v", err))
+			return api.PipelineRunListResponse{}, apierror.ValidationFailed(fmt.Sprintf("Invalid backfill series slug: %v", err))
 		}
 		backfillSeriesSlugString := backfillSeriesSlug.String()
 		filters.BackfillSeriesSlug = &backfillSeriesSlugString
 	}
 
 	response, err := s.pipelinesService.ListRuns(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
+		ctx,
+		org,
+		project,
+		env,
 		filters,
 		toPipelineRunsListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineRunListResponse{}, err
 	}
 
 	runs := make([]api.PipelineRunMetadata, len(response.Items))
 	for i, item := range response.Items {
-		runs[i] = pipelineRunStatus(c, item)
+		runs[i] = pipelineRunStatus(ctx, item)
 	}
 
-	return c.JSON(api.PipelineRunListResponse{
+	return api.PipelineRunListResponse{
 		Runs:       runs,
 		HasMore:    response.HasMore,
 		NextCursor: response.NextCursor,
 		PrevCursor: response.PrevCursor,
-	})
+	}, nil
 }
 
 // GetPipelineRun returns persisted run diagnostics for a run slug.
@@ -1292,7 +1310,7 @@ func (s *server) GetPipelineRun(
 
 	var projection api.PipelineRunRecord
 	if authorization.DelegatedSource(c.Context()) != "" {
-		projection = delegatedRunRecord(run, pipelineRunStatus(c, &run.Metadata), orgSlug)
+		projection = delegatedRunRecord(run, pipelineRunStatus(c.Context(), &run.Metadata), orgSlug)
 	} else {
 		projection = toAPIPipelineRunRecord(run)
 	}
@@ -1731,9 +1749,9 @@ func toAPIPipelineRunMetadata(item *pipelinesvc.PipelineRunMetadata) api.Pipelin
 	}
 }
 
-func pipelineRunStatus(c fiber.Ctx, item *pipelinesvc.PipelineRunMetadata) api.PipelineRunMetadata {
+func pipelineRunStatus(ctx context.Context, item *pipelinesvc.PipelineRunMetadata) api.PipelineRunMetadata {
 	status := toAPIPipelineRunMetadata(item)
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(ctx) != "" {
 		status.Source, status.RequestId, status.ErrorSummary = nil, nil, nil
 		status.ReplayOfRunSlug = nil
 		status.Incremental.BlockedReason, status.Incremental.ReplayBlockedReason = "", ""

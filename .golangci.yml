@@ -733,6 +733,11 @@ linters:
     presets:
       - comments
     rules:
+      # gosnowflake v2.2.0 still uses LoginTimeout to bound authentication retries.
+      - path: ^connector/sql/snowflake/client/client\.go$
+        text: 'SA1019: driverConfig\.LoginTimeout is deprecated'
+        linters:
+          - staticcheck
       - path: ^api-schema/gen/.+\.go$
         linters:
           - forbidigo

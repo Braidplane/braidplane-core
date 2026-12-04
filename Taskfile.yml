@@ -134,6 +134,11 @@ tasks:
       - bash scripts/generate-oapi-client.sh
       - bash scripts/go-toolchain.sh run ./cmd/clischema
       - cd cli && bash ../scripts/go-toolchain.sh tool -modfile=../tools/go.mod oapi-codegen -config api/oapi-client.yml api/schema.json
+      - task: generate-mcp
+  generate-mcp:
+    desc: Generate the public MCP operation inventory and tool reference
+    cmds:
+      - bash scripts/go-toolchain.sh run ./cmd/mcpcatalog
   generate-templ:
     cmds:
       - bash scripts/go-toolchain.sh tool -modfile=tools/go.mod templ generate ./frontend

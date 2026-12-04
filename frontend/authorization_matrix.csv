@@ -30,6 +30,7 @@ POST,/auth/logout,session cookie,local: destroy current session
 GET,/account,session,"getUsersProfile, listMyMemberInvitations, listPersonalAccessTokens"
 GET,/.well-known/oauth-authorization-server/oauth/mcp,public,local: publish deployment issuer metadata
 GET,/.well-known/oauth-protected-resource/api/mcp,public,local: publish deployment resource metadata
+ANY,/api/mcp,delegated bearer,local: forward the fixed MCP resource path to Core
 GET,/oauth/mcp/authorize,session or sign-in,local: validate the OAuth request and show consent for the current account or selected organization
 POST,/oauth/mcp/authorize,session,local: apply CSRF-protected consent for the same session and scope
 POST,/oauth/mcp/token,OAuth client,local: validate the authorization code and PKCE or a scoped client credential or refresh token

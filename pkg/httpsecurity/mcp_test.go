@@ -1,13 +1,55 @@
 package httpsecurity
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMCPRequestBodyLimitBeforeRouting(t *testing.T) {
+	app := fiber.New()
+	LimitMCPRequestBody(app)
+	app.Post(MCPResourcePath, func(c fiber.Ctx) error { return c.SendStatus(http.StatusNoContent) })
+	app.Post("/other", func(c fiber.Ctx) error { return c.SendStatus(http.StatusNoContent) })
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	t.Cleanup(func() {
+		require.NoError(t, app.ShutdownWithTimeout(time.Second))
+		require.NoError(t, <-done)
+	})
+	client := &http.Client{Timeout: time.Second}
+
+	for _, tc := range []struct {
+		path          string
+		bytes, status int
+		chunked       bool
+	}{
+		{path: MCPResourcePath, bytes: MCPMaxRequestBytes, status: http.StatusNoContent},
+		{path: MCPResourcePath, bytes: MCPMaxRequestBytes + 1, status: http.StatusRequestEntityTooLarge},
+		{path: MCPResourcePath, bytes: MCPMaxRequestBytes + 1, status: http.StatusRequestEntityTooLarge, chunked: true},
+		{path: "/other", bytes: MCPMaxRequestBytes + 1, status: http.StatusNoContent},
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+listener.Addr().String()+tc.path,
+			strings.NewReader(strings.Repeat("x", tc.bytes)))
+		require.NoError(t, err)
+		if tc.chunked {
+			request.ContentLength = -1
+			request.TransferEncoding = []string{"chunked"}
+		}
+		response, err := client.Do(request)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		require.Equal(t, tc.status, response.StatusCode, "%s length=%d chunked=%t", tc.path, tc.bytes, tc.chunked)
+	}
+}
 
 func TestMCPOAuthIngress(t *testing.T) {
 	t.Parallel()

@@ -1464,12 +1464,26 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 
 			abuseLimiter := &postgresAbuseLimiter{db: pool, repository: abusecontrols.New()}
 			sessionAuth := http.NewSessionAuthenticationMiddleware(usersService, store)
-			if err := registerMCPOAuth(app, cfg, txm, sessionAuth, http.MCPMachineAdministrationConfig{
+			tokens, err := registerMCPOAuth(app, cfg, txm, sessionAuth, http.MCPMachineAdministrationConfig{
 				Audit: eventProducer, Sessions: store, Policy: authorizationService, Admission: admissionService,
 				AbuseLimiter: abuseLimiter, RequestLimit: cfg.AbuseControls.CredentialAttempts,
 				RequestWindow: cfg.AbuseControls.ExpensiveWindow.TimeDuration(),
-			}); err != nil {
+			})
+			if err != nil {
 				return xerror.Wrapf("register MCP OAuth: %w", err)
+			}
+			if tokens == nil {
+				app.All(httpsecurity.MCPResourcePath, func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotFound) })
+			} else {
+				var extra []http.MCPToolRegistration
+				if extensions, ok := extension.(MCPExtension); ok {
+					extra = extensions.MCPTools()
+				}
+				authority, _ := httpsecurity.MCPOAuthAuthority(cfg.FrontendURL)
+				if err := coreServer.RegisterMCPEndpoint(app, authority, tokens, abuseLimiter, cfg.AbuseControls.ExpensiveClientAttempts,
+					cfg.AbuseControls.ExpensiveWindow.TimeDuration(), extra); err != nil {
+					return xerror.Wrapf("register MCP endpoint: %w", err)
+				}
 			}
 
 			apiApp := fiber.New(fiber.Config{

@@ -42,7 +42,14 @@ func TestRegisterMCPOAuth(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		cfg.MCPOAuth.Enabled = enabled
 		app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware(), TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
-		require.NoError(t, registerMCPOAuth(app, cfg, txm, func(c fiber.Ctx) error { return c.Next() }, admin))
+		tokens, err := registerMCPOAuth(app, cfg, txm, func(c fiber.Ctx) error { return c.Next() }, admin)
+		require.NoError(t, err)
+		if enabled {
+			require.NotNil(t, tokens)
+			require.NoError(t, (&corehttp.Server{}).RegisterMCPEndpoint(app, "core.example.test", tokens, admin.AbuseLimiter, 10, time.Minute, nil))
+		} else {
+			require.Nil(t, tokens)
+		}
 
 		api := fiber.New()
 		api.Get("/ready", func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) })
@@ -52,6 +59,7 @@ func TestRegisterMCPOAuth(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), method, "http://backend.test"+path, nil)
 			req.Header.Set(fiber.HeaderXForwardedHost, "core.example.test")
 			req.Header.Set(fiber.HeaderXForwardedProto, "https")
+			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
 			res, err := app.Test(req)
 			require.NoError(t, err)
 			require.NoError(t, res.Body.Close())
@@ -59,16 +67,18 @@ func TestRegisterMCPOAuth(t *testing.T) {
 			return res.Header
 		}
 		request(http.MethodGet, "/api/ready", http.StatusNoContent)
-		request(http.MethodPost, httpsecurity.MCPResourcePath, http.StatusNotFound)
 		if !enabled {
+			request(http.MethodPost, httpsecurity.MCPResourcePath, http.StatusNotFound)
 			request(http.MethodGet, httpsecurity.MCPIssuerMetadataPath, http.StatusNotFound)
 			request(http.MethodGet, httpsecurity.MCPAuthorizePath, http.StatusNotFound)
 			request(http.MethodGet, httpsecurity.MCPUserGrantsPath, http.StatusNotFound)
 			continue
 		}
+		header := request(http.MethodPost, httpsecurity.MCPResourcePath, http.StatusUnauthorized)
+		require.Contains(t, header.Get(fiber.HeaderWWWAuthenticate), httpsecurity.MCPResourceMetadataPath)
 		request(http.MethodGet, httpsecurity.MCPResourceMetadataPath, http.StatusOK)
 		request(http.MethodGet, httpsecurity.MCPIssuerMetadataPath, http.StatusOK)
-		header := request(http.MethodGet, httpsecurity.MCPAuthorizePath, http.StatusSeeOther)
+		header = request(http.MethodGet, httpsecurity.MCPAuthorizePath, http.StatusSeeOther)
 		require.Contains(t, header.Get(fiber.HeaderLocation), "/auth/login?return_to=")
 		require.Equal(t, "no-store", header.Get(fiber.HeaderCacheControl))
 		request(http.MethodPost, httpsecurity.MCPTokenPath, http.StatusBadRequest)

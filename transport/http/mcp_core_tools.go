@@ -1,0 +1,372 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+
+	apischema "github.com/Braidplane/braidplane-core/api-schema"
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+)
+
+type mcpCoreTool struct {
+	Name, Operation, SuccessStatus, Effect, Acceptance string
+	Omissions                                          []apischema.MCPFieldOmission
+}
+
+// MCPPublicToolContract describes a Community tool without installation or grant filtering.
+type MCPPublicToolContract struct {
+	Name          string                         `json:"name"`
+	Operation     string                         `json:"operation"`
+	SuccessStatus string                         `json:"successStatus"`
+	Effect        string                         `json:"effect"`
+	Acceptance    string                         `json:"acceptance"`
+	Contract      apischema.MCPOperationContract `json:"contract"`
+}
+
+func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
+	tools := make([]MCPPublicToolContract, 0, len(mcpCoreToolDefinitions))
+	for _, tool := range mcpCoreToolDefinitions {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, MCPPublicToolContract{tool.Name, tool.Operation, tool.SuccessStatus, tool.Effect, tool.Acceptance, contract})
+	}
+	return tools, nil
+}
+
+var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
+	{"get_organization", "getOrganization", "200", "reads the organization bound to this grant", "bound tenant discovery and REST parity", nil},
+	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
+	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
+	{
+		"list_pipeline_runs", "listPipelineRuns", "200", "lists retained runs in the selected project and environment", "failed-run discovery with an authorized environment",
+		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
+	},
+	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
+	{
+		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
+		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
+	},
+	{
+		"read_run_progress", "getPipelineRunProgress", "200", "reads a retained page of attempt progress", "bounded polling for one authorized attempt",
+		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
+	},
+	{"update_organization", "updateOrganization", "204", "changes the organization display name", "delegated write scope and admission parity", nil},
+}
+
+func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	adapters := map[string]struct {
+		prepare   func(json.RawMessage) (MCPInvocation, error)
+		available func() bool
+	}{
+		"getProject":                {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
+		"getOrganization":           {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
+		"comparePipelineDeployment": {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
+		"listPipelineRuns":          {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
+		"listProjects":              {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
+		"previewPipelineDeployment": {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
+		"getPipelineRunProgress":    {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		"listConnectorDescriptors":  {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
+		"updateOrganization":        {s.prepareMCPUpdateOrganization, func() bool { return s.orgService != nil && s.admissionService != nil }},
+	}
+	contracts, err := PublicMCPToolContracts()
+	if err != nil {
+		return nil, err
+	}
+	tools := make([]MCPToolRegistration, 0, len(contracts))
+	for _, tool := range contracts {
+		adapter := adapters[tool.Operation]
+		tools = append(tools, MCPToolRegistration{
+			Name: tool.Name, PolicyOperation: tool.Operation, Description: tool.Contract.Description,
+			InputSchema: tool.Contract.InputSchema, OutputSchema: tool.Contract.OutputSchema,
+			Available: adapter.available, Prepare: adapter.prepare,
+		})
+	}
+	return tools, nil
+}
+
+func (s *server) prepareMCPGetProject(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Project string `json:"project_slug"`
+		} `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	project, err := slug.New(args.Path.Project)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceProjects,
+		Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getProject(ctx, org, project)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPGetOrganization(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getOrganization(ctx, org)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListProjects(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Query struct {
+			api.ListProjectsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Query.ListProjectsParams.Limit = (*api.LimitParam)(args.Query.Limit)
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceProjects,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.listProjects(ctx, org, args.Query.ListProjectsParams)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPUpdateOrganization(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Body api.UpdateOrganization `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.updateOrganization(ctx, org, args.Body)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPConnectorDescriptors(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources,
+		Execute: func(context.Context, slug.Slug) (any, error) {
+			return s.listConnectorDescriptors(), nil
+		},
+	}, nil
+}
+
+type mcpInteger int64
+
+func (i *mcpInteger) UnmarshalJSON(raw []byte) error {
+	var number json.Number
+	if len(raw) == 0 || raw[0] == '"' || json.Unmarshal(raw, &number) != nil {
+		return xerror.ValidationFailed().Detail("expected a signed 64-bit integer")
+	}
+	if value, err := number.Int64(); err == nil {
+		*i = mcpInteger(value)
+		return nil
+	}
+	text := number.String()
+	if exponentIndex := strings.IndexAny(text, "eE"); exponentIndex >= 0 {
+		if strings.Trim(text[:exponentIndex], "-0.") == "" {
+			*i = 0
+			return nil
+		}
+		// Larger exponents cannot produce a nonzero int64 from these digits.
+		exponent, err := strconv.Atoi(text[exponentIndex+1:])
+		if err != nil || exponent < -len(raw) || exponent > len(raw)+19 {
+			return xerror.ValidationFailed().Detail("expected a signed 64-bit integer")
+		}
+	}
+	value, ok := new(big.Rat).SetString(text)
+	if !ok || !value.IsInt() || !value.Num().IsInt64() {
+		return xerror.ValidationFailed().Detail("expected a signed 64-bit integer")
+	}
+	*i = mcpInteger(value.Num().Int64())
+	return nil
+}
+
+type mcpPageLimit int32
+
+func (i *mcpPageLimit) UnmarshalJSON(raw []byte) error {
+	var value mcpInteger
+	if err := value.UnmarshalJSON(raw); err != nil {
+		return err
+	}
+	if value < math.MinInt32 || value > math.MaxInt32 {
+		return xerror.ValidationFailed().Detail("page limit is out of range")
+	}
+	*i = mcpPageLimit(value)
+	return nil
+}
+
+func (s *server) prepareMCPRunProgress(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Project     string `json:"project_slug"`
+			Environment string `json:"environment_slug"`
+			Run         string `json:"run_slug"`
+		} `json:"path"`
+		Query struct {
+			AfterEvent *mcpInteger `json:"after_event"`
+			Limit      *mcpInteger `json:"limit"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	var params api.GetPipelineRunProgressParams
+	if args.Query.AfterEvent != nil {
+		after := int64(*args.Query.AfterEvent)
+		params.AfterEvent = &after
+	}
+	if args.Query.Limit != nil {
+		limit := int(*args.Query.Limit)
+		if int64(limit) != int64(*args.Query.Limit) {
+			return MCPInvocation{}, xerror.ValidationFailed().Detail("run progress limit is out of range")
+		}
+		params.Limit = &limit
+	}
+	project, err := slug.New(args.Path.Project)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	environment, err := slug.New(args.Path.Environment)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	run, err := slug.New(args.Path.Run)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelines,
+		Target: model.AuthorizationTarget{Kind: "runs", ProjectSlug: project, EnvironmentSlug: environment, Slug: run},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getRunProgress(ctx, org, project, environment, run, params)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListPipelineRuns(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Project     string `json:"project_slug"`
+			Environment string `json:"environment_slug"`
+		} `json:"path"`
+		Query struct {
+			api.ListPipelineRunsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	project, err := slug.New(args.Path.Project)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	env, err := slug.New(args.Path.Environment)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Query.ListPipelineRunsParams.Limit = (*api.LimitParam)(args.Query.Limit)
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelines,
+		Target: model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: project, EnvironmentSlug: env},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.listPipelineRuns(ctx, org, project, env, args.Query.ListPipelineRunsParams)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPCompareDeployment(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Project     string `json:"project_slug"`
+			Environment string `json:"environment_slug"`
+			Pipeline    string `json:"pipeline_slug"`
+		} `json:"path"`
+		Body json.RawMessage `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	project, err := slug.New(args.Path.Project)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	env, err := slug.New(args.Path.Environment)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	pipeline, err := slug.New(args.Path.Pipeline)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelines,
+		Target: model.AuthorizationTarget{Kind: "deployed_pipelines", ProjectSlug: project, EnvironmentSlug: env, Slug: pipeline},
+		AdditionalChecks: []MCPAdditionalCheck{
+			{Target: model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: project, Slug: pipeline}, Purpose: "authored_baseline"},
+		},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.compareDeployment(ctx, org, project, env, pipeline, args.Body)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPPreviewDeployment(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Project     string `json:"project_slug"`
+			Environment string `json:"environment_slug"`
+			Pipeline    string `json:"pipeline_slug"`
+		} `json:"path"`
+		Body api.PipelineDeploymentPreviewRequest `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	project, err := slug.New(args.Path.Project)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	env, err := slug.New(args.Path.Environment)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	pipeline, err := slug.New(args.Path.Pipeline)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelines,
+		Target: model.AuthorizationTarget{Kind: "deployment_targets", ProjectSlug: project, EnvironmentSlug: env, Slug: pipeline},
+		AdditionalChecks: []MCPAdditionalCheck{
+			{Target: model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: project, Slug: pipeline}, Purpose: "authored"},
+		},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			principal := ctx.Value(mcpPrincipalKey{}).(authorization.DelegatedPrincipal)
+			actor := authorization.Input{
+				OrgSlug: &org, Source: principal.Source(), UserSlug: principal.User, APIKeySlug: principal.APIKey,
+				Operation: "previewPipelineDeployment", Action: model.Read,
+			}
+			return s.previewDeployment(ctx, org, project, env, pipeline, args.Body, s.deploymentPreviewAccessFor(actor))
+		},
+	}, nil
+}

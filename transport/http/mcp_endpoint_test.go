@@ -1,0 +1,365 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
+)
+
+const mcpFixtureMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"}}`
+
+type mcpFixtureProjects struct {
+	projectssvc.Service
+	calls    int
+	t        *testing.T
+	deadline time.Time
+}
+
+func (s *mcpFixtureProjects) GetProject(ctx context.Context, org, project slug.Slug) (*model.Project, error) {
+	s.calls++
+	if !s.deadline.IsZero() {
+		deadline, ok := ctx.Deadline()
+		assert.True(s.t, ok)
+		assert.Equal(s.t, s.deadline, deadline)
+	}
+	assert.Equal(s.t, slug.Slug("first"), org)
+	assert.Equal(s.t, slug.Slug("visible"), project)
+	assert.NotEmpty(s.t, reqctx.AuditOperation(ctx))
+	assert.Equal(s.t, model.UserEventActor("member"), reqctx.AuditActor(ctx))
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	return &model.Project{Slug: project, Name: "Visible project", Timestamps: model.Timestamps{CreatedAt: at, UpdatedAt: at}}, nil
+}
+
+func TestMCPInvalidExtensionToolHeaderReturnsError(t *testing.T) {
+	s := &server{}
+	_, err := s.newMCPCatalog([]MCPToolRegistration{{
+		Name: "fixture_number_header", Description: "Synthetic fixture", PolicyOperation: "getProject",
+		InputSchema:  json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"value":{"type":"number","x-mcp-header":"Fixture"}}}`),
+		OutputSchema: json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`),
+		Prepare:      func(json.RawMessage) (MCPInvocation, error) { return MCPInvocation{}, nil },
+	}})
+	require.ErrorContains(t, err, "register MCP tool \"fixture_number_header\"")
+}
+
+func TestMCPSchemaBoundsNumbers(t *testing.T) {
+	schema, err := compileMCPObject([]byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"values":{"type":"array","items":{"type":"integer","minimum":0}}}}`))
+	require.NoError(t, err)
+	require.True(t, validMCPValue(schema, []byte(`{"values":[1.0,1e2]}`)))
+	require.False(t, validMCPValue(schema, []byte(`{"values":[1.5]}`)))
+	args, err := mcpToolArguments(schema, json.RawMessage(`{"values":[2],"values":[1.0,1e2]}`))
+	require.NoError(t, err)
+	require.JSONEq(t, `{"values":[1,100]}`, string(args))
+	require.Equal(t, 1, strings.Count(string(args), `"values"`))
+	require.False(t, validMCPValue(schema, []byte(`{"values":[`+strings.Repeat("1", 1025)+`]}`)))
+}
+
+func TestMCPStreamableHTTP(t *testing.T) {
+	projects := &mcpFixtureProjects{t: t}
+	policy, err := authorization.New(nil, func(_ context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+		if target.Slug == "policy-unavailable" {
+			return model.AuthorizationFacts{}, xerror.Unexpected().Detail("synthetic-secret-provider-detail")
+		}
+		return model.AuthorizationFacts{
+			Valid:          org == "first" && user == "member" && key == "" && target.Slug == "visible",
+			OrganizationID: "1", PrincipalID: "member:1", TargetID: "projects:2",
+			Bindings: []model.AuthorizationBinding{{Scope: "resource", ScopeID: "projects:2", Permissions: []string{"projects:read"}}},
+		}, nil
+	})
+	require.NoError(t, err)
+	s := &server{projectsService: projects, authorizationService: policy}
+	catalog, err := s.newMCPCatalog(nil)
+	require.NoError(t, err)
+	cfg := mcpEndpointConfig{
+		authenticate: func(ctx context.Context, token, resource string) (context.Context, authorization.DelegatedPrincipal, error) {
+			assert.Equal(t, "https://core.example.test/api/mcp", resource)
+			if token != "fixture" {
+				return ctx, authorization.DelegatedPrincipal{}, mcpauthsvc.ErrInvalidAccessToken
+			}
+			projects.deadline, _ = ctx.Deadline()
+			principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
+			ctx = authorization.WithDelegatedPrincipal(ctx, principal, authorization.DelegationScopeKeys(principal.Source()),
+				func(context.Context, postgres.DBTX) error { return nil })
+			return ctx, principal, nil
+		},
+		resource: "https://core.example.test/api/mcp", discovery: "https://core.example.test/.well-known/oauth-protected-resource/api/mcp",
+		limiter: httpsecurity.NewMemoryAbuseLimiter(), requestLimit: 100, requestWindow: time.Minute,
+	}
+	app := fiber.New(fiber.Config{TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
+	app.Use(func(c fiber.Ctx) error {
+		c.SetContext(reqctx.WithAuditOperation(c.Context(), "mcp-fixture"))
+		return c.Next()
+	})
+	app.All(httpsecurity.MCPResourcePath, httpsecurity.MCPOAuthIngress("core.example.test"), newMCPEndpoint(cfg, catalog))
+
+	call := func(method, name, project string, modern bool) string {
+		meta := ""
+		if modern {
+			meta = "," + mcpFixtureMeta
+		}
+		return `{"jsonrpc":"2.0","id":9,"method":"` + method + `","params":{"name":"` + name + `","arguments":{"path":{"project_slug":"` + project + `"}}` + meta + `}}`
+	}
+	const initialize = `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}`
+	const discover = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + mcpFixtureMeta + `}}`
+	const list = `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{` + mcpFixtureMeta + `}}`
+	for _, tc := range []struct {
+		name, protocol, method, mirror, body, token, origin, contains string
+		status                                                        int
+		queries                                                       int
+	}{
+		{name: "modern discovery", protocol: mcpModern, method: "server/discover", body: discover, token: "fixture", status: 200, contains: `"supportedVersions":["2026-07-28","2025-11-25"]`},
+		{name: "modern list", protocol: mcpModern, method: "tools/list", body: list, token: "fixture", status: 200, contains: `"name":"get_project"`},
+		{name: "modern typed read", protocol: mcpModern, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 200, contains: `"resultType":"complete"`, queries: 1},
+		{name: "legacy initialize", body: initialize, token: "fixture", status: 200, contains: `"protocolVersion":"2025-11-25"`},
+		{name: "legacy initialize negotiates the supported revision", body: strings.Replace(initialize, mcpLegacy, "2025-06-18", 1), token: "fixture", status: 200, contains: `"protocolVersion":"2025-11-25"`},
+		{name: "modern cancellation without method header", protocol: mcpModern, body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`, token: "fixture", status: 202},
+		{name: "modern cancellation with mismatched method header", protocol: mcpModern, method: "notifications/initialized", body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`, token: "fixture", status: 400, contains: `-32020`},
+		{name: "legacy initialized", protocol: mcpLegacy, body: `{"jsonrpc":"2.0","method":"notifications/initialized"}`, token: "fixture", status: 202},
+		{name: "legacy typed read", protocol: mcpLegacy, body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 200, contains: `"structuredContent":`, queries: 1},
+		{name: "legacy without version", body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 400, contains: `-32020`},
+		{name: "unsupported revision", protocol: "2025-03-26", body: initialize, token: "fixture", status: 400, contains: `-32022`},
+		{name: "malformed", protocol: mcpModern, method: "tools/list", body: `{"jsonrpc":`, token: "fixture", status: 400, contains: `-32700`},
+		{name: "modern catalog is private", protocol: mcpModern, method: "tools/list", body: list, token: "fixture", status: 200, contains: `"cacheScope":"private"`},
+		{name: "large supported ID is exact", protocol: mcpModern, method: "tools/list", body: strings.Replace(list, `"id":3`, `"id":9223372036854775807`, 1), token: "fixture", status: 200, contains: `"id":9223372036854775807`},
+		{name: "out of range numeric ID", protocol: mcpModern, method: "tools/list", body: strings.Replace(list, `"id":3`, `"id":9223372036854775808`, 1), token: "fixture", status: 400, contains: `-32600`},
+		{name: "malformed method preserves request ID", protocol: mcpModern, body: `{"jsonrpc":"2.0","id":17,"method":3}`, token: "fixture", status: 400, contains: `"id":17,"error":{"code":-32600`},
+		{name: "duplicate request field", protocol: mcpModern, method: "tools/list", body: `{"jsonrpc":"2.0","id":9,"method":"tools/list","method":"server/discover"}`, token: "fixture", status: 400, contains: `-32600`},
+		{name: "invalid ID is never reflected", protocol: mcpModern, method: "tools/list", body: `{"jsonrpc":"2.0","id":{"secret":"synthetic-secret-id"},"method":"tools/list"}`, token: "fixture", status: 400, contains: `-32600`},
+		{name: "request bound", protocol: mcpModern, method: "tools/list", body: strings.Repeat("x", httpsecurity.MCPMaxRequestBytes+1), token: "fixture", status: 413},
+		{name: "batch", protocol: mcpModern, method: "server/discover", body: "[" + discover + "]", token: "fixture", status: 400, contains: `-32600`},
+		{name: "name mismatch is redacted", protocol: mcpModern, method: "tools/call", mirror: "synthetic-secret-header", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 400, contains: `-32020`},
+		{name: "modern version mirror is required", protocol: mcpModern, method: "tools/list", body: `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}}`, token: "fixture", status: 400, contains: `-32020`},
+		{name: "metadata version mismatch", protocol: mcpLegacy, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 400, contains: `-32020`},
+		{name: "unavailable method with conflicting version metadata", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{` + strings.Replace(mcpFixtureMeta, mcpModern, mcpLegacy, 1) + `}}`, token: "fixture", status: 400, contains: `-32020`},
+		{name: "unavailable method with missing required metadata", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, token: "fixture", status: 400, contains: `-32602`},
+		{name: "no subscriptions", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
+		{name: "resource reads are unavailable", protocol: mcpModern, method: "resources/read", mirror: "fixture://resource", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://resource",` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
+		{name: "resource reads require a name mirror", protocol: mcpModern, method: "resources/read", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://resource",` + mcpFixtureMeta + `}}`, token: "fixture", status: 400, contains: `-32020`},
+		{name: "encoded name mirror for an unavailable prompt", protocol: mcpModern, method: "prompts/get", mirror: "=?base64?Zml4dHVyZQ==?=", body: `{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"fixture",` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
+		{name: "foreign origin", protocol: mcpModern, method: "server/discover", body: discover, token: "fixture", origin: "https://other.example.test", status: 403},
+		{name: "missing token", protocol: mcpModern, method: "server/discover", body: discover, status: 401},
+		{name: "invalid token", protocol: mcpModern, method: "server/discover", body: discover, token: "synthetic-secret-token", status: 401},
+		{name: "deny related project", protocol: mcpModern, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "hidden", true), token: "fixture", status: 200, contains: "AUTH_FORBIDDEN"},
+		{name: "unavailable policy", protocol: mcpModern, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "policy-unavailable", true), token: "fixture", status: 200, contains: "INTERNAL_SERVER_ERROR"},
+		{name: "invalid typed inputs", protocol: mcpModern, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "invalid/selector", true), token: "fixture", status: 200, contains: "VALIDATION_FAILED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, "http://backend.test/api/mcp", strings.NewReader(tc.body))
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Forwarded-Host", "core.example.test")
+			req.Header.Set("X-Forwarded-Proto", "https")
+			for key, val := range map[string]string{mcpVersionHeader: tc.protocol, "Mcp-Method": tc.method, "Mcp-Name": tc.mirror, "Origin": tc.origin} {
+				if val != "" {
+					req.Header.Set(key, val)
+				}
+			}
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			n := projects.calls
+			res, err := app.Test(req)
+			require.NoError(t, err)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+			require.Equal(t, tc.status, res.StatusCode, "%s", body)
+			require.Contains(t, string(body), tc.contains)
+			if tc.name == "malformed" {
+				require.NotContains(t, string(body), `"id":`)
+			}
+			require.NotContains(t, string(body), "synthetic-secret-")
+			require.NotContains(t, res.Header.Get("Content-Type"), "text/event-stream")
+			if tc.status != 403 {
+				require.Equal(t, "private, no-store", res.Header.Get("Cache-Control"))
+			}
+			require.Equal(t, tc.queries, projects.calls-n)
+		})
+	}
+	t.Run("request budget reports when to retry", func(t *testing.T) {
+		cfg.limiter = httpsecurity.NewMemoryAbuseLimiter()
+		cfg.requestLimit = 1
+		limited := fiber.New()
+		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(cfg, catalog))
+		for _, status := range []int{fiber.StatusOK, fiber.StatusTooManyRequests} {
+			req := httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, "http://backend.test/api/mcp", strings.NewReader(initialize))
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer fixture")
+			res, err := limited.Test(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+			require.Equal(t, status, res.StatusCode)
+			if status == fiber.StatusTooManyRequests {
+				require.NotEmpty(t, res.Header.Get("Retry-After"))
+			}
+		}
+	})
+}
+
+func TestMCPRuntimeCatalogRechecksAvailability(t *testing.T) {
+	s := &server{projectsService: &mcpFixtureProjects{t: t}}
+	tools, err := s.coreMCPTools()
+	require.NoError(t, err)
+	entries, err := compileMCPCatalog(tools)
+	require.NoError(t, err)
+	principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()),
+		func(context.Context, postgres.DBTX) error { return nil })
+	ctx = context.WithValue(ctx, mcpPrincipalKey{}, principal)
+	first, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, first.Tools, 2)
+	require.Equal(t, "get_project", first.Tools[0].Name)
+	s.projectsService = nil
+	second, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Empty(t, second.Tools)
+	i := slices.IndexFunc(entries, func(entry mcpCatalogEntry) bool { return entry.Name == "get_project" })
+	require.GreaterOrEqual(t, i, 0)
+	stale := s.callMCPTool(ctx, entries[i], nil)
+	encoded, err := json.Marshal(stale)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), "MCP_CAPABILITY_UNAVAILABLE")
+	_, err = compileMCPCatalog(append(tools, tools[0]))
+	require.ErrorContains(t, err, "duplicate MCP tool")
+	tools[0].PolicyOperation = "unmapped"
+	_, err = compileMCPCatalog(tools)
+	require.ErrorContains(t, err, "no delegated policy mapping")
+}
+
+func TestMCPCatalogPagesAndPublicReference(t *testing.T) {
+	s := &server{projectsService: &mcpFixtureProjects{t: t}}
+	definitions, err := s.coreMCPTools()
+	require.NoError(t, err)
+	public, err := PublicMCPToolContracts()
+	require.NoError(t, err)
+	require.Len(t, public, len(definitions))
+	for i, tool := range definitions {
+		require.Equal(t, tool.Name, public[i].Name)
+		require.Equal(t, tool.Description, public[i].Contract.Description)
+		require.JSONEq(t, string(tool.InputSchema), string(public[i].Contract.InputSchema))
+		require.JSONEq(t, string(tool.OutputSchema), string(public[i].Contract.OutputSchema))
+	}
+	i := slices.IndexFunc(definitions, func(tool MCPToolRegistration) bool { return tool.Name == "get_project" })
+	require.GreaterOrEqual(t, i, 0)
+	for n := range mcpCatalogPageSize {
+		owned := definitions[i]
+		owned.Name = fmt.Sprintf("distribution_project_%d", n)
+		definitions = append(definitions, owned)
+	}
+	entries, err := compileMCPCatalog(definitions)
+	require.NoError(t, err)
+	principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal,
+		[]string{authorization.DelegationScopeKey(principal.Source(), "getProject")},
+		func(context.Context, postgres.DBTX) error { return nil })
+	first, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, first.Tools, mcpCatalogPageSize)
+	encodedFirst, err := json.Marshal(first.Tools[0])
+	require.NoError(t, err)
+	constrained, err := listMCPTools(ctx, entries, "", len(encodedFirst)+1)
+	require.NoError(t, err)
+	require.Len(t, constrained.Tools, 1)
+	require.NotEmpty(t, constrained.NextCursor)
+	continued, err := listMCPTools(ctx, entries, constrained.NextCursor, mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.NotEmpty(t, continued.Tools)
+	require.NotEqual(t, constrained.Tools[0].Name, continued.Tools[0].Name)
+	require.NotEmpty(t, first.NextCursor)
+	second, err := listMCPTools(ctx, entries, first.NextCursor, mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, second.Tools, 1)
+	require.Equal(t, "get_project", second.Tools[0].Name)
+	require.Empty(t, second.NextCursor)
+	_, err = listMCPTools(ctx, entries, "forged", mcpMaxResultBytes)
+	require.ErrorContains(t, err, "Invalid MCP catalog cursor")
+	raw, err := json.Marshal(public)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "distribution_project_")
+}
+
+func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
+	registry, err := connector.NewRegistry([]string{"postgres"}, map[model.DataSourceType][]connector.ConnectionMethod{
+		model.DataSourceTypePostgres: {
+			{ID: "password", Name: "Password", Availability: connector.Availability{Code: connector.Available}},
+			{ID: "fixture_unavailable", Name: "Unconfigured", Availability: connector.Availability{Code: connector.MissingSetup}},
+		},
+	})
+	require.NoError(t, err)
+	policy, err := authorization.New(nil, func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+		return model.AuthorizationFacts{
+			Valid: true, PrincipalID: "member:1", OrganizationID: "1",
+			Bindings: []model.AuthorizationBinding{{Scope: "organization", ScopeID: "1", Permissions: []string{"datasources:read"}}},
+		}, nil
+	})
+	require.NoError(t, err)
+	s := &server{authorizationService: policy, connectorRegistry: registry}
+	tools, err := s.coreMCPTools()
+	require.NoError(t, err)
+	entries, err := compileMCPCatalog(tools)
+	require.NoError(t, err)
+	principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()),
+		func(context.Context, postgres.DBTX) error { return nil })
+	ctx = context.WithValue(ctx, mcpPrincipalKey{}, principal)
+	listed, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, listed.Tools, 1)
+	require.Equal(t, "list_connector_descriptors", listed.Tools[0].Name)
+	i := slices.IndexFunc(entries, func(entry mcpCatalogEntry) bool { return entry.Name == listed.Tools[0].Name })
+	require.GreaterOrEqual(t, i, 0)
+	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}
+	result := s.callMCPTool(ctx, entries[i], req)
+	require.False(t, result.IsError)
+	raw, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "fixture_unavailable")
+	require.Contains(t, string(raw), "missing_operator_setup")
+	require.Contains(t, string(raw), "operator_disabled")
+	s.connectorRegistry = nil
+	require.Contains(t, s.callMCPTool(ctx, entries[i], req).Content[0].(*mcp.TextContent).Text, "MCP_CAPABILITY_UNAVAILABLE")
+}
+
+func TestMCPStructuredResultFitsWireBudget(t *testing.T) {
+	id, err := jsonrpc.MakeID("fixture")
+	require.NoError(t, err)
+	fit, err := json.Marshal(strings.Repeat(`"`, 100))
+	require.NoError(t, err)
+	result := mcpStructuredResult(fit, id, mcpMaxResultBytes)
+	require.Equal(t, string(fit), result.Content[0].(*mcp.TextContent).Text)
+	large, err := json.Marshal(strings.Repeat(`"`, 46000))
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(large), mcpMaxToolResultBytes)
+	result = mcpStructuredResult(large, id, mcpMaxResultBytes)
+	require.Equal(t, "See structuredContent for the complete result.", result.Content[0].(*mcp.TextContent).Text)
+	structured, ok := result.StructuredContent.(json.RawMessage)
+	require.True(t, ok)
+	require.JSONEq(t, string(large), string(structured))
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.Less(t, len(encoded), mcpMaxResultBytes)
+}

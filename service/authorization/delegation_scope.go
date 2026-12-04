@@ -60,7 +60,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
-		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "introspectDataSourceSchema",
+		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
 		"getProofObservationPolicy", "getProofObservation",
@@ -163,6 +163,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Record a data contract revision"
 		case "listDataSources":
 			operation = "List data sources in the organization"
+		case "listConnectorDescriptors":
+			operation = "List connector methods available on this installation"
 		case "listEnvironments":
 			operation = "List environments in the organization"
 		case "getEnvironment":

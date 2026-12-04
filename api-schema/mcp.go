@@ -2,6 +2,7 @@ package apischema
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 
@@ -9,28 +10,25 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var coreComponents = sync.OnceValues(func() (map[string]map[string]any, error) {
-	var doc struct {
-		OpenAPI    string
-		Components struct{ Schemas map[string]map[string]any }
-	}
+var mcpSource = sync.OnceValues(func() (mcpDocument, error) {
+	var doc mcpDocument
 	if err := yaml.Unmarshal(Source(), &doc); err != nil {
-		return nil, xerror.Wrapf("read Core schemas: %w", err)
+		return mcpDocument{}, xerror.Wrapf("read Core schemas: %w", err)
 	}
 	if doc.OpenAPI != "3.0.4" {
-		return nil, xerror.Unexpected().Detailf("unsupported Core OpenAPI dialect %q", doc.OpenAPI)
+		return mcpDocument{}, xerror.Unexpected().Detailf("unsupported Core OpenAPI dialect %q", doc.OpenAPI)
 	}
-	return doc.Components.Schemas, nil
+	return doc, nil
 })
 
 // MCPObjectSchema derives a standalone JSON Schema for a catalog-selected Core
 // component. The catalog owns operation selection and sensitive-field mapping.
 func MCPObjectSchema(name string) (json.RawMessage, error) {
-	components, err := coreComponents()
+	doc, err := mcpSource()
 	if err != nil {
 		return nil, err
 	}
-	return exportObject(components, name)
+	return exportObject(doc.Components.Schemas, name)
 }
 
 func exportObject(components map[string]map[string]any, name string) (json.RawMessage, error) {
@@ -38,10 +36,14 @@ func exportObject(components map[string]map[string]any, name string) (json.RawMe
 	if root["type"] != "object" || root["nullable"] == true {
 		return nil, xerror.Unexpected().Detailf("expected Core object component %q", name)
 	}
+	return exportMCPSchema(components, root)
+}
+
+func exportMCPSchema(components map[string]map[string]any, root map[string]any) (json.RawMessage, error) {
 	export := schemaExport{components: components, defs: map[string]any{}}
 	object, err := export.convert(root)
 	if err != nil {
-		return nil, xerror.Wrapf("export component %s: %w", name, err)
+		return nil, err
 	}
 	object["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	if len(export.defs) > 0 {
@@ -132,13 +134,17 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 			}
 		case "format":
 			switch value {
-			case "date-time", "email", "uuid", "uri":
+			case "date-time", "email", "uuid", "uri", "int32", "int64", "float", "double":
 				out[key] = value
 			default:
 				return nil, xerror.Unexpected().Detailf("unsupported schema format %v", value)
 			}
 		case "example":
 			out["examples"] = []any{value}
+		case "discriminator":
+			if !mcpLocalDiscriminator(src, value) {
+				return nil, xerror.Unexpected().Detailf("unsupported OpenAPI discriminator")
+			}
 		case "type", "description", "title", "default", "enum", "required", "minimum", "maximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties":
 			out[key] = value
 		case "nullable", "x-enum-varnames":
@@ -154,4 +160,34 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 		return map[string]any{"anyOf": []any{out, map[string]any{"type": "null"}}}, nil
 	}
 	return out, nil
+}
+
+// An explicit local discriminator only hints which oneOf branch to evaluate.
+// The branches themselves retain their constraints in the JSON Schema.
+func mcpLocalDiscriminator(schema map[string]any, raw any) bool {
+	discriminator, _ := raw.(map[string]any)
+	property, _ := discriminator["propertyName"].(string)
+	mapping, _ := discriminator["mapping"].(map[string]any)
+	branches, _ := schema["oneOf"].([]any)
+	if property == "" || len(branches) == 0 || len(mapping) != len(branches) {
+		return false
+	}
+	refs := make([]string, 0, len(branches))
+	for _, branch := range branches {
+		object, _ := branch.(map[string]any)
+		ref, _ := object["$ref"].(string)
+		if !strings.HasPrefix(ref, "#/components/schemas/") || slices.Contains(refs, ref) {
+			return false
+		}
+		refs = append(refs, ref)
+	}
+	for _, value := range mapping {
+		ref, _ := value.(string)
+		index := slices.Index(refs, ref)
+		if index == -1 {
+			return false
+		}
+		refs = slices.Delete(refs, index, index+1)
+	}
+	return true
 }
