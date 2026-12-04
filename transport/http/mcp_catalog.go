@@ -82,9 +82,12 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	for _, entry := range entries {
-		server.AddTool(entry.tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		err := addMCPTool(server, entry.tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return s.callMCPTool(ctx, entry, req), nil
 		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -104,6 +107,17 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 		}
 	})
 	return server, nil
+}
+
+func addMCPTool(server *mcp.Server, tool *mcp.Tool, call mcp.ToolHandler) (err error) {
+	// The SDK reports malformed extension schemas by panicking during registration.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = xerror.Unexpected().Detailf("register MCP tool %q: %v", tool.Name, recovered)
+		}
+	}()
+	server.AddTool(tool, call)
+	return nil
 }
 
 func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, error) {

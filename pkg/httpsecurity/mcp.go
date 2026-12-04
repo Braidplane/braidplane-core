@@ -1,7 +1,6 @@
 package httpsecurity
 
 import (
-	"bytes"
 	"net/url"
 	"strconv"
 	"strings"
@@ -35,15 +34,12 @@ func LimitMCPRequestBody(app *fiber.App) {
 		if string(header.Method()) != fiber.MethodPost {
 			return cfg
 		}
-		path, _, _ := bytes.Cut(header.RequestURI(), []byte("?"))
-		if !bytes.HasPrefix(path, []byte("/")) {
-			var uri fasthttp.URI
-			if err := uri.Parse(header.Host(), header.RequestURI()); err != nil {
-				return cfg
-			}
-			path = uri.PathOriginal()
+		uri := fasthttp.AcquireURI()
+		defer fasthttp.ReleaseURI(uri)
+		if err := uri.Parse(header.Host(), header.RequestURI()); err != nil {
+			return cfg
 		}
-		if string(path) == MCPResourcePath {
+		if string(uri.PathOriginal()) == MCPResourcePath {
 			if cfg.MaxRequestBodySize <= 0 {
 				cfg.MaxRequestBodySize = server.MaxRequestBodySize
 			}

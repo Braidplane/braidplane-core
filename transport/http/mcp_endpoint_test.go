@@ -53,6 +53,17 @@ func (s *mcpFixtureProjects) GetProject(ctx context.Context, org, project slug.S
 	return &model.Project{Slug: project, Name: "Visible project", Timestamps: model.Timestamps{CreatedAt: at, UpdatedAt: at}}, nil
 }
 
+func TestMCPInvalidExtensionToolHeaderReturnsError(t *testing.T) {
+	s := &server{}
+	_, err := s.newMCPCatalog([]MCPToolRegistration{{
+		Name: "fixture_number_header", Description: "Synthetic fixture", PolicyOperation: "getProject",
+		InputSchema:  json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"value":{"type":"number","x-mcp-header":"Fixture"}}}`),
+		OutputSchema: json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`),
+		Prepare:      func(json.RawMessage) (MCPInvocation, error) { return MCPInvocation{}, nil },
+	}})
+	require.ErrorContains(t, err, "register MCP tool \"fixture_number_header\"")
+}
+
 func TestMCPSchemaBoundsNumbers(t *testing.T) {
 	schema, err := compileMCPObject([]byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"values":{"type":"array","items":{"type":"integer","minimum":0}}}}`))
 	require.NoError(t, err)
