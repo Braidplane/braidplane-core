@@ -117,6 +117,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		{name: "batch", protocol: mcpModern, method: "server/discover", body: "[" + discover + "]", token: "fixture", status: 400, contains: `-32600`},
 		{name: "name mismatch is redacted", protocol: mcpModern, method: "tools/call", mirror: "synthetic-secret-header", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 400, contains: `-32020`},
 		{name: "metadata version mismatch", protocol: mcpLegacy, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 400, contains: `-32020`},
+		{name: "unavailable method with conflicting version metadata", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{` + strings.Replace(mcpFixtureMeta, mcpModern, mcpLegacy, 1) + `}}`, token: "fixture", status: 400, contains: `-32020`},
 		{name: "no subscriptions", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
 		{name: "no resource mutation methods", protocol: mcpModern, method: "resources/read", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
 		{name: "foreign origin", protocol: mcpModern, method: "server/discover", body: discover, token: "fixture", origin: "https://other.example.test", status: 403},

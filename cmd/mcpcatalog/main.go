@@ -232,13 +232,13 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 			if entry.Workflow == "" {
 				return nil, xerror.Unexpected().Detailf("missing workflow mapping for %s", id)
 			}
-		case "pending_adapter":
-			if !slices.Contains(mapping.Principals, "delegated user") && !slices.Contains(mapping.Principals, "delegated machine") {
-				return nil, xerror.Unexpected().Detailf("missing delegated policy for %s", id)
-			}
-		case "pending_policy", "unsupported":
+		case "pending_adapter", "pending_policy", "unsupported":
 		default:
 			return nil, xerror.Unexpected().Detailf("unknown MCP coverage status %q for %s", status, id)
+		}
+		if (status == "tool" || status == "pending_adapter") &&
+			!slices.Contains(mapping.Principals, "delegated user") && !slices.Contains(mapping.Principals, "delegated machine") {
+			return nil, xerror.Unexpected().Detailf("missing delegated policy for %s", id)
 		}
 		if entry.Acceptance == "" || (status != "tool" && tool.Name != "") {
 			return nil, xerror.Unexpected().Detailf("missing acceptance evidence or unclassified tool for %s", id)

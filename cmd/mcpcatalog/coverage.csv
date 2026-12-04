@@ -93,7 +93,7 @@ disconnectOrganizationGitHubAppConnection,pending_policy,,product state change,,
 disconnectOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 enableProjectEnvironment,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 executePipeline,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
-executeQuery,pending_policy,,queued work or provider effects,,Map delegated principals and targets and verify REST parity
+executeQuery,pending_adapter,,queued work or provider effects,,Bind the guarded saved query operation and verify REST parity
 exportSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 formatPipelineSpec,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getAPIKey,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity

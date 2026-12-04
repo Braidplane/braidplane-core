@@ -180,7 +180,9 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		require.Contains(t, string(raw), "data_source")
 		require.NotContains(t, string(raw), "synthetic-private")
 		progressPath["environment_slug"] = "denied"
-		require.True(t, call(t, session, "read_run_progress", map[string]any{"path": progressPath}).IsError)
+		denied := call(t, session, "read_run_progress", map[string]any{"path": progressPath, "query": map[string]any{"limit": 1}})
+		require.True(t, denied.IsError)
+		require.Contains(t, denied.Content[0].(*mcp.TextContent).Text, "AUTH_FORBIDDEN")
 	})
 	t.Run("What changes if I deploy this candidate?", func(t *testing.T) {
 		session := startSession(t, "compare_deployment_candidate", "preview_deployment_targets")

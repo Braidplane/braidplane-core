@@ -69,11 +69,28 @@ as its OAuth issuer. Apply the MCP setting to both Core processes. The
 backend and frontend each enforce it. See [installation configuration](../CONFIG.md#delegated-mcp).
 
 - Streamable HTTP supports modern 2026-07-28 discovery and per-request metadata.
-  Set `MCP-Protocol-Version: 2026-07-28` and mirror the request method in
-  `Mcp-Method`. For `tools/call`, mirror the tool name in `Mcp-Name`.
-  Notifications may omit `Mcp-Method`.
-  The separately supported 2025-11-25 revision uses `initialize` and
-  `notifications/initialized`, then includes the revision header on each request.
+  For example, send `MCP-Protocol-Version: 2026-07-28` and `Mcp-Method: tools/list`
+  with this request body.
+
+  ```json
+  {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/list",
+    "params": {
+      "_meta": {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": {"name": "example-client", "version": "1"}
+      }
+    }
+  }
+  ```
+
+  For `tools/call`, mirror the tool name in `Mcp-Name`. Notifications may omit
+  `Mcp-Method`.
+- The 2025-11-25 revision uses `initialize` and `notifications/initialized`. Send
+  `MCP-Protocol-Version: 2025-11-25` on requests after `initialize`.
 - Send a single JSON-RPC message with JSON content and accept JSON and
   event-stream responses as required by Streamable HTTP. Core returns bounded
   JSON responses. Near the wire size limit, the text block points to the
@@ -90,7 +107,7 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
 
 The reviewed inventory in [Core #13](https://github.com/Braidplane/braidplane-core/issues/13)
 distinguishes callable operations, browser and callback stages, blocked authority
-management, retired actions and pending mappings. Listing uses the current
+management and pending mappings. Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
 Use `-require-complete` to check the full coverage milestone. The verification

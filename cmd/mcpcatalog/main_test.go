@@ -6,6 +6,8 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/require"
+
+	corehttp "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 func TestMCPCatalogFreshness(t *testing.T) {
@@ -20,6 +22,27 @@ func TestMCPClassificationRejectsCoverageDrift(t *testing.T) {
 	require.ErrorContains(t, err, "missing workflow mapping")
 	_, err = classify(policy, [][]string{{"newAction", "tool", "", "", "", ""}}, nil)
 	require.ErrorContains(t, err, "missing or inconsistent tool mapping")
+}
+
+func TestMCPClassificationRequiresDelegatedToolPolicy(t *testing.T) {
+	tools, err := corehttp.PublicMCPToolContracts()
+	require.NoError(t, err)
+	require.NotEmpty(t, tools)
+	tool := tools[0]
+	rows := [][]string{{tool.Operation, "tool", "", "", "", ""}}
+	for _, principal := range []string{"session", "delegated user", "delegated machine"} {
+		t.Run(principal, func(t *testing.T) {
+			policy := map[string]binding{tool.Operation: {
+				Method: tool.Contract.Method, Path: tool.Contract.Path, Principals: []string{principal},
+			}}
+			_, err := classify(policy, rows, tools[:1])
+			if principal == "session" {
+				require.ErrorContains(t, err, "missing delegated policy")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }
 
 func TestMCPCatalogRejectsMalformedInputs(t *testing.T) {

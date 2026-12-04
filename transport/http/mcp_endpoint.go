@@ -177,8 +177,19 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 	if header := c.Get("Mcp-Method"); version == mcpModern && (id != nil || header != "") && header != method {
 		return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
 	}
-	// The SDK negotiates the legacy initialize proposal. Version headers on
-	// operational requests still have to name an implemented protocol.
+	var params struct {
+		Meta map[string]json.RawMessage `json:"_meta"`
+	}
+	var metaVersion string
+	if json.Unmarshal(fields["params"], &params) == nil {
+		_ = json.Unmarshal(params.Meta[mcp.MetaKeyProtocolVersion], &metaVersion)
+	}
+	switch {
+	case metaVersion != "" && metaVersion != version:
+		return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+	case version == mcpModern && id != nil && metaVersion == "":
+		return id, false, mcpRPCError(c, 400, id, -32602, "MCP protocol version metadata is required", nil)
+	}
 	switch method {
 	case "initialize", "notifications/initialized", "notifications/cancelled", "server/discover", "ping", "tools/list", "tools/call":
 		return id, true, nil

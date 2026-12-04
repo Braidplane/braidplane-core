@@ -2034,9 +2034,9 @@
     },
     {
       "id": "executeQuery",
-      "status": "pending_policy",
+      "status": "pending_adapter",
       "effects": "queued work or provider effects",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "acceptance": "Bind the guarded saved query operation and verify REST parity",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/execute",
