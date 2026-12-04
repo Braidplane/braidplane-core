@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -35,6 +36,7 @@ func TestEmailProducerEnqueuesEmailVerification(t *testing.T) {
 		PhoneNumber: "+48123123123",
 	}
 
+	expiresAt := time.Now().Add(jobs.EmailVerificationTTL)
 	queued, err := producer.EnqueueEmailVerification(
 		context.Background(),
 		nil,
@@ -42,6 +44,7 @@ func TestEmailProducerEnqueuesEmailVerification(t *testing.T) {
 		"https://app.example.com/verify-email",
 		"raw-email-verification-token",
 		"accepted document",
+		expiresAt,
 	)
 
 	require.NoError(t, err)
@@ -51,11 +54,12 @@ func TestEmailProducerEnqueuesEmailVerification(t *testing.T) {
 	require.Equal(t, jobs.EmailQueue, enqueuer.req.Queue)
 	require.Equal(t, user.Slug, enqueuer.req.InitiatingAccount)
 	require.Equal(t, jobs.EmailSendArgs{
-		Type:                 jobs.EmailTypeVerification,
-		User:                 jobs.NewEmailRecipient(user),
-		Link:                 "https://app.example.com/verify-email",
-		EncryptedToken:       []byte("encrypted-email-verification-token"),
-		VerificationDocument: "accepted document",
+		Type:                  jobs.EmailTypeVerification,
+		User:                  jobs.NewEmailRecipient(user),
+		Link:                  "https://app.example.com/verify-email",
+		EncryptedToken:        []byte("encrypted-email-verification-token"),
+		VerificationDocument:  "accepted document",
+		VerificationExpiresAt: &expiresAt,
 	}, enqueuer.req.Args)
 
 	payload, err := json.Marshal(enqueuer.req.Args)
@@ -74,7 +78,7 @@ func TestEmailProducerEnqueuesLegacyVerificationWithoutDocument(t *testing.T) {
 	producer, err := NewEmailProducer(enqueuer, fakeEmailTokenCipher{})
 	require.NoError(t, err)
 
-	_, err = producer.EnqueueEmailVerification(context.Background(), nil, &model.User{}, "https://app.example.com/verify-email", "raw-email-verification-token", "")
+	_, err = producer.EnqueueEmailVerification(context.Background(), nil, &model.User{}, "https://app.example.com/verify-email", "raw-email-verification-token", "", time.Now().Add(jobs.EmailVerificationTTL))
 	require.NoError(t, err)
 	args, ok := enqueuer.req.Args.(jobs.EmailSendArgs)
 	require.True(t, ok)
@@ -315,7 +319,7 @@ func TestEmailProducerReturnsEnqueueError(t *testing.T) {
 	producer, err := NewEmailProducer(&recordingEnqueuer{err: enqueueErr}, fakeEmailTokenCipher{})
 	require.NoError(t, err)
 
-	queued, err := producer.EnqueueEmailVerification(context.Background(), nil, &model.User{}, "", "", "")
+	queued, err := producer.EnqueueEmailVerification(context.Background(), nil, &model.User{}, "", "", "", time.Now().Add(jobs.EmailVerificationTTL))
 
 	require.Empty(t, queued)
 	require.ErrorIs(t, err, enqueueErr)

@@ -27,6 +27,7 @@ type Service struct {
 	proposalRecorder             consumer.PipelineGitProposalRecorder
 	proposalAuthorizer           consumer.PipelineGitProposalAuthorizer
 	emailSvc                     email.Service
+	emailWorkerOptions           []consumer.EmailSendWorkerOption
 	notificationDelivery         consumer.NotificationDeliveryService
 	alertDeliveryAttemptRecorder consumer.AlertDeliveryAttemptRecorder
 	events                       eventService
@@ -95,6 +96,7 @@ func New(
 	logger *slog.Logger,
 	queueConcurrency QueueConcurrency,
 	pipelineWebhookExecutor pipelineWebhookExecutionService,
+	emailWorkerOptions ...consumer.EmailSendWorkerOption,
 ) (*Service, error) {
 	if pipelineGit == nil {
 		return nil, xerror.Unexpected().Detail("pipeline git executor is required")
@@ -145,6 +147,7 @@ func New(
 		proposalRecorder:        proposalRecorder,
 		proposalAuthorizer:      proposalAuthorizer,
 		emailSvc:                emailSvc,
+		emailWorkerOptions:      emailWorkerOptions,
 		events:                  events,
 		eventPruner:             eventPruner,
 		scheduleDispatcher:      scheduleDispatcher,
@@ -218,11 +221,11 @@ func (s *Service) Register(workers *river.Workers) error {
 	); err != nil {
 		return xerror.Wrapf("register pipeline git proposal refresh worker: %w", err)
 	}
-	emailWorkerOptions := make([]consumer.EmailSendWorkerOption, 0, 1)
+	emailWorkerOptions := s.emailWorkerOptions
 	if s.alertDeliveryAttemptRecorder != nil {
 		emailWorkerOptions = append(
-			emailWorkerOptions,
-			consumer.WithAlertDeliveryAttemptRecorder(s.alertDeliveryAttemptRecorder),
+			[]consumer.EmailSendWorkerOption{consumer.WithAlertDeliveryAttemptRecorder(s.alertDeliveryAttemptRecorder)},
+			emailWorkerOptions...,
 		)
 	}
 	if err := river.AddWorkerSafely(

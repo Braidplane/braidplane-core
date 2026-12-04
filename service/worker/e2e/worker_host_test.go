@@ -29,12 +29,14 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/depsports"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/fake"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/i18n"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/abusecontrols"
 	repoevents "github.com/Braidplane/braidplane-core/postgres/events"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
@@ -858,6 +860,7 @@ func newWorkerE2EHarnessWithProposalRecorder(
 		slog.New(slog.DiscardHandler),
 		workerE2EQueueConcurrency(),
 		noopPipelineWebhookExecutor{},
+		workerconsumer.WithEmailSendLimiter(workerE2EEmailLimiter{db: pool, key: queues.email}),
 	)
 
 	require.NoError(t, err)
@@ -914,6 +917,7 @@ func newWorkerE2EHarnessWithoutExplicitQueues(
 		slog.New(slog.DiscardHandler),
 		workerE2EQueueConcurrency(),
 		noopPipelineWebhookExecutor{},
+		workerconsumer.WithEmailSendLimiter(workerE2EEmailLimiter{db: pool, key: queues.email}),
 	)
 
 	require.NoError(t, err)
@@ -940,6 +944,16 @@ func newWorkerE2EHarnessWithoutExplicitQueues(
 	require.NoError(t, err)
 
 	return client, emailProducer
+}
+
+type workerE2EEmailLimiter struct {
+	db  postgres.DBTX
+	key string
+}
+
+func (l workerE2EEmailLimiter) Attempt(ctx context.Context, budget httpsecurity.AbuseLimit) (httpsecurity.AbuseDecision, error) {
+	budget.Key = l.key
+	return abusecontrols.New().Attempt(ctx, l.db, budget)
 }
 
 type workerE2EQueues struct {
@@ -987,7 +1001,7 @@ func enqueueEmailVerificationInTx(
 	var queued queue.QueuedJob
 	err := postgres.NewTransactionManager(pool).RunInTx(t.Context(), func(ctx context.Context, tx postgres.DBTX) error {
 		var enqueueErr error
-		queued, enqueueErr = producer.EnqueueEmailVerification(ctx, tx, user, link, token, "")
+		queued, enqueueErr = producer.EnqueueEmailVerification(ctx, tx, user, link, token, "", time.Now().Add(jobs.EmailVerificationTTL))
 		if enqueueErr != nil {
 			return enqueueErr
 		}

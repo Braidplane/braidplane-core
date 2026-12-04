@@ -3,6 +3,7 @@ package producer
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -22,6 +23,7 @@ type EmailProducer interface {
 		verificationURL string,
 		token string,
 		verificationDocument string,
+		expiresAt time.Time,
 	) (queue.QueuedJob, error)
 	EnqueuePasswordReset(
 		ctx context.Context,
@@ -90,6 +92,7 @@ func (p *emailProducer) EnqueueEmailVerification(
 	verificationURL string,
 	token string,
 	verificationDocument string,
+	expiresAt time.Time,
 ) (queue.QueuedJob, error) {
 	encryptedToken, err := p.tokenCipher.Encrypt([]byte(token))
 	if err != nil {
@@ -97,11 +100,12 @@ func (p *emailProducer) EnqueueEmailVerification(
 	}
 
 	return p.enqueueSend(ctx, tx, jobs.EmailSendArgs{
-		Type:                 jobs.EmailTypeVerification,
-		User:                 jobs.NewEmailRecipient(user),
-		Link:                 verificationURL,
-		EncryptedToken:       encryptedToken,
-		VerificationDocument: verificationDocument,
+		Type:                  jobs.EmailTypeVerification,
+		User:                  jobs.NewEmailRecipient(user),
+		Link:                  verificationURL,
+		EncryptedToken:        encryptedToken,
+		VerificationDocument:  verificationDocument,
+		VerificationExpiresAt: &expiresAt,
 	})
 }
 

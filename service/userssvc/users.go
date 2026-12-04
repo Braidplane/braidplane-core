@@ -21,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/users"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 type passwordResetRequest struct {
@@ -43,7 +44,7 @@ type resendVerificationRequest struct {
 
 const (
 	tokenLength      = 32
-	tokenExpiryHours = 24
+	passwordResetTTL = 24 * time.Hour
 	mfaCodeDigits    = 6
 	mfaExpiryMinutes = 10
 	mfaMaxAttempts   = 5
@@ -142,7 +143,7 @@ func (s *usersService) CreateUser(ctx context.Context, newUser model.NewUser) (*
 			return xerror.Wrapf("failed to generate token: %w", err)
 		}
 
-		expiresAt := time.Now().Add(tokenExpiryHours * time.Hour)
+		expiresAt := time.Now().Add(jobs.EmailVerificationTTL)
 
 		err = s.usersRepository.CreateEmailVerificationToken(
 			ctx,
@@ -159,7 +160,7 @@ func (s *usersService) CreateUser(ctx context.Context, newUser model.NewUser) (*
 
 		verificationURL := fmt.Sprintf("%s/verify-email", s.frontendURL)
 
-		_, err = s.emailProducer.EnqueueEmailVerification(ctx, tx, ret, verificationURL, token, verificationDocument)
+		_, err = s.emailProducer.EnqueueEmailVerification(ctx, tx, ret, verificationURL, token, verificationDocument, expiresAt)
 		if err != nil {
 			return xerror.Wrapf("enqueue verification email: %w", err)
 		}
@@ -551,7 +552,7 @@ func (s *usersService) RequestPasswordReset(ctx context.Context, email string) e
 			return xerror.Wrapf("generate token: %w", err)
 		}
 
-		expiresAt := time.Now().Add(tokenExpiryHours * time.Hour)
+		expiresAt := time.Now().Add(passwordResetTTL)
 		err = s.usersRepository.CreatePasswordResetToken(
 			ctx,
 			tx,
@@ -679,7 +680,7 @@ func (s *usersService) ResendVerificationEmail(ctx context.Context, email string
 			return xerror.Wrapf("generate token: %w", err)
 		}
 
-		expiresAt := time.Now().Add(tokenExpiryHours * time.Hour)
+		expiresAt := time.Now().Add(jobs.EmailVerificationTTL)
 		err = s.usersRepository.CreateEmailVerificationToken(
 			ctx,
 			tx,
@@ -694,7 +695,7 @@ func (s *usersService) ResendVerificationEmail(ctx context.Context, email string
 		}
 
 		verificationURL := fmt.Sprintf("%s/verify-email", s.frontendURL)
-		_, err = s.emailProducer.EnqueueEmailVerification(ctx, tx, toDomain(user), verificationURL, token, "")
+		_, err = s.emailProducer.EnqueueEmailVerification(ctx, tx, toDomain(user), verificationURL, token, "", expiresAt)
 		if err != nil {
 			return xerror.Wrapf("enqueue verification email: %w", err)
 		}

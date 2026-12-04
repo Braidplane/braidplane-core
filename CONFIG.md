@@ -803,6 +803,14 @@ scheduled-fire and webhook finalizations wait for capacity in
 processed there. During a rolling upgrade, an older River leader can keep
 inserting scans into the old queue until it is replaced.
 
+Queued email workers share two SMTP attempt budgets across replicas. First
+attempts for email verification, password reset and sign-in codes have higher
+queue priority and share a reserved attempt every five seconds. Other queued
+email, including retries, shares a separate attempt every five seconds. When a
+budget is used, River reschedules the job without using a delivery attempt.
+Expired verification codes and confirmed SMTP mailbox-not-found responses end
+the job.
+
 Adding worker replicas multiplies queue capacity approximately by the replica
 count. The sum of queue limits is the process's upper bound before database pool
 capacity, per-data-source connector concurrency, provider rate limits, or job

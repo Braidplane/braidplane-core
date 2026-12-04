@@ -3,6 +3,8 @@
 package jobs
 
 import (
+	"time"
+
 	"github.com/riverqueue/river"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -11,7 +13,15 @@ import (
 
 const EmailQueue = "email"
 
+// EmailVerificationTTL is also used to age out jobs queued before they carried a deadline.
+const EmailVerificationTTL = 24 * time.Hour
+
 type EmailType int
+
+// UsesAccountSendBudget identifies account emails that a user is waiting for.
+func (t EmailType) UsesAccountSendBudget() bool {
+	return t == EmailTypeVerification || t == EmailTypePasswordReset || t == EmailTypeSessionMFA
+}
 
 const (
 	EmailTypeUnknown       EmailType = iota // unknown
@@ -66,6 +76,7 @@ type EmailSendArgs struct {
 	Link                     string                           `json:"link"`
 	EncryptedToken           []byte                           `json:"encrypted_token,omitempty"`
 	EncryptedCode            []byte                           `json:"encrypted_code,omitempty"`
+	VerificationExpiresAt    *time.Time                       `json:"verification_expires_at,omitempty"`
 	VerificationDocument     string                           `json:"verification_document,omitempty"`
 	Subject                  string                           `json:"subject,omitempty"`
 	Body                     string                           `json:"body,omitempty"`
@@ -75,6 +86,10 @@ func (EmailSendArgs) Kind() string {
 	return "email_send"
 }
 
-func (EmailSendArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: EmailQueue}
+func (a EmailSendArgs) InsertOpts() river.InsertOpts {
+	opts := river.InsertOpts{Queue: EmailQueue, Priority: 2}
+	if a.Type.UsesAccountSendBudget() {
+		opts.Priority = 1
+	}
+	return opts
 }

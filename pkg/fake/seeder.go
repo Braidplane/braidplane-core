@@ -874,6 +874,7 @@ func (n *captureEmailService) EnqueueEmailVerification(
 	link string,
 	token string,
 	_ string,
+	_ time.Time,
 ) (queue.QueuedJob, error) {
 	parsed, err := url.Parse(link)
 	if err != nil {
