@@ -9473,8 +9473,10 @@ paths:
       description: >
         Read an append-only event page for one exact attempt. after_event is the
         number of events already consumed; start or resynchronize with zero.
-        A cursor beyond retained history returns 400. Reconnect with the last
-        next_after_event; duplicate observations are safe to discard by offset.
+        For a cursor beyond retained history REST returns HTTP 400 and MCP
+        returns a validation tool error. Resynchronize from zero after that
+        error. Reconnect with the last next_after_event; duplicate observations
+        are safe to discard by offset.
         Revision orders boundary snapshots; worker observations can advance
         independently. For REST, poll no faster than once per second and
         normally every two seconds. For MCP, start at five-second intervals

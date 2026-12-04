@@ -32,8 +32,8 @@ UI POST /builder/mapping,workflow_stage,Browser action,inspect or transform subm
 UI POST /oauth/mcp/authorize,workflow_stage,MCP access and setup,apply CSRF-protected consent for the same session and scope,first-party browser,Verify route guards and the browser-side effect
 UI POST /oauth/mcp/grants,workflow_stage,MCP access and setup,revoke own client grants for current scope with CSRF proof,first-party browser,Verify route guards and the browser-side effect
 UI POST /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients,workflow_stage,MCP access and setup,require recent authentication and CSRF proof plus api_keys:update on the selected key,first-party browser,Verify route guards and the browser-side effect
-UI POST /oauth/mcp/revoke,workflow_stage,MCP access and setup,revoke a token bound to this client and audience,first-party browser,Verify route guards and the browser-side effect
-UI POST /oauth/mcp/token,workflow_stage,MCP access and setup,validate the authorization code and PKCE or a scoped client credential or refresh token,first-party browser,Verify route guards and the browser-side effect
+UI POST /oauth/mcp/revoke,workflow_stage,MCP access and setup,revoke a token bound to this client and audience,OAuth client,Verify that each authorized public or machine client can revoke only its own token
+UI POST /oauth/mcp/token,workflow_stage,MCP access and setup,validate the authorization code and PKCE or a scoped client credential or refresh token,OAuth client,Verify public-client code and refresh and confidential machine credential and refresh exchanges
 UI POST /organizations/:slug/switch,workflow_stage,Core workspace navigation,select a returned membership in the current session,,Verify route guards and the browser-side effect
 UI POST /orgs/:slug/data-sources/parse-uri,workflow_stage,Browser action,parse submitted connection URI,first-party browser,Verify route guards and the browser-side effect
 UI POST /workspace,workflow_stage,Core workspace navigation,select a returned membership or newly created organization in the current session,,Verify route guards and the browser-side effect

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
@@ -44,16 +45,18 @@ func (s mcpDiscoveryPipelineService) run() *pipelinesvc.PipelineRunMetadata {
 }
 
 func (s mcpDiscoveryPipelineService) ListRuns(_ context.Context, org, project, env slug.Slug, filter *pipelinesvc.RunFilters, _ model.ListRequest) (model.ListResponse[*pipelinesvc.PipelineRunMetadata], error) {
-	require.Equal(s.t, []slug.Slug{"first", "finance", "production"}, []slug.Slug{org, project, env})
-	require.Equal(s.t, "failed", *filter.Status)
+	assert.Equal(s.t, []slug.Slug{"first", "finance", "production"}, []slug.Slug{org, project, env})
+	if assert.NotNil(s.t, filter) && assert.NotNil(s.t, filter.Status) {
+		assert.Equal(s.t, "failed", *filter.Status)
+	}
 	return model.ListResponse[*pipelinesvc.PipelineRunMetadata]{Items: []*pipelinesvc.PipelineRunMetadata{s.run()}}, nil
 }
 
 func (s mcpDiscoveryPipelineService) GetRunProgress(_ context.Context, org, project, env slug.Slug, run string, after int64, limit int) (*pipelinesvc.RunProgress, error) {
-	require.Equal(s.t, []slug.Slug{"first", "finance", "production"}, []slug.Slug{org, project, env})
-	require.Equal(s.t, "nightly-failure", run)
-	require.Zero(s.t, after)
-	require.Equal(s.t, 1, limit)
+	assert.Equal(s.t, []slug.Slug{"first", "finance", "production"}, []slug.Slug{org, project, env})
+	assert.Equal(s.t, "nightly-failure", run)
+	assert.Zero(s.t, after)
+	assert.Equal(s.t, 1, limit)
 	metadata := s.run()
 	return &pipelinesvc.RunProgress{
 		Metadata: *metadata, Revision: 6, FailedSteps: 1, ServerTime: metadata.StartedAt,
@@ -63,8 +66,8 @@ func (s mcpDiscoveryPipelineService) GetRunProgress(_ context.Context, org, proj
 }
 
 func (s mcpDiscoveryPipelineService) CompareDeployment(_ context.Context, org, project, env, pipeline slug.Slug, body json.RawMessage) (*pipelinesvc.PipelineDeploymentComparison, error) {
-	require.Equal(s.t, []slug.Slug{"first", "finance", "production", "settlement"}, []slug.Slug{org, project, env, pipeline})
-	require.Contains(s.t, string(body), "fetch-payments")
+	assert.Equal(s.t, []slug.Slug{"first", "finance", "production", "settlement"}, []slug.Slug{org, project, env, pipeline})
+	assert.Contains(s.t, string(body), "fetch-payments")
 	return &pipelinesvc.PipelineDeploymentComparison{
 		DeploymentRevision: 17, DeployedAt: s.run().StartedAt, BaselineSpecHash: "baseline-17", CandidateSpecHash: "candidate-fixture",
 		Impact: &pipelinediff.CheckResult{Severity: pipelinediff.SeverityWarning, Findings: []pipelinediff.Finding{
@@ -74,10 +77,12 @@ func (s mcpDiscoveryPipelineService) CompareDeployment(_ context.Context, org, p
 }
 
 func (s mcpDiscoveryPipelineService) PreviewDeployment(ctx context.Context, org, project, env, pipeline slug.Slug, req pipelinesvc.DeployPipelineRequest) (*pipelinesvc.PipelineDeploymentPreview, error) {
-	require.Equal(s.t, []slug.Slug{"first", "finance", "production", "settlement"}, []slug.Slug{org, project, env, pipeline})
-	require.Equal(s.t, "candidate-fixture", req.SpecHash)
-	require.NoError(s.t, req.PreviewAccess(ctx, "payments", "", false))
-	require.Error(s.t, req.PreviewAccess(ctx, "unrelated", "", false))
+	assert.Equal(s.t, []slug.Slug{"first", "finance", "production", "settlement"}, []slug.Slug{org, project, env, pipeline})
+	assert.Equal(s.t, "candidate-fixture", req.SpecHash)
+	if assert.NotNil(s.t, req.PreviewAccess) {
+		assert.NoError(s.t, req.PreviewAccess(ctx, "payments", "", false))
+		assert.Error(s.t, req.PreviewAccess(ctx, "unrelated", "", false))
+	}
 	return &pipelinesvc.PipelineDeploymentPreview{
 		CandidateSpecHash: req.SpecHash, CurrentSpecHash: "baseline-17", DeploymentRevision: 17,
 		Digest: "preview-fixture-digest", CurrentTargetsStatus: "pinned",

@@ -69,11 +69,16 @@ as its OAuth issuer. Apply the MCP setting to both Core processes. The
 backend and frontend each enforce it. See [installation configuration](../CONFIG.md#delegated-mcp).
 
 - Streamable HTTP supports modern 2026-07-28 discovery and per-request metadata.
+  Set `MCP-Protocol-Version: 2026-07-28` and mirror the request method in
+  `Mcp-Method`. For `tools/call`, mirror the tool name in `Mcp-Name`.
+  Notifications may omit `Mcp-Method`.
   The separately supported 2025-11-25 revision uses `initialize` and
   `notifications/initialized`, then includes the revision header on each request.
 - Send a single JSON-RPC message with JSON content and accept JSON and
   event-stream responses as required by Streamable HTTP. Core returns bounded
-  JSON responses. It uses no protocol sessions, standalone streams, subscriptions,
+  JSON responses. Near the wire size limit, the text block points to the
+  complete `structuredContent`. Core uses no protocol sessions, standalone
+  streams, subscriptions,
   Tasks, Apps, sampling or elicitation. Use the product's status tools to poll
   asynchronous work by its retained identity and cursor.
 - Core accepts up to 64 KiB of request JSON and 256 KiB for the response

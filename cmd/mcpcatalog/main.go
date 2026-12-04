@@ -127,7 +127,7 @@ func collect(root string) (catalog, error) {
 	if err != nil {
 		return catalog{}, xerror.Wrapf("read public Core OpenAPI: %w", err)
 	}
-	rest, err := readMatrix(filepath.Join(root, "service/authorization/operations.csv"))
+	rest, err := readMatrix(filepath.Join(root, "service/authorization/operations.csv"), 8)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -135,7 +135,7 @@ func collect(root string) (catalog, error) {
 	if err != nil {
 		return catalog{}, err
 	}
-	ui, err := readMatrix(filepath.Join(root, "frontend/authorization_matrix.csv"))
+	ui, err := readMatrix(filepath.Join(root, "frontend/authorization_matrix.csv"), 4)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -151,7 +151,7 @@ func collect(root string) (catalog, error) {
 			policy[id] = binding{Method: row[0], Path: row[1], Scope: "browser or protocol route", Principals: strings.Split(row[2], ", "), Conditions: action}
 		}
 	}
-	rows, err := readRows(strings.NewReader(coverageCSV))
+	rows, err := readRows("cmd/mcpcatalog/coverage.csv", strings.NewReader(coverageCSV), 6)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -185,6 +185,9 @@ func publicOperationPolicy(doc *openapi3.T, rest [][]string) (map[string]binding
 			b, found := policy[operation.OperationID]
 			if !found || seen[operation.OperationID] || b.Method != method {
 				return nil, xerror.Unexpected().Detailf("unmapped or duplicate OpenAPI operation %s %s (%s)", method, path, operation.OperationID)
+			}
+			if route := openAPIPath(b.Path); route != path {
+				return nil, xerror.Unexpected().Detailf("Core policy path %s does not match OpenAPI path %s for %s", route, path, operation.OperationID)
 			}
 			seen[operation.OperationID] = true
 			b.Path = path
@@ -251,21 +254,39 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 	return result, nil
 }
 
-func readMatrix(path string) ([][]string, error) {
+func openAPIPath(route string) string {
+	segments := strings.Split(route, "/")
+	for i, segment := range segments {
+		if parameter, ok := strings.CutPrefix(segment, ":"); ok {
+			name, suffix, hasSuffix := strings.Cut(parameter, `\:`)
+			segments[i] = "{" + name + "}"
+			if hasSuffix {
+				segments[i] += ":" + suffix
+			}
+		} else {
+			segments[i] = strings.ReplaceAll(segment, `\:`, ":")
+		}
+	}
+	return strings.Join(segments, "/")
+}
+
+func readMatrix(path string, columns int) ([][]string, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- The caller supplies one of two fixed repository inventory names.
 	if err != nil {
 		return nil, xerror.Wrapf("read authorization inventory: %w", err)
 	}
-	return readRows(bytes.NewReader(data))
+	return readRows(path, bytes.NewReader(data), columns)
 }
 
-func readRows(r io.Reader) ([][]string, error) {
-	rows, err := csv.NewReader(r).ReadAll()
+func readRows(path string, r io.Reader, columns int) ([][]string, error) {
+	reader := csv.NewReader(r)
+	reader.FieldsPerRecord = columns
+	rows, err := reader.ReadAll()
 	if err != nil {
-		return nil, xerror.Wrapf("read MCP classification rows: %w", err)
+		return nil, xerror.Wrapf("read %s: expected %d columns: %w", path, columns, err)
 	}
 	if len(rows) == 0 {
-		return nil, xerror.Unexpected().Detail("empty catalog input")
+		return nil, xerror.Unexpected().Detailf("empty catalog input: %s", path)
 	}
 	return rows[1:], nil
 }

@@ -236,7 +236,18 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
-	return &mcp.CallToolResult{StructuredContent: json.RawMessage(output), Content: []mcp.Content{&mcp.TextContent{Text: string(output)}}}
+	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
+}
+
+func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.CallToolResult {
+	text := string(output)
+	encodedText, textErr := json.Marshal(text)
+	encodedID, idErr := json.Marshal(id.Raw())
+	const envelopeAllowance = 256
+	if textErr != nil || idErr != nil || len(output)+len(encodedText)+len(encodedID)+envelopeAllowance > responseLimit {
+		text = "See structuredContent for the complete result."
+	}
+	return &mcp.CallToolResult{StructuredContent: json.RawMessage(output), Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
 func validMCPValue(schema *jsonschema.Schema, raw []byte) bool {

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/connector"
@@ -37,10 +39,10 @@ type mcpFixtureProjects struct {
 
 func (s *mcpFixtureProjects) GetProject(ctx context.Context, org, project slug.Slug) (*model.Project, error) {
 	s.calls++
-	require.Equal(s.t, slug.Slug("first"), org)
-	require.Equal(s.t, slug.Slug("visible"), project)
-	require.NotEmpty(s.t, reqctx.AuditOperation(ctx))
-	require.Equal(s.t, model.UserEventActor("member"), reqctx.AuditActor(ctx))
+	assert.Equal(s.t, slug.Slug("first"), org)
+	assert.Equal(s.t, slug.Slug("visible"), project)
+	assert.NotEmpty(s.t, reqctx.AuditOperation(ctx))
+	assert.Equal(s.t, model.UserEventActor("member"), reqctx.AuditActor(ctx))
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	return &model.Project{Slug: project, Name: "Visible project", Timestamps: model.Timestamps{CreatedAt: at, UpdatedAt: at}}, nil
 }
@@ -63,7 +65,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 	require.NoError(t, err)
 	cfg := mcpEndpointConfig{
 		authenticate: func(ctx context.Context, token, resource string) (context.Context, authorization.DelegatedPrincipal, error) {
-			require.Equal(t, "https://core.example.test/api/mcp", resource)
+			assert.Equal(t, "https://core.example.test/api/mcp", resource)
 			if token != "fixture" {
 				return ctx, authorization.DelegatedPrincipal{}, mcpauthsvc.ErrInvalidAccessToken
 			}
@@ -288,4 +290,24 @@ func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
 	require.Contains(t, string(raw), "operator_disabled")
 	s.connectorRegistry = nil
 	require.Contains(t, s.callMCPTool(ctx, entries[i], req).Content[0].(*mcp.TextContent).Text, "MCP_CAPABILITY_UNAVAILABLE")
+}
+
+func TestMCPStructuredResultFitsWireBudget(t *testing.T) {
+	id, err := jsonrpc.MakeID("fixture")
+	require.NoError(t, err)
+	fit, err := json.Marshal(strings.Repeat(`"`, 100))
+	require.NoError(t, err)
+	result := mcpStructuredResult(fit, id, mcpMaxResultBytes)
+	require.Equal(t, string(fit), result.Content[0].(*mcp.TextContent).Text)
+	large, err := json.Marshal(strings.Repeat(`"`, 46000))
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(large), mcpMaxToolResultBytes)
+	result = mcpStructuredResult(large, id, mcpMaxResultBytes)
+	require.Equal(t, "See structuredContent for the complete result.", result.Content[0].(*mcp.TextContent).Text)
+	structured, ok := result.StructuredContent.(json.RawMessage)
+	require.True(t, ok)
+	require.JSONEq(t, string(large), string(structured))
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.Less(t, len(encoded), mcpMaxResultBytes)
 }

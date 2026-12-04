@@ -529,8 +529,8 @@
       "status": "workflow_stage",
       "workflow": "MCP access and setup",
       "effects": "revoke a token bound to this client and audience",
-      "sensitiveChannel": "first-party browser",
-      "acceptance": "Verify route guards and the browser-side effect",
+      "sensitiveChannel": "OAuth client",
+      "acceptance": "Verify that each authorized public or machine client can revoke only its own token",
       "policy": {
         "method": "POST",
         "path": "/oauth/mcp/revoke",
@@ -546,8 +546,8 @@
       "status": "workflow_stage",
       "workflow": "MCP access and setup",
       "effects": "validate the authorization code and PKCE or a scoped client credential or refresh token",
-      "sensitiveChannel": "first-party browser",
-      "acceptance": "Verify route guards and the browser-side effect",
+      "sensitiveChannel": "OAuth client",
+      "acceptance": "Verify public-client code and refresh and confidential machine credential and refresh exchanges",
       "policy": {
         "method": "POST",
         "path": "/oauth/mcp/token",
@@ -9757,7 +9757,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress",
-        "description": "Read an append-only event page for one exact attempt. after_event is the number of events already consumed; start or resynchronize with zero. A cursor beyond retained history returns 400. Reconnect with the last next_after_event; duplicate observations are safe to discard by offset. Revision orders boundary snapshots; worker observations can advance independently. For REST, poll no faster than once per second and normally every two seconds. For MCP, start at five-second intervals and honor Retry-After on HTTP 429. Stop after a terminal attempt and all pages are consumed. Recent worker telemetry is not evidence of completed provider effects. Stale or unavailable observations do not prove worker death. Retention is the same as run history; a missing run returns 404.\n",
+        "description": "Read an append-only event page for one exact attempt. after_event is the number of events already consumed; start or resynchronize with zero. For a cursor beyond retained history REST returns HTTP 400 and MCP returns a validation tool error. Resynchronize from zero after that error. Reconnect with the last next_after_event; duplicate observations are safe to discard by offset. Revision orders boundary snapshots; worker observations can advance independently. For REST, poll no faster than once per second and normally every two seconds. For MCP, start at five-second intervals and honor Retry-After on HTTP 429. Stop after a terminal attempt and all pages are consumed. Recent worker telemetry is not evidence of completed provider effects. Stale or unavailable observations do not prove worker death. Retention is the same as run history; a missing run returns 404.\n",
         "inputSchema": {
           "$defs": {
             "Slug": {
