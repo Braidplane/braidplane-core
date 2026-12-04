@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -252,7 +253,35 @@ func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.C
 
 func validMCPValue(schema *jsonschema.Schema, raw []byte) bool {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	return err == nil && schema.Validate(value) == nil
+	return err == nil && mcpNumbersWithinBounds(value) && schema.Validate(value) == nil
+}
+
+func mcpNumbersWithinBounds(value any) bool {
+	const maxNumericSize = 1024
+	switch typed := value.(type) {
+	case json.Number:
+		text := typed.String()
+		if len(text) > maxNumericSize {
+			return false
+		}
+		if index := strings.IndexAny(text, "eE"); index >= 0 {
+			exponent, err := strconv.Atoi(text[index+1:])
+			return err == nil && exponent >= -maxNumericSize && exponent <= maxNumericSize
+		}
+	case []any:
+		for _, element := range typed {
+			if !mcpNumbersWithinBounds(element) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, property := range typed {
+			if !mcpNumbersWithinBounds(property) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func safeMCPToolError(err error) *mcp.CallToolResult {

@@ -47,6 +47,14 @@ func (s *mcpFixtureProjects) GetProject(ctx context.Context, org, project slug.S
 	return &model.Project{Slug: project, Name: "Visible project", Timestamps: model.Timestamps{CreatedAt: at, UpdatedAt: at}}, nil
 }
 
+func TestMCPSchemaBoundsNumbers(t *testing.T) {
+	schema, err := compileMCPObject([]byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"values":{"type":"array","items":{"type":"integer","minimum":0}}}}`))
+	require.NoError(t, err)
+	require.True(t, validMCPValue(schema, []byte(`{"values":[1.0,1e2]}`)))
+	require.False(t, validMCPValue(schema, []byte(`{"values":[1.5]}`)))
+	require.False(t, validMCPValue(schema, []byte(`{"values":[`+strings.Repeat("1", 1025)+`]}`)))
+}
+
 func TestMCPStreamableHTTP(t *testing.T) {
 	projects := &mcpFixtureProjects{t: t}
 	policy, err := authorization.New(nil, func(_ context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
