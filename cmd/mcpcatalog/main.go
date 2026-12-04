@@ -311,7 +311,7 @@ func renderReference(catalog catalog) string {
 	out.WriteString("Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.\n")
 	out.WriteString("Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.\n")
 	out.WriteString("Send one JSON-RPC message per POST. The complete JSON body can be up to 65,536 bytes. Larger requests return HTTP 413.\n\n")
-	out.WriteString("For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values.\n\n")
+	out.WriteString("For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values. Let your HTTP client set the body length.\n\n")
 	out.WriteString("```http\n" + `
 POST /api/mcp HTTP/1.1
 Host: core.example.test

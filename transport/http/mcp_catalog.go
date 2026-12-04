@@ -30,6 +30,7 @@ const (
 	mcpCatalogPageSize        = 8
 	mcpMaxToolDefinitionBytes = 24 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
+	mcpEnvelopeAllowance      = 1024
 )
 
 var mcpToolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -64,6 +65,7 @@ type mcpCatalogEntry struct {
 	MCPToolRegistration
 	tool          *mcp.Tool
 	input, output *jsonschema.Schema
+	encodedSize   int
 }
 
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
@@ -89,11 +91,16 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 			if method != "tools/list" {
 				return next(ctx, method, req)
 			}
+			list := req.(*mcp.ListToolsRequest)
 			cursor := ""
-			if list := req.(*mcp.ListToolsRequest); list.Params != nil {
+			if list.Params != nil {
 				cursor = list.Params.Cursor
 			}
-			return listMCPTools(ctx, entries, cursor)
+			envelope, err := jsonrpc.EncodeMessage(&jsonrpc.Response{ID: list.ID})
+			if err != nil {
+				return nil, &jsonrpc.Error{Code: -32603, Message: "Invalid MCP catalog request identifier"}
+			}
+			return listMCPTools(ctx, entries, cursor, mcpMaxResultBytes-len(envelope)-mcpEnvelopeAllowance)
 		}
 	})
 	return server, nil
@@ -129,6 +136,7 @@ func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, er
 		if err != nil || len(encoded) > mcpMaxToolDefinitionBytes {
 			return nil, xerror.Unexpected().Detailf("MCP tool %q exceeds the definition size limit", def.Name)
 		}
+		entry.encodedSize = len(encoded) + 1 // Include the separator between definitions.
 		entries = append(entries, entry)
 	}
 	slices.SortFunc(entries, func(a, b mcpCatalogEntry) int { return strings.Compare(a.Name, b.Name) })
@@ -162,7 +170,7 @@ func (entry mcpCatalogEntry) available() bool {
 	return entry.Available == nil || entry.Available()
 }
 
-func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string) (*mcp.ListToolsResult, error) {
+func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string, budget int) (*mcp.ListToolsResult, error) {
 	start := 0
 	if cursor != "" {
 		data, err := base64.RawURLEncoding.DecodeString(cursor)
@@ -180,12 +188,16 @@ func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string)
 		if !entry.available() || !authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation) {
 			continue
 		}
-		if len(result.Tools) == mcpCatalogPageSize {
+		if len(result.Tools) == mcpCatalogPageSize || entry.encodedSize > budget {
+			if len(result.Tools) == 0 {
+				return nil, &jsonrpc.Error{Code: -32603, Message: "MCP catalog response exceeded the size limit"}
+			}
 			last := result.Tools[len(result.Tools)-1].Name
 			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(MCPCatalogVersion + ":" + last))
 			break
 		}
 		result.Tools = append(result.Tools, entry.tool)
+		budget -= entry.encodedSize
 	}
 	return result, nil
 }
@@ -202,10 +214,14 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
 	}
-	if req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 || !validMCPValue(entry.input, raw) {
+	if req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
-	invocation, err := entry.Prepare(raw)
+	arguments, err := mcpToolArguments(entry.input, raw)
+	if err != nil {
+		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
+	}
+	invocation, err := entry.Prepare(arguments)
 	if err != nil || invocation.Execute == nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
@@ -263,9 +279,27 @@ func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.C
 	return &mcp.CallToolResult{StructuredContent: json.RawMessage(output), Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
+func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage) (json.RawMessage, error) {
+	value, ok := validatedMCPValue(schema, raw)
+	if !ok {
+		return nil, xerror.ValidationFailed().Detail("arguments do not match the tool schema")
+	}
+	// Bind the validated JSON value so typed decoding cannot merge repeated objects.
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, xerror.Wrapf("encode validated MCP arguments: %w", err)
+	}
+	return encoded, nil
+}
+
 func validMCPValue(schema *jsonschema.Schema, raw []byte) bool {
+	_, ok := validatedMCPValue(schema, raw)
+	return ok
+}
+
+func validatedMCPValue(schema *jsonschema.Schema, raw []byte) (any, bool) {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	return err == nil && mcpNumbersWithinBounds(value) && schema.Validate(value) == nil
+	return value, err == nil && mcpNumbersWithinBounds(value) && schema.Validate(value) == nil
 }
 
 func mcpNumbersWithinBounds(value any) bool {

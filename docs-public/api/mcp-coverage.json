@@ -793,7 +793,7 @@
       "id": "completeOrganizationGitHubAppInstall",
       "status": "workflow_stage",
       "workflow": "Provider authorization",
-      "effects": "read",
+      "effects": "product state change",
       "sensitiveChannel": "OAuth issuer or first-party browser",
       "acceptance": "Verify browser or provider callback binding and token disclosure boundaries",
       "policy": {

@@ -12,7 +12,7 @@ Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.
 Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.
 Send one JSON-RPC message per POST. The complete JSON body can be up to 65,536 bytes. Larger requests return HTTP 413.
 
-For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values.
+For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values. Let your HTTP client set the body length.
 
 ```http
 
