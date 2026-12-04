@@ -9484,7 +9484,8 @@ paths:
         all pages are consumed.
         Recent worker telemetry is not evidence of completed provider effects.
         Stale or unavailable observations do not prove worker death. Retention
-        is the same as run history; a missing run returns 404.
+        is the same as run history. For a missing run, REST returns HTTP 404.
+        MCP reports lookup failures as tool errors in an HTTP 200 response.
       tags:
         - pipelines
       operationId: getPipelineRunProgress

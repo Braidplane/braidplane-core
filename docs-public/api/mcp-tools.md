@@ -9,6 +9,7 @@ Each call checks permission again for the selected resource.
 
 MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.
 Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.
+Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.
 Community supports MCP 2026-07-28 and 2025-11-25 over Streamable HTTP.
 The product version is separate from the protocol revision and catalog format. Builds without embedded revision metadata report `development`.
 
@@ -128,7 +129,7 @@ OpenAPI operation `previewPipelineDeployment` uses `POST /organizations/{slug}/p
 
 ## `read_run_progress`
 
-Read an append-only event page for one exact attempt. after_event is the number of events already consumed; start or resynchronize with zero. For a cursor beyond retained history REST returns HTTP 400 and MCP returns a validation tool error. Resynchronize from zero after that error. Reconnect with the last next_after_event; duplicate observations are safe to discard by offset. Revision orders boundary snapshots; worker observations can advance independently. For REST, poll no faster than once per second and normally every two seconds. For MCP, start at five-second intervals and honor Retry-After on HTTP 429. Stop after a terminal attempt and all pages are consumed. Recent worker telemetry is not evidence of completed provider effects. Stale or unavailable observations do not prove worker death. Retention is the same as run history; a missing run returns 404.
+Read an append-only event page for one exact attempt. after_event is the number of events already consumed; start or resynchronize with zero. For a cursor beyond retained history REST returns HTTP 400 and MCP returns a validation tool error. Resynchronize from zero after that error. Reconnect with the last next_after_event; duplicate observations are safe to discard by offset. Revision orders boundary snapshots; worker observations can advance independently. For REST, poll no faster than once per second and normally every two seconds. For MCP, start at five-second intervals and honor Retry-After on HTTP 429. Stop after a terminal attempt and all pages are consumed. Recent worker telemetry is not evidence of completed provider effects. Stale or unavailable observations do not prove worker death. Retention is the same as run history. For a missing run, REST returns HTTP 404. MCP reports lookup failures as tool errors in an HTTP 200 response.
 
 
 OpenAPI operation `getPipelineRunProgress` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress`.

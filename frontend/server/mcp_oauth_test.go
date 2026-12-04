@@ -153,7 +153,12 @@ func TestMCPProxyInstallationGate(t *testing.T) {
 			}
 			call("POST", "/api/mcp", hostname, "https://"+hostname, want)
 			if frontendEnabled {
-				require.Equal(t, "/api/mcp", <-seen)
+				select {
+				case path := <-seen:
+					require.Equal(t, "/api/mcp", path)
+				default:
+					t.Fatal("enabled frontend did not forward the MCP request")
+				}
 			} else {
 				require.Empty(t, seen)
 			}

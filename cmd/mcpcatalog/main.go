@@ -309,6 +309,7 @@ func renderReference(catalog catalog) string {
 	out.WriteString("Each call checks permission again for the selected resource.\n\n")
 	out.WriteString("MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.\n")
 	out.WriteString("Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.\n")
+	out.WriteString("Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.\n")
 	out.WriteString("Community supports MCP 2026-07-28 and 2025-11-25 over Streamable HTTP.\n")
 	out.WriteString("The product version is separate from the protocol revision and catalog format. Builds without embedded revision metadata report `development`.\n\n")
 	out.WriteString("The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.\n\n")
