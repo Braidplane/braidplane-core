@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math/big"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
@@ -166,7 +166,7 @@ type mcpInteger int64
 func (i *mcpInteger) UnmarshalJSON(raw []byte) error {
 	var number json.Number
 	if len(raw) == 0 || raw[0] == '"' || json.Unmarshal(raw, &number) != nil {
-		return errors.New("expected a signed 64-bit integer")
+		return xerror.ValidationFailed().Detail("expected a signed 64-bit integer")
 	}
 	if value, err := number.Int64(); err == nil {
 		*i = mcpInteger(value)
@@ -181,12 +181,12 @@ func (i *mcpInteger) UnmarshalJSON(raw []byte) error {
 		// Larger exponents cannot produce a nonzero int64 from these digits.
 		exponent, err := strconv.Atoi(text[exponentIndex+1:])
 		if err != nil || exponent < -len(raw) || exponent > len(raw)+19 {
-			return errors.New("expected a signed 64-bit integer")
+			return xerror.ValidationFailed().Detail("expected a signed 64-bit integer")
 		}
 	}
 	value, ok := new(big.Rat).SetString(text)
 	if !ok || !value.IsInt() || !value.Num().IsInt64() {
-		return errors.New("expected a signed 64-bit integer")
+		return xerror.ValidationFailed().Detail("expected a signed 64-bit integer")
 	}
 	*i = mcpInteger(value.Num().Int64())
 	return nil
@@ -215,7 +215,7 @@ func (s *server) prepareMCPRunProgress(raw json.RawMessage) (MCPInvocation, erro
 	if args.Query.Limit != nil {
 		limit := int(*args.Query.Limit)
 		if int64(limit) != int64(*args.Query.Limit) {
-			return MCPInvocation{}, errors.New("run progress limit is out of range")
+			return MCPInvocation{}, xerror.ValidationFailed().Detail("run progress limit is out of range")
 		}
 		params.Limit = &limit
 	}
