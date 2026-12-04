@@ -183,6 +183,9 @@ func (f *fakeQueryExecutor) Execute(
 	paramValues map[string]any,
 	opts ...queriessvc.ExecuteOption,
 ) (*result.ExecutionResult, error) {
+	if err := queriessvc.ClaimFileSink(ctx); err != nil {
+		return nil, err
+	}
 	if f.executeWithOptionsFn != nil {
 		return f.executeWithOptionsFn(ctx, orgSlug, dsSlug, querySlug, actor, paramValues, opts...)
 	}

@@ -59,6 +59,35 @@ func (_d RepositoryWithLogging) BeginOrGet(ctx context.Context, tx postgres.DBTX
 	return
 }
 
+// FindSucceeded implements Repository.
+func (_d RepositoryWithLogging) FindSucceeded(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug, attempt pipelinerun.SinkEffectAttempt) (t1 time.Time, err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "repository",
+		Package:   "postgres/pipelinesinkeffects",
+		Interface: "Repository",
+		Method:    "FindSucceeded",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "repository",
+			Package:     "postgres/pipelinesinkeffects",
+			Interface:   "Repository",
+			Method:      "FindSucceeded",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	t1, err = _d._base.FindSucceeded(_ctx, tx, orgSlug, projectSlug, environmentSlug, attempt)
+	return
+}
+
 // MarkSucceeded implements Repository.
 func (_d RepositoryWithLogging) MarkSucceeded(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug, attempt pipelinerun.SinkEffectAttempt) (err error) {
 	_startedAt := time.Now()

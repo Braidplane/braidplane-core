@@ -995,7 +995,6 @@ func (q *Queries) AuthenticateMCPOAuthMachineAccessToken(ctx context.Context, ar
 }
 
 const beginPipelineSinkEffect = `-- name: BeginPipelineSinkEffect :one
-
 WITH scoped_environment AS (
     SELECT pe.id AS project_environment_id
     FROM project_environments pe
@@ -1082,9 +1081,6 @@ type BeginPipelineSinkEffectRow struct {
 	Claimed              bool
 }
 
-// =====================
-// Pipeline Sink Effects
-// =====================
 func (q *Queries) BeginPipelineSinkEffect(ctx context.Context, arg BeginPipelineSinkEffectParams) (BeginPipelineSinkEffectRow, error) {
 	row := q.db.QueryRow(ctx, beginPipelineSinkEffect,
 		arg.OrgSlug,
@@ -10243,19 +10239,6 @@ func (q *Queries) DeleteExpiredProofReceipts(ctx context.Context, orgSlug slug.S
 	return items, nil
 }
 
-const deleteExpiredWishlistRegistrations = `-- name: DeleteExpiredWishlistRegistrations :execrows
-DELETE FROM wishlist_registrations
-WHERE updated_at <= $1
-`
-
-func (q *Queries) DeleteExpiredWishlistRegistrations(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredWishlistRegistrations, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteInactiveMCPOAuthGrants = `-- name: DeleteInactiveMCPOAuthGrants :execrows
 DELETE FROM mcp_oauth_grants WHERE expires_at <= statement_timestamp() OR revoked_at IS NOT NULL
 `
@@ -16995,6 +16978,60 @@ func (q *Queries) FindStaticCredentialByEnvironmentSecret(ctx context.Context, a
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const findSucceededPipelineSinkEffect = `-- name: FindSucceededPipelineSinkEffect :one
+
+SELECT pse.started_at
+FROM pipeline_sink_effects pse
+JOIN project_environments pe ON pe.id = pse.project_environment_id
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = $1
+    AND p.slug = $2
+    AND e.slug = $3
+    AND e.deleted_at IS NULL
+    AND pe.deleted_at IS NULL
+    AND pse.run_slug = $4
+    AND pse.sink_step_slug = $5
+    AND pse.idempotency_key = $6
+    AND pse.state = 'succeeded'
+    AND ($7::text = '' OR EXISTS (
+        SELECT 1 FROM pipeline_runs pr
+        WHERE pr.project_environment_id = pe.id
+            AND pr.run_slug = $7::text
+            AND pr.status = 'running'
+        FOR SHARE OF pr
+    ))
+`
+
+type FindSucceededPipelineSinkEffectParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	ReplayIdentity  string
+	SinkStepSlug    string
+	IdempotencyKey  string
+	OwnerRunSlug    string
+}
+
+// =====================
+// Pipeline Sink Effects
+// =====================
+func (q *Queries) FindSucceededPipelineSinkEffect(ctx context.Context, arg FindSucceededPipelineSinkEffectParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, findSucceededPipelineSinkEffect,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.ReplayIdentity,
+		arg.SinkStepSlug,
+		arg.IdempotencyKey,
+		arg.OwnerRunSlug,
+	)
+	var started_at pgtype.Timestamptz
+	err := row.Scan(&started_at)
+	return started_at, err
 }
 
 const findUserByEmail = `-- name: FindUserByEmail :one
@@ -38188,60 +38225,4 @@ func (q *Queries) UpsertSnowflakeWIFBinding(ctx context.Context, arg UpsertSnowf
 		arg.DsSlug,
 	)
 	return err
-}
-
-const upsertWishlistRegistration = `-- name: UpsertWishlistRegistration :one
-
-INSERT INTO
-    wishlist_registrations (
-        work_email,
-        care_most_about,
-        communication_request_version,
-        workflow_to_test_first
-    )
-VALUES (
-    $1,
-    $2,
-    $3,
-    NULLIF($4, '')
-)
-ON CONFLICT (work_email) DO UPDATE
-SET
-    care_most_about = EXCLUDED.care_most_about,
-    communication_request_version = EXCLUDED.communication_request_version,
-    workflow_to_test_first = EXCLUDED.workflow_to_test_first,
-    updated_at = NOW()
-RETURNING
-    id, work_email, care_most_about, workflow_to_test_first, created_at, updated_at, communication_request_version
-`
-
-type UpsertWishlistRegistrationParams struct {
-	WorkEmail                   string
-	CareMostAbout               string
-	CommunicationRequestVersion pgtype.Text
-	WorkflowToTestFirst         pgtype.Text
-}
-
-// =====================
-// Wishlist registrations
-// =====================
-// Re-submission refreshes mutable fields with the latest submitted values.
-func (q *Queries) UpsertWishlistRegistration(ctx context.Context, arg UpsertWishlistRegistrationParams) (WishlistRegistration, error) {
-	row := q.db.QueryRow(ctx, upsertWishlistRegistration,
-		arg.WorkEmail,
-		arg.CareMostAbout,
-		arg.CommunicationRequestVersion,
-		arg.WorkflowToTestFirst,
-	)
-	var i WishlistRegistration
-	err := row.Scan(
-		&i.ID,
-		&i.WorkEmail,
-		&i.CareMostAbout,
-		&i.WorkflowToTestFirst,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.CommunicationRequestVersion,
-	)
-	return i, err
 }

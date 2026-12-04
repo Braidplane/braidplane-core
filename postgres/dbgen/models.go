@@ -1979,13 +1979,3 @@ type UserSession struct {
 	V []byte
 	E int64
 }
-
-type WishlistRegistration struct {
-	ID                          int
-	WorkEmail                   string
-	CareMostAbout               string
-	WorkflowToTestFirst         pgtype.Text
-	CreatedAt                   pgtype.Timestamptz
-	UpdatedAt                   pgtype.Timestamptz
-	CommunicationRequestVersion pgtype.Text
-}

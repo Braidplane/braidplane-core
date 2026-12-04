@@ -84,7 +84,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 	"github.com/Braidplane/braidplane-core/postgres/users"
-	"github.com/Braidplane/braidplane-core/postgres/wishlistregistrations"
 	"github.com/Braidplane/braidplane-core/service/accountclosuresvc"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/apikeyssvc"
@@ -564,7 +563,6 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	dataSourceRefsRepo := datasourcerefs.NewRepository()
 	pipelineTriggersRepo := pipelinetriggers.NewRepository()
 	eventsRepo := eventsrepo.New()
-	wishlistRegistrationsRepo := wishlistregistrations.NewRepository()
 
 	// Decode encryption key from hex
 	encryptionKeyBytes, err := hex.DecodeString(cfg.Security.EncryptionKeyHex)
@@ -1238,7 +1236,6 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	retentionService := retentionsvc.New(
 		txm,
 		retentionrepo.New(),
-		wishlistRegistrationsRepo,
 		clock.New(),
 	)
 

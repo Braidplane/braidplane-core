@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -19,6 +20,12 @@ import (
 // Each method receives the caller's transaction explicitly so runtime orchestration
 // can make the ledger durable before invoking an external provider.
 type Repository interface {
+	FindSucceeded(
+		ctx context.Context,
+		tx postgres.DBTX,
+		orgSlug, projectSlug, environmentSlug slug.Slug,
+		attempt pipelinerun.SinkEffectAttempt,
+	) (time.Time, error)
 	BeginOrGet(
 		ctx context.Context,
 		tx postgres.DBTX,
@@ -38,6 +45,26 @@ type repository struct{}
 // New creates a SQLC-backed durable sink-effect repository.
 func New() Repository {
 	return &repository{}
+}
+
+// FindSucceeded returns the start time of a confirmed effect or zero if none is visible.
+func (r *repository) FindSucceeded(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, environmentSlug slug.Slug, attempt pipelinerun.SinkEffectAttempt) (time.Time, error) {
+	startedAt, err := internalpg.New(tx).FindSucceededPipelineSinkEffect(ctx, internalpg.FindSucceededPipelineSinkEffectParams{
+		OrgSlug:         orgSlug,
+		ProjectSlug:     projectSlug,
+		EnvironmentSlug: environmentSlug,
+		OwnerRunSlug:    attempt.OwnerRunSlug,
+		ReplayIdentity:  attempt.ReplayIdentity,
+		SinkStepSlug:    attempt.SinkStepSlug.String(),
+		IdempotencyKey:  attempt.IdempotencyKey,
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, xerror.Unexpected().With(err)
+	}
+	return startedAt.Time, nil
 }
 
 // BeginOrGet atomically inserts the pre-dispatch effect record or returns its

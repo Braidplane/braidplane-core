@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/gitpath"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -198,6 +199,12 @@ func (s *checkoutRepoStore) FileExists(ctx context.Context, filePath string) (bo
 	return false, mapRepositoryPathError(ctx, err)
 }
 
+// ValidateRepositoryPath checks whether a path names repository content.
+func ValidateRepositoryPath(value string) error {
+	_, err := normalizeRepoPath(value)
+	return err
+}
+
 func normalizeRepoPath(value string) (string, error) {
 	if strings.TrimSpace(value) == "" {
 		return "", ErrInvalidPath.Detail("path cannot be empty")
@@ -211,26 +218,12 @@ func normalizeRepoPath(value string) (string, error) {
 		return "", ErrInvalidPath.Detail("path cannot escape root")
 	}
 	for _, component := range strings.Split(normalized, "/") {
-		if isGitAdministrationComponent(component) {
+		if gitpath.IsAdministrationComponent(component) {
 			return "", ErrInvalidPath.Detail("Git administration paths are not repository content")
 		}
 	}
 
 	return normalized, nil
-}
-
-func isGitAdministrationComponent(component string) bool {
-	// HFS+ ignores these formatting characters when comparing file names.
-	component = strings.Map(func(r rune) rune {
-		switch {
-		case r >= '\u200c' && r <= '\u200f', r >= '\u202a' && r <= '\u202e',
-			r >= '\u206a' && r <= '\u206f', r == '\ufeff':
-			return -1
-		default:
-			return r
-		}
-	}, component)
-	return strings.EqualFold(component, ".git")
 }
 
 func (s *checkoutRepoStore) commitPath(ctx context.Context, filePath, message string) error {

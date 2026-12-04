@@ -50,8 +50,8 @@ func (adapter Adapter) executeStreamRead(ctx context.Context, provider Provider,
 }
 
 func (adapter Adapter) executeStreamWrite(ctx context.Context, provider Provider, target string, stmt Statement, ref filepayload.Reference, maxBytes int64) (*result.FileResult, error) {
-	if stmt.Format != filedata.QueryFormatFile {
-		return nil, adapter.queryErrorf("retained file input requires format: file")
+	if _, err := adapter.ResolveWriteFormat(stmt, target); err != nil {
+		return nil, err
 	}
 	if _, err := filestream.ParseReference(ref, maxBytes); err != nil {
 		return nil, err

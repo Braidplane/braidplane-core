@@ -204,7 +204,7 @@ func TestApplyWriteParamOverrides(t *testing.T) {
 		Format:    QueryFormatAuto,
 	}
 
-	require.NoError(t, applyWriteParamOverrides(qd, map[string]any{
+	require.NoError(t, ApplyWriteParamOverrides(qd, map[string]any{
 		sinkbinding.Input: []any{map[string]any{"id": 1}},
 		"format":          "json",
 		"delimiter":       ";",
@@ -237,7 +237,7 @@ func TestApplyWriteParamOverridesReservedBindingsOverrideInlineContent(t *testin
 		Content:   "stale-inline-content",
 	}
 
-	require.NoError(t, applyWriteParamOverrides(qd, map[string]any{
+	require.NoError(t, ApplyWriteParamOverrides(qd, map[string]any{
 		sinkbinding.Input: []any{map[string]any{"id": 1}},
 		"path":            "runtime/users.csv",
 	}))
@@ -257,7 +257,7 @@ func TestApplyWriteParamOverridesUsesSingleReservedInput(t *testing.T) {
 		Operation: ftpOperationWrite,
 	}
 
-	require.NoError(t, applyWriteParamOverrides(qd, map[string]any{
+	require.NoError(t, ApplyWriteParamOverrides(qd, map[string]any{
 		sinkbinding.Input: "id,email\n1,alice@example.com\n",
 	}))
 
@@ -275,7 +275,7 @@ func TestApplyWriteParamOverridesPreservesExplicitNullInput(t *testing.T) {
 		Format:    QueryFormatJSON,
 	}
 
-	require.NoError(t, applyWriteParamOverrides(qd, map[string]any{
+	require.NoError(t, ApplyWriteParamOverrides(qd, map[string]any{
 		sinkbinding.Input: nil,
 	}))
 
@@ -357,7 +357,7 @@ func TestFTPWritePathOverrideDoesNotFallBackToSavedPath(t *testing.T) {
 	t.Parallel()
 
 	statement := ftpQueryData{Path: "saved.json"}
-	require.ErrorIs(t, applyWriteParamOverrides(&statement, map[string]any{"path": "\t"}), xerror.InvalidInput(xerror.Query))
-	require.NoError(t, applyWriteParamOverrides(&statement, map[string]any{"path": "  "}))
+	require.ErrorIs(t, ApplyWriteParamOverrides(&statement, map[string]any{"path": "\t"}), xerror.InvalidInput(xerror.Query))
+	require.NoError(t, ApplyWriteParamOverrides(&statement, map[string]any{"path": "  "}))
 	require.Equal(t, "  ", statement.Path)
 }

@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/gitpath"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -168,7 +169,7 @@ func listRepositoryDirectory(ctx context.Context, directory *os.File, relativePa
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if isGitAdministrationComponent(child.Name()) {
+			if gitpath.IsAdministrationComponent(child.Name()) {
 				continue
 			}
 			if child.Type()&os.ModeSymlink != 0 {

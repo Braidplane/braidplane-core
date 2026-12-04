@@ -85,6 +85,7 @@ type fakeRequestRepo struct {
 	findErr               error
 	findHook              func(context.Context) error
 	created               requestrepo.Request
+	createErr             error
 	heartbeatCancelled    bool
 	heartbeatCalls        atomic.Int32
 	heartbeatCancelAfter  int32
@@ -122,7 +123,7 @@ func (r *fakeRequestRepo) PreflightDelivery(context.Context, postgres.DBTX) erro
 
 func (r *fakeRequestRepo) Create(_ context.Context, _ postgres.DBTX, request requestrepo.Request, _ time.Time) error {
 	r.created = request
-	return nil
+	return r.createErr
 }
 
 func (r *fakeRequestRepo) LockExpired(context.Context, postgres.DBTX) (time.Time, error) {
@@ -1481,6 +1482,41 @@ func TestSubmitPersistsQueryAdmissionMetadata(t *testing.T) {
 	require.Equal(t, 2, repo.created.ConcurrencyLimit)
 	require.Equal(t, 5, repo.created.QueueCapacity)
 	require.NotNil(t, repo.created.QueueDeadlineAt)
+}
+
+func TestFileSinkClaimsOnlyAfterBrokerAdmission(t *testing.T) {
+	cipher, err := crypto.NewAES256(make([]byte, 32))
+	require.NoError(t, err)
+	queueFull := xerror.ExecutionConcurrencyLimitExceeded().Detail("fixture queue is full")
+	dispatchFailed := xerror.Unexpected().Detail("fixture dispatcher rejected the job")
+	for _, tc := range []struct {
+		name                   string
+		createErr, dispatchErr error
+		want                   error
+		claimed                bool
+	}{
+		{"queue full", queueFull, nil, queueFull, false},
+		{"dispatch registration failed", nil, dispatchFailed, dispatchFailed, false},
+		{"admitted", nil, nil, writegate.ErrSkipped, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			claimed := false
+			ctx := queriessvc.WithFileSinkClaim(t.Context(), model.SinkBackendFTP, func(context.Context) error {
+				claimed = true
+				return writegate.ErrSkipped
+			})
+			broker := &Broker{
+				admission: testutil.FakeOperationAdmission{}, txm: fakeTXM{}, cipher: cipher,
+				repo: &fakeRequestRepo{createErr: tc.createErr}, dispatcher: &recordingDispatcher{err: tc.dispatchErr}, requestTimeout: time.Second,
+			}
+			_, err := broker.ExecuteConnector(ctx, queriessvc.ConnectorExecutionRequest{
+				OrganizationSlug: "acme", DataSourceSlug: "ftp-output", DataSourceType: model.DataSourceTypeFTP, SinkExecution: true,
+				ConcurrencyLimit: 1, ConcurrencyQueueLimit: 1, ConcurrencyQueueTimeout: time.Second,
+			})
+			require.ErrorIs(t, err, tc.want)
+			require.Equal(t, tc.claimed, claimed)
+		})
+	}
 }
 
 func TestSubmitRejectsUnexpectedQueryPayloadTypes(t *testing.T) {

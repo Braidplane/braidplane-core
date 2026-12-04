@@ -275,7 +275,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
-	retentionService := retentionsvc.New(txm, retention.New(), nil, nil)
+	retentionService := retentionsvc.New(txm, retention.New(), nil)
 	slackTest := newQueuedSlackTest(t, db)
 	notificationService := newNotificationCatalog(txm, enqueuer, slackTest.adapter)
 	eventsService := eventssvc.New(txm, events.New(), nil)

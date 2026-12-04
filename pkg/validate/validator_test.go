@@ -172,19 +172,6 @@ func TestValidateSlugTag(t *testing.T) {
 	}
 }
 
-func TestValidateWishlistCommunicationRequestVersionTag(t *testing.T) {
-	t.Parallel()
-
-	type wishlistInput struct {
-		Version string `validate:"required,wishlistcommunicationrequestversion"`
-	}
-
-	v := New()
-	require.NoError(t, v.Struct(wishlistInput{Version: model.WishlistCommunicationRequestVersionPreAlphaInvitationV1}))
-	require.NoError(t, v.Struct(wishlistInput{Version: model.WishlistCommunicationRequestVersionPreAlphaInvitationV2}))
-	require.Error(t, v.Struct(wishlistInput{Version: "unknown"}))
-}
-
 func TestValidateRunSourceTags(t *testing.T) {
 	t.Parallel()
 

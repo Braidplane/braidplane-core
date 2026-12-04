@@ -128,6 +128,9 @@ type handoffFixtureSink struct {
 
 func (e *handoffFixtureSink) ExecuteSnapshot(ctx context.Context, _, _ slug.Slug, content contractplan.OperationContent, args map[string]any, _ *pipelinerun.IncrementalCheckpointInput) (*result.ExecutionResult, *pipelinerun.IncrementalCheckpointObservation, error) {
 	if strings.Contains(string(content.Data), "result.csv") {
+		if err := queriessvc.ClaimFileSink(ctx); err != nil {
+			return nil, nil, err
+		}
 		e.writes = append(e.writes, args["input"])
 		return &result.ExecutionResult{}, nil, nil
 	}

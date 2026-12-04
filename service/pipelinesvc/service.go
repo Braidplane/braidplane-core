@@ -819,7 +819,10 @@ type service struct {
 	proofLinks            proofreceipts.LifecycleRepository
 }
 
-var pipelineValidationStepPattern = regexp.MustCompile(`step\[(\d+)\] "([^"]+)"`)
+var (
+	pipelineValidationStepPattern = regexp.MustCompile(`step\[(\d+)\] "([^"]+)"`)
+	inlineFileSinkFieldPattern    = regexp.MustCompile(`\bsink\.(?:operation_inline|config)\.[a-z_]+\b`)
+)
 
 func (s *service) List(
 	ctx context.Context,
@@ -1581,6 +1584,11 @@ func applyDataSourceRefResolutionDiagnostic(
 }
 
 func validationDiagnosticField(errorText, stepIndex string) string {
+	if strings.Contains(errorText, "sink.operation_inline") {
+		if field := inlineFileSinkFieldPattern.FindString(errorText); field != "" {
+			return "steps[" + stepIndex + "]." + field
+		}
+	}
 	switch {
 	case strings.Contains(errorText, "query target"):
 		return "steps[" + stepIndex + "].query"

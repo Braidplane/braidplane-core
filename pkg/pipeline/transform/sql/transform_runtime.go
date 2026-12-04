@@ -363,7 +363,7 @@ func evaluateTransformSelectRows(
 	}
 
 	if hasAggregate || selectStmt.GroupBy != nil || selectStmt.Having != nil {
-		groupedRows, err := evaluateTransformGroupedRows(selectStmt, filteredRows, budget)
+		groupedRows, err := evaluateTransformGroupedRows(selectStmt, filteredRows, columnNames, budget)
 		if err != nil {
 			return nil, err
 		}
@@ -389,15 +389,12 @@ func evaluateTransformSelectRows(
 			return nil, err
 		}
 		projected := make(map[string]any, len(columnNames))
+		columnIndex := 0
 		for _, field := range selectStmt.Fields.Fields {
 			if field.Auxiliary {
 				continue
 			}
 
-			name, err := projectionFieldName(field)
-			if err != nil {
-				return nil, err
-			}
 			var value any
 			if window, ok := field.Expr.(*ast.WindowFuncExpr); ok {
 				value = windows[window][rowIndex]
@@ -407,7 +404,8 @@ func evaluateTransformSelectRows(
 			if err != nil {
 				return nil, err
 			}
-			projected[name] = value
+			projected[columnNames[columnIndex]] = value
+			columnIndex++
 		}
 		projectedSize, err := estimateTransformRowBytes(projected, budget, 1)
 		if err != nil {
@@ -1211,6 +1209,7 @@ func parseLimitValue(expr ast.ExprNode, defaultValue int) (int, error) {
 func evaluateTransformGroupedRows(
 	selectStmt *transformSelect,
 	rows []map[string]any,
+	columnNames []string,
 	budget *executionBudget,
 ) ([]map[string]any, error) {
 	groupBuckets, err := buildGroupBuckets(selectStmt, rows, budget)
@@ -1236,14 +1235,10 @@ func evaluateTransformGroupedRows(
 			return nil, err
 		}
 		projected := make(map[string]any, len(selectStmt.Fields.Fields))
+		columnIndex := 0
 		for _, field := range selectStmt.Fields.Fields {
 			if field == nil || field.Auxiliary {
 				continue
-			}
-
-			name, err := projectionFieldName(field)
-			if err != nil {
-				return nil, err
 			}
 
 			value, err := evaluateTransformGroupedProjectionExpr(
@@ -1256,7 +1251,8 @@ func evaluateTransformGroupedRows(
 			if err != nil {
 				return nil, err
 			}
-			projected[name] = value
+			projected[columnNames[columnIndex]] = value
+			columnIndex++
 		}
 		if selectStmt.Having != nil {
 			keep, err := evaluateHaving(selectStmt.Having.Expr, bucket, projected, budget)

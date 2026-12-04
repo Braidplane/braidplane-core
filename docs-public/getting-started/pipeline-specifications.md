@@ -310,6 +310,59 @@ Define exactly one operation target:
 
 Connector guides define the accepted statement fields.
 
+### Generic Git and FTP file sinks
+
+Bind `file-output` to a writable [Generic Git](../connectors/git.md) or
+[FTP](../connectors/ftp.md) connection. Paths are relative to the connection's
+base path. An inline Git write uses the saved branch. If you include `branch`
+in the statement, it must match that saved branch.
+
+For an inline write, put `path`, `format`, and other file write options in
+`operation_inline`. The sink binds the upstream payload as `input` automatically.
+With `format: csv`, the connector serializes rows as CSV or copies an upstream
+CSV payload byte for byte. For rows, omit `format` to infer it from the resolved
+file extension. Use `format: file` to pass through a native file as bytes.
+
+```yaml
+- kind: sink
+  slug: export-csv
+  sink:
+    input: cleaned
+    data_source_ref: file-output
+    operation_type: ftp
+    operation_inline:
+      type: ftp
+      operation: write
+      path: synthetic.csv
+      format: csv
+    idempotency_class: deduplicated_by_ledger
+```
+
+For a saved write, select `operation_ref` and supply `config.path`. The runtime
+uses that path and keeps the saved statement's explicit format. Set
+`config.format` to choose a format when the saved statement leaves it automatic.
+Saved parameter defaults can supply values for placeholders in the configured
+path and supported statement fields.
+
+```yaml
+- kind: sink
+  slug: export-csv
+  sink:
+    input: cleaned
+    data_source_ref: file-output
+    operation_type: ftp
+    operation_ref: write-csv
+    config:
+      path: synthetic.csv
+      format: csv
+    idempotency_class: deduplicated_by_ledger
+```
+
+For Generic Git, use `git` for `operation_type` and for the statement's `type`.
+Both forms validate the resolved destination before claiming the write.
+If validation flags a sink path, check that it names a file under the base path
+and appears in the field for the selected authoring form.
+
 ## Parameters and `{{placeholders}}`
 
 Use `{{name}}` in a connector operation when part of the operation must receive
@@ -626,6 +679,19 @@ SQL column references prefer the exact spelling from the input. If there is no
 exact match, a single case-insensitive match works. If a CSV has both `Code`
 and `code` headers, use either spelling exactly. A reference such as `CODE`
 is ambiguous. The same rule applies to qualified and backtick-quoted references.
+
+Quote an output alias to preserve its spelling. For example,
+`` SELECT d AS `MatchDate` FROM raw `` emits `MatchDate` as a row key, JSON
+property, or CSV header. Use that spelling in its output contract. Unquoted
+aliases and projections without an alias keep their lowercase output names.
+If an existing spec relies on a mixed-case quoted alias emitting a lowercase
+name, change the alias to that lowercase spelling, such as
+`` AS `matchdate` ``, before upgrading. Keep the existing consumer field names.
+
+Each projected name must be unique. Names that differ only by case can coexist.
+Use the exact spelling in downstream transforms, `ORDER BY`, and `HAVING` to
+select one of them. A case-insensitive reference that matches both fails.
+Use advanced SQL editing to keep mixed-case output names.
 
 ### Keep the first CSV record for each key
 
