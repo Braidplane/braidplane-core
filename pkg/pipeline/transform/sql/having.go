@@ -91,7 +91,12 @@ func (v *havingReferenceVisitor) Enter(n ast.Node) (ast.Node, bool) {
 	case *ast.AggregateFuncExpr:
 		return n, true
 	case *ast.ColumnNameExpr:
-		if (node.Name.Table.L != "" || !v.aliases[node.Name.Name.L]) && !v.isGrouped(node.Name) {
+		_, projected, err := resolveHavingAlias(v.aliases, node.Name)
+		if err != nil {
+			v.err = err
+			return n, true
+		}
+		if !projected && !v.isGrouped(node.Name) {
 			name := transformColumnReferenceName(node.Name)
 			if v.aliases == nil && v.resolvedName != nil {
 				v.err = ErrFeatureNotAllowed.Detailf("projection column %q must appear in GROUP BY", name)
@@ -120,6 +125,17 @@ func (v *havingReferenceVisitor) isGrouped(column *ast.ColumnName) bool {
 
 func (v *havingReferenceVisitor) Leave(n ast.Node) (ast.Node, bool) {
 	return n, v.err == nil
+}
+
+func resolveHavingAlias[V any](projected map[string]V, column *ast.ColumnName) (string, bool, error) {
+	if column.Table.L != "" {
+		return "", false, nil
+	}
+	key, found, ambiguous := resolveColumnKey(projected, column.Name.O)
+	if ambiguous {
+		return "", false, ErrTypeInput.Detailf("ambiguous HAVING projection alias %q", column.Name.O)
+	}
+	return key, found, nil
 }
 
 func evaluateHaving(expr ast.ExprNode, bucket runtimeGroupBucket, projected map[string]any, budget *executionBudget) (predicateValue, error) {
@@ -158,8 +174,10 @@ func (v *havingValueVisitor) Enter(n ast.Node) (ast.Node, bool) {
 		value, v.err = evaluateTransformAggregateExpr(node, v.bucket.rows, v.budget, 1)
 		return ast.NewValueExpr(value, "", ""), true
 	case *ast.ColumnNameExpr:
-		if value, ok := v.projected[node.Name.Name.L]; ok && node.Name.Table.L == "" {
-			return ast.NewValueExpr(value, "", ""), true
+		key, found, err := resolveHavingAlias(v.projected, node.Name)
+		v.err = err
+		if found {
+			return ast.NewValueExpr(v.projected[key], "", ""), true
 		}
 		return n, true
 	case *ast.BinaryOperationExpr:
@@ -206,10 +224,11 @@ func (v *havingSchemaVisitor) Enter(n ast.Node) (ast.Node, bool) {
 		v.err = v.validateReference(node)
 		return n, true
 	case *ast.ColumnNameExpr:
-		if node.Name.Table.L == "" && v.projected[node.Name.Name.L] {
-			return n, true
+		_, found, err := resolveHavingAlias(v.projected, node.Name)
+		v.err = err
+		if err == nil && !found {
+			v.err = v.validateReference(node)
 		}
-		v.err = v.validateReference(node)
 		return n, true
 	}
 	return n, false

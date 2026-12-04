@@ -188,6 +188,31 @@ func TestPipelineMappingCLIFixtureReadsNamedContractsAndRedactsInvalidFiles(t *t
 	}
 }
 
+func TestPipelineMappingCLIQuotedOutputAlias(t *testing.T) {
+	sql := writeMappingTestFile(t, "alias.sql", "SELECT d AS `MatchDate` FROM raw")
+	contract := writeMappingTestFile(t, "contract.json", `{"name":"matches","fields":[{"name":"MatchDate","type":"string","required":true}]}`)
+	for _, tc := range []struct{ kind, expected string }{
+		{"rows", `[{"MatchDate":"2024-08-16"}]`},
+		{"json", `[{"MatchDate":"2024-08-16"}]`},
+		{"csv", `"MatchDate\n2024-08-16\n"`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			fixture := writeMappingTestFile(t, "fixture.json", `{"inputs":{"raw":[{"d":"2024-08-16"}]},"expected":`+tc.expected+`}`)
+			var stdout, stderr bytes.Buffer
+			require.NoError(t, runWithArgs([]string{
+				"braidplane", "pipeline", "mapping", "test", "--step", "output-alias",
+				"--file", sql, "--fixture", fixture, "--output-kind", tc.kind, "--output-contract", contract,
+			}, &stdout, &stderr), "%s", stdout.String())
+			var result transformfixture.Result
+			require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
+			require.True(t, result.Passed)
+			require.True(t, result.Asserted)
+			require.Equal(t, []string{"MatchDate"}, result.Columns)
+			require.JSONEq(t, tc.expected, string(result.Output))
+		})
+	}
+}
+
 func writeMappingTestFile(t *testing.T, name, content string) string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), name)

@@ -19,7 +19,6 @@ import (
 )
 
 var (
-	jsonIndexShorthandPattern          = regexp.MustCompile(`->\s*\[\s*(\d+)\s*\]`)
 	transformInputRelationNamePattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	normalizedTransformSQLTokenPattern = regexp.MustCompile("`(?:``|[^`])*`|[^\\s`]+")
 )
@@ -756,15 +755,12 @@ func parseTransformSelect(sql string) (*transformSelect, []string, error) {
 	return selectStmt, hints, nil
 }
 
-func normalizeTransformSQLShorthand(sql string) string {
-	// Accept source ->[0] shorthand by translating it to TiDB/MySQL-compatible
-	// JSON path form source -> '$[0]' before parsing.
-	return jsonIndexShorthandPattern.ReplaceAllString(sql, `-> '$[$1]'`)
+func extractProjectionFieldNames(selectStmt *transformSelect) (map[string]struct{}, error) {
+	return collectProjectionFieldNames(selectStmt, false)
 }
 
-// extractProjectionFieldNames extracts the names of all projected fields from a SELECT statement.
-// Validates that projections have explicit aliases (either AS name or column reference).
-func extractProjectionFieldNames(selectStmt *transformSelect) (map[string]struct{}, error) {
+// General SQL validation can leave unnamed fields for the existing runtime and contract checks.
+func collectProjectionFieldNames(selectStmt *transformSelect, allowUnnamed bool) (map[string]struct{}, error) {
 	if selectStmt.Fields == nil {
 		return nil, ErrContractInvalid.Detail("select projection is required")
 	}
@@ -775,6 +771,9 @@ func extractProjectionFieldNames(selectStmt *transformSelect) (map[string]struct
 			continue
 		}
 		if field.WildCard != nil {
+			if allowUnnamed {
+				continue
+			}
 			return nil, ErrContractInvalid.Detail(
 				"wildcard projections are not supported with output contracts",
 			)
@@ -782,6 +781,9 @@ func extractProjectionFieldNames(selectStmt *transformSelect) (map[string]struct
 
 		name, err := projectionFieldName(field)
 		if err != nil {
+			if allowUnnamed {
+				continue
+			}
 			return nil, err
 		}
 		if _, exists := projection[name]; exists {
@@ -799,6 +801,9 @@ func extractProjectionFieldNames(selectStmt *transformSelect) (map[string]struct
 // aliases.
 func projectionFieldName(field *ast.SelectField) (string, error) {
 	if field.AsName.L != "" {
+		if field.AsName.O != field.AsName.L && projectionAliasIsQuoted(field.OriginalText()) {
+			return field.AsName.O, nil
+		}
 		return field.AsName.L, nil
 	}
 
@@ -880,6 +885,9 @@ func validateSelectBodySubset(selectStmt *transformSelect, allowTopLevelWith boo
 		if projectionVisitor.err != nil {
 			return projectionVisitor.err
 		}
+	}
+	if _, err := collectProjectionFieldNames(selectStmt, true); err != nil {
+		return err
 	}
 	if err := validateTransformOrdering(selectStmt); err != nil {
 		return err
