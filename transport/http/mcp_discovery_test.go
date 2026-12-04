@@ -41,6 +41,11 @@ func (s mcpDiscoveryPipelineService) run() *pipelinesvc.PipelineRunMetadata {
 		PipelineSlug: "settlement", EnvironmentSlug: "production", RunSlug: "nightly-failure",
 		PipelineVersionSpecHash: "retained-spec", Status: "failed", StepSlug: "fetch-payments", ErrorSummary: &secretDetail,
 		FailureKind: &reason, StartedAt: at, EndedAt: &at, CreatedAt: at,
+		Source: pipelinerun.RunSourceSummary{
+			Type: model.PipelineRunSourceTypeManual, Entrypoint: model.PipelineRunSourceEntrypointUI,
+			ActorType: model.EventActorTypeUser, Summary: "synthetic-private-source",
+			AttemptNumber: 1, RootRunSlug: "nightly-failure",
+		},
 		Incremental: pipelinerun.IncrementalRunSummary{Mode: "full", CheckpointStatus: "not_applicable", ReplaySafetyStatus: "blocked"},
 	}
 }
@@ -204,6 +209,8 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		return result
 	}
 	t.Run("Why did last night's run fail?", func(t *testing.T) {
+		fixture := mcpDiscoveryPipelineService{t: t}.run()
+		require.NotNil(t, pipelineRunStatus(t.Context(), fixture).Source)
 		session := startSession(t, "list_pipeline_runs", "read_run_progress")
 		result := call(t, session, "list_pipeline_runs", map[string]any{"path": path, "query": map[string]any{"status": "failed"}})
 		require.False(t, result.IsError)
@@ -213,6 +220,8 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		require.NoError(t, json.Unmarshal(output, &listed))
 		require.Len(t, listed.Runs, 1)
 		require.Equal(t, "nightly-failure", listed.Runs[0].RunSlug)
+		require.Nil(t, listed.Runs[0].Source)
+		require.NotContains(t, string(output), `"source":`)
 		progressPath := map[string]any{"project_slug": "finance", "environment_slug": "production", "run_slug": listed.Runs[0].RunSlug}
 		progress := call(t, session, "read_run_progress", map[string]any{
 			"path": progressPath, "query": json.RawMessage(`{"after_event":0.0,"limit":1e0}`),
@@ -224,6 +233,7 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		require.Contains(t, string(raw), "fetch-payments")
 		require.Contains(t, string(raw), "data_source")
 		require.NotContains(t, string(raw), "synthetic-private")
+		require.NotContains(t, string(raw), `"source":`)
 		progressPath["environment_slug"] = "denied"
 		denied := call(t, session, "read_run_progress", map[string]any{"path": progressPath, "query": map[string]any{"limit": 1}})
 		require.True(t, denied.IsError)
