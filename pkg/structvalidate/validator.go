@@ -45,5 +45,3 @@ func validateSinkIdempotencyClass(fl validator.FieldLevel) bool {
 
 	return value.IsASinkIdempotencyClass() && value != pipelinespec.SinkIdempotencyClassUnknown
 }
-
-// validateWishlistFocus rejects unknown wishlist qualification categories.

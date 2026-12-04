@@ -18,7 +18,6 @@ import (
 const (
 	retentionSettingsKey      = "retention"
 	auditHistoryRetentionDays = 30
-	wishlistRetentionMonths   = 12
 	abuseControlRetention     = 24 * time.Hour
 )
 
@@ -26,14 +25,13 @@ const (
 const DailyCronSchedule = "CRON_TZ=UTC 0 0 * * *"
 
 type Result struct {
-	WishlistRegistrations int64
-	AbuseControlBuckets   int64
-	MCPOAuthRowsDeleted   int64
-	QueryExecutions       int64
-	ReplayCheckpoints     int64
-	PipelineRuns          int64
-	Events                int64
-	SkippedOrgs           []slug.Slug
+	AbuseControlBuckets int64
+	MCPOAuthRowsDeleted int64
+	QueryExecutions     int64
+	ReplayCheckpoints   int64
+	PipelineRuns        int64
+	Events              int64
+	SkippedOrgs         []slug.Slug
 }
 
 // MaintenanceExecution identifies one private worker job attempt. SourceJobID
@@ -49,28 +47,21 @@ type Service interface {
 	ListMaintenanceRuns(context.Context, slug.Slug) ([]model.OrganizationRetentionRun, error)
 }
 
-type wishlistRetentionRepository interface {
-	DeleteExpired(context.Context, postgres.DBTX, time.Time) (int64, error)
-}
-
 type service struct {
-	txm          postgres.TransactionManager
-	repo         retention.Repository
-	wishlistRepo wishlistRetentionRepository
-	clk          clock.Clock
+	txm  postgres.TransactionManager
+	repo retention.Repository
+	clk  clock.Clock
 }
 
 func New(
 	txm postgres.TransactionManager,
 	repo retention.Repository,
-	wishlistRepo wishlistRetentionRepository,
 	clk clock.Clock,
 ) Service {
 	return &service{
-		txm:          txm,
-		repo:         repo,
-		wishlistRepo: wishlistRepo,
-		clk:          clk,
+		txm:  txm,
+		repo: repo,
+		clk:  clk,
 	}
 }
 
@@ -135,16 +126,7 @@ func (s *service) PruneExpiredCustomerData(ctx context.Context, execution Mainte
 	now := s.clk.Now().UTC()
 	var result Result
 	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		deleted, err := s.wishlistRepo.DeleteExpired(
-			ctx,
-			tx,
-			now.AddDate(0, -wishlistRetentionMonths, 0),
-		)
-		if err != nil {
-			return xerror.Wrapf("delete expired wishlist registrations: %w", err)
-		}
-		result.WishlistRegistrations = deleted
-		deleted, err = s.repo.DeleteAbuseControlBucketsBefore(ctx, tx, now.Add(-abuseControlRetention))
+		deleted, err := s.repo.DeleteAbuseControlBucketsBefore(ctx, tx, now.Add(-abuseControlRetention))
 		if err != nil {
 			return xerror.Wrapf("delete expired abuse-control buckets: %w", err)
 		}
