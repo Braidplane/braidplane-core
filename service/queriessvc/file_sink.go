@@ -48,9 +48,9 @@ func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution
 		(prepared.inline && c.backend == model.SinkBackendGit && dataSourceType != model.DataSourceTypeGit) {
 		return invalid.WithPublicDetail("The file sink requires a compatible data source.")
 	}
-	operationField, pathField := "sink.operation_ref", "sink.config.path"
+	operationField, pathField, formatField := "sink.operation_ref", "sink.config.path", "the saved statement or sink.config.format"
 	if prepared.inline {
-		operationField, pathField = "sink.operation_inline", "sink.operation_inline.path"
+		operationField, pathField, formatField = "sink.operation_inline", "sink.operation_inline.path", "sink.operation_inline.format"
 	}
 	stmt, err := remotefile.DecodeStatement(prepared.statementJSON)
 	if err != nil || remotefile.OperationOrDefault(stmt.Operation) != remotefile.OperationWrite {
@@ -77,6 +77,7 @@ func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution
 			return invalid.With(err).WithPublicDetail(xerror.PublicDetail(err))
 		}
 	}
+	var target string
 	if c.backend == model.SinkBackendGit {
 		var config git.Config
 		if err := json.Unmarshal(configJSON, &config); err != nil {
@@ -85,16 +86,20 @@ func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution
 		if prepared.inline && !config.MatchesSavedWriteBranch(stmt.Branch) {
 			return invalid.WithPublicDetail("sink.operation_inline.branch must use the data source's saved branch.")
 		}
-		err = config.ValidateWritePath(stmt.Path)
+		target, err = config.ResolveWritePath(stmt.Path)
 	} else {
 		var config ftp.Config
 		if err := json.Unmarshal(configJSON, &config); err != nil {
 			return invalid.With(err).WithPublicDetail("The FTP data source configuration is invalid.")
 		}
-		err = config.ValidateWritePath(stmt.Path)
+		target, err = config.ResolveWritePath(stmt.Path)
 	}
 	if err != nil {
 		return invalid.With(err).WithPublicDetail(pathField + " must name a file inside the data source's base path.")
+	}
+	adapter := remotefile.Adapter{ConnectorName: c.backend.String()}
+	if _, err := adapter.ResolveWriteFormat(stmt, target); err != nil {
+		return invalid.With(err).WithPublicDetail("Select a format compatible with the upstream payload in " + formatField + ".")
 	}
 	return nil
 }

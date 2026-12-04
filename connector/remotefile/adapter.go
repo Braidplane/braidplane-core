@@ -224,18 +224,71 @@ func (adapter Adapter) ExecuteWrite(
 	return fileResult, nil
 }
 
+// ResolveWriteFormat checks the bound content shape without encoding or opening it.
+func (adapter Adapter) ResolveWriteFormat(stmt Statement, target string) (filedata.QueryFormat, error) {
+	if _, retained := stmt.Content.(filepayload.Reference); retained {
+		if stmt.Format != filedata.QueryFormatFile {
+			return filedata.QueryFormatUnknown, adapter.queryErrorf("retained file input requires format: file")
+		}
+		return filedata.QueryFormatFile, nil
+	}
+	if (stmt.Format == filedata.QueryFormatUnknown || stmt.Format == filedata.QueryFormatAuto) &&
+		isByteContent(stmt.Content) {
+		return filedata.QueryFormatFile, nil
+	}
+
+	format, err := filedata.DetectWriteFormat(stmt.Format, target)
+	if err != nil {
+		return filedata.QueryFormatUnknown, err
+	}
+	switch format {
+	case filedata.QueryFormatFile:
+		switch stmt.Content.(type) {
+		case []byte, string:
+		default:
+			return filedata.QueryFormatUnknown, xerror.Unexpected().Detailf("file write content must be bytes or string, got %T", stmt.Content)
+		}
+	case filedata.QueryFormatJSON:
+		if !isStructuredJSONContent(stmt.Content) {
+			return filedata.QueryFormatUnknown, adapter.queryErrorf(
+				"JSON %s write requires object or array content; scalar and null content are not supported", adapter.connectorName(),
+			)
+		}
+	case filedata.QueryFormatCSV:
+		switch stmt.Content.(type) {
+		case string, []any:
+		default:
+			return filedata.QueryFormatUnknown, xerror.Unexpected().Detail("CSV write content must be an array of objects or a raw CSV string")
+		}
+	case filedata.QueryFormatSpreadsheet:
+		switch stmt.Content.(type) {
+		case []any, []map[string]any:
+		default:
+			return filedata.QueryFormatUnknown, xerror.Unexpected().Detail("spreadsheet write content must be an array of objects")
+		}
+	default:
+		return filedata.QueryFormatUnknown, adapter.queryErrorf("unsupported %s write format %q", adapter.connectorName(), format)
+	}
+	if rows, ok := stmt.Content.([]any); ok && (format == filedata.QueryFormatCSV || format == filedata.QueryFormatSpreadsheet) {
+		for i, row := range rows {
+			if _, ok := row.(map[string]any); !ok {
+				label := "CSV"
+				if format == filedata.QueryFormatSpreadsheet {
+					label = "spreadsheet"
+				}
+				return filedata.QueryFormatUnknown, xerror.Unexpected().Detailf("%s write row %d must be an object", label, i)
+			}
+		}
+	}
+	return format, nil
+}
+
 // SerializeWriteContent converts remote-file write content into provider bytes.
 func (adapter Adapter) SerializeWriteContent(
 	stmt Statement,
 	target string,
 ) ([]byte, filedata.QueryFormat, int, error) {
-	if (stmt.Format == filedata.QueryFormatUnknown || stmt.Format == filedata.QueryFormatAuto) &&
-		isByteContent(stmt.Content) {
-		payload, err := filedata.EncodeFileContent(stmt.Content)
-		return payload, filedata.QueryFormatFile, 0, err
-	}
-
-	format, err := filedata.DetectWriteFormat(stmt.Format, target)
+	format, err := adapter.ResolveWriteFormat(stmt, target)
 	if err != nil {
 		return nil, filedata.QueryFormatUnknown, 0, err
 	}
@@ -245,13 +298,6 @@ func (adapter Adapter) SerializeWriteContent(
 		payload, err := filedata.EncodeFileContent(stmt.Content)
 		return payload, filedata.QueryFormatFile, 0, err
 	case filedata.QueryFormatJSON:
-		if !isStructuredJSONContent(stmt.Content) {
-			return nil, filedata.QueryFormatUnknown, 0, adapter.queryErrorf(
-				"JSON %s write requires object or array content; scalar and null content are not supported",
-				adapter.connectorName(),
-			)
-		}
-
 		payload, err := json.Marshal(stmt.Content)
 		if err != nil {
 			return nil, filedata.QueryFormatUnknown, 0, xerror.Unexpected().With(err)

@@ -174,21 +174,21 @@ func (c Config) MatchesSavedWriteBranch(branch string) bool {
 	return saved != "" && (branch == "" || branch == saved)
 }
 
-// ValidateWritePath checks the final repository target without cloning it.
-func (c Config) ValidateWritePath(target string) error {
+// ResolveWritePath checks and resolves a repository target without cloning it.
+func (c Config) ResolveWritePath(target string) (string, error) {
 	base, err := joinGitPath(".", c.BasePath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	joined, err := joinGitPath(base, target)
 	if err != nil {
-		return err
+		return "", err
 	}
 	path, err := repoRelativePath(".", joined)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return repostore.ValidateRepositoryPath(path)
+	return path, repostore.ValidateRepositoryPath(path)
 }
 
 // SupportsGuardedSSHRead checks the saved login, endpoint and branch.

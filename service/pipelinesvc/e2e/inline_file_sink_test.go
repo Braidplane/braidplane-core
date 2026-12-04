@@ -19,6 +19,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
@@ -34,6 +35,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/gitsshfixture"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
@@ -87,7 +89,8 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 	store, err := pipelinesvc.NewPipelineStore(pool, stack.Txm, pipelinesrepo.New(), odcscontracts.NewRepository())
 	require.NoError(t, err)
 	runs := pipelineruntime.NewRunStore(stack.Txm, pool, clock.New(), testutil.FakeRunSucceededNotifier{}, pipelineruns.New())
-	sinkRuntime := pipelineruntime.NewSinkRuntime(queries, testSinkEffectLedger(t, stack.Txm))
+	ledger := testSinkEffectLedger(t, stack.Txm)
+	sinkRuntime := pipelineruntime.NewSinkRuntime(queries, ledger)
 	runner, err := pipelineruntime.NewRunner(fileTransferQueryAdapter{queries}, clock.New(), runs, sources, sinkRuntime)
 	require.NoError(t, err)
 	event, err := pipelinerun.NewVerifiedJSONEventInput("source", json.RawMessage(`[{"id":1,"name":"A, sample"},{"id":2,"name":"B"}]`))
@@ -147,7 +150,9 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 				{"saved-auto", model.TransformOutputKindCSV, "name,id\n\"A, sample\",1\nB,2\n"},
 				{"saved-captured", model.TransformOutputKindRows, "id,name\n1,\"A, sample\"\n2,B\n"},
 				{"saved-invalid-path", model.TransformOutputKindRows, ""},
+				{"saved-incompatible-format", model.TransformOutputKindCSV, ""},
 				{"invalid-resolved-path", model.TransformOutputKindRows, ""},
+				{"inline-incompatible-format", model.TransformOutputKindCSV, ""},
 			}
 			if backend == "git" {
 				cases = append(cases, sinkCase{"wrong-branch", model.TransformOutputKindRows, ""})
@@ -186,6 +191,15 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 						sink.OperationRef = "saved-auto"
 						sink.Config = map[string]any{"path": "../outside.csv", "format": "csv"}
 						badField = "sink.config.path"
+					case "saved-incompatible-format":
+						sink.OperationInline = nil
+						sink.OperationRef = "saved-auto"
+						sink.Config = map[string]any{"path": path, "format": "json"}
+						badField = "sink.config.format"
+					case "inline-incompatible-format":
+						sink.OperationInline["path"] = org.String() + "-incompatible.json"
+						delete(sink.OperationInline, "format")
+						badField = "sink.operation_inline.format"
 					case "invalid-resolved-path":
 						sink.OperationInline["path"] = "{{destination}}"
 						sink.Config = map[string]any{"destination": "../outside.csv"}
@@ -277,7 +291,7 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 					require.Equal(t, 1, effectCount)
 					require.Equal(t, pipelinerun.SinkEffectStateSucceeded, run.Timeline.Snapshots[2].Input.SinkEffectState)
 					require.Equal(t, "confirmed", run.Timeline.Snapshots[2].Input.SinkDeliveryOutcome)
-					if tc.name == "inline-rows" || tc.name == "saved-captured" {
+					if tc.name == "inline-rows" || tc.name == "saved-captured" || tc.name == "saved-auto" {
 						var requestsAfter int
 						require.NoError(t, pool.QueryRow(ctx, requestCount, org).Scan(&requestsAfter))
 						backend, err := model.SinkBackendString(backend)
@@ -288,7 +302,11 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 							SinkOperationRef: sink.OperationRef, SinkConfig: sink.Config, OperationSnapshot: operationSnapshot,
 							SourceResult: run.StepResults["cleaned"], IdempotencyClass: sink.IdempotencyClass, IdempotencyKey: idempotencyKey,
 						}
-						require.NoError(t, sinkRuntime.Execute(ctx, replay))
+						replayRuntime := sinkRuntime
+						if tc.name == "saved-auto" {
+							replayRuntime = pipelineruntime.NewSinkRuntime(fullFileSinkQueue{}, ledger)
+						}
+						require.NoError(t, replayRuntime.Execute(ctx, replay))
 						require.Equal(t, "skip_ledger_succeeded", replay.ReplayDecision)
 						var requestsAfterReplay int
 						require.NoError(t, pool.QueryRow(ctx, requestCount, org).Scan(&requestsAfterReplay))
@@ -313,4 +331,10 @@ func TestGitAndFTPCSVSinkAuthoringForms(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fullFileSinkQueue struct{}
+
+func (fullFileSinkQueue) Execute(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, map[string]any, ...queriessvc.ExecuteOption) (*result.ExecutionResult, error) {
+	return nil, xerror.ExecutionConcurrencyLimitExceeded().Detail("fixture connector queue is full")
 }

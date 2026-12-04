@@ -7241,6 +7241,30 @@ FROM updated
 -- Pipeline Sink Effects
 -- =====================
 
+-- name: FindSucceededPipelineSinkEffect :one
+SELECT pse.started_at
+FROM pipeline_sink_effects pse
+JOIN project_environments pe ON pe.id = pse.project_environment_id
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = sqlc.arg('org_slug')
+    AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug')
+    AND e.deleted_at IS NULL
+    AND pe.deleted_at IS NULL
+    AND pse.run_slug = sqlc.arg('replay_identity')
+    AND pse.sink_step_slug = sqlc.arg('sink_step_slug')
+    AND pse.idempotency_key = sqlc.arg('idempotency_key')
+    AND pse.state = 'succeeded'
+    AND (sqlc.arg('owner_run_slug')::text = '' OR EXISTS (
+        SELECT 1 FROM pipeline_runs pr
+        WHERE pr.project_environment_id = pe.id
+            AND pr.run_slug = sqlc.arg('owner_run_slug')::text
+            AND pr.status = 'running'
+        FOR SHARE OF pr
+    ));
+
 -- name: BeginPipelineSinkEffect :one
 WITH scoped_environment AS (
     SELECT pe.id AS project_environment_id

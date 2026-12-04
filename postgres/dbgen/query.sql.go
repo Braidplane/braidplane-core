@@ -995,7 +995,6 @@ func (q *Queries) AuthenticateMCPOAuthMachineAccessToken(ctx context.Context, ar
 }
 
 const beginPipelineSinkEffect = `-- name: BeginPipelineSinkEffect :one
-
 WITH scoped_environment AS (
     SELECT pe.id AS project_environment_id
     FROM project_environments pe
@@ -1082,9 +1081,6 @@ type BeginPipelineSinkEffectRow struct {
 	Claimed              bool
 }
 
-// =====================
-// Pipeline Sink Effects
-// =====================
 func (q *Queries) BeginPipelineSinkEffect(ctx context.Context, arg BeginPipelineSinkEffectParams) (BeginPipelineSinkEffectRow, error) {
 	row := q.db.QueryRow(ctx, beginPipelineSinkEffect,
 		arg.OrgSlug,
@@ -16995,6 +16991,60 @@ func (q *Queries) FindStaticCredentialByEnvironmentSecret(ctx context.Context, a
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const findSucceededPipelineSinkEffect = `-- name: FindSucceededPipelineSinkEffect :one
+
+SELECT pse.started_at
+FROM pipeline_sink_effects pse
+JOIN project_environments pe ON pe.id = pse.project_environment_id
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = $1
+    AND p.slug = $2
+    AND e.slug = $3
+    AND e.deleted_at IS NULL
+    AND pe.deleted_at IS NULL
+    AND pse.run_slug = $4
+    AND pse.sink_step_slug = $5
+    AND pse.idempotency_key = $6
+    AND pse.state = 'succeeded'
+    AND ($7::text = '' OR EXISTS (
+        SELECT 1 FROM pipeline_runs pr
+        WHERE pr.project_environment_id = pe.id
+            AND pr.run_slug = $7::text
+            AND pr.status = 'running'
+        FOR SHARE OF pr
+    ))
+`
+
+type FindSucceededPipelineSinkEffectParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	ReplayIdentity  string
+	SinkStepSlug    string
+	IdempotencyKey  string
+	OwnerRunSlug    string
+}
+
+// =====================
+// Pipeline Sink Effects
+// =====================
+func (q *Queries) FindSucceededPipelineSinkEffect(ctx context.Context, arg FindSucceededPipelineSinkEffectParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, findSucceededPipelineSinkEffect,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.ReplayIdentity,
+		arg.SinkStepSlug,
+		arg.IdempotencyKey,
+		arg.OwnerRunSlug,
+	)
+	var started_at pgtype.Timestamptz
+	err := row.Scan(&started_at)
+	return started_at, err
 }
 
 const findUserByEmail = `-- name: FindUserByEmail :one

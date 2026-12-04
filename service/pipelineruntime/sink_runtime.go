@@ -272,8 +272,7 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 	if !effect.Claimed {
 		input.DeliveryOutcome = "unknown"
 		if effect.State == pipelinerun.SinkEffectStateSucceeded && input.IdempotencyClass.IsReplaySafe() {
-			input.DeliveryOutcome = "confirmed"
-			input.ReplayDecision = "skip_ledger_succeeded"
+			reuseConfirmedSinkEffect(input, effect.StartedAt)
 			return true, nil
 		}
 	}
@@ -313,6 +312,13 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 		input.SinkStepSlug,
 		effect.State,
 	)
+}
+
+func reuseConfirmedSinkEffect(input *SinkRuntimeInput, startedAt time.Time) {
+	input.EffectState = pipelinerun.SinkEffectStateSucceeded
+	input.EffectStartedAt = startedAt
+	input.DeliveryOutcome = "confirmed"
+	input.ReplayDecision = "skip_ledger_succeeded"
 }
 
 // markEffectSucceeded closes the durable claim only after the connector has
@@ -620,6 +626,21 @@ func (s *sinkRuntime) executeDBSink(ctx context.Context, input *SinkRuntimeInput
 }
 
 func (s *sinkRuntime) executeFileSink(ctx context.Context, input *SinkRuntimeInput) error {
+	// A confirmed replay needs no connector slot. Possible writes still claim
+	// through the executor after admission.
+	if ledger, ok := s.effectLedger.(interface {
+		FindSucceeded(context.Context, slug.Slug, slug.Slug, slug.Slug, pipelinerun.SinkEffectAttempt) (time.Time, error)
+	}); ok && input.IdempotencyClass.IsReplaySafe() {
+		startedAt, err := ledger.FindSucceeded(ctx, input.OrgSlug, input.ProjectSlug, input.EnvironmentSlug, sinkEffectAttempt(input))
+		if err != nil {
+			return xerror.Wrapf("find confirmed file sink effect: %w", err)
+		}
+		if !startedAt.IsZero() {
+			reuseConfirmedSinkEffect(input, startedAt)
+			return nil
+		}
+	}
+
 	backend := input.SinkBackend.String()
 	if input.SinkDataSourceSlug == "" {
 		return errSinkNotConfigured.Detailf("sink data_source_slug is required for %s backend", backend)

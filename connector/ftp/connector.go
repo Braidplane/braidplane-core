@@ -351,16 +351,15 @@ func ApplyWriteParamOverrides(qd *remotefile.Statement, params map[string]any) e
 	return nil
 }
 
-// ValidateWritePath checks the target against the saved FTP base directory.
-func (cfg Config) ValidateWritePath(target string) error {
+// ResolveWritePath checks and resolves the target against the saved FTP base directory.
+func (cfg Config) ResolveWritePath(target string) (string, error) {
 	if err := cfg.ValidateBasePath(); err != nil {
-		return err
+		return "", err
 	}
 	if target == "" {
-		return xerror.InvalidInput(xerror.Query).WithPublicDetail("FTP write path is required.")
+		return "", xerror.InvalidInput(xerror.Query).WithPublicDetail("FTP write path is required.")
 	}
-	_, err := joinFTPPath(cfg.BasePath, target)
-	return err
+	return joinFTPPath(cfg.BasePath, target)
 }
 
 // substituteSpreadsheetParams resolves sheet and range placeholders for spreadsheet operations.
