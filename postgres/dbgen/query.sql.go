@@ -33114,6 +33114,37 @@ func (q *Queries) ResolveGitHubAppRepositoryBinding(ctx context.Context, arg Res
 	return i, err
 }
 
+const resolveMCPOAuthMachineAccessToken = `-- name: ResolveMCPOAuthMachineAccessToken :one
+SELECT g.grant_id, g.issuer, g.audience, g.client_id, g.api_key_id, g.api_key_slug, g.organization_slug, g.operation_scope_keys
+FROM mcp_oauth_credentials c
+JOIN active_mcp_oauth_machine_grants g ON g.grant_id = c.grant_id
+WHERE c.credential_hash = $1 AND c.kind = 'access'
+    AND g.issuer = $2 AND g.audience = $3
+    AND c.expires_at > clock_timestamp()
+`
+
+type ResolveMCPOAuthMachineAccessTokenParams struct {
+	CredentialHash string
+	Issuer         string
+	Audience       string
+}
+
+func (q *Queries) ResolveMCPOAuthMachineAccessToken(ctx context.Context, arg ResolveMCPOAuthMachineAccessTokenParams) (ActiveMcpOauthMachineGrant, error) {
+	row := q.db.QueryRow(ctx, resolveMCPOAuthMachineAccessToken, arg.CredentialHash, arg.Issuer, arg.Audience)
+	var i ActiveMcpOauthMachineGrant
+	err := row.Scan(
+		&i.GrantID,
+		&i.Issuer,
+		&i.Audience,
+		&i.ClientID,
+		&i.ApiKeyID,
+		&i.ApiKeySlug,
+		&i.OrganizationSlug,
+		&i.OperationScopeKeys,
+	)
+	return i, err
+}
+
 const resolveNotificationRecord = `-- name: ResolveNotificationRecord :one
 WITH target_record AS (
     SELECT nr.id

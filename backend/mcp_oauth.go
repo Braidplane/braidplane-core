@@ -13,10 +13,10 @@ import (
 	corehttp "github.com/Braidplane/braidplane-core/transport/http"
 )
 
-func registerMCPOAuth(app *fiber.App, cfg *backendconfig.Config, txm postgres.TransactionManager, sessionAuth fiber.Handler, admin corehttp.MCPMachineAdministrationConfig) error {
+func registerMCPOAuth(app *fiber.App, cfg *backendconfig.Config, txm postgres.TransactionManager, sessionAuth fiber.Handler, admin corehttp.MCPMachineAdministrationConfig) (*mcpauthsvc.TokenService, error) {
 	issuer, resource, err := cfg.MCPOAuthURLs()
 	if err != nil || issuer == "" {
-		return err
+		return nil, err
 	}
 	clients := make([]mcpauthsvc.Client, 0, len(cfg.MCPOAuth.Clients))
 	for _, client := range cfg.MCPOAuth.Clients {
@@ -24,11 +24,11 @@ func registerMCPOAuth(app *fiber.App, cfg *backendconfig.Config, txm postgres.Tr
 	}
 	deployment, err := mcpauthsvc.New(issuer, resource, clients)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tokens, err := mcpauthsvc.NewTokenService(deployment, txm)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	authorize, err := corehttp.NewMCPOAuthConsentHandler(tokens, admin.Sessions,
@@ -38,7 +38,7 @@ func registerMCPOAuth(app *fiber.App, cfg *backendconfig.Config, txm postgres.Tr
 			return c.JSON(model.MCPConsentView{Callback: callback}, model.MCPConsentViewMediaType)
 		})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	authority := strings.TrimSuffix(strings.TrimPrefix(issuer, "https://"), httpsecurity.MCPIssuerPath)
@@ -48,11 +48,14 @@ func registerMCPOAuth(app *fiber.App, cfg *backendconfig.Config, txm postgres.Tr
 		Tokens: tokens, Authorize: authorize, AbuseLimiter: admin.AbuseLimiter,
 		RequestLimit: admin.RequestLimit, RequestWindow: admin.RequestWindow,
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	if err := corehttp.RegisterMCPUserGrantRoutes(app, tokens, admin.Sessions); err != nil {
-		return err
+		return nil, err
 	}
 	admin.Tokens = tokens
-	return corehttp.RegisterMCPMachineAdministrationRoutes(app, admin)
+	if err := corehttp.RegisterMCPMachineAdministrationRoutes(app, admin); err != nil {
+		return nil, err
+	}
+	return tokens, nil
 }

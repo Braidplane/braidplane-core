@@ -26,12 +26,20 @@ func (s *server) ListConnectorDescriptors(c fiber.Ctx, orgParam api.SlugParam) e
 	if err := s.canOrg(c, org, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
+	return c.JSON(s.listConnectorDescriptors())
+}
+
+type connectorDescriptorsResponse struct {
+	Connectors []api.ConnectorDescriptor `json:"connectors"`
+}
+
+func (s *server) listConnectorDescriptors() connectorDescriptorsResponse {
 	descriptors := s.connectorRegistry.Descriptors()
 	connectors := make([]api.ConnectorDescriptor, 0, len(descriptors))
 	for _, descriptor := range descriptors {
 		connectors = append(connectors, connectorDescriptorToAPI(descriptor))
 	}
-	return c.JSON(fiber.Map{"connectors": connectors})
+	return connectorDescriptorsResponse{Connectors: connectors}
 }
 
 func connectorDescriptorToAPI(descriptor connector.Descriptor) api.ConnectorDescriptor {

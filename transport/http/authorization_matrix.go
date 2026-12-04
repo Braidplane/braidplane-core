@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
@@ -51,17 +52,26 @@ func (s *server) authenticatedSource(c fiber.Ctx) authorization.Source {
 }
 
 func (s *server) authorizeOperation(c fiber.Ctx, input authorization.Input) (bool, error) {
-	if input.Operation == "" {
-		input.Operation = routeOperation(c)
-	}
-	input.Source = s.authenticatedSource(c)
-	ctx := c.Context()
-	if input.OrgSlug != nil {
-		ctx = authorization.WithDecisionScope(ctx)
-	}
-	allowed, err := s.authorizationService.Can(ctx, input)
+	input = s.routeAuthorizationInput(c, input)
+	ctx, allowed, err := s.checkOperation(c.Context(), input)
 	if err == nil && allowed {
 		c.SetContext(ctx)
 	}
 	return allowed, err
+}
+
+func (s *server) routeAuthorizationInput(c fiber.Ctx, input authorization.Input) authorization.Input {
+	if input.Operation == "" {
+		input.Operation = routeOperation(c)
+	}
+	input.Source = s.authenticatedSource(c)
+	return input
+}
+
+func (s *server) checkOperation(ctx context.Context, input authorization.Input) (context.Context, bool, error) {
+	if input.OrgSlug != nil {
+		ctx = authorization.WithDecisionScope(ctx)
+	}
+	allowed, err := s.authorizationService.Can(ctx, input)
+	return ctx, allowed, err
 }

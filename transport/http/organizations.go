@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -113,12 +114,20 @@ func (s *server) GetOrganization(c fiber.Ctx, slugParam api.SlugParam) error {
 		return err
 	}
 
-	org, err := s.orgService.GetOrganization(c.Context(), orgSlug)
+	org, err := s.getOrganization(c.Context(), orgSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(orgToHTTP(org))
+	return c.JSON(org)
+}
+
+func (s *server) getOrganization(ctx context.Context, org slug.Slug) (api.Organization, error) {
+	record, err := s.orgService.GetOrganization(ctx, org)
+	if err != nil {
+		return api.Organization{}, err
+	}
+	return orgToHTTP(record), nil
 }
 
 func (s *server) UpdateOrganization(c fiber.Ctx, slugParam api.SlugParam) error {
@@ -141,17 +150,16 @@ func (s *server) UpdateOrganization(c fiber.Ctx, slugParam api.SlugParam) error 
 		return apierror.InvalidRequestBody()
 	}
 
-	_, err = s.orgService.UpdateOrganization(
-		c.Context(),
-		orgSlug,
-		s.eventActor(c),
-		model.UpdateOrganization{Name: req.Name},
-	)
-	if err != nil {
+	if err := s.updateOrganization(c.Context(), orgSlug, req); err != nil {
 		return mapServiceError(err)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) updateOrganization(ctx context.Context, org slug.Slug, request api.UpdateOrganization) error {
+	_, err := s.orgService.UpdateOrganization(ctx, org, reqctx.AuditActor(ctx), model.UpdateOrganization{Name: request.Name})
+	return err
 }
 
 func (s *server) GetOrganizationRetentionPolicy(c fiber.Ctx, slugParam api.SlugParam) error {

@@ -364,6 +364,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 			}
 		})
 	}
+	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
+		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
+	})
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
@@ -1122,6 +1125,26 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			require.JSONEq(t, retentionPolicy, updated)
 			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[priorAuditCount:])
 		}
+		mcpCall := newMCPFixtureCall(t, server, tokens)
+		require.Contains(t, mcpCall(readOnly, "update_organization", `{"body":{"name":"Denied MCP write"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		for _, subject := range []struct {
+			token, name string
+			actor       model.EventActor
+		}{{writeUser, "MCP user rename", model.UserEventActor("member")}, {machineToken, "MCP machine rename", model.APIKeyEventActor("worker")}} {
+			before := len(audit.actors)
+			body := fmt.Sprintf(`{"body":{"name":%q}}`, subject.name)
+			require.Contains(t, mcpCall(subject.token, "update_organization", body, http.StatusOK), `"structuredContent":{}`)
+			require.Contains(t, mcpCall(subject.token, "get_organization", `{}`, http.StatusOK), subject.name)
+			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[before:])
+		}
+		mcpRevocation := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		admission.afterWriteCheck = func(ctx context.Context) error {
+			return tokens.RevokeUserToken(postgres.WithoutTransactionChecks(ctx), mcpRevocation, clientID, resource)
+		}
+		require.Contains(t, mcpCall(mcpRevocation, "update_organization", `{"body":{"name":"Revoked before write"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		admission.afterWriteCheck = nil
+		mcpCall(mcpRevocation, "get_organization", `{}`, http.StatusUnauthorized)
+		require.Contains(t, mcpCall(machineToken, "get_organization", `{}`, http.StatusOK), "MCP machine rename")
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=57`)
 		request(t, http.MethodPut, first+retentionPath, writeUser, strings.Replace(retentionPolicy, ":26", ":25", 1), http.StatusForbidden)
 		require.JSONEq(t, retentionPolicy, request(t, http.MethodGet, first+retentionPath, readOnly, "", http.StatusOK))

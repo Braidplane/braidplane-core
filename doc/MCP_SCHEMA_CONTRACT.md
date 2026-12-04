@@ -3,9 +3,10 @@
 Core REST and the public CLI use OpenAPI 3.0.4. A catalog mapping can call
 `apischema.MCPObjectSchema(componentName)` from `api-schema` for an input or
 structured output object. It reads the embedded Core source and emits a standalone
-JSON Schema 2020-12 document. The caller selects the operation, public fields,
-and direction before exposing a tool. Authorization and credential handling
-belong to that operation. The export contains schema metadata only.
+JSON Schema 2020-12 document. `apischema.MCPOperationSchema` projects a reviewed
+operation from the same source. The tool registration selects the operation,
+success status and any fields the delegated response omits. Core shares this
+projection with the [public MCP reference](../docs-public/api/mcp-tools.md).
 
 ## Compatibility decision
 
@@ -44,21 +45,57 @@ Required properties and nullable values are independent. A nullable schema
 accepts either its entire original schema or JSON null, including Core's nullable
 `allOf` references. Enums, oneOf/anyOf/allOf, negation, arrays, typed maps,
 open/closed objects, patterns, and size and numeric bounds retain their
-constraints. Exclusive bounds become numeric. Supported formats are date-time,
-email, uuid and uri. Consumers must enable format assertions to enforce them.
+constraints. Exclusive bounds become numeric. Enable format assertions for
+date-time, email, uuid and uri. The exporter carries the OpenAPI numeric format
+annotations and preserves the declared numeric bounds.
 
 Only reachable local schema references enter `$defs`. Private extensions,
-readOnly/writeOnly schemas, discriminators, external or missing references,
+readOnly/writeOnly schemas, external or missing references,
 reference siblings and unknown keywords or formats cause export to fail.
-Directional fields and unsupported constructs require a reviewed catalog
-mapping. A successful conversion establishes schema compatibility only.
-The catalog owns parameter merging, response variants, tool naming and
-authorization under [issue 13](https://github.com/Braidplane/braidplane-core/issues/13).
+Explicit local discriminators may become JSON Schema `oneOf` when their mappings
+cover the same branches. The branch constraints continue to validate the input.
+
+Tool arguments group values under `path`, `query` and `body`. The delegated
+grant supplies the organization selector. A mapped JSON success result uses
+the public response schema. A mapped 204 emits an empty object. Unmapped success
+statuses and non-JSON success content block a tool registration. Documented
+error statuses remain in the reference. The MCP response carries safe error
+codes and messages without raw REST detail.
+
+## Installed interface
+
+The backend serves one `POST /api/mcp` route behind the same HTTPS authority
+as its OAuth issuer. Apply the MCP setting to both Core processes. The
+backend and frontend each enforce it. See [installation configuration](../CONFIG.md#delegated-mcp).
+
+- Streamable HTTP supports modern 2026-07-28 discovery and per-request metadata.
+  The separately supported 2025-11-25 revision uses `initialize` and
+  `notifications/initialized`, then includes the revision header on each request.
+- Send a single JSON-RPC message with JSON content and accept JSON and
+  event-stream responses as required by Streamable HTTP. Core returns bounded
+  JSON responses. It uses no protocol sessions, standalone streams, subscriptions,
+  Tasks, Apps, sampling or elicitation. Use the product's status tools to poll
+  asynchronous work by its retained identity and cursor.
+- Core accepts up to 64 KiB of request JSON and 256 KiB for the response
+  envelope. A single tool's structured result is capped at 96 KiB before the
+  backward-compatible text copy. Each catalog page has up to eight definitions.
+- The MCP server identity carries the binary's Go module version when available.
+  A development build can report its source revision. Protocol dates and the
+  numeric catalog format version are separate from that product identity.
+
+The reviewed inventory in [Core #13](https://github.com/Braidplane/braidplane-core/issues/13)
+distinguishes callable operations, browser and callback stages, blocked authority
+management, retired actions and pending mappings. Listing uses the current
+installation configuration and the verified grant. Every tool still checks
+policy on its concrete resource before execution.
+Use `-require-complete` to check the full coverage milestone. The verification
+fails while a Core operation still needs an adapter or a delegated policy mapping.
 
 ## Local checks
 
 ```sh
 task generate-api
+bash scripts/go-toolchain.sh run ./cmd/mcpcatalog -check
 bash scripts/go-toolchain.sh test -short ./api-schema/... ./pkg/publicschema ./cmd/clischema
 bash scripts/go-toolchain.sh test -short ./transport/http ./cli/... ./frontend/... ./connector/http
 task docs-check

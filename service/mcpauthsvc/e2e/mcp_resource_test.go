@@ -1,0 +1,86 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
+	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
+)
+
+func checkMCPResource(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService,
+	user, machine, account, nativeKey, refresh string, rest func(*testing.T, string, string, string, string, int) string,
+) {
+	t.Helper()
+	call := newMCPFixtureCall(t, server, tokens)
+	scope := func(project string) string { return fmt.Sprintf(`{"path":{"project_slug":%q}}`, project) }
+	read := func(token, project string) string { return call(token, "get_project", scope(project), http.StatusOK) }
+	for _, token := range []string{user, machine} {
+		var reply struct {
+			Result struct {
+				Structured json.RawMessage `json:"structuredContent"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(read(token, "visible")), &reply))
+		require.JSONEq(t, rest(t, http.MethodGet, "/organizations/first/projects/visible", token, "", http.StatusOK), string(reply.Result.Structured))
+		require.Contains(t, read(token, "hidden"), "AUTH_FORBIDDEN")
+		require.Contains(t, read(token, "policy-unavailable"), "INTERNAL_SERVER_ERROR")
+		require.Contains(t, call(token, "get_project", `{"path":{"slug":"second","project_slug":"visible"}}`, http.StatusOK), "VALIDATION_FAILED")
+		require.Contains(t, call(token, "update_organization", `{"body":{"name":"No write grant"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, call(token, "create_personal_access_token", `{}`, http.StatusBadRequest), "-32602")
+	}
+	for _, token := range []string{account, refresh, nativeKey} {
+		call(token, "get_project", scope("visible"), http.StatusUnauthorized)
+	}
+	disabled := fiber.New()
+	disabled.All(httpsecurity.MCPResourcePath, func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotFound) })
+	for _, token := range []string{user, machine} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://backend.test/api/mcp", strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := disabled.Test(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		require.Equal(t, http.StatusNotFound, res.StatusCode)
+		require.Empty(t, res.Header.Get("WWW-Authenticate"))
+		require.Contains(t, read(token, "visible"), "Visible first")
+	}
+}
+
+func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService) func(string, string, string, int) string {
+	t.Helper()
+	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware(), TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
+	require.NoError(t, server.RegisterMCPEndpoint(app, "api.example.test", tokens, httpsecurity.NewMemoryAbuseLimiter(), 100, time.Minute, nil))
+	return func(token, name, args string, status int) string {
+		t.Helper()
+		const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"}}`
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":%q,"arguments":%s,%s}}`, name, args, meta)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://backend.test/api/mcp", strings.NewReader(body))
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-Host", "api.example.test")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+		req.Header.Set("Mcp-Method", "tools/call")
+		req.Header.Set("Mcp-Name", name)
+		res, err := app.Test(req)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, res.Body.Close()) }()
+		raw, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Equal(t, status, res.StatusCode, "%s", raw)
+		require.Equal(t, "private, no-store", res.Header.Get("Cache-Control"))
+		return string(raw)
+	}
+}

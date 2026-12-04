@@ -14,6 +14,15 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 )
 
+func registerAPIProxyRoutes(app *fiber.App, backendURL, mcpAuthority string) {
+	if mcpAuthority != "" {
+		registerMCPOAuthProxyRoutes(app, backendURL, mcpAuthority)
+	} else {
+		app.All(httpsecurity.MCPResourcePath, func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotFound) })
+	}
+	registerBackendProxyRoutes(app, backendURL)
+}
+
 func registerMCPOAuthProxyRoutes(app *fiber.App, backendURL, authority string) {
 	defer frontend.CheckCommunityRoutes(app)()
 	guard := httpsecurity.MCPOAuthIngress(authority)
@@ -51,6 +60,15 @@ func registerMCPOAuthProxyRoutes(app *fiber.App, backendURL, authority string) {
 	app.Post(httpsecurity.MCPRevokePath, guard, forward)
 	app.Post(httpsecurity.MCPMachineClientsPath, guard, forward)
 	app.Delete(httpsecurity.MCPMachineClientsPath+"/:client_id", guard, forward)
+	app.All(httpsecurity.MCPResourcePath, guard, func(c fiber.Ctx) error {
+		if !httpsecurity.MCPExactResourcePath(c) {
+			return c.SendStatus(fiber.StatusNotFound)
+		}
+		if len(c.BodyRaw()) > httpsecurity.MCPMaxRequestBytes {
+			return c.SendStatus(fiber.StatusRequestEntityTooLarge)
+		}
+		return forward(c)
+	})
 }
 
 func renderMCPConsentView(c fiber.Ctx) error {

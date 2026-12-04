@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -57,8 +58,7 @@ func TestMCPOAuthProxyRendersConsentAndPreservesProtocolResponses(t *testing.T) 
 	t.Cleanup(upstream.Close)
 
 	app := fiber.New(fiber.Config{TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
-	registerBackendProxyRoutes(app, upstream.URL)
-	registerMCPOAuthProxyRoutes(app, upstream.URL, authority)
+	registerAPIProxyRoutes(app, upstream.URL, authority)
 	call := func(method, path string, want int) (http.Header, string) {
 		t.Helper()
 		req := httptest.NewRequestWithContext(t.Context(), method, "http://frontend.test"+path, nil)
@@ -94,4 +94,69 @@ func TestMCPOAuthProxyRendersConsentAndPreservesProtocolResponses(t *testing.T) 
 	header, body = call(http.MethodGet, httpsecurity.MCPIssuerMetadataPath, http.StatusOK)
 	require.Equal(t, "application/json", header.Get(fiber.HeaderContentType))
 	require.JSONEq(t, `{"issuer":"https://core.example.test/oauth/mcp"}`, body)
+}
+
+func TestMCPProxyInstallationGate(t *testing.T) {
+	const hostname = "core.example.test"
+	for _, backendEnabled := range []bool{false, true} {
+		for _, frontendEnabled := range []bool{false, true} {
+			seen := make(chan string, 8)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/ready" {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				seen <- r.URL.Path
+				if !backendEnabled || r.Header.Get("Authorization") != "Bearer synthetic-fixture" ||
+					r.Header.Get("X-Forwarded-Host") != hostname || r.Header.Get("X-Forwarded-Proto") != "https" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.Header().Set("Cache-Control", "private, no-store")
+				w.WriteHeader(http.StatusAccepted)
+			}))
+			t.Cleanup(upstream.Close)
+			app := fiber.New(fiber.Config{TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
+			authority := ""
+			if frontendEnabled {
+				authority = hostname
+			}
+			registerAPIProxyRoutes(app, upstream.URL, authority)
+			call := func(method, path, host, origin string, want int) {
+				t.Helper()
+				req := httptest.NewRequestWithContext(t.Context(), method, "http://frontend.test"+path, strings.NewReader("{}"))
+				req.Header.Set("X-Forwarded-Host", host)
+				req.Header.Set("X-Forwarded-Proto", "https")
+				if origin != "" {
+					req.Header.Set("Origin", origin)
+				}
+				req.Header.Set("Authorization", "Bearer synthetic-fixture")
+				res, err := app.Test(req)
+				require.NoError(t, err)
+				require.NoError(t, res.Body.Close())
+				require.Equal(t, want, res.StatusCode, "%s, frontend=%t, backend=%t", path, frontendEnabled, backendEnabled)
+			}
+			call("GET", "/api/ready", hostname, "", 204)
+			call("POST", "/api/MCP", hostname, "", 404)
+			call("POST", "/api/mcp/", hostname, "", 404)
+			call("POST", "/api/%6dcp", hostname, "", 404)
+			call("POST", "/api//mcp", hostname, "", 404)
+			call("POST", "/api/./mcp", hostname, "", 404)
+			if frontendEnabled {
+				call("POST", "/api/mcp", "other.example.test", "", 404)
+				call("POST", "/api/mcp", hostname, "https://other.example.test", 403)
+			}
+			require.Empty(t, seen)
+			want := http.StatusNotFound
+			if backendEnabled && frontendEnabled {
+				want = http.StatusAccepted
+			}
+			call("POST", "/api/mcp", hostname, "https://"+hostname, want)
+			if frontendEnabled {
+				require.Equal(t, "/api/mcp", <-seen)
+			} else {
+				require.Empty(t, seen)
+			}
+		}
+	}
 }

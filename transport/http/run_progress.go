@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
@@ -22,6 +23,15 @@ func (s *server) GetPipelineRunProgress(c fiber.Ctx, orgParam api.SlugParam, pro
 	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
+	progress, err := s.getRunProgress(c.Context(), org, project, environment, run, params)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(progress)
+}
+
+func (s *server) getRunProgress(ctx context.Context, org, project, environment, run slug.Slug, params api.GetPipelineRunProgressParams) (api.PipelineRunProgress, error) {
 	after, limit := int64(0), 100
 	if params.AfterEvent != nil {
 		after = *params.AfterEvent
@@ -29,21 +39,20 @@ func (s *server) GetPipelineRunProgress(c fiber.Ctx, orgParam api.SlugParam, pro
 	if params.Limit != nil {
 		limit = *params.Limit
 	}
-	progress, err := s.pipelinesService.GetRunProgress(c.Context(), org, project, environment, run.String(), after, limit)
+	progress, err := s.pipelinesService.GetRunProgress(ctx, org, project, environment, run.String(), after, limit)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineRunProgress{}, err
 	}
 	events := make([]api.PipelineRunTimelineEvent, len(progress.Events))
 	for i, event := range progress.Events {
 		events[i] = api.PipelineRunTimelineEvent{At: event.At, Type: event.Type, Step: optionalCheckString(event.Step.String()), Status: event.Status}
 	}
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.JSON(api.PipelineRunProgress{
+	return api.PipelineRunProgress{
 		CompiledPlanDigest: progress.CompiledPlanDigest, DeploymentResolutionDigest: progress.DeploymentResolutionDigest, CompletedSteps: progress.CompletedSteps, FailedSteps: progress.FailedSteps, PendingSteps: progress.PendingSteps, InterruptedSteps: progress.InterruptedSteps, CurrentStep: progress.CurrentStep,
-		Metadata: pipelineRunStatus(c, &progress.Metadata), Revision: progress.Revision,
+		Metadata: pipelineRunStatus(ctx, &progress.Metadata), Revision: progress.Revision,
 		Events: events, AfterEvent: progress.AfterEvent, NextAfterEvent: progress.NextAfterEvent,
 		EventCount: progress.EventCount, HasMore: progress.HasMore,
 		WorkerObservedAt: progress.WorkerObservedAt, WorkerLiveness: api.PipelineRunProgressWorkerLiveness(progress.WorkerLiveness.String()),
 		ObservedAt: progress.ObservedAt, ServerTime: progress.ServerTime,
-	})
+	}, nil
 }

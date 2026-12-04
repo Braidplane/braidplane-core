@@ -472,44 +472,47 @@ func (s *server) canWithInput(c fiber.Ctx, input authorization.Input) error {
 }
 
 func (s *server) authorize(c fiber.Ctx, input authorization.Input, checkWriteAdmission bool) error {
-	if input.UserSlug == "" && input.APIKeySlug == "" {
-		return apierror.Unauthorized()
-	}
-
 	if input.Resource == model.ResourceDataSources && isProjectBindingRoute(c.Route().Path) && input.Target.Kind != "datasources" {
 		input.ProjectDataSourceBindings = true
 	}
+	write := checkWriteAdmission && c.Method() != fiber.MethodGet && c.Method() != fiber.MethodHead && c.Method() != fiber.MethodOptions
+	ctx, err := s.authorizeRequest(c.Context(), s.routeAuthorizationInput(c, input), write)
+	if ctx != nil {
+		c.SetContext(ctx)
+	}
+	return err
+}
 
-	can, err := s.authorizeOperation(c, input)
+func (s *server) authorizeRequest(ctx context.Context, input authorization.Input, checkWriteAdmission bool) (context.Context, error) {
+	if input.UserSlug == "" && input.APIKeySlug == "" {
+		return nil, apierror.Unauthorized()
+	}
+	ctx, can, err := s.checkOperation(ctx, input)
 	if err != nil {
 		slog.LogAttrs(
-			c.Context(),
+			ctx,
 			slog.LevelError,
 			"authorization check failed",
-			authorizationErrorAttrs(c.Context(), err)...,
+			authorizationErrorAttrs(ctx, err)...,
 		)
-		return apierror.InternalServerError()
+		return nil, apierror.InternalServerError()
 	}
 
 	if !can {
-		return apierror.Forbidden(input.Resource.String(), input.Action.String())
+		return nil, apierror.Forbidden(input.Resource.String(), input.Action.String())
 	}
-	if checkWriteAdmission && input.OrgSlug != nil &&
-		c.Method() != fiber.MethodGet &&
-		c.Method() != fiber.MethodHead &&
-		c.Method() != fiber.MethodOptions {
-		if err := s.admissionService.CheckWriteAccess(c.Context(), *input.OrgSlug); err != nil {
-			return mapServiceError(err)
+	if checkWriteAdmission && input.OrgSlug != nil {
+		if err := s.admissionService.CheckWriteAccess(ctx, *input.OrgSlug); err != nil {
+			return ctx, mapServiceError(err)
 		}
 	}
 
-	ctx := executiondelivery.WithInitiatingUser(c.Context(), input.UserSlug)
+	ctx = executiondelivery.WithInitiatingUser(ctx, input.UserSlug)
 	actor := model.UserEventActor(input.UserSlug)
 	if input.APIKeySlug != "" {
 		actor = model.APIKeyEventActor(input.APIKeySlug)
 	}
-	c.SetContext(reqctx.WithAuditActor(ctx, actor))
-	return nil
+	return reqctx.WithAuditActor(ctx, actor), nil
 }
 
 func (s *server) eventActor(c fiber.Ctx) model.EventActor {

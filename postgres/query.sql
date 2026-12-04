@@ -14790,6 +14790,14 @@ WHERE c.credential_hash = sqlc.arg('credential_hash') AND c.kind = 'access'
     AND g.issuer = sqlc.arg('issuer') AND g.audience = sqlc.arg('audience')
     AND g.organization_slug = sqlc.arg('organization_slug') AND c.expires_at > clock_timestamp();
 
+-- name: ResolveMCPOAuthMachineAccessToken :one
+SELECT g.*
+FROM mcp_oauth_credentials c
+JOIN active_mcp_oauth_machine_grants g ON g.grant_id = c.grant_id
+WHERE c.credential_hash = sqlc.arg('credential_hash') AND c.kind = 'access'
+    AND g.issuer = sqlc.arg('issuer') AND g.audience = sqlc.arg('audience')
+    AND c.expires_at > clock_timestamp();
+
 -- name: DisconnectMCPOAuthMachineClient :execrows
 UPDATE mcp_oauth_machine_clients c SET revoked_at = COALESCE(c.revoked_at, clock_timestamp())
 FROM api_keys k JOIN organizations o ON o.id = k.organization_id

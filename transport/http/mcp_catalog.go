@@ -1,0 +1,284 @@
+package http
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/orgsvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
+)
+
+const (
+	MCPCatalogVersion         = "1"
+	mcpCatalogPageSize        = 8
+	mcpMaxToolDefinitionBytes = 24 * 1024
+	mcpMaxToolResultBytes     = 96 * 1024
+)
+
+var mcpToolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// MCPToolRegistration lets a compiled distribution add a tool with an explicit
+// Core authorization mapping. The preparer only binds arguments and selectors.
+// The runtime checks the active tenant grant and policy before invoking Execute.
+type MCPToolRegistration struct {
+	Name, Description, PolicyOperation string
+	InputSchema, OutputSchema          json.RawMessage
+	Available                          func() bool
+	Prepare                            func(json.RawMessage) (MCPInvocation, error)
+}
+
+// MCPInvocation holds the primary policy check and application adapter.
+// Adapters with related resources must apply their usual remaining policy checks.
+type MCPInvocation struct {
+	Action           model.Action
+	Resource         model.Resource
+	Target           model.AuthorizationTarget
+	AdditionalChecks []MCPAdditionalCheck
+	Execute          func(context.Context, slug.Slug) (any, error)
+}
+
+// MCPAdditionalCheck checks another target for the same action and resource.
+type MCPAdditionalCheck struct {
+	Target  model.AuthorizationTarget
+	Purpose string
+}
+
+type mcpCatalogEntry struct {
+	MCPToolRegistration
+	tool          *mcp.Tool
+	input, output *jsonschema.Schema
+}
+
+func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
+	definitions, err := s.coreMCPTools()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := compileMCPCatalog(append(definitions, extra...))
+	if err != nil {
+		return nil, err
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "braidplane", Version: mcpProductVersion()}, &mcp.ServerOptions{
+		SupportedProtocolVersions: mcpProtocolVersions,
+		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	for _, entry := range entries {
+		server.AddTool(entry.tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return s.callMCPTool(ctx, entry, req), nil
+		})
+	}
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method != "tools/list" {
+				return next(ctx, method, req)
+			}
+			cursor := ""
+			if list := req.(*mcp.ListToolsRequest); list.Params != nil {
+				cursor = list.Params.Cursor
+			}
+			return listMCPTools(ctx, entries, cursor)
+		}
+	})
+	return server, nil
+}
+
+func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, error) {
+	entries := make([]mcpCatalogEntry, 0, len(definitions))
+	names := make(map[string]bool, len(definitions))
+	for _, def := range definitions {
+		if !mcpToolName.MatchString(def.Name) || names[def.Name] || def.Description == "" || def.Prepare == nil {
+			return nil, xerror.Unexpected().Detailf("invalid or duplicate MCP tool %q", def.Name)
+		}
+		if authorization.DelegationScopeKey(authorization.SourceDelegatedUser, def.PolicyOperation) == "" &&
+			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, def.PolicyOperation) == "" {
+			return nil, xerror.Unexpected().Detailf("MCP tool %q has no delegated policy mapping", def.Name)
+		}
+		names[def.Name] = true
+		entry := mcpCatalogEntry{MCPToolRegistration: def}
+		var err error
+		entry.input, err = compileMCPObject(def.InputSchema)
+		if err != nil {
+			return nil, xerror.Wrapf("MCP tool %q input: %w", def.Name, err)
+		}
+		entry.output, err = compileMCPObject(def.OutputSchema)
+		if err != nil {
+			return nil, xerror.Wrapf("MCP tool %q output: %w", def.Name, err)
+		}
+		entry.tool = &mcp.Tool{
+			Name: def.Name, Description: def.Description,
+			InputSchema: json.RawMessage(bytes.Clone(def.InputSchema)), OutputSchema: json.RawMessage(bytes.Clone(def.OutputSchema)),
+		}
+		encoded, err := json.Marshal(entry.tool)
+		if err != nil || len(encoded) > mcpMaxToolDefinitionBytes {
+			return nil, xerror.Unexpected().Detailf("MCP tool %q exceeds the definition size limit", def.Name)
+		}
+		entries = append(entries, entry)
+	}
+	slices.SortFunc(entries, func(a, b mcpCatalogEntry) int { return strings.Compare(a.Name, b.Name) })
+	return entries, nil
+}
+
+func compileMCPObject(raw json.RawMessage) (*jsonschema.Schema, error) {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return nil, xerror.Wrapf("decode MCP JSON Schema: %w", err)
+	}
+	object, ok := doc.(map[string]any)
+	if !ok || object["type"] != "object" || object["$schema"] != "https://json-schema.org/draft/2020-12/schema" {
+		return nil, xerror.Unexpected().Detail("expected a JSON Schema 2020-12 object")
+	}
+	c := jsonschema.NewCompiler()
+	c.AssertFormat()
+	c.UseLoader(jsonschema.SchemeURLLoader{})
+	const location = "https://braidplane.invalid/mcp/tool.schema.json"
+	if err := c.AddResource(location, doc); err != nil {
+		return nil, xerror.Wrapf("register MCP JSON Schema: %w", err)
+	}
+	compiled, err := c.Compile(location)
+	if err != nil {
+		return nil, xerror.Wrapf("compile MCP JSON Schema: %w", err)
+	}
+	return compiled, nil
+}
+
+func (entry mcpCatalogEntry) available() bool {
+	return entry.Available == nil || entry.Available()
+}
+
+func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string) (*mcp.ListToolsResult, error) {
+	start := 0
+	if cursor != "" {
+		data, err := base64.RawURLEncoding.DecodeString(cursor)
+		version, last, ok := strings.Cut(string(data), ":")
+		i, found := slices.BinarySearchFunc(entries, last, func(entry mcpCatalogEntry, name string) int {
+			return strings.Compare(entry.Name, name)
+		})
+		if err != nil || len(cursor) > 96 || !ok || version != MCPCatalogVersion || !found {
+			return nil, &jsonrpc.Error{Code: -32602, Message: "Invalid MCP catalog cursor"}
+		}
+		start = i + 1
+	}
+	result := &mcp.ListToolsResult{Tools: make([]*mcp.Tool, 0, mcpCatalogPageSize)}
+	for _, entry := range entries[start:] {
+		if !entry.available() || !authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation) {
+			continue
+		}
+		if len(result.Tools) == mcpCatalogPageSize {
+			last := result.Tools[len(result.Tools)-1].Name
+			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(MCPCatalogVersion + ":" + last))
+			break
+		}
+		result.Tools = append(result.Tools, entry.tool)
+	}
+	return result, nil
+}
+
+func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mcp.CallToolRequest) *mcp.CallToolResult {
+	principal, ok := ctx.Value(mcpPrincipalKey{}).(authorization.DelegatedPrincipal)
+	if !ok || !authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation) {
+		return mcpToolError(apierror.CodeAuthForbidden, "Permission denied")
+	}
+	if !entry.available() {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
+	}
+	raw := req.Params.Arguments
+	if len(raw) == 0 {
+		raw = json.RawMessage("{}")
+	}
+	if req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 || !validMCPValue(entry.input, raw) {
+		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
+	}
+	invocation, err := entry.Prepare(raw)
+	if err != nil || invocation.Execute == nil {
+		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
+	}
+	ctx, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
+	defer cancel()
+	if s.authorizationService == nil {
+		return mcpToolError(apierror.CodeInternalServerError, "Authorization is unavailable")
+	}
+	policyInput := authorization.Input{
+		Operation: entry.PolicyOperation, Source: principal.Source(), OrgSlug: &principal.Organization,
+		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
+		Resource: invocation.Resource, Target: invocation.Target,
+	}
+	ctx, err = s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
+	if err != nil {
+		return safeMCPToolError(err)
+	}
+	for _, check := range invocation.AdditionalChecks {
+		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
+		ctx, err = s.authorizeRequest(ctx, policyInput, false)
+		if err != nil {
+			return safeMCPToolError(err)
+		}
+	}
+	response, err := invocation.Execute(ctx, principal.Organization)
+	if err != nil {
+		return safeMCPToolError(err)
+	}
+	output, err := json.Marshal(response)
+	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
+	}
+	return &mcp.CallToolResult{StructuredContent: json.RawMessage(output), Content: []mcp.Content{&mcp.TextContent{Text: string(output)}}}
+}
+
+func validMCPValue(schema *jsonschema.Schema, raw []byte) bool {
+	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	return err == nil && schema.Validate(value) == nil
+}
+
+func safeMCPToolError(err error) *mcp.CallToolResult {
+	for _, reviewed := range []*xerror.Error{
+		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
+		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
+	} {
+		if xerror.Is(err, reviewed) {
+			return mcpToolError(reviewed.Code(), reviewed.Message())
+		}
+	}
+	var apiErr *apierror.Error
+	status := serviceErrorHTTPStatus(err)
+	if xerror.As(err, &apiErr) {
+		status = apiErr.HTTPStatus
+	}
+	switch status {
+	case 400, 422:
+		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
+	case 401, 403:
+		return mcpToolError(apierror.CodeAuthForbidden, "Permission denied")
+	case 404:
+		return mcpToolError("NOT_FOUND", "Resource not found")
+	case 409:
+		return mcpToolError("CONFLICT", "The operation conflicts with current state")
+	default:
+		return mcpToolError(apierror.CodeInternalServerError, "The operation could not be completed")
+	}
+}
+
+func mcpToolError(code, message string) *mcp.CallToolResult {
+	body, err := json.Marshal(struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}{code, message})
+	if err != nil {
+		body = []byte(`{"code":"INTERNAL_SERVER_ERROR","message":"Tool error could not be returned"}`)
+	}
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}
+}

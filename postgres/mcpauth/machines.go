@@ -44,6 +44,17 @@ func AuthenticateMachineAccessToken(ctx context.Context, db postgres.DBTX, issua
 	row, err := dbgen.New(db).AuthenticateMCPOAuthMachineAccessToken(ctx, dbgen.AuthenticateMCPOAuthMachineAccessTokenParams{
 		Issuer: issuance.Issuer, Audience: issuance.Audience, OrganizationSlug: org.String(), CredentialHash: hash,
 	})
+	return machinePrincipal(row, err)
+}
+
+func ResolveMachineAccessToken(ctx context.Context, db postgres.DBTX, issuance Issuance, hash string) (MachinePrincipal, error) {
+	row, err := dbgen.New(db).ResolveMCPOAuthMachineAccessToken(ctx, dbgen.ResolveMCPOAuthMachineAccessTokenParams{
+		Issuer: issuance.Issuer, Audience: issuance.Audience, CredentialHash: hash,
+	})
+	return machinePrincipal(row, err)
+}
+
+func machinePrincipal(row dbgen.ActiveMcpOauthMachineGrant, err error) (MachinePrincipal, error) {
 	if err != nil {
 		return MachinePrincipal{}, mapError(err)
 	}

@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	MCPMaxRequestBytes      = 64 * 1024
 	MCPIssuerPath           = "/oauth/mcp"
 	MCPResourcePath         = "/api/mcp"
 	MCPAuthorizePath        = MCPIssuerPath + "/authorize"
@@ -19,6 +20,11 @@ const (
 	MCPResourceMetadataPath = "/.well-known/oauth-protected-resource" + MCPResourcePath
 	MCPMachineClientsPath   = MCPIssuerPath + "/organizations/:slug/api-keys/:api_key_slug/machine-clients"
 )
+
+// MCPExactResourcePath rejects aliases that a case-insensitive router may match.
+func MCPExactResourcePath(c fiber.Ctx) bool {
+	return string(c.Request().URI().PathOriginal()) == MCPResourcePath
+}
 
 // MCPOAuthAuthority validates the HTTPS browser origin shared by the frontend and API.
 func MCPOAuthAuthority(raw string) (string, bool) {

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -28,13 +29,17 @@ func (s *server) ListProjects(
 		return err
 	}
 
-	response, err := s.projectsService.ListProjects(
-		c.Context(),
-		orgSlug,
-		toProjectsListRequest(params),
-	)
+	response, err := s.listProjects(c.Context(), orgSlug, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listProjects(ctx context.Context, org slug.Slug, params api.ListProjectsParams) (api.ProjectListResponse, error) {
+	response, err := s.projectsService.ListProjects(ctx, org, toProjectsListRequest(params))
+	if err != nil {
+		return api.ProjectListResponse{}, err
 	}
 
 	apiProjects := make([]api.Project, 0, len(response.Items))
@@ -42,12 +47,12 @@ func (s *server) ListProjects(
 		apiProjects = append(apiProjects, projectToHTTP(project))
 	}
 
-	return c.JSON(api.ProjectListResponse{
+	return api.ProjectListResponse{
 		Projects:   apiProjects,
 		HasMore:    response.HasMore,
 		NextCursor: response.NextCursor,
 		PrevCursor: response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) CreateProject(c fiber.Ctx, slugParam api.SlugParam) error {
@@ -117,12 +122,20 @@ func (s *server) GetProject(
 		return err
 	}
 
-	project, err := s.projectsService.GetProject(c.Context(), orgSlug, projectSlug)
+	project, err := s.getProject(c.Context(), orgSlug, projectSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(projectToHTTP(*project))
+	return c.JSON(project)
+}
+
+func (s *server) getProject(ctx context.Context, org, project slug.Slug) (api.Project, error) {
+	record, err := s.projectsService.GetProject(ctx, org, project)
+	if err != nil {
+		return api.Project{}, err
+	}
+	return projectToHTTP(*record), nil
 }
 
 func (s *server) UpdateProject(
