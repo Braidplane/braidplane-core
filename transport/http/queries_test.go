@@ -1873,6 +1873,20 @@ func TestExecutionResultToHTTP_HTTP(t *testing.T) {
 				assert.Equal(t, "plain text response", httpResp.Payload.Body)
 			},
 		},
+		{
+			name: "NonJSONBodyWithJSONPrefix",
+			body: json.RawMessage(`true followed by text`),
+			wantCheck: func(t *testing.T, httpResp api.HTTPExecutionResult) {
+				assert.Equal(t, "true followed by text", httpResp.Payload.Body)
+			},
+		},
+		{
+			name: "NullBody",
+			body: json.RawMessage(`null`),
+			wantCheck: func(t *testing.T, httpResp api.HTTPExecutionResult) {
+				assert.Nil(t, httpResp.Payload.Body)
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -1898,6 +1912,48 @@ func TestExecutionResultToHTTP_HTTP(t *testing.T) {
 			assert.Equal(t, 25, httpResp.DurationMs)
 			assert.True(t, httpResp.Success)
 			tc.wantCheck(t, httpResp)
+		})
+	}
+}
+
+func TestQueryResultsPreserveExactNumbers(t *testing.T) {
+	t.Parallel()
+	const id = "9007199254740993"
+	const amount = "0.12345678901234567890123456789"
+	syntheticBody := `{"id":` + id + `,"nested":[{"amount":` + amount + `}]}`
+	httpResult := result.NewHTTPResult(&result.HTTPResult{
+		StatusCode: http.StatusOK,
+		Body:       json.RawMessage(syntheticBody),
+	}, 25, nil)
+	sqlResult := result.NewSQLResult("postgres", &result.SQLResult{
+		Rows:        []map[string]any{{"id": json.Number(id), "amount": json.Number(amount)}},
+		ColumnNames: []string{"id", "amount"},
+		RowCount:    1,
+	}, 25, nil)
+	for _, fixture := range []struct {
+		name      string
+		execution *result.ExecutionResult
+		retained  bool
+	}{
+		{"live HTTP result", httpResult, false},
+		{"retained HTTP result", httpResult, true},
+		{"retained SQL row", sqlResult, true},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			var mapped api.QueryExecutionResult
+			var err error
+			if fixture.retained {
+				stored, marshalErr := json.Marshal(fixture.execution)
+				require.NoError(t, marshalErr)
+				mapped, err = storedExecutionResultToHTTP(stored)
+			} else {
+				mapped, err = executionResultToHTTP(fixture.execution)
+			}
+			require.NoError(t, err)
+			raw, err := json.Marshal(mapped)
+			require.NoError(t, err)
+			require.Contains(t, string(raw), `"id":`+id)
+			require.Contains(t, string(raw), `"amount":`+amount)
 		})
 	}
 }
