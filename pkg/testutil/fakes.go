@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
@@ -110,7 +111,7 @@ func (f *FakeEmailService) Notification(
 // FakeEmailProducer is a test double for workerproducer.EmailProducer.
 // By default enqueue methods record their inputs and return a queued outcome.
 type FakeEmailProducer struct {
-	EnqueueEmailVerificationFn func(ctx context.Context, tx postgres.DBTX, user *model.User, verificationURL, token, verificationDocument string) (queue.QueuedJob, error)
+	EnqueueEmailVerificationFn func(ctx context.Context, tx postgres.DBTX, user *model.User, verificationURL, token, verificationDocument string, expiresAt time.Time) (queue.QueuedJob, error)
 	EnqueuePasswordResetFn     func(ctx context.Context, tx postgres.DBTX, user *model.User, resetURL, token string) (queue.QueuedJob, error)
 	EnqueueSessionMFAFn        func(ctx context.Context, tx postgres.DBTX, user *model.User, code string) (queue.QueuedJob, error)
 	EnqueueMemberInvitationFn  func(ctx context.Context, tx postgres.DBTX, invitation model.MemberInvitationEmail, acceptanceURL, token string) (queue.QueuedJob, error)
@@ -182,6 +183,7 @@ func (f *FakeEmailProducer) EnqueueEmailVerification(
 	verificationURL string,
 	token string,
 	verificationDocument string,
+	expiresAt time.Time,
 ) (queue.QueuedJob, error) {
 	f.EnqueueEmailVerificationCalls++
 	f.LastEmailVerificationTx = tx
@@ -191,7 +193,7 @@ func (f *FakeEmailProducer) EnqueueEmailVerification(
 	f.LastVerificationDocument = verificationDocument
 	f.LastEmailVerificationLink = verificationURL
 	if f.EnqueueEmailVerificationFn != nil {
-		return f.EnqueueEmailVerificationFn(ctx, tx, user, verificationURL, token, verificationDocument)
+		return f.EnqueueEmailVerificationFn(ctx, tx, user, verificationURL, token, verificationDocument, expiresAt)
 	}
 	return queue.QueuedJob{State: "queued"}, nil
 }

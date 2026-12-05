@@ -4,12 +4,14 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
@@ -50,7 +52,7 @@ func TestEmailSendWorkerSendsVerificationWithoutDocument(t *testing.T) {
 	t.Parallel()
 
 	emailSvc := &recordingEmailService{}
-	worker := NewEmailSendWorker(emailSvc, fakeEmailTokenCipher{}, slog.New(slog.DiscardHandler))
+	worker := NewEmailSendWorker(emailSvc, fakeEmailTokenCipher{}, slog.New(slog.DiscardHandler), WithEmailSendLimiter(nil))
 	err := worker.Work(context.Background(), &river.Job[jobs.EmailSendArgs]{Args: jobs.EmailSendArgs{
 		Type: jobs.EmailTypeVerification,
 		User: jobs.EmailRecipient{Slug: slug.Slug("alice-smith"), Email: "alice@example.com", Locale: "en"},
@@ -327,6 +329,82 @@ func TestEmailSendWorkerReturnsEmailServiceErrorForRetry(t *testing.T) {
 
 	require.ErrorIs(t, err, sendErr)
 	require.Equal(t, "accepted terms v1", emailSvc.verificationDocument)
+}
+
+func TestEmailSendWorkerPacesRecoveryAndReservesFreshVerification(t *testing.T) {
+	t.Parallel()
+
+	limiter := httpsecurity.NewMemoryAbuseLimiter()
+	emailSvc := &recordingEmailService{}
+	worker := NewEmailSendWorker(emailSvc, fakeEmailTokenCipher{}, slog.New(slog.DiscardHandler), WithEmailSendLimiter(limiter))
+	otherWorker := NewEmailSendWorker(emailSvc, fakeEmailTokenCipher{}, slog.New(slog.DiscardHandler), WithEmailSendLimiter(limiter))
+
+	now := time.Now()
+	expired := now.Add(-time.Minute)
+	legacy := &river.Job[jobs.EmailSendArgs]{
+		JobRow: &rivertype.JobRow{CreatedAt: now.Add(-jobs.EmailVerificationTTL), Attempt: 1},
+		Args:   jobs.EmailSendArgs{Type: jobs.EmailTypeVerification},
+	}
+	explicit := &river.Job[jobs.EmailSendArgs]{
+		JobRow: &rivertype.JobRow{CreatedAt: now.Add(-time.Hour), Attempt: 2},
+		Args:   jobs.EmailSendArgs{Type: jobs.EmailTypeVerification, VerificationExpiresAt: &expired},
+	}
+	for _, job := range []*river.Job[jobs.EmailSendArgs]{legacy, explicit} {
+		var cancelled *river.JobCancelError
+		require.ErrorAs(t, worker.Work(t.Context(), job), &cancelled)
+		require.ErrorContains(t, cancelled, "verification code expired")
+	}
+	require.Zero(t, emailSvc.verificationCalls)
+
+	retry := &river.Job[jobs.EmailSendArgs]{
+		JobRow: &rivertype.JobRow{CreatedAt: now.Add(-time.Hour), Attempt: 2},
+		Args: jobs.EmailSendArgs{
+			Type: jobs.EmailTypeVerification, EncryptedToken: []byte("verification-retry"),
+		},
+	}
+	require.NoError(t, worker.Work(t.Context(), retry))
+	for range 8 {
+		var snoozed *river.JobSnoozeError
+		require.ErrorAs(t, otherWorker.Work(t.Context(), retry), &snoozed)
+		require.Positive(t, snoozed.Duration)
+	}
+	require.Equal(t, 1, emailSvc.verificationCalls)
+
+	fresh := &river.Job[jobs.EmailSendArgs]{
+		JobRow: &rivertype.JobRow{CreatedAt: now, Attempt: 1},
+		Args:   jobs.EmailSendArgs{Type: jobs.EmailTypeVerification, EncryptedToken: []byte("fresh-verification")},
+	}
+	require.NoError(t, otherWorker.Work(t.Context(), fresh))
+	require.Equal(t, "fresh-verification", emailSvc.verificationCode)
+	var snoozed *river.JobSnoozeError
+	require.ErrorAs(t, worker.Work(t.Context(), fresh), &snoozed)
+	require.Equal(t, 2, emailSvc.verificationCalls)
+}
+
+func TestEmailSendWorkerKeepsLoginAndRecoveryMailResponsive(t *testing.T) {
+	t.Parallel()
+
+	for _, kind := range []jobs.EmailType{jobs.EmailTypeSessionMFA, jobs.EmailTypePasswordReset} {
+		t.Run(kind.String(), func(t *testing.T) {
+			t.Parallel()
+
+			emailSvc := &recordingEmailService{}
+			worker := NewEmailSendWorker(emailSvc, fakeEmailTokenCipher{}, slog.New(slog.DiscardHandler))
+			bulk := &river.Job[jobs.EmailSendArgs]{
+				Args: jobs.EmailSendArgs{Type: jobs.EmailTypeMessage, Subject: "Test", Body: "Synthetic body"},
+			}
+			require.NoError(t, worker.Work(t.Context(), bulk))
+			var snoozed *river.JobSnoozeError
+			require.ErrorAs(t, worker.Work(t.Context(), bulk), &snoozed)
+
+			accountMail := &river.Job[jobs.EmailSendArgs]{Args: jobs.EmailSendArgs{
+				Type: kind, EncryptedToken: []byte("reset-code"), EncryptedCode: []byte("login-code"),
+			}}
+			require.NoError(t, worker.Work(t.Context(), accountMail))
+			require.Equal(t, 1, emailSvc.sessionMFACalls+emailSvc.passwordResetCalls)
+			require.ErrorAs(t, worker.Work(t.Context(), accountMail), &snoozed)
+		})
+	}
 }
 
 type fakeEmailTokenCipher struct{}

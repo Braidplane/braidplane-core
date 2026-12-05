@@ -3,6 +3,7 @@ package userssvc
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -31,6 +32,7 @@ func (p *emailServiceBackedProducer) EnqueueEmailVerification(
 	verificationURL string,
 	token string,
 	verificationDocument string,
+	_ time.Time,
 ) (queue.QueuedJob, error) {
 	return queue.QueuedJob{State: "queued"}, p.emailSvc.EmailVerification(
 		ctx,
@@ -311,6 +313,7 @@ func (p *recordingEmailProducer) EnqueueEmailVerification(
 	verificationURL string,
 	token string,
 	verificationDocument string,
+	_ time.Time,
 ) (queue.QueuedJob, error) {
 	p.verificationCalls++
 	p.verificationTx = tx

@@ -4,10 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"net/url"
+	"time"
 
 	"github.com/riverqueue/river"
 
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/email"
@@ -15,7 +17,11 @@ import (
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
+const emailSendInterval = 5 * time.Second
+
 const notificationEmailDeliveryFailedMessage = "Email delivery failed. Check worker logs for provider details."
+
+var errEmailVerificationExpired = xerror.New(xerror.KindInvalidInput, "EMAIL_VERIFICATION_EXPIRED", "email verification code expired")
 
 // AlertDeliveryAttemptRecorder persists notification email delivery diagnostics.
 type AlertDeliveryAttemptRecorder interface {
@@ -25,6 +31,15 @@ type AlertDeliveryAttemptRecorder interface {
 
 // EmailSendWorkerOption customizes optional worker collaborators.
 type EmailSendWorkerOption func(*emailSendWorker)
+
+// WithEmailSendLimiter shares the SMTP send budget across worker replicas.
+func WithEmailSendLimiter(limiter httpsecurity.AbuseLimiter) EmailSendWorkerOption {
+	return func(w *emailSendWorker) {
+		if limiter != nil {
+			w.sendLimiter = limiter
+		}
+	}
+}
 
 // WithAlertDeliveryAttemptRecorder records notification email delivery diagnostics.
 func WithAlertDeliveryAttemptRecorder(recorder AlertDeliveryAttemptRecorder) EmailSendWorkerOption {
@@ -42,6 +57,7 @@ func NewEmailSendWorker(
 	worker := &emailSendWorker{
 		emailSvc:    emailSvc,
 		tokenCipher: tokenCipher,
+		sendLimiter: httpsecurity.NewMemoryAbuseLimiter(),
 		logger:      logger,
 	}
 	for _, option := range options {
@@ -56,6 +72,7 @@ type emailSendWorker struct {
 	river.WorkerDefaults[jobs.EmailSendArgs]
 
 	emailSvc                     email.Service
+	sendLimiter                  httpsecurity.AbuseLimiter
 	tokenCipher                  crypto.AES256
 	alertDeliveryAttemptRecorder AlertDeliveryAttemptRecorder
 	logger                       *slog.Logger
@@ -66,6 +83,28 @@ func (w *emailSendWorker) Work(
 	job *river.Job[jobs.EmailSendArgs],
 ) error {
 	args := job.Args
+	if verificationExpired(job, time.Now()) {
+		return xerror.Wrapf("cancel expired verification email: %w", river.JobCancel(errEmailVerificationExpired))
+	}
+
+	// Reserve part of the total SMTP budget for first attempts at account mail.
+	scope := "worker.email.standard"
+	if args.Type.UsesAccountSendBudget() && riverProviderAttempt(job) == 1 {
+		scope = "worker.email.account"
+	}
+	decision, err := w.sendLimiter.Attempt(ctx, httpsecurity.AbuseLimit{
+		Scope: scope, Key: "smtp", Limit: 1, Window: emailSendInterval,
+	})
+	if err != nil {
+		return xerror.Wrapf("check email send limit: %w", err)
+	}
+	if !decision.Allowed {
+		return xerror.Wrapf("wait for email send budget: %w", river.JobSnooze(max(time.Second, time.Until(decision.ResetAt))))
+	}
+	if verificationExpired(job, time.Now()) {
+		return xerror.Wrapf("cancel expired verification email: %w", river.JobCancel(errEmailVerificationExpired))
+	}
+
 	user := args.User.ToUser()
 	w.logger.InfoContext(
 		ctx,
@@ -74,7 +113,6 @@ func (w *emailSendWorker) Work(
 		slog.String("user_slug", user.Slug.String()),
 	)
 
-	var err error
 	switch args.Type {
 	case jobs.EmailTypeVerification:
 		code, codeErr := w.decryptedToken(args, "encrypted email verification token is required", "decrypt email verification token")
@@ -116,10 +154,20 @@ func (w *emailSendWorker) Work(
 		err = xerror.ValidationFailed().Detailf("unsupported email type %q", args.Type)
 	}
 	if err != nil {
+		smtpFailure := email.SMTPFailureCategory(err)
+		switch smtpFailure {
+		case email.SMTPMailboxNotFound:
+			err = xerror.New(xerror.KindNotFound, smtpFailure, "SMTP recipient mailbox not found (5.1.1)")
+		case email.SMTPPolicyRejected:
+			err = xerror.New(xerror.KindUnavailable, smtpFailure, "SMTP policy rejected delivery (5.7.1)").With(err)
+		}
 		if markErr := w.recordAlertDeliveryAttemptFailed(ctx, job, args, err); markErr != nil {
 			w.logger.ErrorContext(ctx, "alert delivery attempt failure diagnostic update failed", logging.ErrorAttr(markErr))
 		}
 		w.logger.ErrorContext(ctx, "email send job failed", logging.ErrorAttr(err))
+		if smtpFailure == email.SMTPMailboxNotFound {
+			return xerror.Wrapf("cancel email for missing mailbox: %w", river.JobCancel(err))
+		}
 		return err
 	}
 
@@ -128,6 +176,16 @@ func (w *emailSendWorker) Work(
 	}
 	w.logger.InfoContext(ctx, "email send job succeeded", slog.String("email_type", args.Type.String()))
 	return nil
+}
+
+func verificationExpired(job *river.Job[jobs.EmailSendArgs], now time.Time) bool {
+	if job.Args.Type != jobs.EmailTypeVerification {
+		return false
+	}
+	if expiresAt := job.Args.VerificationExpiresAt; expiresAt != nil {
+		return !now.Before(*expiresAt)
+	}
+	return job.JobRow != nil && !now.Before(job.CreatedAt.Add(jobs.EmailVerificationTTL))
 }
 
 // recordAlertDeliveryAttemptSent marks successful notification email execution as best-effort diagnostics.

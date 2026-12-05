@@ -1290,6 +1290,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				backendLogger,
 				backendWorkerQueueConcurrency(cfg.Worker),
 				pipelineWebhookService,
+				workerconsumer.WithEmailSendLimiter(&postgresAbuseLimiter{db: pool, repository: abusecontrols.New()}),
 			)
 			if err != nil {
 				return nil, xerror.Wrapf("failed to initialize background worker service: %w", err)

@@ -21,6 +21,10 @@ func TestEmailSendArgsExposeStableQueueAndKind(t *testing.T) {
 	opts := EmailSendArgs{}.InsertOpts()
 	require.Equal(t, EmailQueue, opts.Queue)
 	require.False(t, opts.UniqueOpts.ByArgs)
+	for _, kind := range []EmailType{EmailTypeVerification, EmailTypePasswordReset, EmailTypeSessionMFA} {
+		require.Equal(t, 1, EmailSendArgs{Type: kind}.InsertOpts().Priority)
+	}
+	require.Equal(t, 2, EmailSendArgs{Type: EmailTypeMessage}.InsertOpts().Priority)
 }
 
 func TestEmailSendArgsCarriesOutboundEmailPayload(t *testing.T) {
