@@ -1303,7 +1303,8 @@ func emptySchemaResponseForDataSourceType(dsType model.DataSourceType) (api.Intr
 		model.DataSourceTypeGit,
 		model.DataSourceTypeGithub,
 		model.DataSourceTypeGitlab,
-		model.DataSourceTypeS3:
+		model.DataSourceTypeS3,
+		model.DataSourceTypeGoogleWorkspace:
 		return resp, resp.FromFileSchemaResponse(api.FileSchemaResponse{
 			Files: []api.FileInfo{},
 			Type:  api.FileSchemaResponseType(dsType.String()),

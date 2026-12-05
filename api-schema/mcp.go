@@ -148,13 +148,20 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 			}
 		case "type", "description", "title", "default", "enum", "required", "minimum", "maximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties":
 			out[key] = value
+		case "x-mcp-scalar":
+			// Preserve exact JSON numbers in REST, where acknowledgement validates the scalar.
+			if value != true || src["type"] != nil || src["nullable"] == true ||
+				src["allOf"] != nil || src["oneOf"] != nil || src["anyOf"] != nil {
+				return nil, xerror.Unexpected().Detail("invalid MCP scalar schema")
+			}
+			out["type"] = []string{"string", "boolean", "number"}
 		case "nullable", "x-enum-varnames":
 		default:
 			return nil, xerror.Unexpected().Detailf("unsupported Core schema keyword %q", key)
 		}
 	}
 	// Core rejects null for an untyped 3.0 schema unless a composition admits it.
-	if src["type"] == nil && src["$ref"] == nil && src["allOf"] == nil && src["oneOf"] == nil && src["anyOf"] == nil {
+	if out["type"] == nil && src["$ref"] == nil && src["allOf"] == nil && src["oneOf"] == nil && src["anyOf"] == nil {
 		out["type"] = []string{"object", "array", "string", "number", "boolean"}
 	}
 	if src["nullable"] == true {

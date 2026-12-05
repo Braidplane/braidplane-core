@@ -16692,6 +16692,7 @@ components:
           description: Object-only dot path in the JSON response body; maximum 16 segments. Missing fields and non-object traversal fail acknowledgement.
         equals:
           x-go-type: json.RawMessage
+          x-mcp-scalar: true
           description: Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.
 
     HTTPPagination:

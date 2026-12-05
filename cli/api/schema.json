@@ -5481,7 +5481,8 @@
         "properties": {
           "equals": {
             "description": "",
-            "x-go-type": "json.RawMessage"
+            "x-go-type": "json.RawMessage",
+            "x-mcp-scalar": true
           },
           "path": {
             "description": "",

@@ -8269,11 +8269,9 @@
                 "equals": {
                   "description": "Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.",
                   "type": [
-                    "object",
-                    "array",
                     "string",
-                    "number",
-                    "boolean"
+                    "boolean",
+                    "number"
                   ]
                 },
                 "path": {
@@ -10172,11 +10170,9 @@
                 "equals": {
                   "description": "Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.",
                   "type": [
-                    "object",
-                    "array",
                     "string",
-                    "number",
-                    "boolean"
+                    "boolean",
+                    "number"
                   ]
                 },
                 "path": {
@@ -13366,11 +13362,9 @@
                 "equals": {
                   "description": "Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.",
                   "type": [
-                    "object",
-                    "array",
                     "string",
-                    "number",
-                    "boolean"
+                    "boolean",
+                    "number"
                   ]
                 },
                 "path": {
