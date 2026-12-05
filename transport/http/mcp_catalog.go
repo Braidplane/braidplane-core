@@ -132,6 +132,7 @@ func mcpRunFailureInstructions(ctx context.Context, entries []mcpCatalogEntry) s
 		"Use the selected project_slug and environment_slug. Filter runs with query.status set to failed. " +
 		"Follow next_cursor with query.cursor and match started_at to the requested time window and time zone. " +
 		"If multiple runs match, ask which to inspect. Read progress for the selected run_slug. " +
+		"While has_more is true, use next_after_event as query.after_event to find later events. " +
 		"Cite the run, failed step, and recorded failure category when available."
 }
 

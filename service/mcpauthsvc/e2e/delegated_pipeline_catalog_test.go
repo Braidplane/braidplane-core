@@ -116,8 +116,9 @@ INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id
     pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_count,step_slug,failure_kind,error_summary,request_id,started_at,ended_at,replay_of_run_slug,timeline) VALUES
     (11,71,71,repeat('a',64),'v1','catalog','retained','catalog-qa','failed',50,1,'read-orders',
      'data_source','synthetic-provider-diagnostic','synthetic-request-id','2026-01-02T03:00:00Z','2026-01-02T03:00:01Z','synthetic-original-run',
-     '{"events":[{"at":"2026-01-02T03:00:00Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}],
-       "failure":{"step":"read-orders","at":"2026-01-02T03:00:00Z","kind":"data_source","error":"synthetic-timeline-diagnostic","data_source_slug":"private-run-source"},
+     '{"events":[{"at":"2026-01-02T03:00:00Z","type":"step_started","step":"read-orders","status":"running"},
+                {"at":"2026-01-02T03:00:01Z","type":"step_failed","step":"read-orders","status":"failed","message":"synthetic-timeline-diagnostic"}],
+       "failure":{"step":"read-orders","at":"2026-01-02T03:00:01Z","kind":"data_source","error":"synthetic-timeline-diagnostic","data_source_slug":"private-run-source"},
        "snapshots":[{"step":"read-orders","kind":"source","input":{"organization_slug":"first","environment_slug":"catalog-qa","data_source_slug":"private-run-source","operation_ref":"private-run-query","parameter_keys":["private-run-parameter"]},"output":{"duration_ms":42,"vendor_type":"postgres","result_type":"sql","details":{"kind":"rows","row_count":3,"column_names":["private-run-column"]}}}]}'),
     (21,73,73,repeat('a',64),'v1','catalog','foreign-run','catalog-qa','succeeded',50,1,'read-orders',NULL,NULL,NULL,now(),now(),NULL,'{}'),
     (11,71,71,repeat('a',64),'v1','catalog','synthetic-original-run','catalog-qa','failed',50,1,'read-orders',NULL,NULL,NULL,'2026-01-01T10:00:00Z','2026-01-01T10:00:01Z',NULL,'{}');

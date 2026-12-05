@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,7 @@ func checkMCPFailedRunDiscovery(t *testing.T, server *transport.Server, tokens *
 			require.True(t, found, "%s", instructions)
 			workflow := strings.Split(strings.TrimSuffix(names, "."), " then ")
 			require.Equal(t, []string{"list_pipeline_runs", "read_run_progress"}, workflow)
+			require.Contains(t, instructions, "next_after_event as query.after_event")
 
 			call := func(tool int, path, query map[string]any) *mcp.CallToolResult {
 				t.Helper()
@@ -109,12 +111,21 @@ func checkMCPFailedRunDiscovery(t *testing.T, server *transport.Server, tokens *
 			}
 			require.Equal(t, []string{"retained"}, matches)
 			path["run_slug"] = matches[0]
-			progressJSON := structured(call(1, path, map[string]any{"limit": 1}), runList+"/"+matches[0]+"/progress?limit=1")
+			progressPath := runList + "/" + matches[0] + "/progress?limit=1"
+			firstPage := structured(call(1, path, map[string]any{"limit": 1}), progressPath)
+			var initial api.PipelineRunProgress
+			require.NoError(t, json.Unmarshal(firstPage, &initial))
+			require.True(t, initial.HasMore)
+			require.Len(t, initial.Events, 1)
+			require.Equal(t, "step_started", initial.Events[0].Type)
+			progressJSON := structured(call(1, path, map[string]any{"limit": 1, "after_event": initial.NextAfterEvent}),
+				progressPath+"&after_event="+strconv.FormatInt(initial.NextAfterEvent, 10))
 			var progress api.PipelineRunProgress
 			require.NoError(t, json.Unmarshal(progressJSON, &progress))
 			require.Equal(t, matches[0], progress.Metadata.RunSlug)
 			require.Equal(t, api.PipelineRunReplaySafetyStatusBlocked, progress.Metadata.Incremental.ReplaySafetyStatus)
 			require.Equal(t, 1, progress.FailedSteps)
+			require.False(t, progress.HasMore)
 			require.Len(t, progress.Events, 1)
 			require.Equal(t, "step_failed", progress.Events[0].Type)
 			require.NotNil(t, progress.Events[0].Step)
