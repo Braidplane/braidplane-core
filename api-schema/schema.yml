@@ -16645,10 +16645,7 @@ components:
           description: Object-only dot path in the JSON response body; maximum 16 segments. Missing fields and non-object traversal fail acknowledgement.
         equals:
           x-go-type: json.RawMessage
-          oneOf:
-            - type: string
-            - type: boolean
-            - type: number
+          x-mcp-scalar: true
           description: Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.
 
     HTTPPagination:
@@ -17437,7 +17434,7 @@ components:
             $ref: '#/components/schemas/Query'
         has_more:
           type: boolean
-          description: Whether there are more results
+          description: Whether a next page is available in the requested sort order
           example: false
         next_cursor:
           type: string

@@ -18369,7 +18369,7 @@ type QueryExecutionSummary struct {
 
 // QueryListResponse Paginated list of queries
 type QueryListResponse struct {
-	// HasMore Whether there are more results
+	// HasMore Whether a next page is available in the requested sort order
 	//
 	// Example: false
 	HasMore bool `json:"has_more"`

@@ -5477,18 +5477,8 @@
         "properties": {
           "equals": {
             "description": "",
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "x-go-type": "json.RawMessage"
+            "x-go-type": "json.RawMessage",
+            "x-mcp-scalar": true
           },
           "path": {
             "description": "",

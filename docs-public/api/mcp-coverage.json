@@ -9213,16 +9213,10 @@
               "properties": {
                 "equals": {
                   "description": "Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.",
-                  "oneOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "number"
-                    }
+                  "type": [
+                    "string",
+                    "boolean",
+                    "number"
                   ]
                 },
                 "path": {
@@ -13209,16 +13203,10 @@
               "properties": {
                 "equals": {
                   "description": "Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.",
-                  "oneOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "number"
-                    }
+                  "type": [
+                    "string",
+                    "boolean",
+                    "number"
                   ]
                 },
                 "path": {
@@ -15009,7 +14997,7 @@
           "description": "Paginated list of queries",
           "properties": {
             "has_more": {
-              "description": "Whether there are more results",
+              "description": "Whether a next page is available in the requested sort order",
               "examples": [
                 false
               ],
