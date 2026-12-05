@@ -24,15 +24,19 @@ func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, er
 
 func (s *server) prepareMCPListDataSources(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
-		Query api.ListDataSourcesParams `json:"query"`
+		Query struct {
+			api.ListDataSourcesParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListDataSourcesParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	return MCPInvocation{
 		Action: model.Read, Resource: model.ResourceDataSources,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.listDataSources(ctx, org, args.Query)
+			return s.listDataSources(ctx, org, args.Query.ListDataSourcesParams)
 		},
 	}, nil
 }

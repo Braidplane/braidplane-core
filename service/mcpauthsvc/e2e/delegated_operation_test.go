@@ -638,8 +638,11 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.NotContains(t, list, "Foreign warehouse")
 			require.NotContains(t, list, "legacy-fixture-")
 			require.JSONEq(t, list, mcpStructuredResult(t, call(token, "list_data_sources", "{}", http.StatusOK)))
-			require.JSONEq(t, request(t, http.MethodGet, first+sourceList+"?limit=1", token, "", http.StatusOK),
-				mcpStructuredResult(t, call(token, "list_data_sources", `{"query":{"limit":1}}`, http.StatusOK)))
+			firstPage := request(t, http.MethodGet, first+sourceList+"?limit=1", token, "", http.StatusOK)
+			for _, limit := range []string{"1", "1.0", "1e0"} {
+				require.JSONEq(t, firstPage, mcpStructuredResult(t, call(token, "list_data_sources", `{"query":{"limit":`+limit+`}}`, http.StatusOK)))
+			}
+			require.Contains(t, call(token, "list_data_sources", `{"query":{"limit":1.5}}`, http.StatusOK), "VALIDATION_FAILED")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
