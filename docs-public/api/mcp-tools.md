@@ -63,6 +63,153 @@ REST responses
 - `403` Forbidden
 - `404` Deployment or immutable version not found
 
+## `get_cached_data_source_schema`
+
+Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+
+OpenAPI operation `introspectDataSourceSchema` uses `GET /organizations/{slug}/data-sources/{ds_slug}/schema`.
+
+REST responses
+
+- `200` Cached schema returned, or an empty connector schema when no cache exists yet
+- `400` Bad request (validation error)
+- `404` Data source not found
+- `422` Cached schema could not be decoded
+
+**MCP structured result (DocumentSchema)**
+
+```json
+{
+  "collections": [
+    {
+      "fields": [
+        {
+          "name": "_id",
+          "type": "objectid"
+        },
+        {
+          "name": "email",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "type": "date"
+        }
+      ],
+      "name": "users"
+    }
+  ],
+  "schema_type": "document",
+  "type": "mongodb"
+}
+```
+
+**MCP structured result (HTTPSchema)**
+
+```json
+{
+  "operations": [
+    {
+      "description": "List all users",
+      "id": "listUsers",
+      "method": "GET",
+      "path": "/users"
+    },
+    {
+      "description": "Create a new user",
+      "id": "createUser",
+      "method": "POST",
+      "path": "/users"
+    }
+  ],
+  "schema_type": "http"
+}
+```
+
+**MCP structured result (SQLSchema)**
+
+```json
+{
+  "schema_type": "sql",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer"
+        },
+        {
+          "name": "email",
+          "type": "varchar"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp"
+        }
+      ],
+      "name": "users"
+    },
+    {
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer"
+        },
+        {
+          "name": "user_id",
+          "type": "integer"
+        },
+        {
+          "name": "total",
+          "type": "numeric"
+        }
+      ],
+      "name": "orders"
+    }
+  ],
+  "type": "postgres"
+}
+```
+
+## `get_data_source`
+
+Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+
+OpenAPI operation `getDataSource` uses `GET /organizations/{slug}/data-sources/{ds_slug}`.
+
+REST responses
+
+- `200` Data source details
+- `404` Data source not found
+
+**MCP structured result**
+
+```json
+{
+  "config": {
+    "database": "app_production",
+    "host": "db.example.com",
+    "port": 5432
+  },
+  "created_at": "2025-10-04T10:30:00Z",
+  "is_active": true,
+  "last_tested_at": "2025-10-04T10:30:00Z",
+  "name": "Production Database",
+  "organization_gitlab_connection": false,
+  "read_only": false,
+  "schema": {
+    "schema_type": "sql",
+    "tables": [],
+    "type": "postgres"
+  },
+  "schema_status": "ready",
+  "slug": "prod-db",
+  "test_error": null,
+  "type": "postgres",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
 ## `get_organization`
 
 Returns the organization identified by its slug.
@@ -118,6 +265,74 @@ REST responses
 
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
+
+## `list_data_sources`
+
+Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+
+OpenAPI operation `listDataSources` uses `GET /organizations/{slug}/data-sources`.
+
+REST responses
+
+- `200` List of data sources
+
+**MCP structured result**
+
+```json
+{
+  "data_sources": [
+    {
+      "config": {
+        "database": "app_production",
+        "host": "db.example.com",
+        "port": 5432
+      },
+      "created_at": "2025-10-04T10:30:00Z",
+      "is_active": true,
+      "last_tested_at": "2025-10-04T10:30:00Z",
+      "name": "Production Database",
+      "organization_gitlab_connection": false,
+      "read_only": false,
+      "schema": {
+        "schema_type": "sql",
+        "tables": [],
+        "type": "postgres"
+      },
+      "schema_status": "ready",
+      "slug": "prod-db",
+      "test_error": null,
+      "type": "postgres",
+      "updated_at": "2025-10-04T10:30:00Z"
+    },
+    {
+      "config": {
+        "database": "analytics",
+        "host": "analytics.example.com",
+        "port": 3306
+      },
+      "created_at": "2025-10-03T09:15:00Z",
+      "is_active": false,
+      "last_tested_at": "2025-10-03T15:20:00Z",
+      "name": "Analytics Database",
+      "organization_gitlab_connection": false,
+      "read_only": false,
+      "schema": {
+        "schema_type": "sql",
+        "tables": [],
+        "type": "mysql"
+      },
+      "schema_status": "ready",
+      "slug": "analytics-db",
+      "test_error": "Connection test failed.",
+      "type": "mysql",
+      "updated_at": "2025-10-03T15:20:00Z"
+    }
+  ],
+  "has_more": false,
+  "next_cursor": null,
+  "prev_cursor": null
+}
+```
 
 ## `list_pipeline_runs`
 

@@ -1,0 +1,64 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+)
+
+func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getDataSource(ctx, org, target.Slug)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListDataSources(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Query api.ListDataSourcesParams `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.listDataSources(ctx, org, args.Query)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPCachedDataSourceSchema(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.cachedDataSourceSchema(ctx, org, target.Slug)
+		},
+	}, nil
+}
+
+func mcpDataSourceTarget(raw json.RawMessage) (model.AuthorizationTarget, error) {
+	var args struct {
+		Path struct {
+			Source api.DataSourceSlugParam `json:"ds_slug"`
+		} `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return model.AuthorizationTarget{}, err
+	}
+	source, err := slug.New(args.Path.Source)
+	return model.AuthorizationTarget{Kind: "datasources", Slug: source}, err
+}

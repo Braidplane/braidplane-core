@@ -28,7 +28,7 @@ import (
 const (
 	MCPCatalogVersion         = "1"
 	mcpCatalogPageSize        = 8
-	mcpMaxToolDefinitionBytes = 24 * 1024
+	mcpMaxToolDefinitionBytes = 48 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
 	mcpEnvelopeAllowance      = 1024
 )

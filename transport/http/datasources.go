@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -339,29 +340,33 @@ func (s *server) ListDataSources(
 		return err
 	}
 
-	listReq := toDataSourcesListRequest(params)
-
-	// Call service
-	dsList, err := s.datasourcesService.ListByOrg(c.Context(), orgSlug, listReq)
+	response, err := s.listDataSources(c.Context(), orgSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listDataSources(ctx context.Context, org slug.Slug, params api.ListDataSourcesParams) (api.DataSourceListResponse, error) {
+	dsList, err := s.datasourcesService.ListByOrg(ctx, org, toDataSourcesListRequest(params))
+	if err != nil {
+		return api.DataSourceListResponse{}, err
+	}
 	apiList := make([]api.DataSource, 0, len(dsList.Items))
 	for i := range dsList.Items {
-		response, err := dataSourceReadResponse(c.Context(), &dsList.Items[i], s.connectorRegistry)
+		response, err := dataSourceReadResponse(ctx, &dsList.Items[i], s.connectorRegistry)
 		if err != nil {
-			return mapServiceError(err)
+			return api.DataSourceListResponse{}, err
 		}
 		apiList = append(apiList, response)
 	}
 
-	return c.JSON(api.DataSourceListResponse{
+	return api.DataSourceListResponse{
 		DataSources: apiList,
 		HasMore:     dsList.HasMore,
 		NextCursor:  dsList.NextCursor,
 		PrevCursor:  dsList.PrevCursor,
-	})
+	}, nil
 }
 
 // GetDataSource retrieves a single data source by slug.
@@ -387,17 +392,19 @@ func (s *server) GetDataSource(
 		return err
 	}
 
-	// Call service
-	ds, err := s.datasourcesService.FindBySlug(c.Context(), orgSlug, dsSlug)
-	if err != nil {
-		return mapServiceError(err)
-	}
-
-	response, err := dataSourceReadResponse(c.Context(), ds, s.connectorRegistry)
+	response, err := s.getDataSource(c.Context(), orgSlug, dsSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	return c.JSON(response)
+}
+
+func (s *server) getDataSource(ctx context.Context, org, source slug.Slug) (api.DataSource, error) {
+	ds, err := s.datasourcesService.FindBySlug(ctx, org, source)
+	if err != nil {
+		return api.DataSource{}, err
+	}
+	return dataSourceReadResponse(ctx, ds, s.connectorRegistry)
 }
 
 // dataSourceBranchesToHTTP maps service branch records into API response records.
@@ -653,21 +660,33 @@ func (s *server) IntrospectDataSourceSchema(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
-	schema, err := s.datasourcesService.IntrospectSchema(c.Context(), orgSlug, dsSlug)
+	resp, err := s.cachedDataSourceSchema(c.Context(), orgSlug, dsSlug)
 	if err != nil {
+		var validation *apierror.Error
+		if xerror.As(err, &validation) {
+			return validation
+		}
 		return mapServiceError(err)
 	}
-	if authorization.DelegatedSource(c.Context()) != "" {
+	return c.JSON(resp)
+}
+
+func (s *server) cachedDataSourceSchema(ctx context.Context, org, source slug.Slug) (api.IntrospectSchemaResponse, error) {
+	schema, err := s.datasourcesService.IntrospectSchema(ctx, org, source)
+	if err != nil {
+		return api.IntrospectSchemaResponse{}, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
 		schema = delegatedDataSourceSchema(schema)
 	}
 
 	resp, err := schemaResultToHTTP(schema)
 	if err != nil {
 		slog.Error("failed to map schema result", logging.ErrorAttr(err))
-		return apierror.ValidationFailed("Invalid data source type")
+		return api.IntrospectSchemaResponse{}, apierror.ValidationFailed("Invalid data source type")
 	}
 
-	return c.JSON(resp)
+	return resp, nil
 }
 
 // RefreshDataSourceSchema queues cached schema refresh/import work.

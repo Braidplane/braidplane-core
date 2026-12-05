@@ -4233,7 +4233,7 @@ paths:
                     schema_status: ready
                     schema: {schema_type: sql, type: mysql, tables: []}
                     last_tested_at: "2025-10-03T15:20:00Z"
-                    test_error: "Connection timeout"
+                    test_error: "Connection test failed."
                     created_at: "2025-10-03T09:15:00Z"
                     updated_at: "2025-10-03T15:20:00Z"
                 has_more: false

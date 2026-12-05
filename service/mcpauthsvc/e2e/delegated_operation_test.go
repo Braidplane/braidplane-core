@@ -576,10 +576,22 @@ SELECT 16,id FROM permissions WHERE (resource,action)=('datasources','read');
 `)
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		subjects := []string{readOnly.AccessToken, machineToken}
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		call := func(token, name, args string, status int) string {
+			if token == machineToken {
+				return legacy(token, name, args, status)
+			}
+			return modern(token, name, args, status)
+		}
+		const warehouseArgs = `{"path":{"ds_slug":"warehouse"}}`
+		const cacheArgs = `{"path":{"ds_slug":"http-cache"}}`
 		for _, token := range subjects {
 			request(t, http.MethodGet, first+warehouse, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusForbidden)
+			require.Contains(t, call(token, "get_data_source", warehouseArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		}
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -592,12 +604,17 @@ VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','da
 			require.Contains(t, detail, "Connection test failed.")
 			require.NotContains(t, detail, "legacy-fixture-")
 			require.NotContains(t, detail, "synthetic-warehouse-secret")
+			require.JSONEq(t, detail, mcpStructuredResult(t, call(token, "get_data_source", warehouseArgs, http.StatusOK)))
+			require.Contains(t, call(token, "get_data_source", `{"path":{"ds_slug":"repository"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, "list_data_sources", "{}", http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, "get_data_source", `{"path":{"slug":"second","ds_slug":"warehouse"}}`, http.StatusOK), "VALIDATION_FAILED")
 			request(t, http.MethodGet, first+repository, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, second+warehouse, token, "", http.StatusUnauthorized)
 			schema := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
 			require.Contains(t, schema, "local-orders")
 			require.NotContains(t, schema, "synthetic-private-diagnostic")
+			require.JSONEq(t, schema, mcpStructuredResult(t, call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK)))
 			request(t, http.MethodPost, first+cachedSchema, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, second+cachedSchema, token, "", http.StatusUnauthorized)
 		}
@@ -609,6 +626,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		refreshed, err := tokens.RotateUserRefreshToken(t.Context(), older.RefreshToken, clientID, resource)
 		require.NoError(t, err)
 		request(t, http.MethodGet, first+warehouse, refreshed.AccessToken, "", http.StatusForbidden)
+		require.Contains(t, call(refreshed.AccessToken, "get_data_source", warehouseArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organization','organizations',10);
@@ -619,6 +637,9 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.Contains(t, list, "https://git.example.test/local.git")
 			require.NotContains(t, list, "Foreign warehouse")
 			require.NotContains(t, list, "legacy-fixture-")
+			require.JSONEq(t, list, mcpStructuredResult(t, call(token, "list_data_sources", "{}", http.StatusOK)))
+			require.JSONEq(t, request(t, http.MethodGet, first+sourceList+"?limit=1", token, "", http.StatusOK),
+				mcpStructuredResult(t, call(token, "list_data_sources", `{"query":{"limit":1}}`, http.StatusOK)))
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
