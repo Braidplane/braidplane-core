@@ -174,7 +174,7 @@ REST responses
 
 ## `list_queries`
 
-List all queries for a data source in the organization
+Return one page of saved query definitions for the selected data source. Pass the returned `next_cursor` as `cursor` to continue. Archived definitions are excluded by default. Including them requires query restore permission.
 
 OpenAPI operation `listQueries` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries`.
 

@@ -30988,7 +30988,7 @@ type ClientInterface interface {
 
 	// ListQueries List queries
 	//
-	// List all queries for a data source in the organization.
+	// Return one page of saved query definitions for the selected data source. Pass the returned `next_cursor` as `cursor` to continue. Archived definitions are excluded by default. Including them requires query restore permission.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries (the `ListQueries` operationId).
 	ListQueries(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListQueriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34758,7 +34758,7 @@ func (c *Client) SelectDataSourceProviderRepository(ctx context.Context, slug Sl
 
 // ListQueries List queries
 //
-// List all queries for a data source in the organization.
+// Return one page of saved query definitions for the selected data source. Pass the returned `next_cursor` as `cursor` to continue. Archived definitions are excluded by default. Including them requires query restore permission.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries (the `ListQueries` operationId).
 func (c *Client) ListQueries(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListQueriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56160,7 +56160,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListQueriesWithResponse List queries
 	//
-	// List all queries for a data source in the organization.
+	// Return one page of saved query definitions for the selected data source. Pass the returned `next_cursor` as `cursor` to continue. Archived definitions are excluded by default. Including them requires query restore permission.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -74792,7 +74792,7 @@ func (c *ClientWithResponses) SelectDataSourceProviderRepositoryWithResponse(ctx
 
 // ListQueriesWithResponse List queries
 //
-// List all queries for a data source in the organization.
+// Return one page of saved query definitions for the selected data source. Pass the returned `next_cursor` as `cursor` to continue. Archived definitions are excluded by default. Including them requires query restore permission.
 //
 // Returns a wrapper object for the known response body format(s).
 //

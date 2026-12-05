@@ -122,9 +122,10 @@ Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
 
-If `list_queries` returns `MCP_RESULT_TOO_LARGE`, retry the same page with a
-smaller `query.limit`. Saved-query results include the full stored definitions
-within the MCP result size limit.
+If `list_queries` returns `MCP_RESULT_TOO_LARGE`, retry with the same cursor and
+a smaller `query.limit`. Both `list_queries` and `get_query` cap the structured
+result at 96 KiB. If a single definition exceeds the cap, read it through the
+authorized REST endpoint `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
 
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
