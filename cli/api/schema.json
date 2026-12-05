@@ -5477,6 +5477,17 @@
         "properties": {
           "equals": {
             "description": "",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              }
+            ],
             "x-go-type": "json.RawMessage"
           },
           "path": {

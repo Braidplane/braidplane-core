@@ -47,12 +47,14 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"get_organization", "getOrganization", "200", "reads the organization bound to this grant", "bound tenant discovery and REST parity", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
+	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{
 		"list_pipeline_runs", "listPipelineRuns", "200", "lists retained runs in the selected project and environment", "failed-run discovery with an authorized environment",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
 	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
+	{"list_queries", "listQueries", "200", "lists saved query definitions for one source", "source scope and separate restore permission for deleted definitions", nil},
 	{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
@@ -65,10 +67,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	queriesAvailable := func() bool { return s.queriesService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"getQuery":                  {s.prepareMCPGetQuery, queriesAvailable},
+		"listQueries":               {s.prepareMCPListQueries, queriesAvailable},
 		"getProject":                {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getOrganization":           {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment": {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},

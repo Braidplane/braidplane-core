@@ -108,6 +108,18 @@ REST responses
 }
 ```
 
+## `get_query`
+
+Retrieve details of a specific query including parameter definitions
+
+OpenAPI operation `getQuery` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
+
+REST responses
+
+- `200` Query details
+- `400` Bad request
+- `404` Query or organization not found
+
 ## `list_connector_descriptors`
 
 Lists connection methods and connector operations supported by this installation.
@@ -159,6 +171,18 @@ REST responses
   ]
 }
 ```
+
+## `list_queries`
+
+List all queries for a data source in the organization
+
+OpenAPI operation `listQueries` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries`.
+
+REST responses
+
+- `200` List of queries
+- `400` Bad request
+- `404` Organization not found
 
 ## `preview_deployment_targets`
 

@@ -28,7 +28,7 @@ import (
 const (
 	MCPCatalogVersion         = "1"
 	mcpCatalogPageSize        = 8
-	mcpMaxToolDefinitionBytes = 24 * 1024
+	mcpMaxToolDefinitionBytes = 48 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
 	mcpEnvelopeAllowance      = 1024
 )
@@ -55,8 +55,10 @@ type MCPInvocation struct {
 	Execute          func(context.Context, slug.Slug) (any, error)
 }
 
-// MCPAdditionalCheck checks another target for the same action and resource.
+// MCPAdditionalCheck checks another target with the same resource. An omitted
+// action uses the invocation's action.
 type MCPAdditionalCheck struct {
+	Action  model.Action
 	Target  model.AuthorizationTarget
 	Purpose string
 }
@@ -268,8 +270,12 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	for _, check := range invocation.AdditionalChecks {
-		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
-		ctx, err = s.authorizeRequest(ctx, policyInput, false)
+		input := policyInput
+		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Action != model.Unknown {
+			input.Action = check.Action
+		}
+		ctx, err = s.authorizeRequest(ctx, input, false)
 		if err != nil {
 			return safeMCPToolError(err)
 		}
@@ -279,7 +285,10 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(response)
-	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
+	if len(output) > mcpMaxToolResultBytes {
+		return mcpToolError("MCP_RESULT_TOO_LARGE", "Tool result exceeds the MCP size limit")
+	}
+	if err != nil || !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
 	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)

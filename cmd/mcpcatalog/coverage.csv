@@ -145,7 +145,7 @@ getProjectRepositorySetupAttempt,pending_adapter,,read,,Verify exact target and 
 getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getQuery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getQuery,tool,,,authorized saved statement,
 getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getRole,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -207,7 +207,7 @@ listProjectEnvironments,pending_adapter,,read,,Verify exact target and REST pari
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listQueries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listQueries,tool,,,authorized saved statements,
 listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRolePermissionCatalog,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

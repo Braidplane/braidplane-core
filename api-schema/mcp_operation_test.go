@@ -27,6 +27,18 @@ func TestMCPOperationSchemaExamples(t *testing.T) {
 	require.ErrorContains(t, err, "unknown public OpenAPI operation")
 }
 
+func TestMCPHTTPAcknowledgementRequiresScalarValue(t *testing.T) {
+	raw, err := MCPObjectSchema("HTTPAcknowledgementCheck")
+	require.NoError(t, err)
+	schema := compileExport(t, raw)
+	for _, value := range []any{"ok", true, 1.5} {
+		require.NoError(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+	for _, value := range []any{nil, map[string]any{}, []any{}} {
+		require.Error(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+}
+
 func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	doc := mcpDocument{}
 	doc.Components.Parameters = map[string]mcpParameter{

@@ -69,6 +69,7 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 	out := map[string]any{}
 	for key, value := range src {
 		switch key {
+		case "x-go-type": // Generator hints do not change the JSON contract.
 		case "$ref":
 			ref, _ := value.(string)
 			name, local := strings.CutPrefix(ref, "#/components/schemas/")

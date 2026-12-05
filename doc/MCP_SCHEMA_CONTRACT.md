@@ -108,7 +108,8 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
 - Core accepts up to 64 KiB of request JSON and 256 KiB for the response
   envelope. A single tool's structured result is capped at 96 KiB before the
   backward-compatible text copy. Numeric JSON literals are limited to 1024 bytes,
-  with exponents between -1024 and 1024. Each catalog page has up to eight definitions.
+  with exponents between -1024 and 1024. Each tool definition is capped at
+  48 KiB. A catalog page holds up to eight definitions within the response budget.
 - The MCP server identity carries the binary's Go module version when available.
   A development build can report its source revision. Protocol dates and the
   numeric catalog format version are separate from that product identity.
@@ -120,6 +121,11 @@ action per HTTP method and route alongside any referenced OpenAPI operation IDs.
 Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
+
+If `list_queries` returns `MCP_RESULT_TOO_LARGE`, retry the same page with a
+smaller `query.limit`. Saved-query results include the full stored definitions
+within the MCP result size limit.
+
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
 
