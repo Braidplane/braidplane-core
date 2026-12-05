@@ -9214,6 +9214,15 @@ type BootstrapPipelineCheckpointsRequest struct {
 	SourceSeeds map[string]json.RawMessage `json:"source_seeds"`
 }
 
+// CachedDataSourceSchemaPage defines model for CachedDataSourceSchemaPage.
+type CachedDataSourceSchemaPage struct {
+	// NextCursor Pass this cursor to retrieve the next fragment. Its absence indicates the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// SchemaFragment A fragment of the UTF-8 cached schema JSON. A fragment may start or end inside a JSON value.
+	SchemaFragment string `json:"schema_fragment"`
+}
+
 // CollectionInfo Schema information for a MongoDB collection
 type CollectionInfo struct {
 	// Fields List of fields in the collection (inferred from samples)
@@ -20959,6 +20968,12 @@ type ListQueryExecutionsParamsOrder string
 // ListQueryExecutionsParamsDirection defines parameters for ListQueryExecutions.
 type ListQueryExecutionsParamsDirection string
 
+// GetCachedDataSourceSchemaPageParams defines parameters for GetCachedDataSourceSchemaPage.
+type GetCachedDataSourceSchemaPageParams struct {
+	// Cursor The next_cursor from the previous page. Omit to start reading the schema.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListEnvironmentsParams defines parameters for ListEnvironments.
 type ListEnvironmentsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
@@ -31098,7 +31113,7 @@ type ClientInterface interface {
 
 	// IntrospectDataSourceSchema Get cached data source schema
 	//
-	// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+	// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/schema (the `IntrospectDataSourceSchema` operationId).
 	IntrospectDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31109,6 +31124,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/schema (the `RefreshDataSourceSchema` operationId).
 	RefreshDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCachedDataSourceSchemaPage Read a page of the cached data source schema
+	//
+	// Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/schema/page (the `GetCachedDataSourceSchemaPage` operationId).
+	GetCachedDataSourceSchemaPage(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *GetCachedDataSourceSchemaPageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	//
@@ -35008,7 +35030,7 @@ func (c *Client) RestoreDataSource(ctx context.Context, slug SlugParam, dsSlug D
 
 // IntrospectDataSourceSchema Get cached data source schema
 //
-// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/schema (the `IntrospectDataSourceSchema` operationId).
 func (c *Client) IntrospectDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35030,6 +35052,23 @@ func (c *Client) IntrospectDataSourceSchema(ctx context.Context, slug SlugParam,
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/schema (the `RefreshDataSourceSchema` operationId).
 func (c *Client) RefreshDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRefreshDataSourceSchemaRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetCachedDataSourceSchemaPage Read a page of the cached data source schema
+//
+// Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/schema/page (the `GetCachedDataSourceSchemaPage` operationId).
+func (c *Client) GetCachedDataSourceSchemaPage(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *GetCachedDataSourceSchemaPageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCachedDataSourceSchemaPageRequest(c.Server, slug, dsSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -44219,6 +44258,74 @@ func NewRefreshDataSourceSchemaRequest(server string, slug SlugParam, dsSlug Dat
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetCachedDataSourceSchemaPageRequest constructs an http.Request for the GetCachedDataSourceSchemaPage method
+func NewGetCachedDataSourceSchemaPageRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam, params *GetCachedDataSourceSchemaPageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/schema/page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -56286,7 +56393,7 @@ type ClientWithResponsesInterface interface {
 
 	// IntrospectDataSourceSchemaWithResponse Get cached data source schema
 	//
-	// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+	// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56301,6 +56408,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/schema (the `RefreshDataSourceSchema` operationId).
 	RefreshDataSourceSchemaWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RefreshDataSourceSchemaResponse, error)
+
+	// GetCachedDataSourceSchemaPageWithResponse Read a page of the cached data source schema
+	//
+	// Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/schema/page (the `GetCachedDataSourceSchemaPage` operationId).
+	GetCachedDataSourceSchemaPageWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *GetCachedDataSourceSchemaPageParams, reqEditors ...RequestEditorFn) (*GetCachedDataSourceSchemaPageResponse, error)
 
 	// GetSnowflakeOnboardingWithResponse Get Snowflake workload identity onboarding
 	//
@@ -62919,6 +63035,61 @@ func (r RefreshDataSourceSchemaResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RefreshDataSourceSchemaResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetCachedDataSourceSchemaPageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CachedDataSourceSchemaPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetCachedDataSourceSchemaPageResponse) GetJSON200() *CachedDataSourceSchemaPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetCachedDataSourceSchemaPageResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetCachedDataSourceSchemaPageResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetCachedDataSourceSchemaPageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCachedDataSourceSchemaPageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCachedDataSourceSchemaPageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetCachedDataSourceSchemaPageResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -75002,7 +75173,7 @@ func (c *ClientWithResponses) RestoreDataSourceWithResponse(ctx context.Context,
 
 // IntrospectDataSourceSchemaWithResponse Get cached data source schema
 //
-// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75028,6 +75199,21 @@ func (c *ClientWithResponses) RefreshDataSourceSchemaWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseRefreshDataSourceSchemaResponse(rsp)
+}
+
+// GetCachedDataSourceSchemaPageWithResponse Read a page of the cached data source schema
+//
+// Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/schema/page (the `GetCachedDataSourceSchemaPage` operationId).
+func (c *ClientWithResponses) GetCachedDataSourceSchemaPageWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *GetCachedDataSourceSchemaPageParams, reqEditors ...RequestEditorFn) (*GetCachedDataSourceSchemaPageResponse, error) {
+	rsp, err := c.GetCachedDataSourceSchemaPage(ctx, slug, dsSlug, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCachedDataSourceSchemaPageResponse(rsp)
 }
 
 // GetSnowflakeOnboardingWithResponse Get Snowflake workload identity onboarding
@@ -81824,6 +82010,46 @@ func ParseRefreshDataSourceSchemaResponse(rsp *http.Response) (*RefreshDataSourc
 			return nil, err
 		}
 		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetCachedDataSourceSchemaPageResponse parses an HTTP response from a GetCachedDataSourceSchemaPageWithResponse call
+func ParseGetCachedDataSourceSchemaPageResponse(rsp *http.Response) (*GetCachedDataSourceSchemaPageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCachedDataSourceSchemaPageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CachedDataSourceSchemaPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest ErrorResponse

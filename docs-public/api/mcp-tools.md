@@ -65,7 +65,7 @@ REST responses
 
 ## `get_cached_data_source_schema`
 
-Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
 
 OpenAPI operation `introspectDataSourceSchema` uses `GET /organizations/{slug}/data-sources/{ds_slug}/schema`.
 
@@ -170,6 +170,18 @@ REST responses
   "type": "postgres"
 }
 ```
+
+## `get_cached_data_source_schema_page`
+
+Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+
+OpenAPI operation `getCachedDataSourceSchemaPage` uses `GET /organizations/{slug}/data-sources/{ds_slug}/schema/page`.
+
+REST responses
+
+- `200` The next fragment of cached schema JSON
+- `400` The cursor is invalid or the cached schema has changed
+- `404` Data source not found
 
 ## `get_data_source`
 

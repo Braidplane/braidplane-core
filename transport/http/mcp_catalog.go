@@ -279,7 +279,17 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(response)
-	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
+	if err != nil {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
+	}
+	if len(output) > mcpMaxToolResultBytes {
+		message := "The tool ran and its result exceeds the MCP size limit"
+		if entry.PolicyOperation == "introspectDataSourceSchema" {
+			message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+		}
+		return mcpToolError("MCP_RESULT_TOO_LARGE", message)
+	}
+	if !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
 	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
@@ -350,7 +360,7 @@ func mcpNumbersWithinBounds(value any) bool {
 func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
-		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
+		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, errCachedSchemaCursor,
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

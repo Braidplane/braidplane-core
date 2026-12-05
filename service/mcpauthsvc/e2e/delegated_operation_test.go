@@ -544,6 +544,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		const warehouse = sourceList + "/warehouse"
 		const repository = sourceList + "/repository"
 		const cachedSchema = sourceList + "/http-cache/schema"
+		const cachedSchemaPage = cachedSchema + "/page"
+		const pageTool = "get_cached_data_source_schema_page"
 		const proofDetail = repository + "/proof"
 		const proofList = "/proof-configurations"
 		exec := func(sql string, args ...any) {
@@ -590,8 +592,10 @@ SELECT 16,id FROM permissions WHERE (resource,action)=('datasources','read');
 			request(t, http.MethodGet, first+warehouse, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+cachedSchemaPage, token, "", http.StatusForbidden)
 			require.Contains(t, call(token, "get_data_source", warehouseArgs, http.StatusOK), "AUTH_FORBIDDEN")
 			require.Contains(t, call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, pageTool, cacheArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		}
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -677,6 +681,57 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=123`)
 		t.Run("saved query definitions use source and query scopes", func(t *testing.T) {
 			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		})
+		t.Run("large cached schema pages reconstruct the exact redacted result", func(t *testing.T) {
+			var original json.RawMessage
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT schema_data FROM schema_metadata WHERE data_source_id=44`).Scan(&original))
+			t.Cleanup(func() { exec(`UPDATE schema_metadata SET schema_data=$1::jsonb WHERE data_source_id=44`, original) })
+			exec(`UPDATE schema_metadata SET schema_data=jsonb_build_object('schema_type','http','type','http','payload',jsonb_build_object('operations',(
+SELECT jsonb_agg(jsonb_build_object('id','fixture-'||n,'path','/fixture-'||n,'method','GET',
+    'description',repeat('é',31),'diagnostics',jsonb_build_array('synthetic-private-diagnostic')) ORDER BY n)
+FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
+			var initialCursor string
+			for _, token := range subjects {
+				full := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
+				require.Greater(t, len(full), 96*1024)
+				require.NotContains(t, full, "synthetic-private-diagnostic")
+				tooLarge := call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK)
+				require.Contains(t, tooLarge, "MCP_RESULT_TOO_LARGE")
+				require.Contains(t, tooLarge, pageTool)
+				var assembled strings.Builder
+				var cursor string
+				for pageNumber := 0; ; pageNumber++ {
+					require.LessOrEqual(t, pageNumber, len(full)/(16*1024-3)+1)
+					path, args := first+cachedSchemaPage, cacheArgs
+					if cursor != "" {
+						path += "?cursor=" + url.QueryEscape(cursor)
+						args = fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, cursor)
+					}
+					pageJSON := mcpStructuredResult(t, call(token, pageTool, args, http.StatusOK))
+					require.JSONEq(t, request(t, http.MethodGet, path, token, "", http.StatusOK), pageJSON)
+					var page api.CachedDataSourceSchemaPage
+					require.NoError(t, json.Unmarshal([]byte(pageJSON), &page))
+					require.NotEmpty(t, page.SchemaFragment)
+					require.LessOrEqual(t, len(page.SchemaFragment), 16*1024)
+					assembled.WriteString(page.SchemaFragment)
+					if page.NextCursor == nil {
+						require.Positive(t, pageNumber)
+						break
+					}
+					cursor = *page.NextCursor
+					if pageNumber == 0 {
+						initialCursor = cursor
+					}
+				}
+				require.JSONEq(t, full, assembled.String())
+			}
+			exec(`UPDATE schema_metadata SET schema_data=$1::jsonb WHERE data_source_id=44`, original)
+			for _, token := range subjects {
+				args := fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, initialCursor)
+				require.Contains(t, call(token, pageTool, args, http.StatusOK), "CACHED_SCHEMA_CURSOR_INVALID")
+				request(t, http.MethodGet, first+cachedSchemaPage+"?cursor="+url.QueryEscape(initialCursor), token, "", http.StatusBadRequest)
+				request(t, http.MethodGet, second+cachedSchemaPage, token, "", http.StatusUnauthorized)
+			}
 		})
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {

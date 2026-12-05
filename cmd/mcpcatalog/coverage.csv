@@ -157,6 +157,7 @@ handleProviderConnectorCallback,workflow_stage,Provider authorization,read,OAuth
 importODCSArtifacts,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 inspectODCSRevision,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages
 introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 listAlertDeliveryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

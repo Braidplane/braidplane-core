@@ -5180,7 +5180,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/schema:
     get:
       summary: Get cached data source schema
-      description: Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+      description: Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
       tags:
         - data-sources
       operationId: introspectDataSourceSchema
@@ -5280,6 +5280,43 @@ paths:
                 $ref: '#/components/schemas/DataSourceSchemaImportResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/data-sources/{ds_slug}/schema/page:
+    get:
+      summary: Read a page of the cached data source schema
+      description: Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+      tags:
+        - data-sources
+      operationId: getCachedDataSourceSchemaPage
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+        - name: cursor
+          in: query
+          description: The next_cursor from the previous page. Omit to start reading the schema.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 96
+      responses:
+        '200':
+          description: The next fragment of cached schema JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CachedDataSourceSchemaPage'
+        '400':
+          description: The cursor is invalid or the cached schema has changed
           content:
             application/json:
               schema:
@@ -15929,6 +15966,20 @@ components:
       required:
         - name
         - columns
+
+    CachedDataSourceSchemaPage:
+      type: object
+      additionalProperties: false
+      required: [schema_fragment]
+      properties:
+        schema_fragment:
+          type: string
+          maxLength: 16384
+          description: A fragment of the UTF-8 cached schema JSON. A fragment may start or end inside a JSON value.
+        next_cursor:
+          type: string
+          maxLength: 96
+          description: Pass this cursor to retrieve the next fragment. Its absence indicates the last page.
 
     IntrospectSchemaResponse:
       oneOf:

@@ -2194,6 +2194,31 @@
       }
     },
     {
+      "id": "getCachedDataSourceSchemaPage",
+      "status": "tool",
+      "effects": "reads a bounded fragment of the stored schema without contacting a provider",
+      "acceptance": "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change",
+      "tool": "get_cached_data_source_schema_page",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/schema/page",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:read"
+        ],
+        "selectors": [
+          "datasources:read=datasources"
+        ]
+      }
+    },
+    {
       "id": "getDataSource",
       "status": "tool",
       "effects": "reads data source metadata and cache-only schema with delegated redaction",
@@ -7909,7 +7934,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/schema",
-        "description": "Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.",
+        "description": "Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -9298,6 +9323,116 @@
           {
             "status": "422",
             "description": "Cached schema could not be decoded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_cached_data_source_schema_page",
+      "operation": "getCachedDataSourceSchemaPage",
+      "successStatus": "200",
+      "effect": "reads a bounded fragment of the stored schema without contacting a provider",
+      "acceptance": "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/schema/page",
+        "description": "Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "maxLength": 96,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "The next_cursor from the previous page. Omit to start reading the schema."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "next_cursor": {
+              "description": "Pass this cursor to retrieve the next fragment. Its absence indicates the last page.",
+              "maxLength": 96,
+              "type": "string"
+            },
+            "schema_fragment": {
+              "description": "A fragment of the UTF-8 cached schema JSON. A fragment may start or end inside a JSON value.",
+              "maxLength": 16384,
+              "type": "string"
+            }
+          },
+          "required": [
+            "schema_fragment"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "The next fragment of cached schema JSON",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "The cursor is invalid or the cached schema has changed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
             "mediaTypes": [
               "application/json"
             ]
