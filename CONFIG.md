@@ -331,9 +331,9 @@ CLI flags/request files preserve omitted/false `allow_private_hosts`.
 PostgreSQL UI/CLI preserve `ssl_mode` (URI: `sslmode`);
 see [TLS policy](doc/data-sources/POSTGRES.md#transport-security).
 
-### Delegated MCP OAuth
+### Delegated MCP
 
-MCP OAuth defaults to disabled. Keep it disabled outside isolated acceptance
+The MCP interface and its OAuth issuer default to disabled. Keep them disabled outside isolated acceptance
 fixtures until the Core #12 authorization review and acceptance are complete.
 
 The API and frontend read `mcp_oauth.enabled`, `MCP_OAUTH_ENABLED`, or
@@ -341,8 +341,11 @@ The API and frontend read `mcp_oauth.enabled`, `MCP_OAUTH_ENABLED`, or
 `frontend_url` origin, secure session cookies, and a trusted proxy configuration
 for their immediate HTTPS ingress or frontend peer.
 
-The issuer uses `/oauth/mcp` on the browser origin. Its audience uses
-`/api/mcp` on the same origin. Configure optional pre-registered public clients
+The issuer uses `/oauth/mcp` on the browser origin. MCP clients POST to
+`/api/mcp` on the same origin with an access token for that audience. Turning
+the interface off blocks requests that carry credentials issued while it was
+enabled. Shared REST and ordinary browser sign-in keep their own settings.
+Configure optional pre-registered public clients
 in `[[mcp_oauth.clients]]` with `id`, `name`, and `redirect_uris`. The issuer
 validates those registrations on API startup.
 

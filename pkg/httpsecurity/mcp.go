@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/valyala/fasthttp"
 )
 
 const (
+	MCPMaxRequestBytes      = 64 * 1024
 	MCPIssuerPath           = "/oauth/mcp"
 	MCPResourcePath         = "/api/mcp"
 	MCPAuthorizePath        = MCPIssuerPath + "/authorize"
@@ -19,6 +21,40 @@ const (
 	MCPResourceMetadataPath = "/.well-known/oauth-protected-resource" + MCPResourcePath
 	MCPMachineClientsPath   = MCPIssuerPath + "/organizations/:slug/api-keys/:api_key_slug/machine-clients"
 )
+
+// LimitMCPRequestBody applies the endpoint limit before Fiber reads the body.
+func LimitMCPRequestBody(app *fiber.App) {
+	server := app.Server()
+	previous := server.HeaderReceived
+	server.HeaderReceived = func(header *fasthttp.RequestHeader) fasthttp.RequestConfig {
+		var cfg fasthttp.RequestConfig
+		if previous != nil {
+			cfg = previous(header)
+		}
+		if string(header.Method()) != fiber.MethodPost {
+			return cfg
+		}
+		uri := fasthttp.AcquireURI()
+		defer fasthttp.ReleaseURI(uri)
+		if err := uri.Parse(header.Host(), header.RequestURI()); err != nil {
+			return cfg
+		}
+		if string(uri.PathOriginal()) == MCPResourcePath {
+			if cfg.MaxRequestBodySize <= 0 {
+				cfg.MaxRequestBodySize = server.MaxRequestBodySize
+			}
+			if cfg.MaxRequestBodySize <= 0 || cfg.MaxRequestBodySize > MCPMaxRequestBytes {
+				cfg.MaxRequestBodySize = MCPMaxRequestBytes
+			}
+		}
+		return cfg
+	}
+}
+
+// MCPExactResourcePath rejects aliases that a case-insensitive router may match.
+func MCPExactResourcePath(c fiber.Ctx) bool {
+	return string(c.Request().URI().PathOriginal()) == MCPResourcePath
+}
 
 // MCPOAuthAuthority validates the HTTPS browser origin shared by the frontend and API.
 func MCPOAuthAuthority(raw string) (string, bool) {

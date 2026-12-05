@@ -6,7 +6,7 @@ import (
 )
 
 type MCPOAuthConfig struct {
-	Enabled bool                   `toml:"enabled" env:"MCP_OAUTH_ENABLED" flag:"mcp-oauth-enabled" desc:"Enable deployment-local MCP OAuth"`
+	Enabled bool                   `toml:"enabled" env:"MCP_OAUTH_ENABLED" flag:"mcp-oauth-enabled" desc:"Enable MCP and its deployment-local OAuth issuer"`
 	Clients []MCPOAuthClientConfig `toml:"clients"`
 }
 

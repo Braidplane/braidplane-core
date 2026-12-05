@@ -15,10 +15,23 @@ import (
 // AuthenticateDelegatedRequest returns the principal and the context to use for every
 // authorization check and database operation on this request.
 func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, resource string, org slug.Slug) (context.Context, authorization.DelegatedPrincipal, error) {
-	hash, ok := credentialHash(token, accessCredential)
-	if !ok || org == "" || !s.deployment.AcceptsResource(resource) || authorization.DelegatedSource(ctx) != "" {
+	if org == "" {
 		return ctx, authorization.DelegatedPrincipal{}, ErrInvalidAccessToken
 	}
+	return s.authenticateDelegated(ctx, token, resource, org)
+}
+
+// AuthenticateResourceRequest derives the tenant from the verified access grant.
+func (s *TokenService) AuthenticateResourceRequest(ctx context.Context, token, resource string) (context.Context, authorization.DelegatedPrincipal, error) {
+	return s.authenticateDelegated(ctx, token, resource, "")
+}
+
+func (s *TokenService) authenticateDelegated(ctx context.Context, token, resource string, org slug.Slug) (context.Context, authorization.DelegatedPrincipal, error) {
+	hash, ok := credentialHash(token, accessCredential)
+	if !ok || !s.deployment.AcceptsResource(resource) || authorization.DelegatedSource(ctx) != "" {
+		return ctx, authorization.DelegatedPrincipal{}, ErrInvalidAccessToken
+	}
+	validOrg := func(granted slug.Slug) bool { return granted != "" && (org == "" || org == granted) }
 	issuance := s.issuance("")
 	type authenticated struct {
 		principal authorization.DelegatedPrincipal
@@ -28,11 +41,11 @@ func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, 
 	read := func(ctx context.Context, db postgres.DBTX) (authenticated, error) {
 		user, err := mcpauth.AuthenticateAccessToken(ctx, db, issuance.Issuer, issuance.Audience, hash)
 		if err == nil {
-			if user.Organization != org || user.MemberID == 0 {
+			if !validOrg(user.Organization) || user.MemberID == 0 {
 				return authenticated{}, ErrInvalidAccessToken
 			}
 			return authenticated{
-				principal: authorization.DelegatedPrincipal{Organization: org, User: user.User, PrincipalID: "member:" + strconv.FormatInt(int64(user.MemberID), 10)},
+				principal: authorization.DelegatedPrincipal{Organization: user.Organization, User: user.User, PrincipalID: "member:" + strconv.FormatInt(int64(user.MemberID), 10)},
 				scopeKeys: user.ScopeKeys,
 				grantID:   user.GrantID,
 			}, nil
@@ -40,16 +53,24 @@ func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, 
 		if !xerror.Is(err, mcpauth.ErrNotFound) {
 			return authenticated{}, err
 		}
-		machine, err := mcpauth.AuthenticateMachineAccessToken(ctx, db, issuance, org, hash)
+		var machine mcpauth.MachinePrincipal
+		if org == "" {
+			machine, err = mcpauth.ResolveMachineAccessToken(ctx, db, issuance, hash)
+		} else {
+			machine, err = mcpauth.AuthenticateMachineAccessToken(ctx, db, issuance, org, hash)
+		}
 		if xerror.Is(err, mcpauth.ErrNotFound) {
 			return authenticated{}, ErrInvalidAccessToken
 		}
 		if err != nil {
 			return authenticated{}, err
 		}
+		if !validOrg(machine.Organization) {
+			return authenticated{}, ErrInvalidAccessToken
+		}
 		return authenticated{
 			principal: authorization.DelegatedPrincipal{
-				Organization: org, APIKey: machine.APIKey, PrincipalID: "api_key:" + strconv.FormatInt(machine.APIKeyID, 10),
+				Organization: machine.Organization, APIKey: machine.APIKey, PrincipalID: "api_key:" + strconv.FormatInt(machine.APIKeyID, 10),
 			},
 			scopeKeys: machine.ScopeKeys,
 			grantID:   machine.GrantID,

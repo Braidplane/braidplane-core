@@ -124,6 +124,14 @@ processes require the configured HTTPS browser authority and trust forwarded
 headers only from their configured proxies. MCP OAuth defaults to disabled
 pending the authorization review and acceptance for Core #12.
 
+The same installation setting mounts the shared MCP endpoint on the backend
+and its exact proxy path on the frontend. The backend derives the tenant from
+the verified access grant, uses the shared authorization and write-admission
+checks, and calls the existing application services. Distribution composition
+can register tools with reviewed Core policy bindings. The public reference
+comes from the Core catalog and OpenAPI source. See [the MCP schema and
+transport contract](MCP_SCHEMA_CONTRACT.md).
+
 Browser consent uses the issuer's same-origin Core login and requires a
 cookie session and CSRF proof. The prompt shows the client, redirect origin,
 resource, account and selected organization. The server keeps the exact

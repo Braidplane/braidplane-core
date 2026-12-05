@@ -1,0 +1,300 @@
+package apischema
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"gopkg.in/yaml.v3"
+)
+
+type mcpDocument struct {
+	OpenAPI    string
+	Paths      map[string]map[string]yaml.Node
+	Components struct {
+		Schemas       map[string]map[string]any
+		Parameters    map[string]mcpParameter
+		RequestBodies map[string]mcpRequestBody `yaml:"requestBodies"`
+		Responses     map[string]mcpResponse
+	}
+}
+
+type mcpOperation struct {
+	ID          string `yaml:"operationId"`
+	Summary     string
+	Description string
+	Parameters  []mcpParameter
+	RequestBody *mcpRequestBody `yaml:"requestBody"`
+	Responses   map[string]mcpResponse
+}
+
+type mcpParameter struct {
+	Ref         string `yaml:"$ref"`
+	Name        string
+	In          string
+	Description string
+	Required    bool
+	Schema      map[string]any
+	Example     any
+}
+
+type mcpRequestBody struct {
+	Ref      string `yaml:"$ref"`
+	Required bool
+	Content  map[string]mcpMedia
+}
+
+type mcpResponse struct {
+	Ref         string `yaml:"$ref"`
+	Description string
+	Content     map[string]mcpMedia
+}
+
+type mcpMedia struct {
+	Schema  map[string]any
+	Example any
+}
+
+type MCPOperationContract struct {
+	Method       string                `json:"method"`
+	Path         string                `json:"path"`
+	Description  string                `json:"description"`
+	InputSchema  json.RawMessage       `json:"inputSchema"`
+	OutputSchema json.RawMessage       `json:"outputSchema"`
+	BodyExample  any                   `json:"bodyExample,omitempty"`
+	Responses    []MCPResponseContract `json:"responses"`
+}
+
+type MCPResponseContract struct {
+	Status      string   `json:"status"`
+	Description string   `json:"description"`
+	MediaTypes  []string `json:"mediaTypes,omitempty"`
+	Example     any      `json:"example,omitempty"`
+}
+
+// MCPFieldOmission removes an optional field from the delegated contract.
+type MCPFieldOmission struct {
+	Component, Property string
+	FromInput           bool
+}
+
+// MCPOperationSchema projects one reviewed tenant operation from the public
+// OpenAPI source. The transport supplies the organization from the access grant.
+func MCPOperationSchema(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
+	doc, err := mcpSource()
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+	for path, item := range doc.Paths {
+		for _, method := range []string{"get", "post", "put", "patch", "delete", "head", "options", "trace"} {
+			node, ok := item[method]
+			if !ok {
+				continue
+			}
+			var id struct {
+				ID string `yaml:"operationId"`
+			}
+			if err := node.Decode(&id); err != nil {
+				return MCPOperationContract{}, err
+			}
+			if id.ID != operationID {
+				continue
+			}
+			var operation mcpOperation
+			if err := node.Decode(&operation); err != nil {
+				return MCPOperationContract{}, err
+			}
+			var inherited []mcpParameter
+			if parameters, present := item["parameters"]; present {
+				if err := parameters.Decode(&inherited); err != nil {
+					return MCPOperationContract{}, err
+				}
+			}
+			contract, err := doc.projectMCPOperation(operation, inherited, successStatus, omissions)
+			if err != nil {
+				return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
+			}
+			contract.Method, contract.Path = strings.ToUpper(method), path
+			return contract, nil
+		}
+	}
+	return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
+}
+
+func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+	parameters := map[string]mcpParameter{}
+	for _, group := range [][]mcpParameter{inherited, operation.Parameters} {
+		seen := map[string]bool{}
+		for _, p := range group {
+			p, err := resolveMCPRef(p, p.Ref, "parameters", doc.Components.Parameters)
+			if err != nil {
+				return MCPOperationContract{}, err
+			}
+			key := p.In + "." + p.Name
+			if p.Name == "" || seen[key] || p.Schema == nil {
+				return MCPOperationContract{}, xerror.Unexpected().Detailf("invalid or duplicate parameter %q", key)
+			}
+			seen[key], parameters[key] = true, p
+		}
+	}
+
+	contract := MCPOperationContract{Description: operation.Description}
+	if contract.Description == "" {
+		contract.Description = operation.Summary
+	}
+	fields := map[string]any{}
+	required := []string{}
+	for _, location := range []string{"path", "query"} {
+		props := map[string]any{}
+		names := []string{}
+		for _, key := range slices.Sorted(maps.Keys(parameters)) {
+			p := parameters[key]
+			if key == "path.slug" || p.In != location {
+				continue
+			}
+			schema := p.Schema
+			if p.Description != "" || p.Example != nil {
+				schema = map[string]any{"allOf": []any{p.Schema}}
+				if p.Description != "" {
+					schema["description"] = p.Description
+				}
+				if p.Example != nil {
+					schema["example"] = p.Example
+				}
+			}
+			props[p.Name] = schema
+			if p.Required {
+				names = append(names, p.Name)
+			}
+		}
+		if len(props) > 0 {
+			fields[location] = mcpObject(props, names)
+			if len(names) > 0 {
+				required = append(required, location)
+			}
+		}
+	}
+	for _, p := range parameters {
+		if p.In != "path" && p.In != "query" {
+			return MCPOperationContract{}, xerror.Unexpected().Detailf("parameter %q requires a reviewed %s mapping", p.Name, p.In)
+		}
+	}
+	if operation.RequestBody != nil {
+		body, err := resolveMCPRef(*operation.RequestBody, operation.RequestBody.Ref, "requestBodies", doc.Components.RequestBodies)
+		if err != nil {
+			return MCPOperationContract{}, err
+		}
+		media := body.Content["application/json"]
+		if len(body.Content) != 1 || media.Schema == nil {
+			return MCPOperationContract{}, xerror.Unexpected().Detailf("request requires a reviewed media mapping")
+		}
+		fields["body"], contract.BodyExample = media.Schema, media.Example
+		if body.Required {
+			required = append(required, "body")
+		}
+	}
+	inputComponents, err := doc.mcpComponents(omissions, true)
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required))
+	if err != nil {
+		return MCPOperationContract{}, xerror.Wrapf("input schema: %w", err)
+	}
+	contract.InputSchema = input
+	outputComponents, err := doc.mcpComponents(omissions, false)
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+
+	for _, status := range slices.Sorted(maps.Keys(operation.Responses)) {
+		value := operation.Responses[status]
+		response, err := resolveMCPRef(value, value.Ref, "responses", doc.Components.Responses)
+		if err != nil {
+			return MCPOperationContract{}, err
+		}
+		media := response.Content["application/json"]
+		contract.Responses = append(contract.Responses, MCPResponseContract{
+			Status: status, Description: response.Description, MediaTypes: slices.Sorted(maps.Keys(response.Content)), Example: media.Example,
+		})
+		if !strings.HasPrefix(status, "2") {
+			continue
+		}
+		if status != successStatus {
+			return MCPOperationContract{}, xerror.Unexpected().Detailf("unmapped success response %s", status)
+		}
+		schema := media.Schema
+		switch {
+		case status == "204" && len(response.Content) == 0:
+			schema = mcpObject(map[string]any{}, nil)
+		case len(response.Content) != 1 || schema == nil:
+			return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s requires a reviewed media mapping", status)
+		}
+		if ref, ok := schema["$ref"].(string); ok {
+			schema, err = resolveMCPRef(schema, ref, "schemas", outputComponents)
+			if err != nil {
+				return MCPOperationContract{}, err
+			}
+		}
+		if schema["type"] != "object" || schema["nullable"] == true {
+			return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s requires a reviewed MCP result object", status)
+		}
+		contract.OutputSchema, err = exportMCPSchema(outputComponents, schema)
+		if err != nil {
+			return MCPOperationContract{}, xerror.Wrapf("output schema: %w", err)
+		}
+	}
+	if contract.OutputSchema == nil {
+		return MCPOperationContract{}, xerror.Unexpected().Detailf("missing success response %s", successStatus)
+	}
+	return contract, nil
+}
+
+func (doc mcpDocument) mcpComponents(omissions []MCPFieldOmission, fromInput bool) (map[string]map[string]any, error) {
+	if len(omissions) == 0 {
+		return doc.Components.Schemas, nil
+	}
+	components := maps.Clone(doc.Components.Schemas)
+	for _, omission := range omissions {
+		if omission.FromInput != fromInput {
+			continue
+		}
+		component := maps.Clone(components[omission.Component])
+		properties, _ := component["properties"].(map[string]any)
+		if properties[omission.Property] == nil {
+			return nil, xerror.Unexpected().Detailf("unknown MCP field %s.%s", omission.Component, omission.Property)
+		}
+		required, _ := component["required"].([]any)
+		if slices.Contains(required, any(omission.Property)) {
+			return nil, xerror.Unexpected().Detailf("cannot omit required MCP field %s.%s", omission.Component, omission.Property)
+		}
+		properties = maps.Clone(properties)
+		delete(properties, omission.Property)
+		component["properties"] = properties
+		component["additionalProperties"] = false
+		components[omission.Component] = component
+	}
+	return components, nil
+}
+
+func mcpObject(properties map[string]any, required []string) map[string]any {
+	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	return schema
+}
+
+func resolveMCPRef[T any](value T, ref, section string, components map[string]T) (T, error) {
+	if ref == "" {
+		return value, nil
+	}
+	name, local := strings.CutPrefix(ref, "#/components/"+section+"/")
+	target, found := components[name]
+	if !local || !found || strings.ContainsAny(name, "/~") {
+		return value, xerror.Unexpected().Detailf("unsupported OpenAPI reference %q", ref)
+	}
+	return target, nil
+}

@@ -95,3 +95,9 @@ type Extension interface {
 	RegisterRoutes(fiber.Router, *corehttp.Server) error
 	RunCommand(context.Context, func() error) error
 }
+
+// MCPExtension contributes installation-local tools with reviewed Core policy bindings.
+// Core's public tool reference always uses the Community registrations.
+type MCPExtension interface {
+	MCPTools() []corehttp.MCPToolRegistration
+}

@@ -31,18 +31,28 @@ func (s *server) PreviewPipelineDeployment(c fiber.Ctx, orgParam api.SlugParam, 
 		if err := s.authorizeOrgTargetFor(c, org, model.Read, model.ResourcePipelines, authored, false, "authored"); err != nil {
 			return err
 		}
-		c.SetContext(authorization.WithPipelineInputAuthorization(c.Context(), s.authorizationService, routeOperation(c)))
 	}
 	var req api.PipelineDeploymentPreviewRequest
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	preview, err := s.pipelinesService.PreviewDeployment(c.Context(), org, project, environment, pipeline, pipelinesvc.DeployPipelineRequest{
-		SpecHash: req.SpecHash, CompiledPlanDigest: req.CompiledPlanDigest, ResolutionDigest: req.ResolutionDigest,
-		ResolutionInputs: deploymentResolutionInputs(req.ResolutionInputs), PreviewAccess: s.deploymentPreviewAccess(c, org),
-	})
+	result, err := s.previewDeployment(c.Context(), org, project, environment, pipeline, req, s.deploymentPreviewAccess(c, org))
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) previewDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug, req api.PipelineDeploymentPreviewRequest, access pipelinesvc.DeploymentPreviewAccess) (api.PipelineDeploymentPreview, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "previewPipelineDeployment")
+	}
+	preview, err := s.pipelinesService.PreviewDeployment(ctx, org, project, environment, pipeline, pipelinesvc.DeployPipelineRequest{
+		SpecHash: req.SpecHash, CompiledPlanDigest: req.CompiledPlanDigest, ResolutionDigest: req.ResolutionDigest,
+		ResolutionInputs: deploymentResolutionInputs(req.ResolutionInputs), PreviewAccess: access,
+	})
+	if err != nil {
+		return api.PipelineDeploymentPreview{}, err
 	}
 	result := api.PipelineDeploymentPreview{
 		CandidateSpecHash: preview.CandidateSpecHash, CurrentSpecHash: optionalAPIString(preview.CurrentSpecHash),
@@ -64,7 +74,7 @@ func (s *server) PreviewPipelineDeployment(c fiber.Ctx, orgParam api.SlugParam, 
 		}
 		result.TargetChanges = append(result.TargetChanges, item)
 	}
-	return c.JSON(result)
+	return result, nil
 }
 
 func (s *server) deploymentPreviewAccess(c fiber.Ctx, org slug.Slug) pipelinesvc.DeploymentPreviewAccess {
@@ -74,6 +84,10 @@ func (s *server) deploymentPreviewAccess(c fiber.Ctx, org slug.Slug) pipelinesvc
 	} else {
 		actor.UserSlug = reqctx.GetUserSlug(c, s.sessionStore)
 	}
+	return s.deploymentPreviewAccessFor(actor)
+}
+
+func (s *server) deploymentPreviewAccessFor(actor authorization.Input) pipelinesvc.DeploymentPreviewAccess {
 	return func(ctx context.Context, dataSource, operation slug.Slug, retained bool) error {
 		input := actor
 		input.Resource = model.ResourceDataSources

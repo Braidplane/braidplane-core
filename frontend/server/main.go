@@ -58,6 +58,10 @@ func registerBackendProxyRoutes(app *fiber.App, backendAPIBaseURL string) {
 	policy.AllowPrivateIPs = true
 	proxy.WithSecurityPolicy(policy)
 	app.Use("/api", func(c fiber.Ctx) error {
+		// The guarded route owns MCP. The proxy may normalize an alias while forwarding.
+		if strings.EqualFold(strings.TrimRight(string(c.Request().URI().Path()), "/"), httpsecurity.MCPResourcePath) {
+			return c.SendStatus(fiber.StatusNotFound)
+		}
 		injectAPIProxyHeaders(c.Context(), c)
 		return proxy.Do(c, apiProxyTarget(backendAPIBaseURL, c.OriginalURL()))
 	})
@@ -355,14 +359,15 @@ func RunWithConfig(cfg *frontendconfig.Config, newRoutePresentation func(string)
 	app.Use(tracing.HTTPMiddleware("frontend"))
 	app.Use(metricsMeter.HTTPMiddleware())
 	app.Use(logging.HTTPMiddleware(frontendLogger, cfg.Logging.LogHTTPRequests))
-	registerBackendProxyRoutes(app, backendAPIBaseURL)
+	mcpAuthority := ""
 	if cfg.MCPOAuth.Enabled {
 		authority, ok := httpsecurity.MCPOAuthAuthority(cfg.FrontendURL)
 		if !ok {
 			return xerror.ValidationFailed().Detail("mcp_oauth requires a valid frontend_url")
 		}
-		registerMCPOAuthProxyRoutes(app, backendAPIBaseURL, authority)
+		mcpAuthority = authority
 	}
+	registerAPIProxyRoutes(app, backendAPIBaseURL, mcpAuthority)
 
 	registerStaticAssetRoutes(app, int(cfg.Server.StaticCacheMaxAge))
 	metricsMeter.RegisterRoutes(app)

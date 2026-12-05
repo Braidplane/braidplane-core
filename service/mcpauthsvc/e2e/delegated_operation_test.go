@@ -201,13 +201,15 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	machineTokens, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
 	require.NoError(t, err)
 	machineToken := machineTokens.AccessToken
-	// Issue tokens at the subtest boundary because provider fixtures can outlast the access token.
-	issueMachineToken := func(t *testing.T) string {
-		t.Helper()
-		pair, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
-		require.NoError(t, err)
-		return pair.AccessToken
-	}
+	// These three fixtures span the entire suite. Expiry cases create their own credentials.
+	updated, err := db.Exec(t.Context(), `
+UPDATE mcp_oauth_credentials
+SET expires_at = clock_timestamp() + interval '20 minutes'
+WHERE credential_hash = ANY($1)`, []string{
+		oauthflow.HashState(userToken), oauthflow.HashState(accountToken), oauthflow.HashState(machineToken),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 3, updated.RowsAffected())
 	var beforeResolve func(context.Context, model.AuthorizationTarget) error
 	policy, err := authorization.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
 		if target.Slug == "policy-unavailable" {
@@ -371,6 +373,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 			}
 		})
 	}
+	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
+		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
+	})
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
@@ -1129,6 +1134,26 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			require.JSONEq(t, retentionPolicy, updated)
 			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[priorAuditCount:])
 		}
+		mcpCall := newMCPFixtureCall(t, server, tokens)
+		require.Contains(t, mcpCall(readOnly, "update_organization", `{"body":{"name":"Denied MCP write"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		for _, subject := range []struct {
+			token, name string
+			actor       model.EventActor
+		}{{writeUser, "MCP user rename", model.UserEventActor("member")}, {machineToken, "MCP machine rename", model.APIKeyEventActor("worker")}} {
+			before := len(audit.actors)
+			body := fmt.Sprintf(`{"body":{"name":%q}}`, subject.name)
+			require.Contains(t, mcpCall(subject.token, "update_organization", body, http.StatusOK), `"structuredContent":{}`)
+			require.Contains(t, mcpCall(subject.token, "get_organization", `{}`, http.StatusOK), subject.name)
+			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[before:])
+		}
+		mcpRevocation := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		admission.afterWriteCheck = func(ctx context.Context) error {
+			return tokens.RevokeUserToken(postgres.WithoutTransactionChecks(ctx), mcpRevocation, clientID, resource)
+		}
+		require.Contains(t, mcpCall(mcpRevocation, "update_organization", `{"body":{"name":"Revoked before write"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		admission.afterWriteCheck = nil
+		mcpCall(mcpRevocation, "get_organization", `{}`, http.StatusUnauthorized)
+		require.Contains(t, mcpCall(machineToken, "get_organization", `{}`, http.StatusOK), "MCP machine rename")
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=57`)
 		request(t, http.MethodPut, first+retentionPath, writeUser, strings.Replace(retentionPolicy, ":26", ":25", 1), http.StatusForbidden)
 		require.JSONEq(t, retentionPolicy, request(t, http.MethodGet, first+retentionPath, readOnly, "", http.StatusOK))
@@ -1269,7 +1294,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 	t.Run("queued GitHub draft proposal", func(t *testing.T) {
 		lifecycle, err := pipelinesvc.NewProposalLifecycle(txm, pipelineStore, pipelineService, creations)
 		require.NoError(t, err)
-		checkQueuedDraftProposal(t, db, lifecycle, request, issueUserToken, issueMachineToken(t), func(t *testing.T, refresh string) string {
+		checkQueuedDraftProposal(t, db, lifecycle, request, issueUserToken, machineToken, func(t *testing.T, refresh string) string {
 			rotated, err := tokens.RotateUserRefreshToken(t.Context(), refresh, clientID, resource)
 			require.NoError(t, err)
 			return rotated.AccessToken
@@ -1621,17 +1646,17 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery)
 	})
 	t.Run("isolated manual connector provider calls", func(t *testing.T) {
-		checkIsolatedManualConnectorCalls(t, db, pipelineService, bindingService, sourceStack, request, issueUserToken, issueMachineToken(t), &queuedConnectorExecutor)
+		checkIsolatedManualConnectorCalls(t, db, pipelineService, bindingService, sourceStack, request, issueUserToken, machineToken, &queuedConnectorExecutor)
 	})
 	t.Run("queued webhook replay", func(t *testing.T) {
 		scheduler := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineService, scheduleJobs, nil)
-		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, issueMachineToken(t), &executePipelineQuery, &queuedConnectorExecutor)
+		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor)
 	})
 	t.Run("isolated pipeline sinks", func(t *testing.T) {
 		checkIsolatedPipelineSinks(t, db, pipelineService, sourceStack, dataSources, providerFixtures, request, issueUserToken, &queuedConnectorExecutor, &executePipelineQuery)
 	})
 	t.Run("queued alert destination tests", func(t *testing.T) {
-		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, issueMachineToken(t))
+		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken)
 	})
 	t.Run("invitations and remote cleanup require native authority", func(t *testing.T) {
 		token := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
@@ -1642,10 +1667,9 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			request(t, http.MethodPost, first+path, token, "{}", http.StatusForbidden)
 		}
 		request(t, http.MethodDelete, first+"/projects/visible?cleanup_remote=true", token, "", http.StatusForbidden)
-		request(t, http.MethodDelete, first+"/projects/visible?cleanup_remote=true", issueMachineToken(t), "", http.StatusForbidden)
+		request(t, http.MethodDelete, first+"/projects/visible?cleanup_remote=true", machineToken, "", http.StatusForbidden)
 	})
 	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {
-		machineToken := issueMachineToken(t)
 		const (
 			rolePath = "/roles/editor"
 			archived = "/roles?include_deleted=true"

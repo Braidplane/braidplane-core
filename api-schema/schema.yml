@@ -9473,14 +9473,21 @@ paths:
       description: >
         Read an append-only event page for one exact attempt. after_event is the
         number of events already consumed; start or resynchronize with zero.
-        A cursor beyond retained history returns 400. Reconnect with the last
-        next_after_event; duplicate observations are safe to discard by offset.
+        For a cursor beyond retained history REST returns HTTP 400 and MCP
+        returns a validation tool error. Resynchronize from zero after that
+        error. Reconnect with the last next_after_event; duplicate observations
+        are safe to discard by offset.
         Revision orders boundary snapshots; worker observations can advance
-        independently. Poll no faster than once per second, normally every two
-        seconds, and stop after a terminal attempt and all pages are consumed.
+        independently. For REST, poll no faster than once per second and
+        normally every two seconds. For MCP, start at five-second intervals
+        and honor Retry-After on HTTP 429. Stop after a terminal attempt and
+        all pages are consumed.
         Recent worker telemetry is not evidence of completed provider effects.
         Stale or unavailable observations do not prove worker death. Retention
-        is the same as run history; a missing run returns 404.
+        is the same as run history. REST returns HTTP 404 for a missing run
+        when the caller can query run history. A scoped delegated grant that
+        cannot resolve the run receives HTTP 403. MCP reports lookup failures
+        as tool errors in an HTTP 200 response.
       tags:
         - pipelines
       operationId: getPipelineRunProgress
@@ -9495,6 +9502,7 @@ paths:
             type: integer
             format: int64
             minimum: 0
+            maximum: 9223372036854775807
             default: 0
         - name: limit
           in: query
