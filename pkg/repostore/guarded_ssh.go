@@ -101,7 +101,8 @@ func gitSSHRelayEnv(env []string, host, port string) ([]string, error) {
 	})
 	return withGitEnvOverrides(gitReadRelayEnv(), "GIT_ALLOW_PROTOCOL=ssh", "GIT_SSH_VARIANT=ssh", "GIT_SSH_COMMAND="+command,
 		"BRAIDPLANE_GIT_IDENTITY_FILE="+key, "BRAIDPLANE_GIT_KNOWN_HOSTS_FILE="+knownHosts,
-		"SSH_ASKPASS="+askpass, "SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0", "BASH_ENV=", "ENV="), nil
+		"SSH_ASKPASS="+askpass, SSHPassphraseFileEnv+"="+envValue(env, SSHPassphraseFileEnv),
+		"SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0", "BASH_ENV=", "ENV="), nil
 }
 
 func relaySSH(ctx context.Context, listener net.Listener, token, address string, policy hostguard.DestinationPolicy, connected *atomic.Bool, fail func(error)) {
