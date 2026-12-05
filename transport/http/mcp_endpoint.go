@@ -195,11 +195,17 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 		_ = json.Unmarshal(params.Meta[mcp.MetaKeyProtocolVersion], &metaVersion)
 	}
 	if version == mcpModern && id != nil {
-		// Validate name mirrors for standard methods Core rejects before the SDK sees them.
-		name := c.Get("Mcp-Name")
-		if (method == "resources/read" && !matchesMCPName(name, params.URI)) ||
-			(method == "prompts/get" && !matchesMCPName(name, params.Name)) {
-			return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+		// Apply the same name mirror rules before rejecting an unsupported method.
+		switch method {
+		case "tools/call", "prompts/get", "resources/read":
+			nameValue := params.Name
+			if method == "resources/read" {
+				nameValue = params.URI
+			}
+			name := c.Request().Header.PeekAll("Mcp-Name")
+			if len(name) != 1 || !matchesMCPName(string(name[0]), nameValue) {
+				return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+			}
 		}
 	}
 	switch {
@@ -223,17 +229,22 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 }
 
 func matchesMCPName(header string, raw json.RawMessage) bool {
-	var value string
-	if json.Unmarshal(raw, &value) != nil || value == "" {
+	var value *string
+	if json.Unmarshal(raw, &value) != nil || value == nil {
 		return false
+	}
+	for i := 0; i < len(header); i++ {
+		if c := header[i]; c != '\t' && (c < 0x20 || c > 0x7e) {
+			return false
+		}
 	}
 	if encoded, ok := strings.CutPrefix(header, "=?base64?"); ok {
 		if encoded, ok := strings.CutSuffix(encoded, "?="); ok {
 			decoded, err := base64.StdEncoding.DecodeString(encoded)
-			return err == nil && string(decoded) == value
+			return err == nil && string(decoded) == *value
 		}
 	}
-	return header == value
+	return header == *value
 }
 
 func validMCPRequestID(raw json.RawMessage) bool {

@@ -94,8 +94,10 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   }
   ```
 
-  For `tools/call`, mirror the tool name in `Mcp-Name`. Notifications may omit
-  `Mcp-Method`.
+  For `tools/call`, mirror the tool name in one `Mcp-Name` header. Encode
+  names with non-ASCII characters as `=?base64?<encoded UTF-8>?=`. Core checks
+  the same mirror on prompt and resource requests before returning the
+  unsupported-method response. Notifications may omit `Mcp-Method`.
 - The 2025-11-25 revision uses `initialize` and `notifications/initialized`. Send
   `MCP-Protocol-Version: 2025-11-25` on requests after `initialize`.
 - Send a single JSON-RPC message with JSON content and accept JSON and
