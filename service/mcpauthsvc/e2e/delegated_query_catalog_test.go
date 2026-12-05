@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
@@ -173,7 +175,21 @@ FROM generate_series(1,3) AS n`, large)
 		for _, token := range []string{readUser, machine} {
 			require.Contains(t, invoke(token, "list_queries", listArgs), "MCP_RESULT_TOO_LARGE")
 			small := invoke(token, "list_queries", `{"path":{"ds_slug":"warehouse"},"query":{"limit":1}}`)
-			require.JSONEq(t, request(t, http.MethodGet, catalog+"?limit=1", token, "", http.StatusOK), mcpStructuredResult(t, small))
+			firstPage := mcpStructuredResult(t, small)
+			require.JSONEq(t, request(t, http.MethodGet, catalog+"?limit=1", token, "", http.StatusOK), firstPage)
+			var first, second, previous api.QueryListResponse
+			require.NoError(t, json.Unmarshal([]byte(firstPage), &first))
+			require.Len(t, first.Queries, 1)
+			require.NotNil(t, first.NextCursor)
+			next := fmt.Sprintf(`{"path":{"ds_slug":"warehouse"},"query":{"limit":1,"cursor":%q,"direction":"next"}}`, *first.NextCursor)
+			require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, invoke(token, "list_queries", next))), &second))
+			require.Len(t, second.Queries, 1)
+			require.NotEqual(t, first.Queries[0].Slug, second.Queries[0].Slug)
+			require.NotNil(t, second.PrevCursor)
+			prev := fmt.Sprintf(`{"path":{"ds_slug":"warehouse"},"query":{"limit":1,"cursor":%q,"direction":"prev"}}`, *second.PrevCursor)
+			require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, invoke(token, "list_queries", prev))), &previous))
+			require.Len(t, previous.Queries, 1)
+			require.Equal(t, first.Queries[0].Slug, previous.Queries[0].Slug)
 		}
 	})
 	request(t, http.MethodPost, catalog, readUser, create("blocked"), http.StatusForbidden)

@@ -174,7 +174,7 @@ REST responses
 
 ## `list_queries`
 
-Return one page of saved query definitions for the selected data source. Pass the returned `next_cursor` as `cursor` to continue. Archived definitions are excluded by default. Including them requires query restore permission.
+Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission.
 
 OpenAPI operation `listQueries` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries`.
 

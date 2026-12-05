@@ -5296,8 +5296,10 @@ paths:
       summary: List queries
       description: >-
         Return one page of saved query definitions for the selected data source.
-        Pass the returned `next_cursor` as `cursor` to continue. Archived
-        definitions are excluded by default. Including them requires query restore permission.
+        For the next page, pass `next_cursor` as `cursor` with `direction=next`.
+        For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`.
+        Archived definitions are excluded by default. Including them requires
+        query restore permission.
       tags:
         - queries
       operationId: listQueries
