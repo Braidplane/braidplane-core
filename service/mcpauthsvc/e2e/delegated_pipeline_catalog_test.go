@@ -356,6 +356,10 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 		require.Contains(t, runs, `"run_slug":"retained"`)
 		require.NotContains(t, runs, "foreign-run")
 		detail := request(t, http.MethodGet, runList+"/retained", token, "", http.StatusOK)
+		var run api.PipelineRunRecord
+		require.NoError(t, json.Unmarshal([]byte(detail), &run))
+		require.Equal(t, api.PipelineRunReplaySafetyStatusBlocked, run.Metadata.Incremental.ReplaySafetyStatus)
+		require.Equal(t, api.PipelineRunReplaySafetyStatusBlocked, run.IncrementalDiagnostics.ReplaySafety.Status)
 		require.Contains(t, detail, `"type":"step_failed"`)
 		require.Contains(t, detail, `"row_count":3`)
 		compiledDetail := request(t, http.MethodGet, visible+compiled, token, "", http.StatusOK)
