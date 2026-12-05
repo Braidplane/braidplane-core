@@ -37,6 +37,10 @@ func (s *server) GetCachedDataSourceSchemaPage(c fiber.Ctx, orgParam api.SlugPar
 	}
 	page, err := s.cachedDataSourceSchemaPage(c.Context(), org, source, params.Cursor)
 	if err != nil {
+		var validation *apierror.Error
+		if xerror.As(err, &validation) {
+			return validation
+		}
 		return mapServiceError(err)
 	}
 	return c.JSON(page)

@@ -47,7 +47,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
-	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction", "exact source scope and public field parity", nil},
+	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
 	{"get_organization", "getOrganization", "200", "reads the organization bound to this grant", "bound tenant discovery and REST parity", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},

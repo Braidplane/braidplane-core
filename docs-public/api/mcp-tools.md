@@ -180,12 +180,12 @@ OpenAPI operation `getCachedDataSourceSchemaPage` uses `GET /organizations/{slug
 REST responses
 
 - `200` The next fragment of cached schema JSON
-- `400` The cursor is invalid or the cached schema has changed
+- `400` The cursor is invalid, the cached schema has changed, or the cached schema cannot be rendered
 - `404` Data source not found
 
 ## `get_data_source`
 
-Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. Responses for sessions, PATs, and API keys may include stored diagnostics.
 
 OpenAPI operation `getDataSource` uses `GET /organizations/{slug}/data-sources/{ds_slug}`.
 

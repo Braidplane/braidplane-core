@@ -4348,6 +4348,7 @@ paths:
       description: >-
         Retrieves a data source by slug. Delegated callers need read permission on the selected data source.
         Delegated responses include public connector settings and omit raw diagnostics.
+        When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema.
         Responses for sessions, PATs, and API keys may include stored diagnostics.
       tags:
         - data-sources
@@ -5316,7 +5317,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CachedDataSourceSchemaPage'
         '400':
-          description: The cursor is invalid or the cached schema has changed
+          description: The cursor is invalid, the cached schema has changed, or the cached schema cannot be rendered
           content:
             application/json:
               schema:
@@ -15125,6 +15126,9 @@ components:
           $ref: '#/components/schemas/DataSourceSchemaStatus'
         schema_diagnostic:
           $ref: '#/components/schemas/DataSourceSchemaDiagnostic'
+        schema_included:
+          type: boolean
+          description: False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
         schema:
           $ref: '#/components/schemas/IntrospectSchemaResponse'
         last_tested_at:

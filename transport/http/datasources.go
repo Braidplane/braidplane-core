@@ -1280,7 +1280,7 @@ func emptySchemaResponseForDataSourceType(dsType model.DataSourceType) (api.Intr
 	}
 
 	switch dsType {
-	case model.DataSourceTypePostgres, model.DataSourceTypeMySQL, model.DataSourceTypeBigQuery:
+	case model.DataSourceTypePostgres, model.DataSourceTypeMySQL, model.DataSourceTypeBigQuery, model.DataSourceTypeSnowflake:
 		return resp, resp.FromSQLSchemaResponse(api.SQLSchemaResponse{
 			Tables: []api.TableInfo{},
 			Type:   api.SQLSchemaResponseType(dsType.String()),

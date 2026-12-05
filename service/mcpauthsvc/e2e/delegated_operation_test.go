@@ -683,9 +683,27 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
 		})
 		t.Run("large cached schema pages reconstruct the exact redacted result", func(t *testing.T) {
+			modern := newMCPFixtureCall(t, server, tokens)
+			legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+			call := func(token, name, args string, status int) string {
+				if token == machineToken {
+					return legacy(token, name, args, status)
+				}
+				return modern(token, name, args, status)
+			}
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				_, err := db.Exec(t.Context(), sql, args...)
+				require.NoError(t, err)
+			}
+			const cacheDetail = first + "/data-sources/http-cache"
+			const updateCache = `UPDATE schema_metadata SET schema_data=$1::jsonb WHERE data_source_id=44`
 			var original json.RawMessage
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT schema_data FROM schema_metadata WHERE data_source_id=44`).Scan(&original))
-			t.Cleanup(func() { exec(`UPDATE schema_metadata SET schema_data=$1::jsonb WHERE data_source_id=44`, original) })
+			t.Cleanup(func() {
+				_, err := db.Exec(context.WithoutCancel(t.Context()), updateCache, original)
+				require.NoError(t, err)
+			})
 			exec(`UPDATE schema_metadata SET schema_data=jsonb_build_object('schema_type','http','type','http','payload',jsonb_build_object('operations',(
 SELECT jsonb_agg(jsonb_build_object('id','fixture-'||n,'path','/fixture-'||n,'method','GET',
     'description',repeat('é',31),'diagnostics',jsonb_build_array('synthetic-private-diagnostic')) ORDER BY n)
@@ -695,6 +713,18 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 				full := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
 				require.Greater(t, len(full), 96*1024)
 				require.NotContains(t, full, "synthetic-private-diagnostic")
+				detail := mcpStructuredResult(t, call(token, "get_data_source", cacheArgs, http.StatusOK))
+				var metadata api.DataSource
+				require.NoError(t, json.Unmarshal([]byte(detail), &metadata))
+				require.Equal(t, "Local HTTP cache", metadata.Name)
+				require.NotNil(t, metadata.SchemaIncluded)
+				require.False(t, *metadata.SchemaIncluded)
+				placeholder, err := metadata.Schema.AsHTTPSchemaResponse()
+				require.NoError(t, err)
+				require.Empty(t, placeholder.Operations)
+				restDetail := request(t, http.MethodGet, cacheDetail, token, "", http.StatusOK)
+				require.NotContains(t, restDetail, "schema_included")
+				require.Contains(t, restDetail, "fixture-1200")
 				tooLarge := call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK)
 				require.Contains(t, tooLarge, "MCP_RESULT_TOO_LARGE")
 				require.Contains(t, tooLarge, pageTool)
@@ -725,7 +755,13 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 				}
 				require.JSONEq(t, full, assembled.String())
 			}
-			exec(`UPDATE schema_metadata SET schema_data=$1::jsonb WHERE data_source_id=44`, original)
+			exec(updateCache, `{"schema_type":"http","type":"http","payload":{"operations":[{"id":"bad","request_body":[]}]}}`)
+			for _, token := range subjects {
+				unpaged := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusBadRequest)
+				require.JSONEq(t, unpaged, request(t, http.MethodGet, first+cachedSchemaPage, token, "", http.StatusBadRequest))
+				require.Contains(t, call(token, pageTool, cacheArgs, http.StatusOK), "VALIDATION_FAILED")
+			}
+			exec(updateCache, original)
 			for _, token := range subjects {
 				args := fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, initialCursor)
 				require.Contains(t, call(token, pageTool, args, http.StatusOK), "CACHED_SCHEMA_CURSOR_INVALID")

@@ -17,7 +17,21 @@ func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, er
 	return MCPInvocation{
 		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.getDataSource(ctx, org, target.Slug)
+			response, err := s.getDataSource(ctx, org, target.Slug)
+			if err != nil {
+				return nil, err
+			}
+			encoded, err := json.Marshal(response)
+			if err != nil || len(encoded) <= mcpMaxToolResultBytes {
+				return json.RawMessage(encoded), err
+			}
+			kind := model.DataSourceType(response.Type)
+			if response.ConnectorId != nil {
+				kind = model.DataSourceType(*response.ConnectorId)
+			}
+			response.Schema, err = emptySchemaResponseForDataSourceType(kind)
+			response.SchemaIncluded = new(false)
+			return response, err
 		},
 	}, nil
 }

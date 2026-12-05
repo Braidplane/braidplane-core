@@ -2221,8 +2221,8 @@
     {
       "id": "getDataSource",
       "status": "tool",
-      "effects": "reads data source metadata and cache-only schema with delegated redaction",
-      "acceptance": "exact source scope and public field parity",
+      "effects": "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page",
+      "acceptance": "exact source scope, public field parity, and metadata returned for large cached schemas",
       "tool": "get_data_source",
       "policy": {
         "method": "GET",
@@ -9425,7 +9425,7 @@
           },
           {
             "status": "400",
-            "description": "The cursor is invalid or the cached schema has changed",
+            "description": "The cursor is invalid, the cached schema has changed, or the cached schema cannot be rendered",
             "mediaTypes": [
               "application/json"
             ]
@@ -9444,12 +9444,12 @@
       "name": "get_data_source",
       "operation": "getDataSource",
       "successStatus": "200",
-      "effect": "reads data source metadata and cache-only schema with delegated redaction",
-      "acceptance": "exact source scope and public field parity",
+      "effect": "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page",
+      "acceptance": "exact source scope, public field parity, and metadata returned for large cached schemas",
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
-        "description": "Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.",
+        "description": "Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. Responses for sessions, PATs, and API keys may include stored diagnostics.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -11839,6 +11839,10 @@
             "schema_diagnostic": {
               "$ref": "#/$defs/DataSourceSchemaDiagnostic"
             },
+            "schema_included": {
+              "description": "False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.",
+              "type": "boolean"
+            },
             "schema_status": {
               "$ref": "#/$defs/DataSourceSchemaStatus"
             },
@@ -12900,6 +12904,10 @@
                 },
                 "schema_diagnostic": {
                   "$ref": "#/$defs/DataSourceSchemaDiagnostic"
+                },
+                "schema_included": {
+                  "description": "False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.",
+                  "type": "boolean"
                 },
                 "schema_status": {
                   "$ref": "#/$defs/DataSourceSchemaStatus"
