@@ -92,7 +92,18 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method != "tools/list" {
-				return next(ctx, method, req)
+				result, err := next(ctx, method, req)
+				if err != nil {
+					return result, err
+				}
+				switch info := result.(type) {
+				case *mcp.DiscoverResult:
+					info.Instructions = mcpRunFailureInstructions(ctx, entries)
+					info.Cacheable = mcp.Cacheable{CacheScope: "private"}
+				case *mcp.InitializeResult:
+					info.Instructions = mcpRunFailureInstructions(ctx, entries)
+				}
+				return result, nil
 			}
 			list := req.(*mcp.ListToolsRequest)
 			cursor := ""
@@ -107,6 +118,21 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 		}
 	})
 	return server, nil
+}
+
+func mcpRunFailureInstructions(ctx context.Context, entries []mcpCatalogEntry) string {
+	for _, name := range []string{"list_pipeline_runs", "read_run_progress"} {
+		if !slices.ContainsFunc(entries, func(entry mcpCatalogEntry) bool {
+			return entry.Name == name && entry.available() && authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation)
+		}) {
+			return ""
+		}
+	}
+	return "Why did last night's run fail? Use list_pipeline_runs then read_run_progress.\n" +
+		"Use the selected project_slug and environment_slug. Filter runs with query.status set to failed. " +
+		"Follow next_cursor with query.cursor and match started_at to the requested time window and time zone. " +
+		"If multiple runs match, ask which to inspect. Read progress for the selected run_slug. " +
+		"Cite the run, failed step, and recorded failure category when available."
 }
 
 func addMCPTool(server *mcp.Server, tool *mcp.Tool, call mcp.ToolHandler) (err error) {
