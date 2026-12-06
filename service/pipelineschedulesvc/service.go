@@ -364,7 +364,7 @@ func (s *Service) ExecuteClaimedScheduleFire(
 	var run *pipelinesvc.PipelineRunDetail
 	var runErr error
 	if fire.Resuming {
-		run, runErr = s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String())
+		run, runErr = s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String(), false)
 		if runErr != nil {
 			return runErr
 		}
@@ -474,7 +474,7 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 	var run *pipelinesvc.PipelineRunDetail
 	var runErr error
 	if attempt.Status == model.PipelineTriggerRetryAttemptStatusRunning {
-		run, runErr = s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String())
+		run, runErr = s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String(), false)
 		if runErr != nil {
 			return runErr
 		}
@@ -1288,13 +1288,17 @@ func (s *Service) completeExecutedFireTx(
 
 // A running owner may have crashed after terminal persistence. Missing or live
 // attempts stay unresolved; lease expiry is not permission to repeat effects.
-func (s *Service) loadTerminalAttempt(ctx context.Context, org, project, environment slug.Slug, runSlug string) (*pipelinesvc.PipelineRunDetail, error) {
+func (s *Service) loadTerminalAttempt(ctx context.Context, org, project, environment slug.Slug, runSlug string, allowUncertainCancellation bool) (*pipelinesvc.PipelineRunDetail, error) {
 	run, err := s.executor.GetRun(ctx, org, project, environment, runSlug)
 	if err != nil {
 		return nil, xerror.Wrapf("load attempt for finalization: %w", err)
 	}
-	if run == nil || (run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain) || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
+	if run == nil || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
 		return nil, xerror.Unexpected().Detail("logical run finalization is awaiting a terminal attempt")
+	}
+	if run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain &&
+		(!allowUncertainCancellation || run.Metadata.Status != "canceled") {
+		return nil, xerror.Unexpected().Detail("logical run finalization is awaiting a certain outcome")
 	}
 	return run, nil
 }

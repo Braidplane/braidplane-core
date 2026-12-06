@@ -8,6 +8,8 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/notificationsvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )
 
 // Standing schedules must enter through an executor that rechecks both the
@@ -60,9 +62,7 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 	if run == nil && runErr == nil {
 		return xerror.Unexpected().Detail("standing schedule completed without a run")
 	}
-	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		return s.completeExecutedFireTx(ctx, tx, fire, run, runErr)
-	}); err != nil {
+	if err := s.completeStandingFire(ctx, fire, run, runErr); err != nil {
 		return err
 	}
 	if run == nil {
@@ -113,23 +113,46 @@ func (s *Service) refuseStandingRetry(ctx context.Context, attempt TriggerRetryA
 	})
 }
 
-// Reconcile only the retained terminal run. Recovery does not call an executor or
-// schedule another retry, and uses no authority from the finalizer's River job.
+// Finalize the retained owner fire even when cancellation left the provider outcome uncertain.
 func (s *Service) finalizeStandingFire(ctx context.Context, fire ClaimedScheduleFire) error {
-	run, err := s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String())
+	run, err := s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String(), true)
 	if err != nil {
 		return err
 	}
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		if run.Metadata.Status == "canceled" {
-			return s.completeExecutedFireTx(ctx, tx, fire, run, authorization.ErrQueuedAuthorityLost)
+	var runErr error
+	if run.Metadata.Status == "canceled" {
+		runErr = authorization.ErrQueuedAuthorityLost
+	}
+	return s.completeStandingFire(ctx, fire, run, runErr)
+}
+
+func (s *Service) completeStandingFire(ctx context.Context, fire ClaimedScheduleFire, run *pipelinesvc.PipelineRunDetail, runErr error) error {
+	var candidate notificationsvc.CreateCandidateParams
+	var notify bool
+	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if err := s.completeExecutedFireTx(ctx, tx, fire, run, runErr); err != nil {
+			return err
 		}
-		return s.completeExecutedFireTx(ctx, tx, fire, run, nil)
+		input, failed := retryDecisionInputForFailedRun(fire, run)
+		if !failed || xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) ||
+			(run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain) {
+			return nil
+		}
+		// A retained failure must close its logical run even before standing retries are supported.
+		input.RefusalReason = "standing_schedule_retry_unavailable"
+		var err error
+		candidate, notify, err = s.recordRetryDecisionInTx(ctx, tx, input)
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	s.createRetryDecisionNotification(ctx, candidate, notify)
+	return nil
 }
 
 func (s *Service) finalizeStandingRetry(ctx context.Context, attempt TriggerRetryAttempt) error {
-	run, err := s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String())
+	run, err := s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String(), false)
 	if err != nil {
 		return err
 	}
