@@ -182,27 +182,32 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 	require.NoError(t, err)
 	app := fiber.New()
 	app.All(httpsecurity.MCPResourcePath, newMCPEndpoint(mcpEndpointConfig{
-		authenticate: func(ctx context.Context, _, _ string) (context.Context, authorization.DelegatedPrincipal, error) {
+		authenticate: func(ctx context.Context, token, _ string) (context.Context, authorization.DelegatedPrincipal, error) {
 			principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
-			ctx = authorization.WithDelegatedPrincipal(ctx, principal, authorization.DelegationScopeKeys(principal.Source()),
+			keys := authorization.DelegationScopeKeys(principal.Source())
+			if token == "comparison-only" {
+				keys = []string{authorization.DelegationScopeKey(principal.Source(), "comparePipelineDeployment")}
+			}
+			ctx = authorization.WithDelegatedPrincipal(ctx, principal, keys,
 				func(context.Context, postgres.DBTX) error { return nil })
 			return ctx, principal, nil
 		},
 		limiter: httpsecurity.NewMemoryAbuseLimiter(), requestLimit: 100, requestWindow: time.Minute,
 	}, catalog))
 
-	startSession := func(t *testing.T, relevant ...string) *mcp.ClientSession {
+	startSession := func(t *testing.T, protocol, token string, relevant ...string) *mcp.ClientSession {
 		t.Helper()
 		client := mcp.NewClient(&mcp.Implementation{Name: "mcp-fixture-client", Version: "1"}, nil)
 		session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
 			Endpoint: "http://fixture.example.test/api/mcp",
 			HTTPClient: &http.Client{Transport: mcpTestTransport(func(req *http.Request) (*http.Response, error) {
-				req.Header.Set("Authorization", "Bearer fixture")
+				req.Header.Set("Authorization", "Bearer "+token)
 				return app.Test(req)
 			})},
-		}, nil)
+		}, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, session.Close()) })
+		require.Equal(t, protocol, session.InitializeResult().ProtocolVersion)
 		listed, err := session.ListTools(t.Context(), nil)
 		require.NoError(t, err)
 		require.Empty(t, listed.NextCursor)
@@ -233,7 +238,7 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 	t.Run("Why did last night's run fail?", func(t *testing.T) {
 		fixture := mcpDiscoveryPipelineService{t: t}.run()
 		require.NotNil(t, pipelineRunStatus(t.Context(), fixture).Source)
-		session := startSession(t, "list_pipeline_runs", "read_run_progress")
+		session := startSession(t, mcpModern, "fixture", "list_pipeline_runs", "read_run_progress")
 		result := call(t, session, "list_pipeline_runs", map[string]any{"path": path, "query": map[string]any{"status": "failed"}})
 		require.False(t, result.IsError)
 		output, err := json.Marshal(result.StructuredContent)
@@ -261,8 +266,27 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		require.True(t, denied.IsError)
 		require.Contains(t, denied.Content[0].(*mcp.TextContent).Text, "AUTH_FORBIDDEN")
 	})
+	t.Run("deployment comparison without preview scope", func(t *testing.T) {
+		for _, protocol := range []string{mcpModern, mcpLegacy} {
+			t.Run(protocol, func(t *testing.T) {
+				session := startSession(t, protocol, "comparison-only", "compare_deployment_candidate")
+				instructions := session.InitializeResult().Instructions
+				require.Contains(t, instructions, "What changes if I deploy this candidate? Use compare_deployment_candidate.")
+				require.NotContains(t, instructions, "preview_deployment_targets")
+				for tool, err := range session.Tools(t.Context(), nil) {
+					require.NoError(t, err)
+					require.Equal(t, "compare_deployment_candidate", tool.Name)
+				}
+				result := call(t, session, "compare_deployment_candidate", map[string]any{
+					"path": map[string]any{"project_slug": "finance", "environment_slug": "production", "pipeline_slug": "settlement"},
+					"body": json.RawMessage(`{"metadata":{"slug":"settlement","name":"Settlement"},"steps":[{"kind":"query","slug":"fetch-payments","query":{"data_source_ref":"payments","operation_type":"sql","operation_ref":"read-nightly"}}]}`),
+				})
+				require.False(t, result.IsError, "%v", result.Content)
+			})
+		}
+	})
 	t.Run("What changes if I deploy this candidate?", func(t *testing.T) {
-		session := startSession(t, "compare_deployment_candidate", "preview_deployment_targets")
+		session := startSession(t, mcpModern, "fixture", "compare_deployment_candidate", "preview_deployment_targets")
 		args := map[string]any{
 			"path": map[string]any{"project_slug": "finance", "environment_slug": "production", "pipeline_slug": "settlement"},
 			"body": json.RawMessage(`{"metadata":{"slug":"settlement","name":"Settlement"},"steps":[{"kind":"query","slug":"fetch-payments","query":{"data_source_ref":"payments","operation_type":"sql","operation_ref":"read-nightly"}}]}`),
