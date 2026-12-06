@@ -51,6 +51,7 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
+	CheckPurpose              string
 	Action                    model.Action
 	Resource                  model.Resource
 	Target                    model.AuthorizationTarget
@@ -61,11 +62,13 @@ type MCPInvocation struct {
 	projectDataSourceBindings bool
 }
 
-// MCPAdditionalCheck checks another target. An omitted action uses the primary action.
+// MCPAdditionalCheck checks another target under the same operation. Omitted
+// actions and resources use the primary action and resource.
 type MCPAdditionalCheck struct {
-	Target  model.AuthorizationTarget
-	Purpose string
-	Action  model.Action
+	Target   model.AuthorizationTarget
+	Purpose  string
+	Action   model.Action
+	Resource model.Resource
 }
 
 type mcpCatalogEntry struct {
@@ -310,7 +313,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	policyInput := authorization.Input{
 		Operation: entry.PolicyOperation, Source: principal.Source(), OrgSlug: &principal.Organization,
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
-		Resource: invocation.Resource, Target: invocation.Target,
+		Resource: invocation.Resource, Target: invocation.Target, CheckPurpose: invocation.CheckPurpose,
 		ProjectDataSourceBindings: invocation.projectDataSourceBindings,
 	}
 	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
@@ -339,6 +342,10 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 	for _, check := range invocation.AdditionalChecks {
 		input := policyInput
 		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Resource != model.ResourceUnknown && check.Resource != input.Resource {
+			input.Resource = check.Resource
+			input.ProjectDataSourceBindings = false
+		}
 		if check.Action != model.Unknown {
 			input.Action = check.Action
 		}

@@ -48,6 +48,34 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `list_drift_impact_reports`
+
+Lists persisted schema drift and contract impact reports for one project.
+With pipeline_slug, the request requires pipelines:read on that pipeline.
+Without it, the request requires pipelines:read on the project.
+Both requests require organization-wide datasources:read.
+
+
+OpenAPI operation `listDriftImpactReports` uses `GET /organizations/{slug}/projects/{project_slug}/drift-impact-reports`.
+
+REST responses
+
+- `200` Drift and impact reports
+- `403` Forbidden
+- `404` Organization or project not found
+
+## `get_drift_impact_report`
+
+Fetches one persisted schema drift or contract impact report.
+
+OpenAPI operation `getDriftImpactReport` uses `GET /organizations/{slug}/projects/{project_slug}/drift-impact-reports/{report_slug}`.
+
+REST responses
+
+- `200` Drift or impact report
+- `403` Forbidden
+- `404` Report not found
+
 ## `get_project_repository_setup`
 
 Inspect resumable project repository setup

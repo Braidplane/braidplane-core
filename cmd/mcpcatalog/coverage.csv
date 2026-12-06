@@ -104,7 +104,7 @@ getDataSource,pending_adapter,,read,,Verify exact target and REST parity before 
 getDataSourceBinding,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDataSourceProofConfiguration,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDataSourceRef,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getDriftImpactReport,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getDriftImpactReport,tool,,read,,
 getEffectivePermissions,tool,,,self-only current effective permissions,
 getEnvironment,tool,,,,
 getEnvironmentRuntimeVariable,tool,,,,
@@ -169,7 +169,7 @@ listDataSourceBranches,pending_policy,,provider contact,,Map delegated principal
 listDataSourceProviderRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 listDataSourceRefs,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listDataSources,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listDriftImpactReports,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listDriftImpactReports,tool,,read,,
 listEnvironmentRuntimeVariables,tool,,,,
 listEnvironmentSecrets,tool,,,metadata only; existing Core secret entry,
 listEnvironments,tool,,,,
