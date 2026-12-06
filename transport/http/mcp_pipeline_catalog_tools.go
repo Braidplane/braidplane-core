@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
@@ -17,6 +18,7 @@ type mcpPipelinePath struct {
 	Environment slug.Slug `json:"environment_slug"`
 	Pipeline    slug.Slug `json:"pipeline_slug"`
 	Run         slug.Slug `json:"run_slug"`
+	Creation    slug.Slug `json:"creation_slug"`
 	Trigger     slug.Slug `json:"pipeline_trigger_slug"`
 	Delivery    string    `json:"delivery_id"`
 	SpecHash    string    `json:"spec_hash"`
@@ -37,7 +39,7 @@ func parseMCPPipelineArgs[Body, Query any](raw json.RawMessage) (mcpPipelineArgs
 	if _, err := slug.New(args.Path.Project.String()); err != nil {
 		return args, err
 	}
-	for _, value := range []slug.Slug{args.Path.Environment, args.Path.Pipeline, args.Path.Run, args.Path.Trigger} {
+	for _, value := range []slug.Slug{args.Path.Environment, args.Path.Pipeline, args.Path.Creation, args.Path.Run, args.Path.Trigger} {
 		if value != "" {
 			if _, err := slug.New(value.String()); err != nil {
 				return args, err
@@ -94,6 +96,41 @@ func (s *server) prepareMCPGetPipelineDraft(raw json.RawMessage) (MCPInvocation,
 	path := args.Path
 	return path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
 		return s.getPipelineDraft(ctx, org, path.Project, path.Pipeline, executiondelivery.InitiatingUser(ctx))
+	}), nil
+}
+
+func (s *server) prepareMCPListPipelineCreationProposals(raw json.RawMessage) (MCPInvocation, error) {
+	type query struct {
+		api.ListPipelineCreationProposalsParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPPipelineArgs[struct{}, query](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Query.ListPipelineCreationProposalsParams.Limit = (*api.LimitParam)(args.Query.Limit)
+	path := args.Path
+	return path.read("projects", path.Project, func(ctx context.Context, org slug.Slug) (any, error) {
+		owner := executiondelivery.InitiatingUser(ctx)
+		if owner == "" {
+			return nil, apierror.UserPrincipalRequired()
+		}
+		return s.listPipelineCreationProposals(ctx, org, path.Project, owner, args.Query.ListPipelineCreationProposalsParams)
+	}), nil
+}
+
+func (s *server) prepareMCPGetPipelineCreationProposal(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("pipeline_creations", path.Creation, func(ctx context.Context, org slug.Slug) (any, error) {
+		owner := executiondelivery.InitiatingUser(ctx)
+		if owner == "" {
+			return nil, apierror.UserPrincipalRequired()
+		}
+		return s.getPipelineCreationProposal(ctx, org, path.Project, owner, path.Creation)
 	}), nil
 }
 

@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
@@ -68,9 +69,10 @@ type MCPAdditionalCheck struct {
 
 type mcpCatalogEntry struct {
 	MCPToolRegistration
-	tool          *mcp.Tool
-	input, output *jsonschema.Schema
-	encodedSize   int
+	tool           *mcp.Tool
+	input, output  *jsonschema.Schema
+	encodedSize    int
+	definitionHash [sha256.Size]byte
 }
 
 type mcpPolicyInputKey struct{}
@@ -194,6 +196,7 @@ func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, er
 			return nil, xerror.Unexpected().Detailf("MCP tool %q exceeds the definition size limit", def.Name)
 		}
 		entry.encodedSize = len(encoded) + 1 // Include the separator between definitions.
+		entry.definitionHash = sha256.Sum256(encoded)
 		entries = append(entries, entry)
 	}
 	slices.SortFunc(entries, func(a, b mcpCatalogEntry) int { return strings.Compare(a.Name, b.Name) })
@@ -232,32 +235,40 @@ func (entry mcpCatalogEntry) listed(ctx context.Context) bool {
 }
 
 func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string, budget int) (*mcp.ListToolsResult, error) {
+	if len(cursor) > 96 {
+		return nil, &jsonrpc.Error{Code: -32602, Message: "Invalid MCP catalog cursor"}
+	}
+	visible := make([]*mcpCatalogEntry, 0, len(entries))
+	definitions := make([]byte, 0, len(entries)*sha256.Size)
+	for i := range entries {
+		entry := &entries[i]
+		if entry.listed(ctx) {
+			visible = append(visible, entry)
+			definitions = append(definitions, entry.definitionHash[:]...)
+		}
+	}
+	digest := sha256.Sum256(definitions)
+	cursorPrefix := MCPCatalogVersion + ":" + base64.RawURLEncoding.EncodeToString(digest[:]) + ":"
 	start := 0
 	if cursor != "" {
 		data, err := base64.RawURLEncoding.DecodeString(cursor)
-		version, last, ok := strings.Cut(string(data), ":")
-		i, found := slices.BinarySearchFunc(entries, last, func(entry mcpCatalogEntry, name string) int {
-			return strings.Compare(entry.Name, name)
-		})
-		if err != nil || len(cursor) > 96 || !ok || version != MCPCatalogVersion || !found {
+		index, ok := strings.CutPrefix(string(data), cursorPrefix)
+		position, indexErr := strconv.Atoi(index)
+		if err != nil || !ok || indexErr != nil || position < 1 || position >= len(visible) {
 			return nil, &jsonrpc.Error{Code: -32602, Message: "Invalid MCP catalog cursor"}
 		}
-		start = i + 1
+		start = position
 	}
 	result := &mcp.ListToolsResult{
 		Cacheable: mcp.Cacheable{CacheScope: "private"},
 		Tools:     make([]*mcp.Tool, 0, mcpCatalogPageSize),
 	}
-	for _, entry := range entries[start:] {
-		if !entry.listed(ctx) {
-			continue
-		}
+	for i, entry := range visible[start:] {
 		if len(result.Tools) == mcpCatalogPageSize || entry.encodedSize > budget {
 			if len(result.Tools) == 0 {
 				return nil, &jsonrpc.Error{Code: -32603, Message: "MCP catalog response exceeded the size limit"}
 			}
-			last := result.Tools[len(result.Tools)-1].Name
-			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(MCPCatalogVersion + ":" + last))
+			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(cursorPrefix + strconv.Itoa(start+i)))
 			break
 		}
 		result.Tools = append(result.Tools, entry.tool)
