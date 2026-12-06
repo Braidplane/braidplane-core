@@ -64,6 +64,12 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 	for key, value := range src {
 		switch key {
 		case "x-go-type": // Generator hints do not change the JSON contract.
+		case "x-mcp-scalar":
+			if value != true || src["type"] != nil || src["nullable"] == true ||
+				src["allOf"] != nil || src["oneOf"] != nil || src["anyOf"] != nil {
+				return nil, xerror.Unexpected().Detail("invalid MCP scalar schema")
+			}
+			out["type"] = []string{"string", "boolean", "number"}
 		case "$ref":
 			ref, _ := value.(string)
 			name, local := strings.CutPrefix(ref, "#/components/schemas/")
@@ -147,13 +153,6 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 			out[key] = value
 		case "type", "description", "title", "default", "enum", "required", "minimum", "maximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties":
 			out[key] = value
-		case "x-mcp-scalar":
-			// Preserve exact JSON numbers in REST, where acknowledgement validates the scalar.
-			if value != true || src["type"] != nil || src["nullable"] == true ||
-				src["allOf"] != nil || src["oneOf"] != nil || src["anyOf"] != nil {
-				return nil, xerror.Unexpected().Detail("invalid MCP scalar schema")
-			}
-			out["type"] = []string{"string", "boolean", "number"}
 		case "x-internal":
 			if internal, valid := value.(bool); !valid || internal && !e.internal {
 				return nil, xerror.Unexpected().Detail("internal MCP schema requires an explicit internal operation")

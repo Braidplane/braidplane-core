@@ -15,8 +15,9 @@ templ PipelineSchedulesPage(
 	triggers []api.PipelineTrigger,
 	filters PipelineScheduleFilters,
 	selectedDetail PipelineScheduleSelectedDetail,
+	previous, next *string,
 ) {
-	@AuthenticatedShell(shellData, PipelineSchedulesPageContent(orgSlug, activeProjectSlug, environmentSlug, triggers, filters, selectedDetail))
+	@AuthenticatedShell(shellData, PipelineSchedulesPageContent(orgSlug, activeProjectSlug, environmentSlug, triggers, filters, selectedDetail, previous, next))
 }
 
 templ PipelineSchedulesPageContent(
@@ -26,6 +27,7 @@ templ PipelineSchedulesPageContent(
 	triggers []api.PipelineTrigger,
 	filters PipelineScheduleFilters,
 	selectedDetail PipelineScheduleSelectedDetail,
+	previous, next *string,
 ) {
 	<div id="pipeline-schedules-workspace">
 		<form
@@ -138,6 +140,12 @@ templ PipelineSchedulesPageContent(
 				}
 			}
 		</div>
+		@PageNavigation(
+			"Trigger definition pages",
+			scheduleListPageHref(orgSlug, activeProjectSlug, environmentSlug, filters, previous, "prev"),
+			scheduleListPageHref(orgSlug, activeProjectSlug, environmentSlug, filters, next, "next"),
+			"#pipeline-schedules-workspace",
+		)
 	</div>
 }
 
@@ -345,38 +353,7 @@ templ PipelineScheduleDetailPanelSlot(
 								</tbody>
 							</table>
 						</div>
-						if selectedDetail.FiresPrevCursor != "" || selectedDetail.FiresHasMore {
-							<div class="mt-4 flex items-center justify-end gap-2">
-								if selectedDetail.FiresPrevCursor != "" {
-									<a
-										class="btn btn-sm btn-outline"
-										href={ templ.URL(scheduleHistoryHref(ctx, orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug, selectedDetail.FiresPrevCursor, "prev", filters)) }
-										hx-get={ scheduleHistoryHref(ctx, orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug, selectedDetail.FiresPrevCursor, "prev", filters) }
-										hx-target="#trigger-detail"
-										hx-select="#trigger-detail"
-										hx-swap="outerHTML show:none focus-scroll:false"
-										hx-push-url="true"
-										data-preserve-scroll
-									>Previous</a>
-								} else {
-									<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-								}
-								if selectedDetail.FiresHasMore && selectedDetail.FiresNextCursor != "" {
-									<a
-										class="btn btn-sm btn-outline"
-										href={ templ.URL(scheduleHistoryHref(ctx, orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug, selectedDetail.FiresNextCursor, "next", filters)) }
-										hx-get={ scheduleHistoryHref(ctx, orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug, selectedDetail.FiresNextCursor, "next", filters) }
-										hx-target="#trigger-detail"
-										hx-select="#trigger-detail"
-										hx-swap="outerHTML show:none focus-scroll:false"
-										hx-push-url="true"
-										data-preserve-scroll
-									>Next</a>
-								} else {
-									<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-								}
-							</div>
-						}
+						@PageNavigation("Schedule fire pages", pageLink(selectedDetail.FiresPrevCursor, scheduleHistoryHref(ctx, orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug, selectedDetail.FiresPrevCursor, "prev", filters)), pageLink(selectedDetail.FiresNextCursor, scheduleHistoryHref(ctx, orgSlug, activeProjectSlug, environmentSlug, selectedDetail.Slug, selectedDetail.FiresNextCursor, "next", filters)), "#trigger-detail")
 					}
 				</div>
 			} else {
@@ -452,38 +429,7 @@ templ PipelineWebhookDeliveryHistory(
 					</tbody>
 				</table>
 			</div>
-			if selected.DeliveriesPrevCursor != "" || selected.DeliveriesHasMore {
-				<div class="mt-4 flex items-center justify-end gap-2">
-					if selected.DeliveriesPrevCursor != "" {
-						<a
-							class="btn btn-sm btn-outline"
-							href={ templ.URL(scheduleHistoryHref(ctx, orgSlug, projectSlug, environmentSlug, selected.Slug, selected.DeliveriesPrevCursor, "prev", filters)) }
-							hx-get={ scheduleHistoryHref(ctx, orgSlug, projectSlug, environmentSlug, selected.Slug, selected.DeliveriesPrevCursor, "prev", filters) }
-							hx-target="#trigger-detail"
-							hx-select="#trigger-detail"
-							hx-swap="outerHTML show:none focus-scroll:false"
-							hx-push-url="true"
-							data-preserve-scroll
-						>Previous</a>
-					} else {
-						<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-					}
-					if selected.DeliveriesHasMore && selected.DeliveriesNextCursor != "" {
-						<a
-							class="btn btn-sm btn-outline"
-							href={ templ.URL(scheduleHistoryHref(ctx, orgSlug, projectSlug, environmentSlug, selected.Slug, selected.DeliveriesNextCursor, "next", filters)) }
-							hx-get={ scheduleHistoryHref(ctx, orgSlug, projectSlug, environmentSlug, selected.Slug, selected.DeliveriesNextCursor, "next", filters) }
-							hx-target="#trigger-detail"
-							hx-select="#trigger-detail"
-							hx-swap="outerHTML show:none focus-scroll:false"
-							hx-push-url="true"
-							data-preserve-scroll
-						>Next</a>
-					} else {
-						<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-					}
-				</div>
-			}
+			@PageNavigation("Webhook delivery pages", pageLink(selected.DeliveriesPrevCursor, scheduleHistoryHref(ctx, orgSlug, projectSlug, environmentSlug, selected.Slug, selected.DeliveriesPrevCursor, "prev", filters)), pageLink(selected.DeliveriesNextCursor, scheduleHistoryHref(ctx, orgSlug, projectSlug, environmentSlug, selected.Slug, selected.DeliveriesNextCursor, "next", filters)), "#trigger-detail")
 		}
 	</div>
 }

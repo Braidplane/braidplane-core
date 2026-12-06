@@ -47,6 +47,7 @@ func (s *server) GetCachedDataSourceSchemaPage(c fiber.Ctx, orgParam api.SlugPar
 }
 
 func (s *server) cachedDataSourceSchemaPage(ctx context.Context, org, source slug.Slug, cursor *string) (api.CachedDataSourceSchemaPage, error) {
+	// shortcut: render the current bounded schema per page, add reuse when a revision can identify the exact visible representation.
 	schema, err := s.cachedDataSourceSchema(ctx, org, source)
 	if err != nil {
 		return api.CachedDataSourceSchemaPage{}, err

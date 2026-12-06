@@ -1642,6 +1642,7 @@ type recordingScheduleRepository struct {
 	runningRetryAttempts       []slug.Slug
 	markRetryAttemptRunningErr error
 	completedRetryAttempts     []completedRetryAttemptCall
+	excludedRetryObligations   []slug.Slug
 }
 
 type retryAttemptRecordCall struct {
@@ -1867,6 +1868,7 @@ func (p *recordingNotificationProducer) EnqueueCandidate(
 }
 
 type recordingPipelineExecutor struct {
+	standingCanceled   []slug.Slug
 	unadmittedFailures []slug.Slug
 	reconcileErr       error
 	calls              []pipelineExecuteCall
@@ -2018,6 +2020,11 @@ func (fakeScheduleRow) Scan(...any) error {
 	return xerror.Unexpected().Detail("fake schedule tx query row should not be called")
 }
 
+func (r *recordingScheduleRepository) ExcludeRefusedStandingRetryObligations(_ context.Context, _ postgres.DBTX, _, _, _, attempt slug.Slug) error {
+	r.excludedRetryObligations = append(r.excludedRetryObligations, attempt)
+	return nil
+}
+
 func (r *recordingScheduleRepository) ReconcileLogicalRunFinalizationsForSystem(context.Context, postgres.DBTX) error {
 	return nil
 }
@@ -2110,6 +2117,11 @@ func (e *recordingPipelineExecutor) ReconcileInterruptedRuns(context.Context, ti
 
 func (e *recordingPipelineExecutor) FailUnadmittedRun(_ context.Context, _, _, _, run slug.Slug) error {
 	e.unadmittedFailures = append(e.unadmittedFailures, run)
+	return nil
+}
+
+func (e *recordingPipelineExecutor) CancelRefusedScheduleRun(_ context.Context, _, _, _, run slug.Slug, _ int64, _ error) error {
+	e.standingCanceled = append(e.standingCanceled, run)
 	return nil
 }
 

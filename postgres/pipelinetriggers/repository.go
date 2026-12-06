@@ -25,6 +25,7 @@ type Repository interface {
 	LockPipelineTriggerTopology(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (bool, error)
 	ListPipelineCompletionEdges(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) ([]CompletionEdge, error)
 	ReconcileLogicalRunFinalizationsForSystem(context.Context, postgres.DBTX) error
+	ExcludeRefusedStandingRetryObligations(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
 	ListPendingRunFinalizationsForSystem(context.Context, postgres.DBTX) ([]PendingRunFinalization, error)
 	ProjectEnvironmentEnabled(
 		ctx context.Context,
@@ -62,7 +63,7 @@ type Repository interface {
 		ctx context.Context,
 		tx postgres.DBTX,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
-		req model.ListRequest,
+		req model.PipelineTriggerListRequest,
 	) ([]*PipelineTrigger, error)
 	UpdatePipelineTrigger(
 		ctx context.Context,

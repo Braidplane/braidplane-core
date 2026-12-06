@@ -51,6 +51,22 @@ func checkMCPResource(t *testing.T, server *transport.Server, tokens *mcpauthsvc
 	}
 }
 
+func requireMCPErrorCode(t *testing.T, raw, code string) {
+	t.Helper()
+	var reply struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+	require.True(t, reply.Result.IsError, "%s", raw)
+	require.Len(t, reply.Result.Content, 1)
+	require.Contains(t, reply.Result.Content[0].Text, code)
+}
+
 func mcpStructuredResult(t *testing.T, raw string) string {
 	t.Helper()
 	var reply struct {
@@ -94,7 +110,7 @@ func newMCPFixtureCallForVersion(t *testing.T, server *transport.Server, tokens 
 			req.Header.Set("Mcp-Method", "tools/call")
 			req.Header.Set("Mcp-Name", name)
 		}
-		res, err := app.Test(req)
+		res, err := app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, res.Body.Close()) }()
 		raw, err := io.ReadAll(res.Body)

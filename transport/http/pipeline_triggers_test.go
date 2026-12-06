@@ -272,7 +272,7 @@ func TestPipelineTriggerReadUpdateAndDeleteHandlers(t *testing.T) {
 			ListPipelineTriggersFn: func(
 				_ context.Context,
 				orgSlug, projectSlug, environmentSlug slug.Slug,
-				req model.ListRequest,
+				req model.PipelineTriggerListRequest,
 			) (model.ListResponse[model.PipelineTrigger], error) {
 				assert.Equal(t, must.Slug("acme"), orgSlug)
 				assert.Equal(t, must.Slug("operations"), projectSlug)

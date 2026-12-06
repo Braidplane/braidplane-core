@@ -41,6 +41,7 @@ type catalogEntry struct {
 	Effects          string  `json:"effects,omitempty"`
 	SensitiveChannel string  `json:"sensitiveChannel,omitempty"`
 	Acceptance       string  `json:"acceptance"`
+	PendingVariant   string  `json:"pendingVariant,omitempty"`
 	Tool             string  `json:"tool,omitempty"`
 	Policy           binding `json:"policy"`
 }
@@ -61,7 +62,7 @@ const (
 
 func main() {
 	check := flag.Bool("check", false, "verify generated files are current")
-	complete := flag.Bool("require-complete", false, "fail if any Core operation still needs policy or an adapter")
+	complete := flag.Bool("require-complete", false, "fail if any Core operation still needs policy, an adapter, or variant coverage")
 	flag.Parse()
 	err := generate(".", *check || *complete)
 	if err == nil && *complete {
@@ -78,17 +79,23 @@ func checkComplete(root string) error {
 	if err != nil {
 		return err
 	}
-	policy, adapters := 0, 0
-	for _, entry := range result.Operations {
+	return requireCompleteCoverage(result.Operations)
+}
+
+func requireCompleteCoverage(operations []catalogEntry) error {
+	policy, adapters, variants := 0, 0, 0
+	for _, entry := range operations {
 		switch entry.Status {
 		case "pending_adapter":
 			adapters++
 		case "pending_policy":
 			policy++
+		case "partial_tool":
+			variants++
 		}
 	}
-	if policy+adapters != 0 {
-		return xerror.Unexpected().Detailf("MCP coverage incomplete: %d operations need adapters and %d need delegated policy", adapters, policy)
+	if policy+adapters+variants != 0 {
+		return xerror.Unexpected().Detailf("MCP coverage incomplete: %d operations need adapters, %d need delegated policy, and %d have pending variants", adapters, policy, variants)
 	}
 	return nil
 }
@@ -227,10 +234,18 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 		}
 		entry := catalogEntry{ID: id, Status: status, Workflow: row[2], Effects: row[3], SensitiveChannel: row[4], Acceptance: row[5], Policy: mapping}
 		tool := byOperation[id]
+		isTool := status == "tool" || status == "partial_tool"
+		delegated := slices.Contains(mapping.Principals, "delegated user") || slices.Contains(mapping.Principals, "delegated machine")
 		switch status {
-		case "tool":
+		case "tool", "partial_tool":
 			if tool.Name == "" || tool.Contract.Path != mapping.Path || tool.Contract.Method != mapping.Method {
 				return nil, xerror.Unexpected().Detailf("missing or inconsistent tool mapping for %s", id)
+			}
+			if status == "partial_tool" {
+				entry.PendingVariant = strings.TrimSpace(entry.Acceptance)
+				if entry.PendingVariant == "" {
+					return nil, xerror.Unexpected().Detailf("missing pending variant for %s", id)
+				}
 			}
 			entry.Tool, entry.Effects, entry.Acceptance = tool.Name, tool.Effect, tool.Acceptance
 		case "workflow_stage", "credential_boundary":
@@ -241,15 +256,18 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 		default:
 			return nil, xerror.Unexpected().Detailf("unknown MCP coverage status %q for %s", status, id)
 		}
-		if status == "tool" || status == "pending_adapter" {
-			if !slices.Contains(mapping.Principals, "delegated user") && !slices.Contains(mapping.Principals, "delegated machine") {
+		if status == "credential_boundary" && delegated {
+			return nil, xerror.Unexpected().Detailf("credential boundary has delegated policy for %s", id)
+		}
+		if isTool || status == "pending_adapter" {
+			if !delegated {
 				return nil, xerror.Unexpected().Detailf("missing delegated policy for %s", id)
 			}
 			if mapping.Scope != "tenant" || len(mapping.Selectors) == 0 {
 				return nil, xerror.Unexpected().Detailf("missing tenant authorization selector for %s", id)
 			}
 		}
-		if entry.Acceptance == "" || (status != "tool" && tool.Name != "") {
+		if entry.Acceptance == "" || (!isTool && tool.Name != "") {
 			return nil, xerror.Unexpected().Detailf("missing acceptance evidence or unclassified tool for %s", id)
 		}
 		entries[id] = entry
@@ -347,9 +365,19 @@ Mcp-Name: get_organization
 	out.WriteString("For MCP 2025-11-25, start with `initialize` and then send `notifications/initialized`. Send `MCP-Protocol-Version: 2025-11-25` after initialization.\n\n")
 	out.WriteString("The product version is separate from the protocol revision and catalog format. Builds without embedded revision metadata report `development`.\n\n")
 	out.WriteString("The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.\n\n")
+	out.WriteString("Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.\n\n")
+	variants := make(map[string]string)
+	for _, operation := range catalog.Operations {
+		if operation.PendingVariant != "" {
+			variants[operation.ID] = operation.PendingVariant
+		}
+	}
 	for _, tool := range catalog.Tools {
 		fmt.Fprintf(&out, "## `%s`\n\n%s\n\n", tool.Name, tool.Contract.Description)
 		fmt.Fprintf(&out, "OpenAPI operation `%s` uses `%s %s`.\n\n", tool.Operation, tool.Contract.Method, tool.Contract.Path)
+		if variant := variants[tool.Operation]; variant != "" {
+			fmt.Fprintf(&out, "**Not covered:** %s\n\n", variant)
+		}
 		out.WriteString("REST responses\n\n")
 		for _, response := range tool.Contract.Responses {
 			fmt.Fprintf(&out, "- `%s` %s\n", response.Status, response.Description)

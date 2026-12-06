@@ -129,7 +129,7 @@ func (s *service) ListDataSourceRefs(
 	)
 	return model.ListResponse[model.DataSourceRef]{
 		Items:      refs,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -352,7 +352,7 @@ func (s *service) ListEnvironmentBindings(
 	)
 	return model.ListResponse[model.DataSourceBinding]{
 		Items:      bindings,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

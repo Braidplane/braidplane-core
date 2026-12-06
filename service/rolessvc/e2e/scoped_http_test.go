@@ -63,15 +63,44 @@ INSERT INTO api_keys(id,organization_id,name,slug,token_hash,token_prefix,role_i
 	grant.SubjectKind, grant.SubjectSlug = "api_key", "machine"
 	keyGrant, err := svc.CreateRoleGrant(ctx, "tenant", actor, grant)
 	require.NoError(t, err)
-	grants, err := svc.ListRoleGrants(ctx, "tenant")
+	grants, err := svc.ListRoleGrants(ctx, "tenant", model.RoleGrantListRequest{})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []model.RoleGrant{*memberGrant, *keyGrant}, grants)
+	require.ElementsMatch(t, []model.RoleGrant{*memberGrant, *keyGrant}, grants.Items)
+	firstPage, err := svc.ListRoleGrants(ctx, "tenant", model.RoleGrantListRequest{Page: &model.ListRequest{Limit: 1}})
+	require.NoError(t, err)
+	require.Equal(t, []model.RoleGrant{*memberGrant}, firstPage.Items)
+	require.True(t, firstPage.HasMore)
+	require.NotNil(t, firstPage.NextCursor)
+	require.Nil(t, firstPage.PrevCursor)
+	lastPage, err := svc.ListRoleGrants(ctx, "tenant", model.RoleGrantListRequest{
+		Page: &model.ListRequest{Limit: 1, Cursor: *firstPage.NextCursor},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []model.RoleGrant{*keyGrant}, lastPage.Items)
+	require.False(t, lastPage.HasMore)
+	require.NotNil(t, lastPage.PrevCursor)
+	back, err := svc.ListRoleGrants(ctx, "tenant", model.RoleGrantListRequest{
+		Page: &model.ListRequest{Limit: 1, Cursor: *lastPage.PrevCursor, Direction: model.ListDirectionPrev},
+	})
+	require.NoError(t, err)
+	require.Equal(t, firstPage, back)
+	filtered, err := svc.ListRoleGrants(ctx, "tenant", model.RoleGrantListRequest{
+		SubjectKind: "api_key", SubjectSlug: "machine", Page: &model.ListRequest{Limit: 1},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []model.RoleGrant{*keyGrant}, filtered.Items)
+	require.Nil(t, filtered.NextCursor)
+	_, err = svc.ListRoleGrants(ctx, "tenant", model.RoleGrantListRequest{
+		SubjectKind: "api_key", SubjectSlug: "machine", Page: &model.ListRequest{Limit: 1, Cursor: *firstPage.NextCursor},
+	})
+	require.Error(t, err)
+
 	_, err = svc.CreateRoleGrant(ctx, "other", actor, grant)
 	require.Error(t, err)
 	require.Error(t, svc.RevokeRoleGrant(ctx, "other", keyGrant.Slug, actor))
-	otherGrants, err := svc.ListRoleGrants(ctx, "other")
+	otherGrants, err := svc.ListRoleGrants(ctx, "other", model.RoleGrantListRequest{})
 	require.NoError(t, err)
-	require.Empty(t, otherGrants)
+	require.Empty(t, otherGrants.Items)
 
 	// Equal child slugs need a parent to select the persisted resource.
 	exec(`INSERT INTO projects(id, organization_id, slug, name) VALUES
