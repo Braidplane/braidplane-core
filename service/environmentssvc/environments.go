@@ -180,7 +180,7 @@ func (s *service) ListEnvironments(
 
 	return model.ListResponse[model.Environment]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -408,7 +408,7 @@ func (s *service) ListProjectEnvironments(
 
 	return model.ListResponse[model.ProjectEnvironment]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

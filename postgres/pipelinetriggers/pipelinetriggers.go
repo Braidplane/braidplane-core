@@ -187,22 +187,28 @@ func (r *repository) ListPipelineTriggers(
 	ctx context.Context,
 	tx postgres.DBTX,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
-	req model.ListRequest,
+	req model.PipelineTriggerListRequest,
 ) ([]*PipelineTrigger, error) {
-	normalized, queryReq := model.PrepareListQuery(req, model.ListSortCreatedAt)
+	normalized, queryReq := model.PrepareListQuery(req.ListRequest, model.ListSortCreatedAt)
 	cursorSlug, cursorTimestamp, _, err := postgres.BuildCursorValues(queryReq.Cursor, normalized.SortBy)
 	if err != nil {
 		return nil, xerror.Wrapf("build pipeline trigger cursor values: %w", err)
 	}
-	rows, err := dbgen.New(tx).ListPipelineTriggers(ctx, dbgen.ListPipelineTriggersParams{
-		OrgSlug:         orgSlug,
-		ProjectSlug:     projectSlug,
-		EnvironmentSlug: environmentSlug,
-		CursorSlug:      cursorSlug,
-		OrderDir:        pgtype.Text{String: queryReq.Order, Valid: queryReq.Order != ""},
-		CursorTimestamp: cursorTimestamp,
-		LimitCount:      int64(queryReq.Limit),
-	})
+	params := dbgen.ListPipelineTriggersParams{
+		OrgSlug:            orgSlug,
+		ProjectSlug:        projectSlug,
+		EnvironmentSlug:    environmentSlug,
+		CursorSlug:         cursorSlug,
+		OrderDir:           pgtype.Text{String: queryReq.Order, Valid: queryReq.Order != ""},
+		CursorTimestamp:    cursorTimestamp,
+		FilterPipelineSlug: pgtype.Text{String: req.PipelineSlug.String(), Valid: req.PipelineSlug != ""},
+		FilterEnabled:      pgtype.Bool{Valid: req.Enabled != nil},
+		LimitCount:         int64(queryReq.Limit),
+	}
+	if req.Enabled != nil {
+		params.FilterEnabled.Bool = *req.Enabled
+	}
+	rows, err := dbgen.New(tx).ListPipelineTriggers(ctx, params)
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}

@@ -124,7 +124,8 @@ test("Proof history can recover from an empty page or invalid cursor by keyboard
         expect((await page.request.get(`${fixture.url}/_test/session`)).ok()).toBe(true);
         const history = `${fixture.url}/orgs/acme/projects/ops/proof-receipts`;
         const latest = `${history}?environment_slug=prod`;
-        const older = page.getByRole("link", { name: "Older receipts", exact: true });
+        const pages = page.getByRole("navigation", { name: "Receipt history pages" });
+        const older = pages.getByRole("link", { name: "Next", exact: true });
         await visit(page, latest);
         await tabTo(page, older);
         expect((await page.request.post(`${fixture.url}/_test/proof/history/prune-older`)).ok()).toBe(true);
@@ -162,7 +163,8 @@ test("Proof unavailable receipt returns to the same history page by keyboard", a
         expect((await page.request.get(`${fixture.url}/_test/session`)).ok()).toBe(true);
         const historyURL = `${fixture.url}/orgs/acme/projects/ops/proof-receipts`;
         await visit(page, `${historyURL}?environment_slug=prod`);
-        await tabTo(page, page.getByRole("link", { name: "Older receipts", exact: true }));
+        const pages = page.getByRole("navigation", { name: "Receipt history pages" });
+        await tabTo(page, pages.getByRole("link", { name: "Next", exact: true }));
         await page.keyboard.press("Enter");
         const older = `${historyURL}?cursor=older&direction=next&environment_slug=prod`;
         await expect(page).toHaveURL(older);
