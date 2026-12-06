@@ -94,20 +94,31 @@ func FindStandingSchedulePin(ctx context.Context, tx postgres.DBTX, versionHash 
 	}, nil
 }
 
-// CheckStandingScheduleRetry requires the exact retained retry attempt and its active owning job.
-func CheckStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, attempt, run slug.Slug, jobID int64) (DelegatedPrincipal, error) {
-	owned, err := dbgen.New(tx).HasOwnedStandingScheduleRetry(ctx, dbgen.HasOwnedStandingScheduleRetryParams{
+// CheckStandingScheduleRetry resolves the original deployment for an exact retry owned by the active worker.
+// An owned attempt with missing lineage can be canceled, but it cannot execute or publish.
+func CheckStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, attempt, run slug.Slug, jobID int64) (DelegatedPrincipal, StandingScheduleDeployment, error) {
+	row, err := dbgen.New(tx).FindOwnedStandingScheduleRetry(ctx, dbgen.FindOwnedStandingScheduleRetryParams{
 		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
 		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
 		AttemptSlug: attempt.String(), RunSlug: run.String(), JobID: jobID,
 	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return DelegatedPrincipal{}, StandingScheduleDeployment{}, ErrQueuedDelegationDenied
+	}
 	if err != nil {
-		return DelegatedPrincipal{}, xerror.Unexpected().With(err)
+		return DelegatedPrincipal{}, StandingScheduleDeployment{}, xerror.Unexpected().With(err)
 	}
-	if !owned {
-		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
+	if !row.DeploymentID.Valid || !row.DeploymentRevision.Valid || !row.DeploymentResolutionDigest.Valid {
+		return DelegatedPrincipal{}, StandingScheduleDeployment{}, ErrQueuedAuthorityLost
 	}
-	return CheckStandingTriggerDelegation(ctx, tx, target)
+	principal, err := CheckStandingTriggerDelegation(ctx, tx, target)
+	if err != nil {
+		return DelegatedPrincipal{}, StandingScheduleDeployment{}, err
+	}
+	return principal, StandingScheduleDeployment{
+		ID: row.DeploymentID.Int64, Revision: row.DeploymentRevision.Int64,
+		ResolutionDigest: row.DeploymentResolutionDigest.String,
+	}, nil
 }
 
 // SaveStandingTriggerDelegation binds the exact revision in its activation transaction.

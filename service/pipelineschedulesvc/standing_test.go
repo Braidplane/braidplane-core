@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -159,8 +160,11 @@ type missingStandingGrant struct {
 }
 
 func (db *missingStandingGrant) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
-	if strings.Contains(query, "HasOwnedStandingSchedule") {
+	if strings.Contains(query, "HasOwnedStandingScheduleRun") {
 		return scheduleRunOwnershipRow(db.ownsScheduleRun)
+	}
+	if strings.Contains(query, "FindOwnedStandingScheduleRetry") && db.ownsScheduleRun {
+		return scheduleRetryOwnershipRow{}
 	}
 	return missingStandingGrantRow{}
 }
@@ -169,6 +173,15 @@ type scheduleRunOwnershipRow bool
 
 func (r scheduleRunOwnershipRow) Scan(dest ...any) error {
 	*dest[0].(*bool) = bool(r)
+	return nil
+}
+
+type scheduleRetryOwnershipRow struct{}
+
+func (scheduleRetryOwnershipRow) Scan(dest ...any) error {
+	*dest[0].(*pgtype.Int8) = pgtype.Int8{Int64: 1, Valid: true}
+	*dest[1].(*pgtype.Int8) = pgtype.Int8{Int64: 1, Valid: true}
+	*dest[2].(*pgtype.Text) = pgtype.Text{String: "sha256:" + strings.Repeat("a", 64), Valid: true}
 	return nil
 }
 
