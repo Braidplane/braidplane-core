@@ -1921,6 +1921,7 @@ const (
 	MongoDBExecutionResultPayloadOperationTypeDeleteMany     MongoDBExecutionResultPayloadOperationType = "delete_many"
 	MongoDBExecutionResultPayloadOperationTypeDeleteOne      MongoDBExecutionResultPayloadOperationType = "delete_one"
 	MongoDBExecutionResultPayloadOperationTypeFind           MongoDBExecutionResultPayloadOperationType = "find"
+	MongoDBExecutionResultPayloadOperationTypeInsertMany     MongoDBExecutionResultPayloadOperationType = "insert_many"
 	MongoDBExecutionResultPayloadOperationTypeInsertOne      MongoDBExecutionResultPayloadOperationType = "insert_one"
 	MongoDBExecutionResultPayloadOperationTypeUpdateMany     MongoDBExecutionResultPayloadOperationType = "update_many"
 	MongoDBExecutionResultPayloadOperationTypeUpdateOne      MongoDBExecutionResultPayloadOperationType = "update_one"
@@ -1938,6 +1939,8 @@ func (e MongoDBExecutionResultPayloadOperationType) Valid() bool {
 	case MongoDBExecutionResultPayloadOperationTypeDeleteOne:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeFind:
+		return true
+	case MongoDBExecutionResultPayloadOperationTypeInsertMany:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeInsertOne:
 		return true
@@ -12248,7 +12251,7 @@ type MongoDBExecutionResult struct {
 		// Example: 42
 		DocumentCount *int `json:"document_count,omitempty"`
 
-		// Documents Result documents (for find/aggregate operations)
+		// Documents Result documents for find or aggregate operations, or null when no document array was returned.
 		//
 		// Example: [{"_id":"507f1f77bcf86cd799439011","email":"alice@example.com","name":"Alice"}]
 		Documents *[]map[string]interface{} `json:"documents,omitempty"`
@@ -13423,7 +13426,7 @@ type ObjectRowsExecutionResult struct {
 
 	// Payload Object-row result data
 	Payload struct {
-		// ColumnNames Column names present in the rows
+		// ColumnNames Column names present in the rows, or null when the result has no column metadata.
 		//
 		// Example: ["hs_object_id","email","firstname"]
 		ColumnNames []string `json:"column_names"`
@@ -13456,7 +13459,7 @@ type ObjectRowsExecutionResult struct {
 		// Example: 2
 		RowCount int `json:"row_count"`
 
-		// Rows Normalized result rows
+		// Rows Normalized result rows, or null when the result has no row array.
 		//
 		// Example: [{"email":"alice@example.com","firstname":"Alice","hs_object_id":"123"},{"email":"bob@example.com","firstname":"Bob","hs_object_id":"456"}]
 		Rows []map[string]interface{} `json:"rows"`
@@ -19277,7 +19280,7 @@ type SQLExecutionResult struct {
 
 	// Payload SQL-specific result data
 	Payload struct {
-		// ColumnNames Column names (optional metadata)
+		// ColumnNames Column names, or null when the result has no column metadata.
 		//
 		// Example: ["id","email","last_login_at"]
 		ColumnNames *[]string `json:"column_names,omitempty"`
@@ -19290,7 +19293,7 @@ type SQLExecutionResult struct {
 		// Example: 2
 		RowCount int `json:"row_count"`
 
-		// Rows Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.
+		// Rows Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.
 		//
 		// Example: [{"email":"user1@example.com","id":1,"last_login_at":"2026-02-15T10:30:00Z"},{"email":"user2@example.com","id":2,"last_login_at":"2026-02-18T14:25:00Z"}]
 		Rows []map[string]interface{} `json:"rows"`

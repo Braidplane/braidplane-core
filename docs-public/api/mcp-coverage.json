@@ -35694,21 +35694,28 @@
                       "type": "integer"
                     },
                     "documents": {
-                      "description": "Result documents (for find/aggregate operations)",
-                      "examples": [
-                        [
-                          {
-                            "_id": "507f1f77bcf86cd799439011",
-                            "email": "alice@example.com",
-                            "name": "Alice"
-                          }
-                        ]
-                      ],
-                      "items": {
-                        "additionalProperties": true,
-                        "type": "object"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "description": "Result documents for find or aggregate operations, or null when no document array was returned.",
+                          "examples": [
+                            [
+                              {
+                                "_id": "507f1f77bcf86cd799439011",
+                                "email": "alice@example.com",
+                                "name": "Alice"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "inserted_id": {
                       "description": "Inserted document ID (for insert_one operation)",
@@ -35746,6 +35753,7 @@
                         "aggregate",
                         "count_documents",
                         "insert_one",
+                        "insert_many",
                         "update_one",
                         "delete_one",
                         "update_many",
@@ -35845,18 +35853,25 @@
                   "description": "Object-row result data",
                   "properties": {
                     "column_names": {
-                      "description": "Column names present in the rows",
-                      "examples": [
-                        [
-                          "hs_object_id",
-                          "email",
-                          "firstname"
-                        ]
-                      ],
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "description": "Column names present in the rows, or null when the result has no column metadata.",
+                          "examples": [
+                            [
+                              "hs_object_id",
+                              "email",
+                              "firstname"
+                            ]
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "has_more": {
                       "description": "Whether another page is available",
@@ -35906,26 +35921,33 @@
                       "type": "integer"
                     },
                     "rows": {
-                      "description": "Normalized result rows",
-                      "examples": [
-                        [
-                          {
-                            "email": "alice@example.com",
-                            "firstname": "Alice",
-                            "hs_object_id": "123"
+                      "anyOf": [
+                        {
+                          "description": "Normalized result rows, or null when the result has no row array.",
+                          "examples": [
+                            [
+                              {
+                                "email": "alice@example.com",
+                                "firstname": "Alice",
+                                "hs_object_id": "123"
+                              },
+                              {
+                                "email": "bob@example.com",
+                                "firstname": "Bob",
+                                "hs_object_id": "456"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
                           },
-                          {
-                            "email": "bob@example.com",
-                            "firstname": "Bob",
-                            "hs_object_id": "456"
-                          }
-                        ]
-                      ],
-                      "items": {
-                        "additionalProperties": true,
-                        "type": "object"
-                      },
-                      "type": "array"
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -36218,18 +36240,25 @@
                   "description": "SQL-specific result data",
                   "properties": {
                     "column_names": {
-                      "description": "Column names (optional metadata)",
-                      "examples": [
-                        [
-                          "id",
-                          "email",
-                          "last_login_at"
-                        ]
-                      ],
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "description": "Column names, or null when the result has no column metadata.",
+                          "examples": [
+                            [
+                              "id",
+                              "email",
+                              "last_login_at"
+                            ]
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "file": {
                       "$ref": "#/$defs/FilePayloadMetadata"
@@ -36242,26 +36271,33 @@
                       "type": "integer"
                     },
                     "rows": {
-                      "description": "Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.",
-                      "examples": [
-                        [
-                          {
-                            "email": "user1@example.com",
-                            "id": 1,
-                            "last_login_at": "2026-02-15T10:30:00Z"
+                      "anyOf": [
+                        {
+                          "description": "Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.",
+                          "examples": [
+                            [
+                              {
+                                "email": "user1@example.com",
+                                "id": 1,
+                                "last_login_at": "2026-02-15T10:30:00Z"
+                              },
+                              {
+                                "email": "user2@example.com",
+                                "id": 2,
+                                "last_login_at": "2026-02-18T14:25:00Z"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
                           },
-                          {
-                            "email": "user2@example.com",
-                            "id": 2,
-                            "last_login_at": "2026-02-18T14:25:00Z"
-                          }
-                        ]
-                      ],
-                      "items": {
-                        "additionalProperties": true,
-                        "type": "object"
-                      },
-                      "type": "array"
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -45302,21 +45338,28 @@
                       "type": "integer"
                     },
                     "documents": {
-                      "description": "Result documents (for find/aggregate operations)",
-                      "examples": [
-                        [
-                          {
-                            "_id": "507f1f77bcf86cd799439011",
-                            "email": "alice@example.com",
-                            "name": "Alice"
-                          }
-                        ]
-                      ],
-                      "items": {
-                        "additionalProperties": true,
-                        "type": "object"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "description": "Result documents for find or aggregate operations, or null when no document array was returned.",
+                          "examples": [
+                            [
+                              {
+                                "_id": "507f1f77bcf86cd799439011",
+                                "email": "alice@example.com",
+                                "name": "Alice"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "inserted_id": {
                       "description": "Inserted document ID (for insert_one operation)",
@@ -45354,6 +45397,7 @@
                         "aggregate",
                         "count_documents",
                         "insert_one",
+                        "insert_many",
                         "update_one",
                         "delete_one",
                         "update_many",
@@ -45453,18 +45497,25 @@
                   "description": "Object-row result data",
                   "properties": {
                     "column_names": {
-                      "description": "Column names present in the rows",
-                      "examples": [
-                        [
-                          "hs_object_id",
-                          "email",
-                          "firstname"
-                        ]
-                      ],
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "description": "Column names present in the rows, or null when the result has no column metadata.",
+                          "examples": [
+                            [
+                              "hs_object_id",
+                              "email",
+                              "firstname"
+                            ]
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "has_more": {
                       "description": "Whether another page is available",
@@ -45514,26 +45565,33 @@
                       "type": "integer"
                     },
                     "rows": {
-                      "description": "Normalized result rows",
-                      "examples": [
-                        [
-                          {
-                            "email": "alice@example.com",
-                            "firstname": "Alice",
-                            "hs_object_id": "123"
+                      "anyOf": [
+                        {
+                          "description": "Normalized result rows, or null when the result has no row array.",
+                          "examples": [
+                            [
+                              {
+                                "email": "alice@example.com",
+                                "firstname": "Alice",
+                                "hs_object_id": "123"
+                              },
+                              {
+                                "email": "bob@example.com",
+                                "firstname": "Bob",
+                                "hs_object_id": "456"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
                           },
-                          {
-                            "email": "bob@example.com",
-                            "firstname": "Bob",
-                            "hs_object_id": "456"
-                          }
-                        ]
-                      ],
-                      "items": {
-                        "additionalProperties": true,
-                        "type": "object"
-                      },
-                      "type": "array"
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -45854,18 +45912,25 @@
                   "description": "SQL-specific result data",
                   "properties": {
                     "column_names": {
-                      "description": "Column names (optional metadata)",
-                      "examples": [
-                        [
-                          "id",
-                          "email",
-                          "last_login_at"
-                        ]
-                      ],
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "description": "Column names, or null when the result has no column metadata.",
+                          "examples": [
+                            [
+                              "id",
+                              "email",
+                              "last_login_at"
+                            ]
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "file": {
                       "$ref": "#/$defs/FilePayloadMetadata"
@@ -45878,26 +45943,33 @@
                       "type": "integer"
                     },
                     "rows": {
-                      "description": "Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.",
-                      "examples": [
-                        [
-                          {
-                            "email": "user1@example.com",
-                            "id": 1,
-                            "last_login_at": "2026-02-15T10:30:00Z"
+                      "anyOf": [
+                        {
+                          "description": "Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.",
+                          "examples": [
+                            [
+                              {
+                                "email": "user1@example.com",
+                                "id": 1,
+                                "last_login_at": "2026-02-15T10:30:00Z"
+                              },
+                              {
+                                "email": "user2@example.com",
+                                "id": 2,
+                                "last_login_at": "2026-02-18T14:25:00Z"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
                           },
-                          {
-                            "email": "user2@example.com",
-                            "id": 2,
-                            "last_login_at": "2026-02-18T14:25:00Z"
-                          }
-                        ]
-                      ],
-                      "items": {
-                        "additionalProperties": true,
-                        "type": "object"
-                      },
-                      "type": "array"
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [

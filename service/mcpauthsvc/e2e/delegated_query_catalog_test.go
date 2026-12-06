@@ -87,11 +87,22 @@ INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
        "http":{"status_code":401,"headers":{"Set-Cookie":"synthetic-private-cookie"},"body":{"error":"synthetic-private-body"}}}','2026-01-02 00:00:00Z'),
     (101,'local-sql-limit','failed','{"result_type":"SQL","vendor_type":"postgres","duration_ms":7,
        "error":"synthetic-private-limit-diagnostic","sql":{"column_names":["value"],"rows":[{"value":"synthetic-private-limit-row"}],"row_count":2}}','2026-01-02 12:00:00Z'),
-    (101,'local-file-export','success','{"result_type":"WorkspaceFile","vendor_type":"google_workspace","duration_ms":9,
-       "workspace_file":{"operation":"export","format":"file","name":"synthetic.pdf","mime_type":"application/pdf"}}','2025-12-30 00:00:00Z'),
     (102,'archived-success','success','{}','2026-01-03 00:00:00Z'),
     (103,'foreign-success','success','{}','2026-01-04 00:00:00Z'),
     (105,'sibling-error','failed','{}','2026-01-04 00:00:00Z');
+INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
+    (101,'legacy-sql','success','{"result_type":"sql","vendor_type":"postgres","sql":{"rows":null,"column_names":null,"row_count":0}}','2025-12-29 01:00:00Z'),
+    (101,'mongo-count','success','{"result_type":"mongodb","vendor_type":"mongodb","mongodb":{"operation_type":"count_documents","documents":null,"document_count":2}}','2025-12-29 02:00:00Z'),
+    (101,'mongo-insert-many','success','{"result_type":"mongodb","vendor_type":"mongodb","mongodb":{"operation_type":"insert_many","documents":null,"inserted_count":2}}','2025-12-29 03:00:00Z'),
+    (101,'stripe-failure','failed','{"result_type":"ObjectRows","vendor_type":"stripe","error":"synthetic-private-stripe-diagnostic","object_rows":{"object_type":"payments","operation":"list","rows":[],"column_names":null,"row_count":0}}','2025-12-29 04:00:00Z');
+INSERT INTO query_executions (query_id,slug,status,result,executed_at)
+SELECT 101, CASE WHEN kind='workspace_file' THEN 'workspace-pdf' ELSE kind || '-file' END, 'success',
+    jsonb_build_object('result_type', result_type, 'vendor_type', vendor, kind,
+        jsonb_build_object('operation', operation, 'format', 'file', 'rows', NULL, 'row_count', 0,
+            'file', jsonb_build_object('mime_type', 'application/pdf', 'size_bytes', 20, 'digest_algorithm', 'sha256', 'digest', repeat('a',64)))),
+    TIMESTAMPTZ '2025-12-30 00:00:00Z'
+FROM (VALUES ('ftp','FTP','ftp','read'), ('git','Git','git','read'), ('s3','S3','s3','read'),
+    ('workspace_file','WorkspaceFile','google_workspace','export')) AS fixtures(kind,result_type,vendor,operation);
 INSERT INTO roles (id,organization_id,name,slug) VALUES (92,10,'Query author','query-author');
 INSERT INTO permissions (resource,action) VALUES ('queries','read'),('queries','create'),('queries','update'),('queries','delete'),('queries','restore'),('queries','purge') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE resource='queries' AND action IN ('read','create','update','delete','purge');
@@ -133,7 +144,6 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		executions := request(t, http.MethodGet, history, token, "", http.StatusOK)
 		require.Contains(t, executions, "synthetic-authorized-row")
 		require.Contains(t, executions, "synthetic-authorized-http")
-		require.Contains(t, executions, "local-file-export")
 		require.Contains(t, executions, "local-error")
 		require.Contains(t, executions, "local-http-rejected")
 		require.Contains(t, executions, "local-sql-limit")
@@ -153,10 +163,11 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 			require.Contains(t, executions, "The saved query execution failed.")
 			require.NotContains(t, executions, "synthetic-private-")
 			require.JSONEq(t, executions, mcpStructuredResult(t, invoke(token, "list_query_executions", queryArgs)))
-			file := request(t, http.MethodGet, history+"/local-file-export", token, "", http.StatusOK)
-			require.Contains(t, file, `"result_type":"workspace_file"`)
-			require.Contains(t, file, `"rows":null`)
-			require.JSONEq(t, file, mcpStructuredResult(t, invoke(token, "get_query_execution", executionArgs("orders", "local-file-export"))))
+			for _, execution := range []string{"legacy-sql", "mongo-count", "mongo-insert-many", "stripe-failure", "ftp-file", "git-file", "s3-file", "workspace-pdf"} {
+				retained := request(t, http.MethodGet, history+"/"+execution, token, "", http.StatusOK)
+				require.Contains(t, executions, execution)
+				require.JSONEq(t, retained, mcpStructuredResult(t, invoke(token, "get_query_execution", executionArgs("orders", execution))))
+			}
 			require.JSONEq(t, failedSQL, mcpStructuredResult(t, invoke(token, "get_query_execution", executionArgs("orders", "local-sql-limit"))))
 			const firstArgs = `{"path":{"ds_slug":"warehouse","query_slug":"orders"},"query":{"limit":1.0}}`
 			first := mcpStructuredResult(t, invoke(token, "list_query_executions", firstArgs))

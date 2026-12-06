@@ -25005,7 +25005,9 @@ components:
               $ref: '#/components/schemas/FilePayloadMetadata'
             rows:
               type: array
-              description: Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.
               items:
                 type: object
                 additionalProperties: true
@@ -25022,7 +25024,8 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names (optional metadata)
+              nullable: true
+              description: Column names, or null when the result has no column metadata.
               items:
                 type: string
               example: ["id", "email", "last_login_at"]
@@ -25070,11 +25073,12 @@ components:
             operation_type:
               type: string
               description: MongoDB operation that was executed
-              enum: [find, aggregate, count_documents, insert_one, update_one, delete_one, update_many, delete_many]
+              enum: [find, aggregate, count_documents, insert_one, insert_many, update_one, delete_one, update_many, delete_many]
               example: "find"
             documents:
               type: array
-              description: Result documents (for find/aggregate operations)
+              nullable: true
+              description: Result documents for find or aggregate operations, or null when no document array was returned.
               items:
                 type: object
                 additionalProperties: true
@@ -25225,7 +25229,9 @@ components:
               example: search
             rows:
               type: array
-              description: Normalized result rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Normalized result rows, or null when the result has no row array.
               items:
                 type: object
                 additionalProperties: true
@@ -25242,7 +25248,9 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names present in the rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Column names present in the rows, or null when the result has no column metadata.
               items:
                 type: string
               example: [hs_object_id, email, firstname]

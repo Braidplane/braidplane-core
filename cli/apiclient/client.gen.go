@@ -1865,6 +1865,7 @@ const (
 	MongoDBExecutionResultPayloadOperationTypeDeleteMany     MongoDBExecutionResultPayloadOperationType = "delete_many"
 	MongoDBExecutionResultPayloadOperationTypeDeleteOne      MongoDBExecutionResultPayloadOperationType = "delete_one"
 	MongoDBExecutionResultPayloadOperationTypeFind           MongoDBExecutionResultPayloadOperationType = "find"
+	MongoDBExecutionResultPayloadOperationTypeInsertMany     MongoDBExecutionResultPayloadOperationType = "insert_many"
 	MongoDBExecutionResultPayloadOperationTypeInsertOne      MongoDBExecutionResultPayloadOperationType = "insert_one"
 	MongoDBExecutionResultPayloadOperationTypeUpdateMany     MongoDBExecutionResultPayloadOperationType = "update_many"
 	MongoDBExecutionResultPayloadOperationTypeUpdateOne      MongoDBExecutionResultPayloadOperationType = "update_one"
@@ -1882,6 +1883,8 @@ func (e MongoDBExecutionResultPayloadOperationType) Valid() bool {
 	case MongoDBExecutionResultPayloadOperationTypeDeleteOne:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeFind:
+		return true
+	case MongoDBExecutionResultPayloadOperationTypeInsertMany:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeInsertOne:
 		return true

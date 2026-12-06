@@ -6636,6 +6636,7 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "inserted_id": {
@@ -6658,6 +6659,7 @@
                   "aggregate",
                   "count_documents",
                   "insert_one",
+                  "insert_many",
                   "update_one",
                   "delete_one",
                   "update_many",
@@ -8864,7 +8866,9 @@
                 "items": {
                   "type": "string"
                 },
-                "type": "array"
+                "nullable": true,
+                "type": "array",
+                "x-go-type-skip-optional-pointer": true
               },
               "has_more": {
                 "description": "",
@@ -8898,7 +8902,9 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
-                "type": "array"
+                "nullable": true,
+                "type": "array",
+                "x-go-type-skip-optional-pointer": true
               }
             },
             "required": [
@@ -18785,6 +18791,7 @@
                 "items": {
                   "type": "string"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "file": {
@@ -18800,7 +18807,9 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
-                "type": "array"
+                "nullable": true,
+                "type": "array",
+                "x-go-type-skip-optional-pointer": true
               }
             },
             "required": [
