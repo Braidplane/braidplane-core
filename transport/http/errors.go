@@ -13,9 +13,13 @@ import (
 // chain and takes public detail from that error or its causes. Non-xerror
 // errors are logged and mapped to 500.
 func MapServiceError(err error) error {
+	return mapServiceErrorContext(context.Background(), err)
+}
+
+func mapServiceErrorContext(ctx context.Context, err error) error {
 	var xe *xerror.Error
 	if !xerror.As(err, &xe) || xe == nil {
-		logging.LogError(context.Background(), "unexpected service error", err)
+		logging.LogError(ctx, "unexpected service error", err)
 		return apierror.InternalServerError()
 	}
 
