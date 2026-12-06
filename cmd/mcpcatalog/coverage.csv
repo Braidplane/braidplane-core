@@ -95,7 +95,7 @@ enableProjectEnvironment,tool,,,,
 executePipeline,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 executeQuery,pending_adapter,,queued work or provider effects,,Bind the guarded saved query operation and verify REST parity
 exportSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-formatPipelineSpec,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+formatPipelineSpec,tool,,,submitted spec only,
 getAPIKey,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getAlertDestination,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getAlertPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -122,13 +122,13 @@ getOrganizationGitHubAppConnection,pending_policy,,read,,Map delegated principal
 getOrganizationGitLabConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 getOrganizationRetentionPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPersonalAccessToken,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-getPipeline,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineCompiledPlan,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineCreationProposal,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineDeployment,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineDraft,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineExecutionControl,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineOperationalCapabilities,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipeline,tool,,,authored spec and authorized member draft,
+getPipelineCompiledPlan,tool,,,retained identity only,
+getPipelineCreationProposal,tool,,,owner-only retained proposal with provider metadata redacted,
+getPipelineDeployment,tool,,,,
+getPipelineDraft,tool,,,owned draft with delegated redaction,
+getPipelineExecutionControl,tool,,,,
+getPipelineOperationalCapabilities,tool,,,,
 getPipelineReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineRun,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineRunCompletion,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -136,7 +136,7 @@ getPipelineRunConnected,pending_adapter,,read,,Verify exact target and REST pari
 getPipelineRunProgress,tool,,,,
 getPipelineTrigger,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineValidationResult,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineVersion,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineVersion,tool,,,immutable authored spec,
 getPipelineWebhookDelivery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProject,tool,,,,
 getProjectReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -150,7 +150,7 @@ getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity bef
 getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getRole,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getSnowflakeOnboarding,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-getSuccessfulRunRecency,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getSuccessfulRunRecency,tool,,,,
 getUsersProfile,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 handleGoogleCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 handleProviderConnectorCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -194,16 +194,16 @@ listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegat
 listOrganizationRetentionRuns,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listOrganizations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listPersonalAccessTokens,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-listPipelineCreationProposals,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listPipelineDeployments,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineCreationProposals,tool,,,owner restriction before pagination and provider metadata redaction,
+listPipelineDeployments,tool,,,,
 listPipelineRunTriggerRetryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineRuns,tool,,,,
 listPipelineScheduleFires,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineTriggers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineValidationResults,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listPipelineVersions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineVersions,tool,,,,
 listPipelineWebhookDeliveries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listPipelines,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -249,7 +249,7 @@ rotatePipelineWebhookSecret,pending_policy,,product state change,first-party sec
 savePipelineDraft,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 selectDataSourceProviderRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 setDataSourceProofConfiguration,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-setPipelineExecutionControl,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+setPipelineExecutionControl,tool,,,,
 setProjectPipelineBackend,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 setProofObservationPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries

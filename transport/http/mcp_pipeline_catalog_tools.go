@@ -1,0 +1,245 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+)
+
+type mcpPipelinePath struct {
+	Project     slug.Slug `json:"project_slug"`
+	Environment slug.Slug `json:"environment_slug"`
+	Pipeline    slug.Slug `json:"pipeline_slug"`
+	Creation    slug.Slug `json:"creation_slug"`
+	SpecHash    string    `json:"spec_hash"`
+	Digest      string    `json:"digest"`
+}
+
+type mcpPipelineArgs[Body, Query any] struct {
+	Path  mcpPipelinePath `json:"path"`
+	Body  Body            `json:"body"`
+	Query Query           `json:"query"`
+}
+
+func parseMCPPipelineArgs[Body, Query any](raw json.RawMessage) (mcpPipelineArgs[Body, Query], error) {
+	var args mcpPipelineArgs[Body, Query]
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return args, err
+	}
+	if _, err := slug.New(args.Path.Project.String()); err != nil {
+		return args, err
+	}
+	for _, value := range []slug.Slug{args.Path.Environment, args.Path.Pipeline, args.Path.Creation} {
+		if value != "" {
+			if _, err := slug.New(value.String()); err != nil {
+				return args, err
+			}
+		}
+	}
+	return args, nil
+}
+
+func (path mcpPipelinePath) read(kind string, object slug.Slug, execute func(context.Context, slug.Slug) (any, error)) MCPInvocation {
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelines,
+		Target:  model.AuthorizationTarget{Kind: kind, ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: object},
+		Execute: execute,
+	}
+}
+
+func (path mcpPipelinePath) executionScope(org slug.Slug) pipelinesvc.ExecutionScope {
+	return pipelinesvc.ExecutionScope{Org: org, Project: path.Project, Environment: path.Environment, Pipeline: path.Pipeline}
+}
+
+func (s *server) prepareMCPListPipelines(raw json.RawMessage) (MCPInvocation, error) {
+	type query struct {
+		api.ListPipelinesParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPPipelineArgs[struct{}, query](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Query.ListPipelinesParams.Limit = (*api.LimitParam)(args.Query.Limit)
+	path := args.Path
+	return path.read("projects", path.Project, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.listPipelines(ctx, org, path.Project, executiondelivery.InitiatingUser(ctx), args.Query.ListPipelinesParams)
+	}), nil
+}
+
+func (s *server) prepareMCPGetPipeline(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.getPipeline(ctx, org, path.Project, path.Pipeline, executiondelivery.InitiatingUser(ctx))
+	}), nil
+}
+
+func (s *server) prepareMCPGetPipelineDraft(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.getPipelineDraft(ctx, org, path.Project, path.Pipeline, executiondelivery.InitiatingUser(ctx))
+	}), nil
+}
+
+func (s *server) prepareMCPListPipelineCreationProposals(raw json.RawMessage) (MCPInvocation, error) {
+	type query struct {
+		api.ListPipelineCreationProposalsParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPPipelineArgs[struct{}, query](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Query.ListPipelineCreationProposalsParams.Limit = (*api.LimitParam)(args.Query.Limit)
+	path := args.Path
+	return path.read("projects", path.Project, func(ctx context.Context, org slug.Slug) (any, error) {
+		owner := executiondelivery.InitiatingUser(ctx)
+		if owner == "" {
+			return nil, apierror.UserPrincipalRequired()
+		}
+		return s.listPipelineCreationProposals(ctx, org, path.Project, owner, args.Query.ListPipelineCreationProposalsParams)
+	}), nil
+}
+
+func (s *server) prepareMCPGetPipelineCreationProposal(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("pipeline_creations", path.Creation, func(ctx context.Context, org slug.Slug) (any, error) {
+		owner := executiondelivery.InitiatingUser(ctx)
+		if owner == "" {
+			return nil, apierror.UserPrincipalRequired()
+		}
+		return s.getPipelineCreationProposal(ctx, org, path.Project, owner, path.Creation)
+	}), nil
+}
+
+func (s *server) prepareMCPListPipelineVersions(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.listPipelineVersions(ctx, org, path.Project, path.Pipeline)
+	}), nil
+}
+
+func (s *server) prepareMCPGetPipelineVersion(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.getPipelineVersion(ctx, org, path.Project, path.Pipeline, path.SpecHash)
+	}), nil
+}
+
+func (s *server) prepareMCPListPipelineDeployments(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.listPipelineDeployments(ctx, org, path.Project, path.Environment)
+	}), nil
+}
+
+func (s *server) prepareMCPGetPipelineDeployment(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("deployment_targets", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.getPipelineDeployment(ctx, org, path.Project, path.Environment, path.Pipeline)
+	}), nil
+}
+
+func (s *server) prepareMCPGetExecutionControl(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("deployment_targets", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.getExecutionControl(ctx, path.executionScope(org))
+	}), nil
+}
+
+func (s *server) prepareMCPSetExecutionControl(raw json.RawMessage) (MCPInvocation, error) {
+	type body struct {
+		ExpectedRevision mcpInteger `json:"expected_revision"`
+		Paused           bool       `json:"paused"`
+	}
+	args, err := parseMCPPipelineArgs[body, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := path.read("deployment_targets", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.setExecutionControl(ctx, path.executionScope(org), int64(args.Body.ExpectedRevision), args.Body.Paused, reqctx.AuditActor(ctx))
+	})
+	invocation.CheckWriteAdmission = true
+	invocation.AdditionalChecks = []MCPAdditionalCheck{{Target: invocation.Target, Action: model.Update}}
+	return invocation, nil
+}
+
+func (s *server) prepareMCPGetCompiledPlan(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.getPipelineCompiledPlan(ctx, org, path.Project, path.Pipeline, path.Digest)
+	}), nil
+}
+
+func (s *server) prepareMCPGetSuccessfulRunRecency(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return path.read("deployed_pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.getSuccessfulRunRecency(ctx, org, path.Project, path.Environment, path.Pipeline)
+	}), nil
+}
+
+func (s *server) prepareMCPOperationalCapabilities(_ json.RawMessage) (MCPInvocation, error) {
+	return (mcpPipelinePath{}).read("", "", func(context.Context, slug.Slug) (any, error) {
+		return pipelineOperationalCapabilities(), nil
+	}), nil
+}
+
+func (s *server) prepareMCPFormatPipelineSpec(raw json.RawMessage) (MCPInvocation, error) {
+	var args mcpPipelineArgs[api.PipelineSpecFormatRequest, struct{}]
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	invocation := (mcpPipelinePath{}).read("", "", func(ctx context.Context, _ slug.Slug) (any, error) {
+		return formatPipelineSpec(ctx, args.Body)
+	})
+	invocation.CheckWriteAdmission = true
+	return invocation, nil
+}

@@ -208,12 +208,11 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, session.Close()) })
 		require.Equal(t, protocol, session.InitializeResult().ProtocolVersion)
-		listed, err := session.ListTools(t.Context(), nil)
-		require.NoError(t, err)
-		require.Empty(t, listed.NextCursor)
 		var names []string
 		irrelevantTools, irrelevantBytes := 0, 0
-		for _, tool := range listed.Tools {
+		for tool, err := range session.Tools(t.Context(), nil) {
+			require.NoError(t, err)
+			require.NotContains(t, names, tool.Name)
 			names = append(names, tool.Name)
 			require.NotEmpty(t, tool.Description)
 			if !slices.Contains(relevant, tool.Name) {

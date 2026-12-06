@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
@@ -54,12 +55,12 @@ type MCPInvocation struct {
 	Resource                  model.Resource
 	Target                    model.AuthorizationTarget
 	ProjectDataSourceBindings bool
+	CheckWriteAdmission       bool
 	AdditionalChecks          []MCPAdditionalCheck
 	Execute                   func(context.Context, slug.Slug) (any, error)
 }
 
-// MCPAdditionalCheck checks another target for the same resource. An omitted
-// action inherits the primary action.
+// MCPAdditionalCheck checks another target. An omitted action uses the primary action.
 type MCPAdditionalCheck struct {
 	Target  model.AuthorizationTarget
 	Purpose string
@@ -68,9 +69,10 @@ type MCPAdditionalCheck struct {
 
 type mcpCatalogEntry struct {
 	MCPToolRegistration
-	tool          *mcp.Tool
-	input, output *jsonschema.Schema
-	encodedSize   int
+	tool           *mcp.Tool
+	input, output  *jsonschema.Schema
+	encodedSize    int
+	definitionHash [sha256.Size]byte
 }
 
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
@@ -184,6 +186,7 @@ func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, er
 			return nil, xerror.Unexpected().Detailf("MCP tool %q exceeds the definition size limit", def.Name)
 		}
 		entry.encodedSize = len(encoded) + 1 // Include the separator between definitions.
+		entry.definitionHash = sha256.Sum256(encoded)
 		entries = append(entries, entry)
 	}
 	slices.SortFunc(entries, func(a, b mcpCatalogEntry) int { return strings.Compare(a.Name, b.Name) })
@@ -222,32 +225,40 @@ func (entry mcpCatalogEntry) listed(ctx context.Context) bool {
 }
 
 func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string, budget int) (*mcp.ListToolsResult, error) {
+	if len(cursor) > 96 {
+		return nil, &jsonrpc.Error{Code: -32602, Message: "Invalid MCP catalog cursor"}
+	}
+	visible := make([]*mcpCatalogEntry, 0, len(entries))
+	definitions := make([]byte, 0, len(entries)*sha256.Size)
+	for i := range entries {
+		entry := &entries[i]
+		if entry.listed(ctx) {
+			visible = append(visible, entry)
+			definitions = append(definitions, entry.definitionHash[:]...)
+		}
+	}
+	digest := sha256.Sum256(definitions)
+	cursorPrefix := MCPCatalogVersion + ":" + base64.RawURLEncoding.EncodeToString(digest[:]) + ":"
 	start := 0
 	if cursor != "" {
 		data, err := base64.RawURLEncoding.DecodeString(cursor)
-		version, last, ok := strings.Cut(string(data), ":")
-		i, found := slices.BinarySearchFunc(entries, last, func(entry mcpCatalogEntry, name string) int {
-			return strings.Compare(entry.Name, name)
-		})
-		if err != nil || len(cursor) > 96 || !ok || version != MCPCatalogVersion || !found {
+		index, ok := strings.CutPrefix(string(data), cursorPrefix)
+		position, indexErr := strconv.Atoi(index)
+		if err != nil || !ok || indexErr != nil || position < 1 || position >= len(visible) {
 			return nil, &jsonrpc.Error{Code: -32602, Message: "Invalid MCP catalog cursor"}
 		}
-		start = i + 1
+		start = position
 	}
 	result := &mcp.ListToolsResult{
 		Cacheable: mcp.Cacheable{CacheScope: "private"},
 		Tools:     make([]*mcp.Tool, 0, mcpCatalogPageSize),
 	}
-	for _, entry := range entries[start:] {
-		if !entry.listed(ctx) {
-			continue
-		}
+	for i, entry := range visible[start:] {
 		if len(result.Tools) == mcpCatalogPageSize || entry.encodedSize > budget {
 			if len(result.Tools) == 0 {
 				return nil, &jsonrpc.Error{Code: -32603, Message: "MCP catalog response exceeded the size limit"}
 			}
-			last := result.Tools[len(result.Tools)-1].Name
-			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(MCPCatalogVersion + ":" + last))
+			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(cursorPrefix + strconv.Itoa(start+i)))
 			break
 		}
 		result.Tools = append(result.Tools, entry.tool)
@@ -301,7 +312,11 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		Resource: invocation.Resource, Target: invocation.Target,
 		ProjectDataSourceBindings: invocation.ProjectDataSourceBindings,
 	}
-	ctx, err = s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
+	writeAdmission := invocation.Action != model.Read || invocation.CheckWriteAdmission
+	if writeAdmission && s.admissionService == nil {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
+	}
+	ctx, err = s.authorizeRequest(ctx, policyInput, writeAdmission)
 	if err != nil {
 		return safeMCPToolError(err)
 	}
@@ -312,7 +327,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 			input.Action = check.Action
 		}
 		input.ProjectDataSourceBindings = input.ProjectDataSourceBindings && check.Target.Kind != "datasources"
-		ctx, err = s.authorizeRequest(ctx, input, invocation.Action != model.Read)
+		ctx, err = s.authorizeRequest(ctx, input, writeAdmission)
 		if err != nil {
 			return safeMCPToolError(err)
 		}
