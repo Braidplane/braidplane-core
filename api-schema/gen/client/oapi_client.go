@@ -31810,7 +31810,7 @@ type ClientInterface interface {
 
 	// DeletePipelineTrigger Delete pipeline trigger
 	//
-	// Deletes one environment-scoped pipeline trigger definition.
+	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and trigger retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug} (the `DeletePipelineTrigger` operationId).
 	DeletePipelineTrigger(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36640,7 +36640,7 @@ func (c *Client) CreatePipelineTrigger(ctx context.Context, slug SlugParam, proj
 
 // DeletePipelineTrigger Delete pipeline trigger
 //
-// Deletes one environment-scoped pipeline trigger definition.
+// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and trigger retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug} (the `DeletePipelineTrigger` operationId).
 func (c *Client) DeletePipelineTrigger(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57102,7 +57102,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineTriggerWithResponse Delete pipeline trigger
 	//
-	// Deletes one environment-scoped pipeline trigger definition.
+	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and trigger retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -76370,7 +76370,7 @@ func (c *ClientWithResponses) CreatePipelineTriggerWithResponse(ctx context.Cont
 
 // DeletePipelineTriggerWithResponse Delete pipeline trigger
 //
-// Deletes one environment-scoped pipeline trigger definition.
+// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and trigger retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 //
 // Returns a wrapper object for the known response body format(s).
 //

@@ -7541,7 +7541,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete pipeline trigger
-      description: Deletes one environment-scoped pipeline trigger definition.
+      description: >-
+        Deletes one environment-scoped trigger and its schedule fires, webhook
+        deliveries, and trigger retry attempts. Revokes webhook credentials and
+        marks retained completion trigger revisions as revoked.
       tags:
         - pipelines
       operationId: deletePipelineTrigger

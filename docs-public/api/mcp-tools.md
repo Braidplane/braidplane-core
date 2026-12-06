@@ -100,7 +100,7 @@ REST responses
 
 ## `delete_pipeline_trigger`
 
-Deletes one environment-scoped pipeline trigger definition.
+Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and trigger retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 
 OpenAPI operation `deletePipelineTrigger` uses `DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
