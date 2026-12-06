@@ -597,7 +597,9 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
+		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(t *testing.T) mcpFixtureCall {
+			return newMCPFixtureCall(t, server, tokens)
+		})
 		require.Empty(t, notificationAuditErrors)
 		require.Equal(t, []lifecycleEvent{
 			{model.UserEventActor("member"), model.EventActionAcknowledge},

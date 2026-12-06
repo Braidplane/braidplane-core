@@ -33,8 +33,9 @@ func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqu
 		notificationsvc.ConnectionProviders{model.AlertDestinationTypeSlack: slack}, "", notificationsvc.WithDelegatedAlertTestQueue(enqueuer))
 }
 
-func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(token, name, args string, status int) string) {
+func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, newCall func(*testing.T) mcpFixtureCall) {
 	t.Helper()
+	call := newCall(t)
 	const org, foreign = "/organizations/first", "/organizations/second"
 	const notifications, policies = "/notifications", "/alert-policies"
 	const record, policy = notifications + "/synthetic", policies + "/synthetic"
@@ -183,6 +184,7 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		require.Contains(t, request(t, http.MethodGet, org+sourceCatalog, token, "", http.StatusOK), `"source_refs":[]`)
 	}
 	t.Run("bulk delivery diagnostics report how to split oversized results", func(t *testing.T) {
+		call := newCall(t)
 		exec(t, `
 INSERT INTO notification_records (id,organization_id,slug,notification_type,severity,lifecycle_state,dedupe_fingerprint,source_entity_type,source_action,safe_metadata)
 SELECT 13000+n,10,'mcp-batch-'||n,'pipeline.run_succeeded','info','open','mcp-batch-'||n,'pipeline_run','execute','{}'
