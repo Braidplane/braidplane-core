@@ -61,6 +61,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
+		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
 		"getProofObservationPolicy", "getProofObservation",
@@ -125,6 +126,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the organization"
 		case "updateOrganization":
 			operation = "Rename the organization"
+		case "revokeMemberInvitation":
+			operation = "Revoke a pending member invitation"
 		case "removeMember":
 			operation = "Remove an organization member"
 		case "listProjects":
@@ -139,6 +142,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View a data source and its connection settings"
 		case "introspectDataSourceSchema":
 			operation = "View a data source's cached schema"
+		case "getCachedDataSourceSchemaPage":
+			operation = "View a large cached data source schema in pages"
 		case "refreshDataSourceSchema":
 			operation = "Refresh a data source's cached schema from the provider"
 		case "executeQuery":
@@ -391,6 +396,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List pipeline triggers in a project environment"
 		case "getPipelineTrigger":
 			operation = "View one pipeline trigger definition"
+		case "createPipelineTrigger":
+			operation = "Create a disabled schedule or completion trigger"
+		case "updatePipelineTrigger":
+			operation = "Disable a pipeline trigger or edit a disabled definition"
 		case "deletePipelineTrigger":
 			operation = "Delete a pipeline trigger and revoke its webhook credentials"
 		case "listPipelineWebhookDeliveries":

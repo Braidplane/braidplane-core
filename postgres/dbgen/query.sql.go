@@ -11128,6 +11128,51 @@ func (q *Queries) EnsurePipelineExecutionControl(ctx context.Context, arg Ensure
 	return err
 }
 
+const excludeRefusedStandingRetryObligations = `-- name: ExcludeRefusedStandingRetryObligations :exec
+WITH refused AS (
+    SELECT o.id AS organization_id, attempt.project_environment_id, attempt.root_run_slug
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_trigger_delegations d
+        ON (d.pipeline_trigger_id, d.trigger_revision) = (attempt.pipeline_trigger_id, attempt.trigger_revision)
+    JOIN project_environments pe ON pe.id = attempt.project_environment_id
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) = (pe.id, attempt.run_slug)
+        AND run.source_type = 'schedule' AND run.source_root_run_slug = attempt.root_run_slug
+        AND run.status = 'canceled'
+    WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+        AND attempt.attempt_slug = $4 AND attempt.source_type = 'schedule'
+), locked AS MATERIALIZED (
+    SELECT refused.organization_id, refused.project_environment_id, refused.root_run_slug, pg_advisory_xact_lock(hashtextextended(
+        project_environment_id::text || ':' || root_run_slug, 0))
+    FROM refused
+)
+UPDATE pipeline_run_terminal_obligations o
+SET excluded = true, exclusion_reason = 'standing_schedule_retry_refused'
+FROM locked
+WHERE (o.organization_id, o.project_environment_id, o.root_run_slug) =
+    (locked.organization_id, locked.project_environment_id, locked.root_run_slug)
+    AND o.source_type = 'schedule' AND NOT o.excluded AND o.resolved_at IS NULL
+`
+
+type ExcludeRefusedStandingRetryObligationsParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	AttemptSlug     string
+}
+
+func (q *Queries) ExcludeRefusedStandingRetryObligations(ctx context.Context, arg ExcludeRefusedStandingRetryObligationsParams) error {
+	_, err := q.db.Exec(ctx, excludeRefusedStandingRetryObligations,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.AttemptSlug,
+	)
+	return err
+}
+
 const expireExecutionRequests = `-- name: ExpireExecutionRequests :one
 WITH expired_files AS (
     DELETE FROM retained_file_streams
@@ -16894,6 +16939,79 @@ func (q *Queries) FindScopedProofObservationJob(ctx context.Context, arg FindSco
 	return i, err
 }
 
+const findStandingTriggerDelegation = `-- name: FindStandingTriggerDelegation :one
+SELECT d.operation, d.operation_scope_key, d.principal_id,
+    trigger.id AS trigger_id, trigger.pipeline_id, trigger.project_environment_id,
+    COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug,
+    COALESCE(u.operation_scope_keys, m.operation_scope_keys, '{}'::text[]) AS operation_scope_keys,
+    (trigger.revision = d.trigger_revision AND trigger.enabled
+        AND trigger.pipeline_slug = $1::text
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL) AS current_revision
+FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers trigger ON trigger.id = d.pipeline_trigger_id
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+LEFT JOIN active_mcp_oauth_user_grants u
+    ON (u.grant_id, u.issuer, u.audience) = (d.user_grant_id, d.issuer, d.audience)
+    AND u.organization_slug = o.slug AND d.principal_id = 'member:' || u.member_id::text
+    AND d.operation_scope_key = ANY(u.operation_scope_keys)
+LEFT JOIN active_mcp_oauth_machine_clients m
+    ON (m.issuer, m.audience, m.client_id) = (d.issuer, d.audience, d.machine_client_id)
+    AND m.organization_slug = o.slug AND d.principal_id = 'api_key:' || m.api_key_id::text
+    AND d.operation_scope_key = ANY(m.operation_scope_keys)
+WHERE o.slug = $2 AND p.slug = $3 AND e.slug = $4
+    AND trigger.slug = $5 AND d.trigger_revision = $6
+`
+
+type FindStandingTriggerDelegationParams struct {
+	PipelineSlug    string
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	TriggerRevision int64
+}
+
+type FindStandingTriggerDelegationRow struct {
+	Operation            string
+	OperationScopeKey    string
+	PrincipalID          string
+	TriggerID            int
+	PipelineID           int64
+	ProjectEnvironmentID int64
+	UserSlug             string
+	ApiKeySlug           string
+	OperationScopeKeys   []string
+	CurrentRevision      pgtype.Bool
+}
+
+func (q *Queries) FindStandingTriggerDelegation(ctx context.Context, arg FindStandingTriggerDelegationParams) (FindStandingTriggerDelegationRow, error) {
+	row := q.db.QueryRow(ctx, findStandingTriggerDelegation,
+		arg.PipelineSlug,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
+	)
+	var i FindStandingTriggerDelegationRow
+	err := row.Scan(
+		&i.Operation,
+		&i.OperationScopeKey,
+		&i.PrincipalID,
+		&i.TriggerID,
+		&i.PipelineID,
+		&i.ProjectEnvironmentID,
+		&i.UserSlug,
+		&i.ApiKeySlug,
+		&i.OperationScopeKeys,
+		&i.CurrentRevision,
+	)
+	return i, err
+}
+
 const findStaticCredentialByDataSource = `-- name: FindStaticCredentialByDataSource :one
 SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
 FROM credentials c
@@ -18456,6 +18574,132 @@ func (q *Queries) HasOtherAccountDeletionMember(ctx context.Context, arg HasOthe
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const hasOwnedStandingScheduleRetry = `-- name: HasOwnedStandingScheduleRetry :one
+SELECT EXISTS (
+    SELECT 1
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) =
+        (attempt.project_environment_id, attempt.run_slug) AND run.pipeline_slug = attempt.pipeline_slug
+    JOIN river_job job ON job.id = run.worker_job_id
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+        (attempt.pipeline_trigger_id, attempt.project_environment_id)
+    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+        (trigger.id, attempt.trigger_revision)
+    WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND trigger.slug = $4 AND trigger.trigger_type = 'schedule'
+        AND attempt.attempt_slug = $5 AND attempt.trigger_revision = $6
+        AND attempt.pipeline_slug = $7 AND attempt.status IN ('queued', 'running')
+        AND attempt.source_type = 'schedule' AND attempt.attempt_number > 1
+        AND run.run_slug = $8 AND run.status IN ('queued', 'running')
+        AND run.source_type = 'schedule' AND run.source_environment_slug = e.slug
+        AND (run.source_attempt_number, run.source_root_run_slug, run.source_retry_of_run_slug) =
+            (attempt.attempt_number, attempt.root_run_slug, attempt.retry_of_run_slug)
+        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = attempt.trigger_revision
+        AND run.source_schedule_scheduled_fire_at = attempt.source_schedule_scheduled_fire_at
+        AND run.source_schedule_actual_fire_at = attempt.source_schedule_actual_fire_at
+        AND job.id = $9::bigint AND job.kind = 'pipeline_trigger_retry_execution'
+        AND job.queue = 'pipeline_retry' AND job.state = 'running'
+        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+            'environment_slug', e.slug, 'retry_attempt_slug', attempt.attempt_slug)
+        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+)
+`
+
+type HasOwnedStandingScheduleRetryParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	AttemptSlug     string
+	TriggerRevision int64
+	PipelineSlug    string
+	RunSlug         string
+	JobID           int64
+}
+
+func (q *Queries) HasOwnedStandingScheduleRetry(ctx context.Context, arg HasOwnedStandingScheduleRetryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOwnedStandingScheduleRetry,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.AttemptSlug,
+		arg.TriggerRevision,
+		arg.PipelineSlug,
+		arg.RunSlug,
+		arg.JobID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasOwnedStandingScheduleRun = `-- name: HasOwnedStandingScheduleRun :one
+SELECT EXISTS (
+    SELECT 1
+    FROM pipeline_runs run
+    JOIN river_job job ON job.id = run.worker_job_id
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_schedule_fires fire ON (fire.project_environment_id, fire.fire_slug) =
+        (run.project_environment_id, run.run_slug)
+        AND fire.pipeline_slug = run.pipeline_slug
+    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+        (fire.pipeline_trigger_id, fire.project_environment_id)
+    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+        (trigger.id, fire.trigger_revision)
+    WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND trigger.slug = $4 AND trigger.trigger_type = 'schedule'
+        AND fire.trigger_revision = $5 AND fire.status IN ('claimed', 'running')
+        AND run.run_slug = $6 AND run.pipeline_slug = $7
+        AND run.source_type = 'schedule' AND run.source_attempt_number = 1 AND run.source_root_run_slug = run.run_slug
+        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = fire.trigger_revision
+        AND run.source_schedule_scheduled_fire_at = fire.scheduled_fire_at AND run.status IN ('queued', 'running')
+        AND job.id = $8::bigint AND job.kind = 'pipeline_schedule_fire_execution'
+        AND job.queue = 'pipeline_schedule' AND job.state = 'running'
+        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+            'environment_slug', e.slug, 'trigger_slug', trigger.slug, 'trigger_revision', fire.trigger_revision)
+        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+        AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
+            THEN (job.args->>'scheduled_fire_at')::timestamptz = fire.scheduled_fire_at ELSE false END
+)
+`
+
+type HasOwnedStandingScheduleRunParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	TriggerRevision int64
+	RunSlug         string
+	PipelineSlug    string
+	JobID           int64
+}
+
+func (q *Queries) HasOwnedStandingScheduleRun(ctx context.Context, arg HasOwnedStandingScheduleRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOwnedStandingScheduleRun,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
+		arg.RunSlug,
+		arg.PipelineSlug,
+		arg.JobID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const hasPendingInvitationForSignup = `-- name: HasPendingInvitationForSignup :one
@@ -21251,6 +21495,10 @@ SELECT
     pt.slug AS trigger_slug,
     pt.revision AS trigger_revision,
     pt.enabled,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pt.revision)
+    ) AS standing_delegated,
     ps.slug AS pipeline_slug,
     pt.version_policy,
     pinned.spec_hash AS pinned_version_hash,
@@ -21315,6 +21563,7 @@ type ListDueScheduleTriggersRow struct {
 	TriggerSlug                  slug.Slug
 	TriggerRevision              int64
 	Enabled                      bool
+	StandingDelegated            bool
 	PipelineSlug                 slug.Slug
 	VersionPolicy                string
 	PinnedVersionHash            pgtype.Text
@@ -21353,6 +21602,7 @@ func (q *Queries) ListDueScheduleTriggers(ctx context.Context) ([]ListDueSchedul
 			&i.TriggerSlug,
 			&i.TriggerRevision,
 			&i.Enabled,
+			&i.StandingDelegated,
 			&i.PipelineSlug,
 			&i.VersionPolicy,
 			&i.PinnedVersionHash,
@@ -27860,6 +28110,10 @@ SELECT
     psf.fire_slug,
     psf.status,
     psf.trigger_revision,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, psf.trigger_revision)
+    ) AS standing_delegated,
     psf.pipeline_slug,
     psf.version_policy,
     psf.pinned_version_hash,
@@ -27918,6 +28172,7 @@ type LoadClaimedScheduleFireRow struct {
 	FireSlug                 string
 	Status                   string
 	TriggerRevision          int64
+	StandingDelegated        bool
 	PipelineSlug             string
 	VersionPolicy            string
 	PinnedVersionHash        pgtype.Text
@@ -27957,6 +28212,7 @@ func (q *Queries) LoadClaimedScheduleFire(ctx context.Context, arg LoadClaimedSc
 		&i.FireSlug,
 		&i.Status,
 		&i.TriggerRevision,
+		&i.StandingDelegated,
 		&i.PipelineSlug,
 		&i.VersionPolicy,
 		&i.PinnedVersionHash,
@@ -27987,7 +28243,11 @@ SELECT
     pinned.spec_hash AS pinned_version_hash,
     pf.pipeline_version_hash,
     pf.resolution_digest,
-    pf.schema_refreshes
+    pf.schema_refreshes,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pf.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers pt ON pt.id = pf.pipeline_trigger_id AND pt.revision = pf.trigger_revision
 JOIN project_environments pe ON pe.id = pt.project_environment_id
@@ -28026,6 +28286,7 @@ type LoadPendingSchedulePreflightRow struct {
 	PipelineVersionHash pgtype.Text
 	ResolutionDigest    pgtype.Text
 	SchemaRefreshes     []byte
+	StandingDelegated   bool
 }
 
 func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPendingSchedulePreflightParams) (LoadPendingSchedulePreflightRow, error) {
@@ -28045,6 +28306,7 @@ func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPend
 		&i.PipelineVersionHash,
 		&i.ResolutionDigest,
 		&i.SchemaRefreshes,
+		&i.StandingDelegated,
 	)
 	return i, err
 }
@@ -28347,7 +28609,11 @@ SELECT
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
-    pt.slug AS trigger_slug
+    pt.slug AS trigger_slug,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, ptra.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_trigger_retry_attempts ptra
 JOIN pipeline_triggers pt ON pt.id = ptra.pipeline_trigger_id
     AND pt.project_environment_id = ptra.project_environment_id
@@ -28433,6 +28699,7 @@ type LoadTriggerRetryAttemptForExecutionRow struct {
 	ProjectSlug                   slug.Slug
 	EnvironmentSlug               slug.Slug
 	TriggerSlug                   slug.Slug
+	StandingDelegated             bool
 }
 
 func (q *Queries) LoadTriggerRetryAttemptForExecution(ctx context.Context, arg LoadTriggerRetryAttemptForExecutionParams) (LoadTriggerRetryAttemptForExecutionRow, error) {
@@ -28498,6 +28765,7 @@ func (q *Queries) LoadTriggerRetryAttemptForExecution(ctx context.Context, arg L
 		&i.ProjectSlug,
 		&i.EnvironmentSlug,
 		&i.TriggerSlug,
+		&i.StandingDelegated,
 	)
 	return i, err
 }
@@ -34794,6 +35062,60 @@ func (q *Queries) SaveSchedulePreflight(ctx context.Context, arg SaveSchedulePre
 		arg.TriggerSlug,
 		arg.TriggerRevision,
 		arg.ScheduledFireAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveStandingTriggerDelegation = `-- name: SaveStandingTriggerDelegation :execrows
+INSERT INTO pipeline_trigger_delegations (
+    pipeline_trigger_id, trigger_revision, operation, operation_scope_key, issuer, audience,
+    user_grant_id, machine_client_id, principal_id
+)
+SELECT trigger.id, trigger.revision, $1, $2,
+    $3, $4, $5,
+    $6, $7
+FROM pipeline_triggers trigger
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+WHERE o.slug = $8 AND p.slug = $9 AND e.slug = $10
+    AND trigger.slug = $11 AND trigger.revision = $12
+    AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+`
+
+type SaveStandingTriggerDelegationParams struct {
+	Operation         string
+	OperationScopeKey string
+	Issuer            string
+	Audience          string
+	UserGrantID       pgtype.Int8
+	MachineClientID   pgtype.Text
+	PrincipalID       string
+	OrgSlug           slug.Slug
+	ProjectSlug       slug.Slug
+	EnvironmentSlug   slug.Slug
+	TriggerSlug       slug.Slug
+	TriggerRevision   int64
+}
+
+func (q *Queries) SaveStandingTriggerDelegation(ctx context.Context, arg SaveStandingTriggerDelegationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveStandingTriggerDelegation,
+		arg.Operation,
+		arg.OperationScopeKey,
+		arg.Issuer,
+		arg.Audience,
+		arg.UserGrantID,
+		arg.MachineClientID,
+		arg.PrincipalID,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
 	)
 	if err != nil {
 		return 0, err

@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
@@ -27,6 +28,14 @@ func (s *service) CreatePipelineTrigger(
 	newTrigger model.NewPipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
+	if authorization.DelegatedSource(ctx) != "" && newTrigger.Type == model.PipelineTriggerTypeWebhook {
+		// shortcut: admit webhook creation once its one-time key can be delivered through a secure interaction
+		return nil, ErrDelegatedWebhookIssuance
+	}
+	ctx, err := disabledDelegatedDefinition(ctx, newTrigger.Enabled, newTrigger.CompletionConfig)
+	if err != nil {
+		return nil, err
+	}
 	if err := validate.Default().Struct(newTrigger); err != nil {
 		return nil, ErrInvalidPipelineTriggerInput.With(err)
 	}
@@ -318,6 +327,10 @@ func (s *service) UpdatePipelineTrigger(
 	update model.UpdatePipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
+	ctx, err := disabledDelegatedDefinition(ctx, update.Enabled, update.CompletionConfig)
+	if err != nil {
+		return nil, err
+	}
 	if err := validate.Default().Struct(update); err != nil {
 		return nil, ErrInvalidPipelineTriggerInput.With(err)
 	}
@@ -417,6 +430,17 @@ func (s *service) UpdatePipelineTrigger(
 		return nil, err
 	}
 	return updated, nil
+}
+
+func disabledDelegatedDefinition(ctx context.Context, enabled bool, completion *model.PipelineTriggerCompletionConfig) (context.Context, error) {
+	if authorization.DelegatedSource(ctx) == "" {
+		return ctx, nil
+	}
+	// shortcut: admit activation once future workers can recheck the initiating grant
+	if enabled || completion != nil && completion.ExecutionGrantEnabled {
+		return ctx, ErrDelegatedTriggerActivation
+	}
+	return postgres.WithConsistentSnapshot(ctx), nil
 }
 
 // DeletePipelineTrigger removes one trigger definition and records a safe delete event.

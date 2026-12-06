@@ -71,6 +71,7 @@ type DueScheduleTrigger struct {
 	TriggerSlug               slug.Slug
 	TriggerRevision           int64
 	Enabled                   bool
+	StandingDelegated         bool
 	PipelineSlug              slug.Slug
 	VersionPolicy             model.PipelineTriggerVersionPolicy
 	RuntimeInputKeys          []string
@@ -167,11 +168,12 @@ type ScheduleFireDiagnostic struct {
 
 // PendingSchedulePreflight retains the exact target and queued schema refreshes across worker retries.
 type PendingSchedulePreflight struct {
-	PipelineSlug     slug.Slug
-	VersionPolicy    model.PipelineTriggerVersionPolicy
-	VersionHash      *string
-	ResolutionDigest *string
-	SchemaRefreshes  map[slug.Slug]time.Time
+	PipelineSlug      slug.Slug
+	StandingDelegated bool
+	VersionPolicy     model.PipelineTriggerVersionPolicy
+	VersionHash       *string
+	ResolutionDigest  *string
+	SchemaRefreshes   map[slug.Slug]time.Time
 }
 
 type SchedulePreflightProgress struct {
@@ -216,6 +218,7 @@ type TriggerRetryAttempt struct {
 	EnvironmentSlug         slug.Slug
 	TriggerSlug             slug.Slug
 	TriggerRevision         int64
+	StandingDelegated       bool
 	PipelineSlug            slug.Slug
 	VersionPolicy           model.PipelineTriggerVersionPolicy
 	PipelineVersionSpecHash string

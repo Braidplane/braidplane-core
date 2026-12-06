@@ -332,6 +332,43 @@ func TestMCPCatalogPagesAndPublicReference(t *testing.T) {
 	require.NotContains(t, string(raw), "distribution_project_")
 }
 
+func TestMCPCatalogPaginatesDataSourceDefinitions(t *testing.T) {
+	s := &server{}
+	tools, err := s.coreMCPTools()
+	require.NoError(t, err)
+	var reads []MCPToolRegistration
+	for _, tool := range tools {
+		if tool.PolicyOperation == "getDataSource" || tool.PolicyOperation == "listDataSources" || tool.PolicyOperation == "introspectDataSourceSchema" ||
+			tool.PolicyOperation == "getCachedDataSourceSchemaPage" {
+			tool.Available = nil
+			reads = append(reads, tool)
+		}
+	}
+	entries, err := compileMCPCatalog(reads)
+	require.NoError(t, err)
+	require.Len(t, entries, 4)
+	principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal,
+		[]string{
+			authorization.DelegationScopeKey(principal.Source(), "getDataSource"),
+			authorization.DelegationScopeKey(principal.Source(), "listDataSources"),
+			authorization.DelegationScopeKey(principal.Source(), "introspectDataSourceSchema"),
+			authorization.DelegationScopeKey(principal.Source(), "getCachedDataSourceSchemaPage"),
+		}, func(context.Context, postgres.DBTX) error { return nil })
+	first, err := listMCPTools(ctx, entries, "", entries[0].encodedSize)
+	require.NoError(t, err)
+	require.Len(t, first.Tools, 1)
+	require.Equal(t, "get_cached_data_source_schema", first.Tools[0].Name)
+	require.NotEmpty(t, first.NextCursor)
+	rest, err := listMCPTools(ctx, entries, first.NextCursor, mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, rest.Tools, 3)
+	require.Equal(t, "get_cached_data_source_schema_page", rest.Tools[0].Name)
+	require.Equal(t, "get_data_source", rest.Tools[1].Name)
+	require.Equal(t, "list_data_sources", rest.Tools[2].Name)
+	require.Empty(t, rest.NextCursor)
+}
+
 func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
 	registry, err := connector.NewRegistry([]string{"postgres"}, map[model.DataSourceType][]connector.ConnectionMethod{
 		model.DataSourceTypePostgres: {
