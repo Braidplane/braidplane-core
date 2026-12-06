@@ -509,6 +509,9 @@ func TestEmptyGoogleWorkspaceSchemaResponse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, api.FileSchemaResponseTypeGoogleWorkspace, files.Type)
 	require.Empty(t, files.Files)
+	raw, err := schema.MarshalJSON()
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"files":[]`)
 }
 
 func TestDataSourceToHTTP(t *testing.T) {

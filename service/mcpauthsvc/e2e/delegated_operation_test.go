@@ -280,7 +280,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
-	environmentService := environmentssvc.New(txm, environmentRepo, audit)
+	environmentService := environmentssvc.New(txm, environmentRepo, audit, environmentssvc.WithCredentialService(sourceStack.Credentials))
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
@@ -376,6 +376,12 @@ WHERE credential_hash = ANY($1)`, []string{
 	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
 		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
 	})
+	t.Run("MCP environment catalog and project runtime selection", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		auditStart := len(audit.actors)
+		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
+		checkMCPEnvironmentCatalog(t, db, server, tokens, userToken, machineToken, readOnly, nativeKey, request)
+	})
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
@@ -433,7 +439,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
+		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
 	})
 	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
@@ -568,6 +574,10 @@ INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config
     (44,10,34,'http-cache','Local HTTP cache','http','{"base_url":"https://api.example.test"}',true,NULL),
     (45,20,35,'http-cache','Foreign HTTP cache','http','{"base_url":"https://other.example.test"}',true,NULL),
     (46,20,36,'repository','Foreign repository','git','{"repo_url":"https://other.example.test/foreign.git"}',true,NULL);
+UPDATE data_sources SET
+    created_at=CASE id WHEN 41 THEN '2099-01-01T10:00:00.900Z'::timestamptz ELSE '2099-01-01T10:00:00.100Z'::timestamptz END,
+    updated_at=CASE id WHEN 41 THEN '2099-01-01T10:00:00.900Z'::timestamptz ELSE '2099-01-01T10:00:00.100Z'::timestamptz END
+WHERE id IN (41,42);
 INSERT INTO schema_metadata (slug,data_source_id,schema_data) VALUES
     ('first-cache',44,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"local-orders","path":"/orders","method":"GET","diagnostics":["synthetic-private-diagnostic"]}]}}'),
     ('second-cache',45,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"foreign-orders","path":"/orders","method":"GET"}]}}');
@@ -646,6 +656,39 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			for _, limit := range []string{"1", "1.0", "1e0"} {
 				require.JSONEq(t, firstPage, mcpStructuredResult(t, call(token, "list_data_sources", `{"query":{"limit":`+limit+`}}`, http.StatusOK)))
 			}
+			for _, sort := range []string{"data_source_created_at", "data_source_updated_at"} {
+				firstArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc"}}`, sort)
+				var firstPage, secondPage, previous api.DataSourceListResponse
+				firstBody := mcpStructuredResult(t, call(token, "list_data_sources", firstArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(firstBody), &firstPage))
+				require.Len(t, firstPage.DataSources, 1)
+				require.Equal(t, "warehouse", firstPage.DataSources[0].Slug)
+				require.NotNil(t, firstPage.NextCursor)
+
+				nextArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","cursor":%q}}`, sort, *firstPage.NextCursor)
+				nextBody := mcpStructuredResult(t, call(token, "list_data_sources", nextArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(nextBody), &secondPage))
+				require.Len(t, secondPage.DataSources, 1)
+				require.Equal(t, "repository", secondPage.DataSources[0].Slug)
+				require.NotNil(t, secondPage.PrevCursor)
+
+				prevArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","direction":"prev","cursor":%q}}`, sort, *secondPage.PrevCursor)
+				prevBody := mcpStructuredResult(t, call(token, "list_data_sources", prevArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(prevBody), &previous))
+				require.Equal(t, firstPage.NextCursor, previous.NextCursor)
+				require.Nil(t, previous.PrevCursor)
+				require.JSONEq(t, firstBody, prevBody)
+				restPrev := first + sourceList + "?limit=1&order=desc&direction=prev&sort_by=" + sort + "&cursor=" + url.QueryEscape(*secondPage.PrevCursor)
+				require.JSONEq(t, request(t, http.MethodGet, restPrev, token, "", http.StatusOK), prevBody)
+				lastArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","direction":"prev"}}`, sort)
+				lastBody := mcpStructuredResult(t, call(token, "list_data_sources", lastArgs, http.StatusOK))
+				var last api.DataSourceListResponse
+				require.NoError(t, json.Unmarshal([]byte(lastBody), &last))
+				require.NotNil(t, last.PrevCursor)
+				require.Nil(t, last.NextCursor)
+				require.False(t, last.HasMore)
+				require.JSONEq(t, request(t, http.MethodGet, first+sourceList+"?limit=1&order=desc&direction=prev&sort_by="+sort, token, "", http.StatusOK), lastBody)
+			}
 			require.Contains(t, call(token, "list_data_sources", `{"query":{"limit":1.5}}`, http.StatusOK), "VALIDATION_FAILED")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
@@ -710,7 +753,7 @@ SELECT jsonb_agg(jsonb_build_object('id','fixture-'||n,'path','/fixture-'||n,'me
 FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 			var largeSchema json.RawMessage
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT schema_data FROM schema_metadata WHERE data_source_id=44`).Scan(&largeSchema))
-			var initialCursor string
+			initialCursors := make(map[string]string, len(subjects))
 			for _, token := range subjects {
 				full := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
 				require.Greater(t, len(full), 96*1024)
@@ -752,7 +795,7 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 					}
 					cursor = *page.NextCursor
 					if pageNumber == 0 {
-						initialCursor = cursor
+						initialCursors[token] = cursor
 					}
 				}
 				require.JSONEq(t, full, assembled.String())
@@ -778,6 +821,8 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 				SET schema_data=jsonb_set($1::jsonb, '{payload,operations,0,description}', to_jsonb('changed visible description'::text))
 				WHERE data_source_id=44`, largeSchema)
 			for _, token := range subjects {
+				initialCursor := initialCursors[token]
+				require.NotEmpty(t, initialCursor)
 				args := fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, initialCursor)
 				require.Contains(t, call(token, pageTool, args, http.StatusOK), "CACHED_SCHEMA_CURSOR_INVALID")
 				request(t, http.MethodGet, first+cachedSchemaPage+"?cursor="+url.QueryEscape(initialCursor), token, "", http.StatusBadRequest)
