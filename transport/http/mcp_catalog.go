@@ -324,6 +324,9 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(response)
+	if err == nil && len(output) > mcpMaxToolResultBytes && entry.PolicyOperation == "listAlertDeliveryAttempts" {
+		return mcpToolError("MCP_RESULT_TOO_LARGE", "Split notification_slugs or lower limit_per_notification and retry")
+	}
 	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}

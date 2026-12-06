@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -177,6 +179,35 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		require.NotContains(t, connectionsList, "synthetic-legacy-token")
 		require.Contains(t, request(t, http.MethodGet, org+sourceCatalog, token, "", http.StatusOK), `"source_refs":[]`)
 	}
+	t.Run("bulk delivery diagnostics report how to split oversized results", func(t *testing.T) {
+		exec(`
+INSERT INTO notification_records (id,organization_id,slug,notification_type,severity,lifecycle_state,dedupe_fingerprint,source_entity_type,source_action,safe_metadata)
+SELECT 13000+n,10,'mcp-batch-'||n,'pipeline.run_succeeded','info','open','mcp-batch-'||n,'pipeline_run','execute','{}'
+FROM generate_series(1,50) n;
+INSERT INTO alert_delivery_attempts (id,organization_id,slug,notification_record_id,alert_policy_id,destination_type,status,
+    job_kind,job_queue,job_state,queued_at,provider_response_metadata)
+SELECT 14000+n*10+a,10,'mcp-batch-attempt-'||n||'-'||a,13000+n,111,'email','sent','synthetic','synthetic','completed',now(),'{}'
+FROM generate_series(1,50) n CROSS JOIN generate_series(1,10) a;`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM alert_delivery_attempts WHERE organization_id=10 AND slug LIKE 'mcp-batch-attempt-%';
+DELETE FROM notification_records WHERE organization_id=10 AND slug LIKE 'mcp-batch-%';`)
+			require.NoError(t, err)
+		})
+		slugs := make([]string, 50)
+		for i := range slugs {
+			slugs[i] = fmt.Sprintf("mcp-batch-%d", i+1)
+		}
+		encoded, err := json.Marshal(slugs)
+		require.NoError(t, err)
+		args := fmt.Sprintf(`{"query":{"notification_slugs":%s,"limit_per_notification":10}}`, encoded)
+		for _, token := range []string{user, machine} {
+			result := call(token, "list_alert_delivery_attempts", args, http.StatusOK)
+			require.Contains(t, result, "MCP_RESULT_TOO_LARGE")
+			require.Contains(t, result, "lower limit_per_notification")
+			smaller := strings.Replace(args, `"limit_per_notification":10`, `"limit_per_notification":1`, 1)
+			require.Contains(t, mcpStructuredResult(t, call(token, "list_alert_delivery_attempts", smaller, http.StatusOK)), "mcp-batch-attempt-50")
+		}
+	})
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+record, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+policy, token, "", http.StatusUnauthorized)

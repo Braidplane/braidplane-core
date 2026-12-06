@@ -30500,7 +30500,7 @@ type ClientInterface interface {
 
 	// ListAlertDeliveryAttempts List alert delivery attempts
 	//
-	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only.
+	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 	//
 	// Corresponds with GET /organizations/{slug}/alert-delivery-attempts (the `ListAlertDeliveryAttempts` operationId).
 	ListAlertDeliveryAttempts(ctx context.Context, slug SlugParam, params *ListAlertDeliveryAttemptsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33650,7 +33650,7 @@ func (c *Client) UpdateOrganization(ctx context.Context, slug SlugParam, body Up
 
 // ListAlertDeliveryAttempts List alert delivery attempts
 //
-// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only.
+// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 //
 // Corresponds with GET /organizations/{slug}/alert-delivery-attempts (the `ListAlertDeliveryAttempts` operationId).
 func (c *Client) ListAlertDeliveryAttempts(ctx context.Context, slug SlugParam, params *ListAlertDeliveryAttemptsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -55604,7 +55604,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListAlertDeliveryAttemptsWithResponse List alert delivery attempts
 	//
-	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only.
+	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -73864,7 +73864,7 @@ func (c *ClientWithResponses) UpdateOrganizationWithResponse(ctx context.Context
 
 // ListAlertDeliveryAttemptsWithResponse List alert delivery attempts
 //
-// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only.
+// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 //
 // Returns a wrapper object for the known response body format(s).
 //
