@@ -154,14 +154,14 @@ jobs:
   go-e2e:
     needs: [verify]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.shard == 4 && 25 || 20 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
     env:
       GO_E2E_SHARD_INDEX: ${{ matrix.shard }}
-      GO_E2E_SHARD_COUNT: '4'
+      GO_E2E_SHARD_COUNT: '5'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
