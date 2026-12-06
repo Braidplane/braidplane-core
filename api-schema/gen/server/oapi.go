@@ -48541,6 +48541,24 @@ func (response ListMemberInvitations200JSONResponse) VisitListMemberInvitationsR
 	return ctx.JSON(&response)
 }
 
+type ListMemberInvitations401JSONResponse ErrorResponse
+
+func (response ListMemberInvitations401JSONResponse) VisitListMemberInvitationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListMemberInvitations403JSONResponse ErrorResponse
+
+func (response ListMemberInvitations403JSONResponse) VisitListMemberInvitationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type CreateMemberInvitationRequestObject struct {
 	Slug SlugParam `json:"slug"`
 	Body *CreateMemberInvitationJSONRequestBody
@@ -48708,6 +48726,24 @@ type ListMembers200JSONResponse MemberListResponse
 func (response ListMembers200JSONResponse) VisitListMembersResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListMembers401JSONResponse ErrorResponse
+
+func (response ListMembers401JSONResponse) VisitListMembersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListMembers403JSONResponse ErrorResponse
+
+func (response ListMembers403JSONResponse) VisitListMembersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }

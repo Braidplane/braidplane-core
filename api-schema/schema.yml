@@ -3492,6 +3492,19 @@ paths:
                 has_more: false
                 next_cursor: null
                 prev_cursor: null
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Organization membership read permission required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 
   /organizations/{slug}/member-invitations:
     post:
@@ -3545,6 +3558,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitationListResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Organization membership read permission required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 
   /organizations/{slug}/member-invitations/{invitation_slug}:
     get:

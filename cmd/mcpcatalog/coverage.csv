@@ -182,8 +182,8 @@ listInventoryOrganizations,pending_policy,,read,,Define and verify separate inst
 listInventoryPipelines,pending_policy,,read,,Define and verify separate instance authority
 listInventoryProjects,pending_policy,,read,,Define and verify separate instance authority
 listInventoryUsers,pending_policy,,read,,Define and verify separate instance authority
-listMemberInvitations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listMembers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listMemberInvitations,tool,,,,
+listMembers,tool,,,,
 listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listNotificationConnections,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listNotificationDeliveryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

@@ -4262,9 +4262,10 @@
     },
     {
       "id": "listMemberInvitations",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists organization invitations with their effective expiration status",
+      "acceptance": "organization scope and bidirectional pagination without token material",
+      "tool": "list_member_invitations",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/member-invitations",
@@ -4287,9 +4288,10 @@
     },
     {
       "id": "listMembers",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists active organization membership",
+      "acceptance": "organization scope and member field parity",
+      "tool": "list_members",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/members",
@@ -10212,6 +10214,610 @@
           {
             "status": "404",
             "description": "Invitation not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_members",
+      "operation": "listMembers",
+      "successStatus": "200",
+      "effect": "lists active organization membership",
+      "acceptance": "organization scope and member field parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/members",
+        "description": "Lists active organization members. Pending invitations are listed separately through the member invitation endpoints.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "member_created_at",
+                      "enum": [
+                        "member_created_at",
+                        "member_updated_at",
+                        "member_email"
+                      ],
+                      "examples": [
+                        "member_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "Member": {
+              "properties": {
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "email": {
+                  "$ref": "#/$defs/Email"
+                },
+                "role": {
+                  "$ref": "#/$defs/MemberRole"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "user_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "user_slug",
+                "email",
+                "role",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of members",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "members": {
+              "items": {
+                "$ref": "#/$defs/Member"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-02-15T10:30:00Z_abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-02-15T10:10:00Z_xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "members",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of members",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "has_more": false,
+              "members": [
+                {
+                  "created_at": "2025-10-04T10:30:00Z",
+                  "email": "john.doe@example.com",
+                  "role": "admin",
+                  "updated_at": "2025-10-04T10:30:00Z",
+                  "user_slug": "johndoe"
+                }
+              ],
+              "next_cursor": null,
+              "prev_cursor": null
+            }
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Organization membership read permission required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_member_invitations",
+      "operation": "listMemberInvitations",
+      "successStatus": "200",
+      "effect": "lists organization invitations with their effective expiration status",
+      "acceptance": "organization scope and bidirectional pagination without token material",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/member-invitations",
+        "description": "Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.",
+        "inputSchema": {
+          "$defs": {
+            "MemberInvitationStatus": {
+              "description": "Lifecycle state for an organization member invitation",
+              "enum": [
+                "pending",
+                "accepted",
+                "declined",
+                "revoked",
+                "expired"
+              ],
+              "examples": [
+                "pending"
+              ],
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "invitation_created_at",
+                      "enum": [
+                        "invitation_created_at",
+                        "invitation_updated_at",
+                        "invitation_email",
+                        "invitation_expires_at"
+                      ],
+                      "examples": [
+                        "invitation_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                },
+                "status": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/MemberInvitationStatus"
+                    }
+                  ],
+                  "description": "Optional invitation lifecycle status filter applied before pagination"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "MemberInvitation": {
+              "description": "Organization member invitation. Raw invitation tokens are never included in this response.",
+              "properties": {
+                "accepted_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "accepted_user_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "declined_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "email": {
+                  "$ref": "#/$defs/Email"
+                },
+                "expired_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "expires_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "invited_by_user_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_sent_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "revoked_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "role": {
+                  "$ref": "#/$defs/MemberRole"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "$ref": "#/$defs/MemberInvitationStatus"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "organization_slug",
+                "email",
+                "role",
+                "status",
+                "invited_by_user_slug",
+                "accepted_user_slug",
+                "expires_at",
+                "last_sent_at",
+                "accepted_at",
+                "declined_at",
+                "revoked_at",
+                "expired_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "MemberInvitationStatus": {
+              "description": "Lifecycle state for an organization member invitation",
+              "enum": [
+                "pending",
+                "accepted",
+                "declined",
+                "revoked",
+                "expired"
+              ],
+              "examples": [
+                "pending"
+              ],
+              "type": "string"
+            },
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of member invitations",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "invitations": {
+              "items": {
+                "$ref": "#/$defs/MemberInvitation"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-02-15T10:30:00Z_abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-02-15T10:10:00Z_xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "invitations",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of member invitations",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Organization membership read permission required",
             "mediaTypes": [
               "application/json"
             ]

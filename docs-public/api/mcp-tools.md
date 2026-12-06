@@ -173,6 +173,49 @@ REST responses
 - `403` Invitation access or delegated consent denied
 - `404` Invitation not found
 
+## `list_members`
+
+Lists active organization members. Pending invitations are listed separately through the member invitation endpoints.
+
+OpenAPI operation `listMembers` uses `GET /organizations/{slug}/members`.
+
+REST responses
+
+- `200` List of members
+- `401` Authentication required or organization access unavailable
+- `403` Organization membership read permission required
+
+**MCP structured result**
+
+```json
+{
+  "has_more": false,
+  "members": [
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "email": "john.doe@example.com",
+      "role": "admin",
+      "updated_at": "2025-10-04T10:30:00Z",
+      "user_slug": "johndoe"
+    }
+  ],
+  "next_cursor": null,
+  "prev_cursor": null
+}
+```
+
+## `list_member_invitations`
+
+Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
+
+OpenAPI operation `listMemberInvitations` uses `GET /organizations/{slug}/member-invitations`.
+
+REST responses
+
+- `200` List of member invitations
+- `401` Authentication required or organization access unavailable
+- `403` Organization membership read permission required
+
 ## `get_member_invitation`
 
 Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
