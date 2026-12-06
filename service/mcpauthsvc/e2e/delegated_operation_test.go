@@ -547,7 +547,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, machineToken, nativeKey, request)
+		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
 	})
 	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

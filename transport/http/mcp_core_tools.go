@@ -150,6 +150,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
 	{"archive_query", "deleteQuery", "204", "archives a saved query using Core soft deletion", "exact query scope, write consent and actor attribution", nil},
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
+	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
+	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{"create_data_source_ref", "createDataSourceRef", "201", "creates a logical reference in one pipeline", "pipeline scope and audited creation", nil},
@@ -209,6 +211,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
 	eventsAvailable := func() bool { return s.eventsService != nil }
+	proofObservationsAvailable := func() bool { return eventsAvailable() && s.proofObservationService != nil }
 	runEvidenceAvailable := func() bool { return pipelinesAvailable() && s.pipelineTriggersService != nil }
 	projectWritesAvailable := func() bool { return s.projectsService != nil && s.admissionService != nil }
 	adapters := map[string]struct {
@@ -293,6 +296,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProjects":                       {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":          {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
+		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		effectivePermissionsOperation:        {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
 		"listConnectorDescriptors":           {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
 		"prepareDataSourceSetup": {s.prepareMCPDataSourceSetup, func() bool {

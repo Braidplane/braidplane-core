@@ -1247,6 +1247,36 @@ REST responses
 {}
 ```
 
+## `get_proof_observation_policy`
+
+Requires an authenticated user with environment read permission. Unavailable unless live observations are enabled.
+
+OpenAPI operation `getProofObservationPolicy` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Required observation access audit could not be recorded
+
+## `get_proof_observation`
+
+Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.
+
+OpenAPI operation `getProofObservation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Required observation access audit could not be recorded
+
 ## `get_effective_permissions`
 
 Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.

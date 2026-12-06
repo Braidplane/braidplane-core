@@ -6469,7 +6469,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: Observation budget exhausted
+          description: Required observation access audit could not be recorded
           content:
             application/json:
               schema:
@@ -6697,6 +6697,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Control or scoped resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Required observation access audit could not be recorded
           content:
             application/json:
               schema:

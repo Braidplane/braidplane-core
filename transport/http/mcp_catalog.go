@@ -27,6 +27,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
@@ -62,6 +63,7 @@ type MCPInvocation struct {
 	Execute                   func(context.Context, slug.Slug) (any, error)
 	inspectOwnPermissions     bool
 	projectDataSourceBindings bool
+	auditDenied               func(context.Context, authorization.Input)
 }
 
 // MCPAdditionalCheck checks another target under the same operation. Omitted
@@ -357,8 +359,12 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 	if invocation.inspectOwnPermissions {
 		return s.inspectMCPEffectivePermissions(ctx, policyInput)
 	}
+	ctxBeforeAuthorization := ctx
 	ctx, err := s.authorizeRequest(ctx, policyInput, writeAdmission)
 	if err != nil {
+		if invocation.auditDenied != nil {
+			invocation.auditDenied(ctxBeforeAuthorization, policyInput)
+		}
 		return nil, err
 	}
 	for _, check := range invocation.AdditionalChecks {
@@ -445,6 +451,7 @@ func mcpNumbersWithinBounds(value any) bool {
 
 func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
+		proofreceiptsvc.ErrObservationAuditUnavailable,
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
