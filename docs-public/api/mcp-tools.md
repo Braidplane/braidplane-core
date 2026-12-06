@@ -63,6 +63,118 @@ REST responses
 - `403` Forbidden
 - `404` Deployment or immutable version not found
 
+## `compare_runtime_variables`
+
+Compare runtime variables across organization environments
+
+OpenAPI operation `compareRuntimeVariables` uses `GET /organizations/{slug}/runtime-variable-comparison`.
+
+REST responses
+
+- `200` Runtime variable comparison
+
+## `create_environment`
+
+Creates an organization-scoped runtime environment catalog entry. Environment slugs are unique within the organization.
+
+OpenAPI operation `createEnvironment` uses `POST /organizations/{slug}/environments`.
+
+REST responses
+
+- `201` Environment created
+- `404` Organization not found
+- `409` Environment slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "color": "red",
+    "description": "Protected production runtime target",
+    "name": "Production",
+    "protected": true,
+    "slug": "prod"
+  }
+}
+```
+
+## `delete_environment_runtime_variable`
+
+Removes one runtime variable from an organization runtime environment.
+
+OpenAPI operation `deleteEnvironmentRuntimeVariable` uses `DELETE /organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}`.
+
+REST responses
+
+- `204` Runtime variable deleted
+- `400` Invalid delete request or protected environment confirmation
+- `404` Organization, environment, or runtime variable not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `delete_runtime_variable_definition`
+
+Existing environment overrides for this key are preserved.
+
+OpenAPI operation `deleteRuntimeVariableDefinition` uses `DELETE /organizations/{slug}/runtime-variable-definitions/{runtime_variable_key}`.
+
+REST responses
+
+- `204` Runtime variable definition deleted
+- `400` Invalid request or missing protected environment confirmation
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `disable_project_environment`
+
+Removes a project's opt-in to an environment.
+
+OpenAPI operation `disableProjectEnvironment` uses `DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}`.
+
+REST responses
+
+- `204` Project environment disabled
+- `400` Invalid disable request or protected environment confirmation
+- `404` Organization, project, or environment not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `enable_project_environment`
+
+Enables an organization environment for a project. Setting `is_default` true makes it the project's sole default environment.
+
+OpenAPI operation `enableProjectEnvironment` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}`.
+
+REST responses
+
+- `200` Project environment enabled
+- `400` Invalid enable request or protected environment confirmation
+- `404` Organization, project, or environment not found
+- `409` Project environment default conflict
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "is_default": true
+  }
+}
+```
+
 ## `get_cached_data_source_schema`
 
 Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
@@ -222,6 +334,39 @@ REST responses
 }
 ```
 
+## `get_environment`
+
+Returns an organization-scoped runtime environment catalog entry.
+
+OpenAPI operation `getEnvironment` uses `GET /organizations/{slug}/environments/{environment_slug}`.
+
+REST responses
+
+- `200` Environment details
+- `404` Organization or environment not found
+
+## `get_environment_runtime_variable`
+
+Returns one non-secret runtime variable for an organization runtime environment.
+
+OpenAPI operation `getEnvironmentRuntimeVariable` uses `GET /organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}`.
+
+REST responses
+
+- `200` Runtime variable details
+- `404` Organization, environment, or runtime variable not found
+
+## `get_environment_secret_metadata`
+
+Returns safe metadata for one write-only environment secret. Plaintext secret values are never returned.
+
+OpenAPI operation `getEnvironmentSecret` uses `GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}`.
+
+REST responses
+
+- `200` Environment secret metadata
+- `404` Organization, environment, or environment secret not found
+
 ## `get_organization`
 
 Returns the organization identified by its slug.
@@ -346,6 +491,62 @@ REST responses
 }
 ```
 
+## `list_environment_runtime_variables`
+
+Lists non-secret product-managed runtime variables for one organization runtime environment.
+
+OpenAPI operation `listEnvironmentRuntimeVariables` uses `GET /organizations/{slug}/environments/{environment_slug}/runtime-variables`.
+
+REST responses
+
+- `200` List of runtime variables
+- `404` Organization or environment not found
+
+## `list_environment_secret_metadata`
+
+Lists safe metadata for write-only environment secrets. Plaintext secret values are never returned.
+
+OpenAPI operation `listEnvironmentSecrets` uses `GET /organizations/{slug}/environments/{environment_slug}/secrets`.
+
+REST responses
+
+- `200` List of environment secret metadata
+- `404` Organization or environment not found
+
+## `list_environments`
+
+Lists runtime environment catalog entries in the organization. Deleted entries are excluded unless requested.
+
+OpenAPI operation `listEnvironments` uses `GET /organizations/{slug}/environments`.
+
+REST responses
+
+- `200` List of environments
+- `404` Organization not found
+
+**MCP structured result**
+
+```json
+{
+  "environments": [
+    {
+      "color": "red",
+      "created_at": "2026-05-25T10:30:00Z",
+      "delete_reason": null,
+      "deleted_at": null,
+      "description": "Protected production runtime target",
+      "name": "Production",
+      "protected": true,
+      "slug": "prod",
+      "updated_at": "2026-05-25T10:30:00Z"
+    }
+  ],
+  "has_more": false,
+  "next_cursor": null,
+  "prev_cursor": null
+}
+```
+
 ## `list_pipeline_runs`
 
 List persisted pipeline runs for one project environment with optional filters
@@ -356,6 +557,17 @@ REST responses
 
 - `200` Paginated list of pipeline runs
 - `400` Bad request
+
+## `list_project_environments`
+
+Lists environments enabled for a project.
+
+OpenAPI operation `listProjectEnvironments` uses `GET /organizations/{slug}/projects/{project_slug}/environments`.
+
+REST responses
+
+- `200` List of enabled project environments
+- `404` Organization or project not found
 
 ## `list_projects`
 
@@ -416,6 +628,32 @@ REST responses
 - `403` Forbidden - the run could not be resolved in the requested scope or the caller lacks access
 - `404` Pipeline run not found
 
+## `update_environment`
+
+Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.
+
+OpenAPI operation `updateEnvironment` uses `PUT /organizations/{slug}/environments/{environment_slug}`.
+
+REST responses
+
+- `200` Environment updated
+- `400` Invalid update request or protected environment confirmation
+- `403` Forbidden, including a delegated request to change environment protection
+- `404` Organization or environment not found
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "color": "red",
+    "description": "Protected production runtime target",
+    "name": "Production",
+    "protected": true
+  }
+}
+```
+
 ## `update_organization`
 
 Updates the organization identified by its slug. Full replacement of mutable fields.
@@ -442,3 +680,27 @@ REST responses
 ```json
 {}
 ```
+
+## `upsert_environment_runtime_variable`
+
+Creates or replaces one non-secret runtime variable for an organization runtime environment.
+
+OpenAPI operation `upsertEnvironmentRuntimeVariable` uses `PUT /organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}`.
+
+REST responses
+
+- `200` Runtime variable upserted
+- `400` Invalid runtime variable key, type, value, or protected confirmation
+- `404` Organization or environment not found
+
+## `upsert_runtime_variable_definition`
+
+Create or replace an organization runtime variable definition
+
+OpenAPI operation `upsertRuntimeVariableDefinition` uses `PUT /organizations/{slug}/runtime-variable-definitions/{runtime_variable_key}`.
+
+REST responses
+
+- `200` Saved definition
+- `400` Invalid definition or missing protected environment confirmation
+- `409` A definition with this key already exists and create_only was requested

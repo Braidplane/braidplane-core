@@ -1,7 +1,6 @@
 package git
 
 import (
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -101,37 +100,17 @@ func authEnv(
 		keyPath := filepath.ToSlash(tmpFile.Name())
 		knownHostsPath := filepath.ToSlash(knownHostsFile.Name())
 		if creds.SSHPassphrase != "" {
-			passTmp, passErr := os.CreateTemp("", "braidplane-git-ssh-pass-*")
+			askpassEnv, cleanupPassphrase, passErr := sshAskpassEnv(creds.SSHPassphrase)
 			if passErr != nil {
 				cleanup()
-				return nil, nil, func() {}, xerror.Unexpected().With(passErr)
+				return nil, nil, func() {}, passErr
 			}
-			prevCleanup := cleanup
+			previousCleanup := cleanup
 			cleanup = func() {
-				_ = os.Remove(passTmp.Name())
-				prevCleanup()
+				cleanupPassphrase()
+				previousCleanup()
 			}
-			_ = passTmp.Close()
-			// SSH_ASKPASS approach: write a tiny script that echoes the passphrase
-			scriptPath := passTmp.Name() + ".sh"
-			scriptContent := fmt.Sprintf(
-				"#!/bin/sh\necho '%s'\n",
-				escapeShellSingleQuote(creds.SSHPassphrase),
-			)
-			if err := os.WriteFile(scriptPath, []byte(scriptContent), 0o700); err != nil {
-				cleanup()
-				return nil, nil, func() {}, xerror.Unexpected().With(err)
-			}
-			prevCleanup2 := cleanup
-			cleanup = func() {
-				_ = os.Remove(scriptPath)
-				prevCleanup2()
-			}
-			env = append(env,
-				"SSH_ASKPASS="+scriptPath,
-				"SSH_ASKPASS_REQUIRE=force",
-				"DISPLAY=:0",
-			)
+			env = append(env, askpassEnv...)
 		}
 
 		env = repostore.SSHAuthEnv(env, keyPath, knownHostsPath)
@@ -146,6 +125,47 @@ func authEnv(
 			AuthTypeSSH,
 		)
 	}
+}
+
+// The installed helper can run even when the credential directory is on a noexec mount.
+const packagedSSHHelper = "/usr/local/libexec/braidplane/git-ssh-askpass"
+
+func sshAskpassEnv(passphrase string) ([]string, func(), error) {
+	helper, err := os.Stat(packagedSSHHelper)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, nil, xerror.Unexpected().With(err)
+	}
+	if helper != nil && (!helper.Mode().IsRegular() || helper.Mode().Perm()&0o111 == 0) {
+		return nil, nil, xerror.Unexpected().With(os.ErrPermission)
+	}
+
+	file, err := os.CreateTemp("", "braidplane-git-ssh-pass-*")
+	if err != nil {
+		return nil, nil, xerror.Unexpected().With(err)
+	}
+	cleanup := func() { _ = os.Remove(file.Name()) }
+	askpass := packagedSSHHelper
+	content := passphrase + "\n"
+	var env []string
+	if helper == nil {
+		askpass = file.Name()
+		content = "#!/bin/sh\nprintf '%s\\n' '" + escapeShellSingleQuote(passphrase) + "'\n"
+	} else {
+		env = append(env, repostore.SSHPassphraseFileEnv+"="+file.Name())
+	}
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if err := xerror.Join(writeErr, closeErr); err != nil {
+		cleanup()
+		return nil, nil, xerror.Unexpected().With(err)
+	}
+	if helper == nil {
+		if err := os.Chmod(file.Name(), 0o700); err != nil { // #nosec G302 -- Only the owner can execute the native helper.
+			cleanup()
+			return nil, nil, xerror.Unexpected().With(err)
+		}
+	}
+	return append(env, "SSH_ASKPASS="+askpass, "SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0"), cleanup, nil
 }
 
 // repoURLModifier normalizes the repository URL before it reaches a git subprocess.
