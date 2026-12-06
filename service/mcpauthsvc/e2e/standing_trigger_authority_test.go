@@ -65,7 +65,7 @@ VALUES (81200,81200,'pipe',81200,'system');
 INSERT INTO pipeline_compiled_plans (project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
 VALUES (81200,'pipe','standing-plan','fixture-version',1,'{}'::bytea);
 INSERT INTO pipeline_deployment_resolutions (project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
-VALUES (81200,81200,'pipe','standing-plan','standing-resolution','{"targets":[{"data_source":"standing-source"}]}'::bytea);
+VALUES (81200,81200,'pipe','standing-plan','sha256:' || repeat('a',64),'{"targets":[{"data_source":"standing-source"}]}'::bytea);
 INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','update'),('pipelines','execute') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permissions
 WHERE (resource,action) IN (('pipeline_triggers','update'),('pipelines','execute'));
@@ -185,10 +185,10 @@ RETURNING id`, now.Format(time.RFC3339Nano)).Scan(&jobID))
 INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
     api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
     source_type, source_root_run_slug, source_schedule_trigger_slug, source_schedule_trigger_revision,
-    source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id, deployment_id, deployment_resolution_digest)
+    source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id, deployment_id, deployment_revision, deployment_resolution_digest)
 VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', $1, 'env', 'queued', 0, '', '{}',
     'schedule', $1, 'machine-schedule', 2, $2, $2, $3,
-    (SELECT id FROM pipeline_deployments WHERE project_environment_id=81200 AND pipeline_slug='pipe'), 'standing-resolution')`,
+    (SELECT id FROM pipeline_deployments WHERE project_environment_id=81200 AND pipeline_slug='pipe'), 1, 'sha256:' || repeat('a',64))`,
 		fireClaim.FireSlug, now, jobID)
 	principal, err := authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
 	require.NoError(t, err)
@@ -277,6 +277,21 @@ VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+inter
 	refused, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, requestClaim, connector, userScope, machineScope)
 	require.NoError(t, err)
 	require.False(t, refused.Pipeline.Valid)
+
+	// A provider claim for a pinned schedule must match the capture even when the version is unchanged.
+	execArgs(`UPDATE pipeline_schedule_fires SET version_policy='pinned', pinned_version_hash='fixture-version'
+WHERE project_environment_id=81200 AND fire_slug=$1`, fireClaim.FireSlug)
+	execArgs(`UPDATE pipeline_trigger_delegations d SET pinned_deployment_id=r.deployment_id,
+    pinned_deployment_revision=r.deployment_revision, pinned_resolution_digest='sha256:' || repeat('b',64)
+FROM pipeline_runs r WHERE r.project_environment_id=81200 AND r.run_slug=$1
+    AND d.pipeline_trigger_id=81201 AND d.trigger_revision=2`, fireClaim.FireSlug)
+	require.False(t, readProviderFacts().Pipeline.Valid, "a different digest for the same version cannot authorize a provider call")
+	exec(`UPDATE pipeline_trigger_delegations SET pinned_resolution_digest='sha256:' || repeat('a',64), pinned_deployment_revision=2
+WHERE pipeline_trigger_id=81201 AND trigger_revision=2`)
+	require.False(t, readProviderFacts().Pipeline.Valid, "a different deployment revision cannot authorize a provider call")
+	exec(`UPDATE pipeline_trigger_delegations SET pinned_deployment_revision=1
+WHERE pipeline_trigger_id=81201 AND trigger_revision=2`)
+	require.True(t, readProviderFacts().Pipeline.Valid, "the exact captured deployment remains authorized")
 
 	// The still-active registration cannot use a permission that has been removed.
 	exec(`DELETE FROM role_permissions rp USING permissions p
