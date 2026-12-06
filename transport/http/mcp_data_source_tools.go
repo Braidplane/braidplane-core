@@ -22,15 +22,21 @@ func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, er
 				return nil, err
 			}
 			encoded, err := json.Marshal(response)
-			if err != nil || len(encoded) <= mcpMaxToolResultBytes {
-				return json.RawMessage(encoded), err
+			if err != nil {
+				return nil, err
+			}
+			mappingFailed := response.SchemaDiagnostic != nil && response.SchemaDiagnostic.Code == "SCHEMA_RESPONSE_MAPPING_FAILED"
+			if !mappingFailed && len(encoded) <= mcpMaxToolResultBytes {
+				return json.RawMessage(encoded), nil
 			}
 			kind := model.DataSourceType(response.Type)
 			if response.ConnectorId != nil {
 				kind = model.DataSourceType(*response.ConnectorId)
 			}
 			response.Schema, err = emptySchemaResponseForDataSourceType(kind)
-			response.SchemaIncluded = new(false)
+			if !mappingFailed {
+				response.SchemaIncluded = new(false)
+			}
 			return response, err
 		},
 	}, nil

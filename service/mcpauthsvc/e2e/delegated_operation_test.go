@@ -762,6 +762,17 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 				unpaged := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusBadRequest)
 				require.JSONEq(t, unpaged, request(t, http.MethodGet, first+cachedSchemaPage, token, "", http.StatusBadRequest))
 				require.Contains(t, call(token, pageTool, cacheArgs, http.StatusOK), "VALIDATION_FAILED")
+				detail := mcpStructuredResult(t, call(token, "get_data_source", cacheArgs, http.StatusOK))
+				var metadata api.DataSource
+				require.NoError(t, json.Unmarshal([]byte(detail), &metadata))
+				require.Equal(t, "Local HTTP cache", metadata.Name)
+				require.Equal(t, api.DataSourceSchemaStatusFailed, metadata.SchemaStatus)
+				require.NotNil(t, metadata.SchemaDiagnostic)
+				require.Equal(t, "SCHEMA_RESPONSE_MAPPING_FAILED", metadata.SchemaDiagnostic.Code)
+				require.Nil(t, metadata.SchemaIncluded)
+				placeholder, err := metadata.Schema.AsHTTPSchemaResponse()
+				require.NoError(t, err)
+				require.Empty(t, placeholder.Operations)
 			}
 			exec(`UPDATE schema_metadata
 				SET schema_data=jsonb_set($1::jsonb, '{payload,operations,0,description}', to_jsonb('changed visible description'::text))
