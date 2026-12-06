@@ -7398,9 +7398,75 @@
           },
           {
             "not": {
+              "properties": {
+                "expected_input_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "expected_input_contract"
+              ]
+            }
+          },
+          {
+            "not": {
               "required": [
                 "output_contract",
                 "output_contract_ref"
+              ]
+            }
+          },
+          {
+            "not": {
+              "properties": {
+                "output_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "output_contract"
               ]
             }
           }
@@ -20619,9 +20685,75 @@
           },
           {
             "not": {
+              "properties": {
+                "expected_input_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "expected_input_contract"
+              ]
+            }
+          },
+          {
+            "not": {
               "required": [
                 "output_contract",
                 "output_contract_ref"
+              ]
+            }
+          },
+          {
+            "not": {
+              "properties": {
+                "output_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "output_contract"
               ]
             }
           }
@@ -23651,6 +23783,26 @@
             },
             "description": ""
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "404": {
             "content": {
               "application/json": {
@@ -23808,6 +23960,26 @@
             "description": ""
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {

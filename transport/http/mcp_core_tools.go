@@ -42,6 +42,13 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
+		if tool.Operation == "createQuery" || tool.Operation == "updateQuery" {
+			contract.OutputSchema, err = apischema.MCPObjectSchema("QueryWriteReceipt")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Returns the saved query and data source slugs."
+		}
 		if tool.Name == "create_disabled_pipeline_trigger" || tool.Name == "update_disabled_pipeline_trigger" {
 			contract.InputSchema, err = disabledTriggerToolSchema(contract.InputSchema)
 			if err != nil {
@@ -131,6 +138,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"update_project", "updateProject", "200", "updates the name of the selected project", "exact project scope, write consent and actor attribution", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
 	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
+	{"create_query", "createQuery", "201", "saves a query definition for one data source", "exact source create authority and saved definition parity", nil},
+	{"update_query", "updateQuery", "200", "replaces a saved query definition", "exact query update authority and replacement parity", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{"list_data_sources", "listDataSources", "200", "lists organization data source metadata with delegated redaction", "organization scope and page parity", nil},
@@ -165,6 +174,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	queriesAvailable := func() bool { return s.queriesService != nil }
+	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
 	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
 	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
@@ -196,6 +206,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
 		"listDataSources":                     {s.prepareMCPListDataSources, dataSourcesAvailable},
 		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
+		"createQuery":                         {s.prepareMCPCreateQuery, queryWritesAvailable},
+		"updateQuery":                         {s.prepareMCPUpdateQuery, queryWritesAvailable},
 		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},

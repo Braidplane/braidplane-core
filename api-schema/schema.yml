@@ -5505,7 +5505,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Create a query
-      description: Create a new query for the data source
+      description: Save a query definition for the selected data source. This operation does not execute the query.
       tags:
         - queries
       operationId: createQuery
@@ -5524,7 +5524,7 @@ paths:
                 value:
                   slug: "get-active-users"
                   name: "Get Active Users"
-                  description: "Fetch all users who logged in within the last 30 days"
+                  description: "Fetch active users who logged in after the supplied date"
                   query_statement:
                     type: "postgres"
                     sql: "SELECT id, email, last_login_at FROM users WHERE last_login_at > {{min_login_date}} AND is_active = {{is_active}} LIMIT {{limit}}"
@@ -5586,6 +5586,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or data source not found
           content:
@@ -5637,7 +5649,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update a query
-      description: Update an existing query (full replacement)
+      description: Replace the saved query definition for the selected data source. This operation does not execute the query.
       tags:
         - queries
       operationId: updateQuery
@@ -5668,6 +5680,18 @@ paths:
                 $ref: '#/components/schemas/Query'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -17490,7 +17514,31 @@ components:
         - not:
             required: [expected_input_contract, expected_input_contract_ref]
         - not:
+            required: [expected_input_contract]
+            properties:
+              expected_input_contract:
+                not:
+                  anyOf:
+                    - required: [fields]
+                    - required: [representation]
+                      properties:
+                        representation:
+                          type: string
+                          enum: [file]
+        - not:
             required: [output_contract, output_contract_ref]
+        - not:
+            required: [output_contract]
+            properties:
+              output_contract:
+                not:
+                  anyOf:
+                    - required: [fields]
+                    - required: [representation]
+                      properties:
+                        representation:
+                          type: string
+                          enum: [file]
       description: Request body for creating a new query
       additionalProperties: false
       properties:
@@ -17558,7 +17606,31 @@ components:
         - not:
             required: [expected_input_contract, expected_input_contract_ref]
         - not:
+            required: [expected_input_contract]
+            properties:
+              expected_input_contract:
+                not:
+                  anyOf:
+                    - required: [fields]
+                    - required: [representation]
+                      properties:
+                        representation:
+                          type: string
+                          enum: [file]
+        - not:
             required: [output_contract, output_contract_ref]
+        - not:
+            required: [output_contract]
+            properties:
+              output_contract:
+                not:
+                  anyOf:
+                    - required: [fields]
+                    - required: [representation]
+                      properties:
+                        representation:
+                          type: string
+                          enum: [file]
       description: Request body for updating a query
       additionalProperties: false
       properties:
@@ -17612,6 +17684,17 @@ components:
       required:
         - name
         - query_statement
+
+    QueryWriteReceipt:
+      type: object
+      description: Identifies the saved query after a successful MCP write.
+      additionalProperties: false
+      required: [data_source_slug, slug]
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        slug:
+          $ref: '#/components/schemas/Slug'
 
     Query:
       type: object

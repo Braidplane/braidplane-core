@@ -123,39 +123,48 @@ func (s *server) CreateQuery(
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	if err := validateQueryContractValidationKeys(c.Body()); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid contract validations: %v", err))
+	apiQ, err := s.createQueryDefinition(c.Context(), orgSlug, dsSlug, s.eventActor(c), req, c.Body())
+	if err != nil {
+		return err
+	}
+	return c.Status(fiber.StatusCreated).JSON(apiQ)
+}
+
+func (s *server) createQueryDefinition(ctx context.Context, orgSlug, dsSlug slug.Slug, actor model.EventActor, req api.NewQuery, raw []byte) (api.Query, error) {
+	if err := validateQueryContractValidationKeys(raw); err != nil {
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid contract validations: %v", err))
 	}
 
 	var qSlug slug.Slug
+	var err error
 	if req.Slug != nil {
 		qSlug, err = slug.New(*req.Slug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid query slug: %v", err))
+			return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid query slug: %v", err))
 		}
 	}
 
 	data, err := buildQueryData(req.QueryStatement, req.RowLimit, req.TimeoutSeconds)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid query data: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid query data: %v", err))
 	}
 
 	expectedInputContract, _, err := apiSchemaContractToPipeline(req.ExpectedInputContract)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid expected input contract: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid expected input contract: %v", err))
 	}
 
 	outputContract, _, err := apiSchemaContractToPipeline(req.OutputContract)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid output contract: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid output contract: %v", err))
 	}
 	inputRef, _, err := apiOperationContractRef(req.ExpectedInputContractRef)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid input reference: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid input reference: %v", err))
 	}
 	outputRef, _, err := apiOperationContractRef(req.OutputContractRef)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid output reference: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid output reference: %v", err))
 	}
 
 	svcParams := &queriessvc.CreateParams{
@@ -170,18 +179,18 @@ func (s *server) CreateQuery(
 		Parameters:               apiParamsToService(req.Parameters),
 	}
 
-	q, err := s.queriesService.Create(c.Context(), orgSlug, dsSlug, s.eventActor(c), svcParams)
+	q, err := s.queriesService.Create(ctx, orgSlug, dsSlug, actor, svcParams)
 	if err != nil {
-		return mapServiceError(err)
+		return api.Query{}, mapServiceErrorContext(ctx, err)
 	}
 
 	apiQ, err := queryToHTTP(q)
 	if err != nil {
 		slog.Error("failed to map created query", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+		return api.Query{}, apierror.InternalServerError()
 	}
 
-	return c.Status(fiber.StatusCreated).JSON(apiQ)
+	return apiQ, nil
 }
 
 // GetQuery retrieves a single query by slug.
@@ -260,31 +269,39 @@ func (s *server) UpdateQuery(
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	if err := validateQueryContractValidationKeys(c.Body()); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid contract validations: %v", err))
+	apiQ, err := s.updateQueryDefinition(c.Context(), orgSlug, dsSlug, querySlug, s.eventActor(c), req, c.Body())
+	if err != nil {
+		return err
+	}
+	return c.JSON(apiQ)
+}
+
+func (s *server) updateQueryDefinition(ctx context.Context, orgSlug, dsSlug, querySlug slug.Slug, actor model.EventActor, req api.UpdateQuery, raw []byte) (api.Query, error) {
+	if err := validateQueryContractValidationKeys(raw); err != nil {
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid contract validations: %v", err))
 	}
 
 	data, err := buildQueryData(req.QueryStatement, req.RowLimit, req.TimeoutSeconds)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid query data: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid query data: %v", err))
 	}
 
 	expectedInputContract, _, err := apiSchemaContractToPipeline(req.ExpectedInputContract)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid expected input contract: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid expected input contract: %v", err))
 	}
 
 	outputContract, _, err := apiSchemaContractToPipeline(req.OutputContract)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid output contract: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid output contract: %v", err))
 	}
 	inputRef, _, err := apiOperationContractRef(req.ExpectedInputContractRef)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid input reference: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid input reference: %v", err))
 	}
 	outputRef, _, err := apiOperationContractRef(req.OutputContractRef)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid output reference: %v", err))
+		return api.Query{}, apierror.ValidationFailed(fmt.Sprintf("Invalid output reference: %v", err))
 	}
 
 	svcParams := &queriessvc.UpdateParams{
@@ -299,24 +316,24 @@ func (s *server) UpdateQuery(
 	}
 
 	q, err := s.queriesService.Update(
-		c.Context(),
+		ctx,
 		orgSlug,
 		dsSlug,
 		querySlug,
-		s.eventActor(c),
+		actor,
 		svcParams,
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.Query{}, mapServiceErrorContext(ctx, err)
 	}
 
 	apiQ, err := queryToHTTP(q)
 	if err != nil {
 		slog.Error("failed to map updated query", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+		return api.Query{}, apierror.InternalServerError()
 	}
 
-	return c.JSON(apiQ)
+	return apiQ, nil
 }
 
 // DeleteQuery soft-deletes a query by slug.

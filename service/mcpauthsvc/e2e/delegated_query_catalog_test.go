@@ -146,8 +146,15 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 	create := func(identity string) string {
 		return fmt.Sprintf(`{"name":%q,"slug":%q,"query_statement":%s}`, identity, identity, stored)
 	}
+	withBody := func(path, body string) string {
+		return strings.TrimSuffix(path, "}") + `,"body":` + body + "}"
+	}
 	request(t, http.MethodPost, catalog, writeUser, create("blocked"), http.StatusForbidden)
+	requireQueryCatalogToolError(t, invoke(writeUser, "create_query", withBody(listArgs, create("blocked"))), "AUTH_FORBIDDEN")
 	request(t, http.MethodPut, catalog+query, readUser, update, http.StatusForbidden)
+	requireQueryCatalogToolError(t, invoke(readUser, "update_query", withBody(queryArgs, update)), "AUTH_FORBIDDEN")
+	otherQuery := strings.Replace(queryArgs, `"orders"`, `"sibling"`, 1)
+	requireQueryCatalogToolError(t, invoke(machine, "update_query", withBody(otherQuery, update)), "AUTH_FORBIDDEN")
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,92,'resource','datasources',41),(10,NULL,15,92,'resource','datasources',41);
@@ -210,8 +217,41 @@ FROM generate_series(1,3) AS n`, large)
 	request(t, http.MethodPost, catalog, readUser, create("blocked"), http.StatusForbidden)
 	request(t, http.MethodPost, catalog, writeUser, create("oauth-user-query"), http.StatusCreated)
 	request(t, http.MethodPost, catalog, machine, create("oauth-machine-query"), http.StatusCreated)
-	for _, token := range []string{writeUser, machine} {
+	withLargeDescription := func(body string) string {
+		return fmt.Sprintf(`{"description":%q,"timeout_seconds":15.0,"row_limit":2e1,%s`, strings.Repeat("<", 20*1024), strings.TrimPrefix(body, "{"))
+	}
+	for _, subject := range []struct{ token, querySlug string }{{writeUser, "mcp-user-query"}, {machine, "mcp-machine-query"}} {
+		token := subject.token
+		receipt := fmt.Sprintf(`{"data_source_slug":"warehouse","slug":%q}`, subject.querySlug)
+		created := mcpStructuredResult(t, invoke(token, "create_query", withBody(listArgs, withLargeDescription(create(subject.querySlug)))))
+		require.JSONEq(t, receipt, created)
+		definition := request(t, http.MethodGet, catalog+"/"+subject.querySlug, token, "", http.StatusOK)
+		require.Greater(t, len(definition), 96*1024)
+		require.Contains(t, definition, subject.querySlug)
+		require.Contains(t, definition, `"timeout_seconds":15`)
+		require.Contains(t, definition, `"row_limit":20`)
+		request(t, http.MethodPost, foreign, token, create("blocked"), http.StatusUnauthorized)
+
+		target := strings.Replace(queryArgs, `"orders"`, fmt.Sprintf("%q", subject.querySlug), 1)
+		updated := mcpStructuredResult(t, invoke(token, "update_query", withBody(target, withLargeDescription(update))))
+		require.JSONEq(t, receipt, updated)
+		definition = request(t, http.MethodGet, catalog+"/"+subject.querySlug, token, "", http.StatusOK)
+		require.Greater(t, len(definition), 96*1024)
+		require.Contains(t, definition, "SELECT 2")
+		require.Contains(t, definition, `"timeout_seconds":15`)
+		require.Contains(t, definition, `"row_limit":20`)
+		missingFields := strings.Replace(update, `"name":`, `"expected_input_contract":{"name":"rows","representation":"rows"},"name":`, 1)
+		requireQueryCatalogToolError(t, invoke(token, "update_query", withBody(target, missingFields)), "VALIDATION_FAILED")
+		invalid := strings.Replace(update, `"name":`, `"expected_input_contract":{"name":"rows","representation":"rows","fields":[{"name":"id","type":"integer","validations":{"minimum":1}}]},"name":`, 1)
+		request(t, http.MethodPut, catalog+"/"+subject.querySlug, token, invalid, http.StatusBadRequest)
+		requireQueryCatalogToolError(t, invoke(token, "update_query", withBody(target, invalid)), "VALIDATION_FAILED")
+		require.JSONEq(t, definition, request(t, http.MethodGet, catalog+"/"+subject.querySlug, token, "", http.StatusOK))
+		require.JSONEq(t, receipt, mcpStructuredResult(t, invoke(token, "update_query", withBody(target, update))))
+		require.JSONEq(t, request(t, http.MethodGet, catalog+"/"+subject.querySlug, token, "", http.StatusOK),
+			mcpStructuredResult(t, invoke(token, "get_query", target)))
+
 		require.Contains(t, request(t, http.MethodPut, catalog+query, token, update, http.StatusOK), "SELECT 2")
+		request(t, http.MethodPut, foreign+query, token, update, http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+query, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPost, catalog+query+"/execute", token, `{}`, http.StatusForbidden)
 	}
