@@ -33,12 +33,15 @@ type mcpODCSArgs[Query any] struct {
 
 func validateRawMCPODCSBody(operation string, raw json.RawMessage) error {
 	switch operation {
-	case "createODCSContract", "updateODCSContract", "createODCSRevision", "previewODCSRevisionImpact":
+	case "createODCSContract", "updateODCSContract", "createODCSRevision", "previewODCSRevisionImpact", "compilePipelineVersion":
 		var args struct {
 			Body json.RawMessage `json:"body"`
 		}
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return err
+		}
+		if operation == "compilePipelineVersion" && len(args.Body) == 0 {
+			return nil
 		}
 		// Check the original body before schema binding normalizes whitespace and JSON keys.
 		if len(args.Body) > maxODCSCatalogRequestBytes {
@@ -109,7 +112,7 @@ func (s *server) prepareMCPCreateODCSContract(raw json.RawMessage) (MCPInvocatio
 		return MCPInvocation{}, err
 	}
 	var body api.NewODCSContract
-	if err := decodeODCSBody(args.Body, &body); err != nil {
+	if err := decodeODCSBody(context.Background(), args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
 	identity, err := optionalODCSSlug(body.Slug, "Invalid contract slug")
@@ -138,7 +141,7 @@ func (s *server) prepareMCPUpdateODCSContract(raw json.RawMessage) (MCPInvocatio
 		return MCPInvocation{}, err
 	}
 	var body api.UpdateODCSContract
-	if err := decodeODCSBody(args.Body, &body); err != nil {
+	if err := decodeODCSBody(context.Background(), args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
 	path := args.Path
@@ -169,7 +172,7 @@ func (s *server) prepareMCPCreateODCSRevision(raw json.RawMessage) (MCPInvocatio
 		return MCPInvocation{}, err
 	}
 	var body api.NewODCSRevision
-	if err := decodeODCSBody(args.Body, &body); err != nil {
+	if err := decodeODCSBody(context.Background(), args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
 	identity, err := optionalODCSSlug(body.Slug, "Invalid revision slug")
@@ -229,7 +232,7 @@ func (s *server) prepareMCPPreviewODCSRevisionImpact(raw json.RawMessage) (MCPIn
 		FromPlan *planSelection `json:"from_plan"`
 		ToPlan   *planSelection `json:"to_plan"`
 	}
-	if err := decodeODCSBody(args.Body, &body); err != nil {
+	if err := decodeODCSBody(context.Background(), args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
 	selectionToAPI := func(selection *planSelection) *api.ODCSImpactPlanSelection {

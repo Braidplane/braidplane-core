@@ -36,43 +36,52 @@ func (s *server) CompilePipelineVersion(c fiber.Ctx, orgParam api.SlugParam, pro
 		if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 			return err
 		}
-		c.SetContext(authorization.WithPipelineInputAuthorization(c.Context(), s.authorizationService, routeOperation(c)))
 	}
+	compiled, err := s.compilePipelineVersion(c.Context(), org, project, pipeline, version, params, c.Body())
+	if err != nil {
+		return err
+	}
+	return c.JSON(compiled)
+}
+
+func (s *server) compilePipelineVersion(ctx context.Context, org, project, pipeline slug.Slug, version string, params api.CompilePipelineVersionParams, body []byte) (api.PipelineCompiledPlan, error) {
+	var err error
 	var environment slug.Slug
 	if params.EnvironmentSlug != nil {
 		environment, err = slug.New(*params.EnvironmentSlug)
 		if err != nil {
-			return apierror.ValidationFailed("Invalid environment slug")
+			return api.PipelineCompiledPlan{}, apierror.ValidationFailed("Invalid environment slug")
 		}
 	}
 	var request api.PipelineCompilationRequest
-	if len(c.Body()) != 0 {
-		if err := bindODCSBody(c, &request); err != nil {
-			return err
+	if len(body) != 0 {
+		if err := decodeODCSBody(ctx, body, &request); err != nil {
+			return api.PipelineCompiledPlan{}, err
 		}
-	}
-	var envelope map[string]json.RawMessage
-	if len(c.Body()) != 0 {
-		if err := json.Unmarshal(c.Body(), &envelope); err != nil || string(envelope["resource_scopes"]) == "null" {
-			return apierror.InvalidRequestBody()
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal(body, &envelope); err != nil || string(envelope["resource_scopes"]) == "null" {
+			return api.PipelineCompiledPlan{}, apierror.InvalidRequestBody()
 		}
 	}
 	var projection *odcs.ProjectionRequest
 	if request.Projection != nil {
 		projection, err = compilationProjection(request.Projection)
 		if err != nil {
-			return err
+			return api.PipelineCompiledPlan{}, err
 		}
 	}
 	scopes, err := compilationResourceScopes(ptr.Value(request.ResourceScopes))
 	if err != nil {
-		return err
+		return api.PipelineCompiledPlan{}, err
 	}
-	stored, err := s.compiledPlansService.CompileVersion(c.Context(), org, project, pipeline, version, environment, projection, scopes)
+	if authorization.DelegatedSource(ctx) != "" {
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "compilePipelineVersion")
+	}
+	stored, err := s.compiledPlansService.CompileVersion(ctx, org, project, pipeline, version, environment, projection, scopes)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineCompiledPlan{}, mapServiceErrorContext(ctx, err)
 	}
-	return c.JSON(toAPICompiledPlan(stored))
+	return toAPICompiledPlan(stored), nil
 }
 
 func compilationResourceScopes(selections []api.PipelineResourceScopeSelection) ([]contractplansvc.OperationScope, error) {

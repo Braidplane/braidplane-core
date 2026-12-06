@@ -8407,6 +8407,39 @@
       "ODCSProjectionMapping": {
         "additionalProperties": false,
         "description": "",
+        "not": {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "root_shape"
+                ]
+              },
+              "properties": {
+                "representation": {
+                  "enum": [
+                    "json"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            {
+              "properties": {
+                "representation": {
+                  "enum": [
+                    "rows",
+                    "csv"
+                  ]
+                }
+              },
+              "required": [
+                "root_shape"
+              ],
+              "type": "object"
+            }
+          ]
+        },
         "properties": {
           "id": {
             "maxLength": 4096,
@@ -32519,6 +32552,16 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
             "content": {
               "application/json": {
                 "schema": {

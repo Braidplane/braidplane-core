@@ -230,6 +230,26 @@ func (s *server) prepareMCPGetCompiledPlan(raw json.RawMessage) (MCPInvocation, 
 	}), nil
 }
 
+type mcpCompilationReceipt struct {
+	Digest   string `json:"digest"`
+	SpecHash string `json:"spec_hash"`
+}
+
+func (s *server) prepareMCPCompilePipelineVersion(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[json.RawMessage, api.CompilePipelineVersionParams](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		compiled, err := s.compilePipelineVersion(ctx, org, path.Project, path.Pipeline, path.SpecHash, args.Query, args.Body)
+		return mcpCompilationReceipt{Digest: compiled.Digest, SpecHash: compiled.SpecHash}, err
+	})
+	invocation.Action = model.Update
+	invocation.AdditionalChecks = []MCPAdditionalCheck{{Target: invocation.Target, Action: model.Read}}
+	return invocation, nil
+}
+
 func (s *server) prepareMCPGetSuccessfulRunRecency(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
 	if err != nil {

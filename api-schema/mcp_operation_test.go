@@ -2,6 +2,7 @@ package apischema
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/apischema"
@@ -128,6 +129,43 @@ func TestMCPOperationSchemaExamples(t *testing.T) {
 	require.ErrorContains(t, err, "cannot omit required")
 	_, err = MCPOperationSchema("managedOperation", "200")
 	require.ErrorContains(t, err, "unknown public OpenAPI operation")
+}
+
+func TestMCPCompilationSchemaValidatesProjectionRootShape(t *testing.T) {
+	contract, err := MCPOperationSchema("compilePipelineVersion", "200")
+	require.NoError(t, err)
+	schema := compileExport(t, contract.InputSchema)
+	for _, test := range []struct {
+		representation, rootShape string
+		valid                     bool
+	}{
+		{"json", "object", true},
+		{"json", "array", true},
+		{"json", "", false},
+		{"rows", "", true},
+		{"rows", "object", false},
+		{"csv", "", true},
+		{"csv", "array", false},
+	} {
+		t.Run(test.representation+"/"+test.rootShape, func(t *testing.T) {
+			mapping := map[string]any{"id": "fixture/v1", "representation": test.representation, "types": []any{"object"}}
+			if test.rootShape != "" {
+				mapping["root_shape"] = test.rootShape
+			}
+			input := map[string]any{
+				"path": map[string]any{"project_slug": "visible", "pipeline_slug": "catalog", "spec_hash": strings.Repeat("a", 64)},
+				"body": map[string]any{"projection": map[string]any{"inputs": []any{map[string]any{
+					"contract_slug": "orders", "revision_slug": "v1", "schema_object_id": "row",
+					"digest": "sha256:" + strings.Repeat("b", 64), "mapping": mapping,
+				}}}},
+			}
+			if test.valid {
+				require.NoError(t, schema.Validate(input))
+			} else {
+				require.Error(t, schema.Validate(input))
+			}
+		})
+	}
 }
 
 func TestMCPArtifactSchemaValidatesBase64(t *testing.T) {

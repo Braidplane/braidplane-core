@@ -762,9 +762,10 @@
     },
     {
       "id": "compilePipelineVersion",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "compiles and retains a plan for an exact authored pipeline version",
+      "acceptance": "exact version, write consent, and independently authorized persisted inputs",
+      "tool": "compile_pipeline_version",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans",
@@ -37640,6 +37641,577 @@
           {
             "status": "400",
             "description": "Malformed compiled plan digest",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Requested retained identity not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "compile_pipeline_version",
+      "operation": "compilePipelineVersion",
+      "successStatus": "200",
+      "effect": "compiles and retains a plan for an exact authored pipeline version",
+      "acceptance": "exact version, write consent, and independently authorized persisted inputs",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans",
+        "description": "Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent. Returns the retained plan digest and authored version hash. Use get_pipeline_compiled_plan to inspect the retained identity.",
+        "inputSchema": {
+          "$defs": {
+            "ODCSProjectionInputSelection": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "mapping": {
+                  "$ref": "#/$defs/ODCSProjectionMapping"
+                },
+                "revision_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    },
+                    {
+                      "not": {
+                        "enum": [
+                          "latest"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
+                },
+                "schema_object_id": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "variables": {
+                  "additionalProperties": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "revision": {
+                        "maxLength": 4096,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "value": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "revision"
+                    ],
+                    "type": "object"
+                  },
+                  "maxProperties": 128,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "revision_slug",
+                "schema_object_id",
+                "digest",
+                "mapping"
+              ],
+              "type": "object"
+            },
+            "ODCSProjectionMapping": {
+              "additionalProperties": false,
+              "description": "Explicit versioned capability/mapping declaration captured in the plan. This does not grant data-source authority or establish provider behavior. Unsupported or conflicting declarations fail compilation.",
+              "not": {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "root_shape"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "properties": {
+                      "representation": {
+                        "enum": [
+                          "json"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "representation": {
+                        "enum": [
+                          "rows",
+                          "csv"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "root_shape"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "properties": {
+                "id": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "physical": {
+                  "additionalProperties": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bits": {
+                        "maximum": 128,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "kind": {
+                        "$ref": "#/$defs/ODCSStructuralKind"
+                      },
+                      "logical_type": {
+                        "maxLength": 4096,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "precision": {
+                        "maximum": 1000,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "scale": {
+                        "maximum": 1000,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "logical_type",
+                      "kind"
+                    ],
+                    "type": "object"
+                  },
+                  "maxProperties": 16384,
+                  "type": "object"
+                },
+                "representation": {
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv"
+                  ],
+                  "type": "string"
+                },
+                "root_shape": {
+                  "description": "Required for JSON; omitted for rows and CSV.",
+                  "enum": [
+                    "array",
+                    "object"
+                  ],
+                  "type": "string"
+                },
+                "types": {
+                  "items": {
+                    "$ref": "#/$defs/ODCSStructuralKind"
+                  },
+                  "maxItems": 14,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "id",
+                "representation",
+                "types"
+              ],
+              "type": "object"
+            },
+            "ODCSProjectionSelection": {
+              "additionalProperties": false,
+              "properties": {
+                "inputs": {
+                  "items": {
+                    "$ref": "#/$defs/ODCSProjectionInputSelection"
+                  },
+                  "maxItems": 64,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "relationships": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "input": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "path": {
+                        "maxLength": 4096,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "target": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "input",
+                      "target",
+                      "path"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "inputs"
+              ],
+              "type": "object"
+            },
+            "ODCSStructuralKind": {
+              "enum": [
+                "object",
+                "array",
+                "map",
+                "vector",
+                "string",
+                "boolean",
+                "integer",
+                "decimal",
+                "number",
+                "date",
+                "local_time",
+                "local_datetime",
+                "instant"
+              ],
+              "type": "string"
+            },
+            "PipelineCompilationRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "projection": {
+                  "$ref": "#/$defs/ODCSProjectionSelection"
+                },
+                "resource_scopes": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineResourceScopeSelection"
+                  },
+                  "maxItems": 128,
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "PipelineResourceScope": {
+              "additionalProperties": false,
+              "description": "Explicit non-secret S3 confinement policy for an exact project-owned contract object and logical saved operation. Never supplies credentials or grants authority.",
+              "properties": {
+                "contract": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "data_source": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "object_id": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "operation": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "policy_id": {
+                  "enum": [
+                    "s3/relative-key/v1"
+                  ],
+                  "type": "string"
+                },
+                "representation": {
+                  "enum": [
+                    "rows"
+                  ],
+                  "type": "string"
+                },
+                "revision": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    },
+                    {
+                      "not": {
+                        "enum": [
+                          "latest"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
+                },
+                "s3": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bucket": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "dynamic_key": {
+                      "type": "boolean"
+                    },
+                    "endpoint": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "force_path_style": {
+                      "type": "boolean"
+                    },
+                    "prefix": {
+                      "maxLength": 4096,
+                      "type": "string"
+                    },
+                    "region": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "region",
+                    "bucket",
+                    "prefix",
+                    "dynamic_key",
+                    "force_path_style"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "policy_id",
+                "data_source",
+                "operation",
+                "contract",
+                "revision",
+                "object_id",
+                "representation",
+                "s3"
+              ],
+              "type": "object"
+            },
+            "PipelineResourceScopeSelection": {
+              "additionalProperties": false,
+              "properties": {
+                "role": {
+                  "enum": [
+                    "query",
+                    "sink"
+                  ],
+                  "type": "string"
+                },
+                "scope": {
+                  "$ref": "#/$defs/PipelineResourceScope"
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "step",
+                "role",
+                "scope"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PipelineCompilationRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "spec_hash": {
+                  "allOf": [
+                    {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Full immutable retained authored version hash; prefixes are not accepted."
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug",
+                "spec_hash"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Environment whose bindings select saved-operation definitions for this explicit compilation. Required when the retained version references saved operations. Captured operation content remains portable; deployment resolves its own targets."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the retained plan returned by a successful MCP pipeline compilation.",
+          "properties": {
+            "digest": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "spec_hash": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "digest",
+            "spec_hash"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe retained identity summary, excluding authored bodies and template values.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid version, unsupported input or unavailable provenance",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
             "mediaTypes": [
               "application/json"
             ]
