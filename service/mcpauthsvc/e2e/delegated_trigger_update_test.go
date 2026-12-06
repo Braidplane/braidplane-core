@@ -1,0 +1,100 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+)
+
+type triggerUpdateCall func(string, string, string, int) string
+
+func checkDisabledTriggerUpdates(t *testing.T, db *pgxpool.Pool, reader, writer, machine string,
+	request func(*testing.T, string, string, string, string, int) string, call, legacyCall triggerUpdateCall,
+) {
+	t.Helper()
+	const (
+		path       = "/organizations/first/projects/visible/environments/catalog-qa/pipeline-triggers/"
+		tool       = "update_disabled_pipeline_trigger"
+		base       = `"enabled":false,"pipeline_slug":"catalog","version_policy":{"mode":"latest_deployed"},"runtime_input_keys":[],"retry_policy":{"enabled":false,"max_attempts":1,"backoff_strategy":"none","initial_delay_seconds":0,"max_delay_seconds":0,"retryable_failure_kinds":[]}`
+		schedule   = `{"name":"Updated schedule","type":"schedule",` + base + `,"schedule":{"cron":"0 6 * * *","timezone":"UTC","misfire_policy":"skip"}}`
+		webhook    = `{"name":"Updated webhook","type":"webhook",` + base + `,"webhook":{"input_mappings":[]}}`
+		completion = `{"name":"Updated completion","type":"completion",` + base + `,"completion":{"upstream_pipeline_slug":"upstream","condition":"success","execution_grant_enabled":false}}`
+	)
+	args := func(trigger, body string) string {
+		return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa","pipeline_trigger_slug":%q},"body":%s}`, trigger, body)
+	}
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (3981,3982)`)
+		require.NoError(t, err)
+	})
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES
+ (3981,10,'Exact trigger editor','trigger-editor'),(3982,10,'Selected trigger target executor','trigger-target-executor');
+INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','update'),('pipelines','execute') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 3981,id FROM permissions WHERE (resource,action)=('pipeline_triggers','update')
+ UNION ALL SELECT 3982,id FROM permissions WHERE (resource,action)=('pipelines','execute');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+ (10,19,NULL,3981,'resource','pipeline_triggers',121),(10,19,NULL,3981,'resource','pipeline_triggers',122),
+ (10,NULL,15,3981,'resource','pipeline_triggers',124);`)
+	request(t, http.MethodPut, path+"synthetic-webhook", writer, webhook, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("synthetic-webhook", webhook), http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, call(machine, tool, args("synthetic-schedule", schedule), http.StatusOK), "AUTH_FORBIDDEN")
+	exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+ (10,19,NULL,3982,'resource','pipelines',71),(10,NULL,15,3982,'resource','pipelines',71);`)
+	request(t, http.MethodPut, path+"synthetic-webhook", reader, webhook, http.StatusForbidden)
+	requireMCPErrorCode(t, call(reader, tool, args("synthetic-webhook", webhook), http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodPut, path+"synthetic-schedule", writer, schedule, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("synthetic-schedule", schedule), http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodPut, strings.Replace(path, "/first/", "/second/", 1)+"synthetic-webhook", writer, webhook, http.StatusUnauthorized)
+	activate := strings.Replace(schedule, `"enabled":false`, `"enabled":true`, 1)
+	request(t, http.MethodPut, path+"synthetic-schedule", machine, activate, http.StatusForbidden)
+	requireMCPErrorCode(t, call(machine, tool, args("synthetic-schedule", activate), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+	grant := strings.Replace(completion, `"execution_grant_enabled":false`, `"execution_grant_enabled":true`, 1)
+	request(t, http.MethodPut, path+"synthetic-completion", writer, grant, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("synthetic-completion", grant), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+	exec(`DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=122 AND target_id=74`)
+	request(t, http.MethodPut, path+"synthetic-completion", writer, completion, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("synthetic-completion", completion), http.StatusOK), "AUTH_FORBIDDEN")
+	exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+ VALUES (10,19,122,'resource','pipelines',74)`)
+
+	for _, entry := range []struct {
+		trigger, body, token string
+		invoke               triggerUpdateCall
+	}{
+		{"synthetic-webhook", webhook, writer, nil},
+		{"synthetic-schedule", schedule, machine, legacyCall},
+		{"synthetic-completion", completion, writer, call},
+	} {
+		var result string
+		if entry.invoke == nil {
+			result = request(t, http.MethodPut, path+entry.trigger, entry.token, entry.body, http.StatusOK)
+		} else {
+			result = mcpStructuredResult(t, entry.invoke(entry.token, tool, args(entry.trigger, entry.body), http.StatusOK))
+		}
+		require.Contains(t, result, `"enabled":false`)
+		require.JSONEq(t, result, request(t, http.MethodGet, path+entry.trigger, entry.token, "", http.StatusOK))
+	}
+	var persisted, audited int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_triggers WHERE
+ (id=121 AND name='Updated webhook' AND NOT enabled AND revision=3 AND receiver_id='synthetic_local_receiver_1234567890')
+ OR (id=124 AND name='Updated schedule' AND NOT enabled AND revision=3 AND schedule_cron='0 6 * * *')
+ OR (id=122 AND name='Updated completion' AND NOT enabled AND NOT (completion_config->>'execution_grant_enabled')::boolean)
+ OR (id=123 AND name='Foreign webhook' AND enabled AND revision=2)`).Scan(&persisted))
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM events WHERE organization_id=10 AND action='update' AND
+ ((actor_type='user' AND actor_slug='member' AND event_class='security_audit' AND metadata->>'trigger_slug'='synthetic-webhook')
+ OR (actor_type='api_key' AND actor_slug='worker' AND metadata->>'trigger_slug'='synthetic-schedule')
+ OR (actor_type='user' AND actor_slug='member' AND metadata->>'trigger_slug'='synthetic-completion'))`).Scan(&audited))
+	require.Equal(t, 4, persisted)
+	require.Equal(t, 3, audited)
+}

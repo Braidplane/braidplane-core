@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
@@ -291,6 +292,13 @@ func (s *service) UpdatePipelineTrigger(
 	update model.UpdatePipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		// shortcut: admit activation once future workers can recheck the initiating grant
+		if update.Enabled || update.CompletionConfig != nil && update.CompletionConfig.ExecutionGrantEnabled {
+			return nil, ErrDelegatedTriggerActivation
+		}
+		ctx = postgres.WithConsistentSnapshot(ctx)
+	}
 	if err := validate.Default().Struct(update); err != nil {
 		return nil, ErrInvalidPipelineTriggerInput.With(err)
 	}

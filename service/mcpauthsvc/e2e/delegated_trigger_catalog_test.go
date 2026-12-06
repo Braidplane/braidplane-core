@@ -31,7 +31,7 @@ func newWebhookCatalog(t *testing.T, txm postgres.TransactionManager, producer p
 	return svc
 }
 
-func checkTriggerCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
+func checkTriggerCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, modern, legacy, call triggerUpdateCall) {
 	t.Helper()
 	const (
 		org            = "/organizations/first"
@@ -58,19 +58,7 @@ func checkTriggerCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, 
 	denied := func(token, name, args string) {
 		t.Helper()
 		if token != native {
-			raw := call(token, name, args, http.StatusOK)
-			var reply struct {
-				Result struct {
-					IsError bool `json:"isError"`
-					Content []struct {
-						Text string `json:"text"`
-					} `json:"content"`
-				} `json:"result"`
-			}
-			require.NoError(t, json.Unmarshal([]byte(raw), &reply))
-			require.True(t, reply.Result.IsError, "%s", raw)
-			require.Len(t, reply.Result.Content, 1)
-			require.Contains(t, reply.Result.Content[0].Text, "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(token, name, args, http.StatusOK), "AUTH_FORBIDDEN")
 		}
 	}
 	exec := func(sql string) {
@@ -231,6 +219,8 @@ VALUES (10,19,NULL,122,'resource','pipelines',74),(10,NULL,15,122,'resource','pi
 		require.NotContains(t, list, "Foreign webhook")
 		parity(token, "list_pipeline_triggers", listArgs, list)
 	}
+
+	checkDisabledTriggerUpdates(t, db, user, writer, machine, request, modern, legacy)
 
 	const deleteTool = "delete_pipeline_trigger"
 	const schedule = triggers + "/synthetic-schedule"

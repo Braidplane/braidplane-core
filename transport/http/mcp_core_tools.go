@@ -56,6 +56,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
 	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
+	{"update_disabled_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition with enabled set to false and any completion execution grant turned off", "exact trigger and target pipeline authority with no new execution grant", nil},
 	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger and its linked history and revokes its webhook credentials", "exact trigger authority with write consent and required webhook audit", nil},
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
@@ -130,6 +131,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	}{
 		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
 		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
+		"updatePipelineTrigger":               {s.prepareMCPUpdateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"deletePipelineTrigger":               {s.prepareMCPDeletePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},
 		"listPipelineWebhookDeliveries":       {s.prepareMCPListPipelineWebhookDeliveries, webhooksAvailable},

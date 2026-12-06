@@ -46,6 +46,37 @@ func (s *server) prepareMCPGetPipelineTrigger(raw json.RawMessage) (MCPInvocatio
 	})
 }
 
+func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[api.UpdatePipelineTrigger, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	update, err := updatePipelineTriggerFromAPI(args.Body)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ctx, err = s.authorizeDelegatedTriggerUpdate(ctx, input, path.Project, path.Environment, update)
+			if err != nil {
+				return nil, err
+			}
+			trigger, err := s.pipelineTriggersService.UpdatePipelineTrigger(ctx, org, path.Project, path.Environment, path.Trigger, update, reqctx.AuditActor(ctx))
+			if err != nil {
+				return nil, err
+			}
+			return pipelineTriggerToAPI(trigger), nil
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPDeletePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
 	if err != nil {

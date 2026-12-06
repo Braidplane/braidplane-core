@@ -98,6 +98,22 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
 
+## `update_disabled_pipeline_trigger`
+
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+
+OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+**Not covered:** Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
+
+REST responses
+
+- `200` Pipeline trigger updated
+- `400` Invalid trigger definition
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, pipeline, or pinned version not found
+
 ## `delete_pipeline_trigger`
 
 Deletes one environment-scoped pipeline trigger definition.

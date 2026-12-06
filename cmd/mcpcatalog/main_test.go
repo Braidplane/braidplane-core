@@ -111,6 +111,28 @@ paths:
 	require.ErrorContains(t, err, "Core policy path /projects does not match OpenAPI path /projects/{project_slug}")
 }
 
+func TestPartialToolRecordsMissingVariantAndFailsCompleteCheck(t *testing.T) {
+	tools, err := corehttp.PublicMCPToolContracts()
+	require.NoError(t, err)
+	require.NotEmpty(t, tools)
+	tool := tools[0]
+	policy := map[string]binding{tool.Operation: {
+		Method: tool.Contract.Method, Path: tool.Contract.Path, Principals: []string{"delegated user"},
+		Scope: "tenant", Selectors: []string{"pipelines:update=pipelines"},
+	}}
+	rows := [][]string{{tool.Operation, "partial_tool", "", "", "", ""}}
+	_, err = classify(policy, rows, tools[:1])
+	require.ErrorContains(t, err, "missing pending variant")
+	rows[0][5] = "Standing authorization remains unavailable."
+	entries, err := classify(policy, rows, tools[:1])
+	require.NoError(t, err)
+	require.Equal(t, tool.Name, entries[0].Tool)
+	require.Equal(t, rows[0][5], entries[0].PendingVariant)
+	require.ErrorContains(t, requireCompleteCoverage(entries), "1 have pending variants")
+	entries[0].Status = "tool"
+	require.NoError(t, requireCompleteCoverage(entries))
+}
+
 func TestMCPCatalogOmitsRetiredUIRoutes(t *testing.T) {
 	inventory, err := collect("../..")
 	require.NoError(t, err)
