@@ -61,6 +61,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
+		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
 		"getProofObservationPolicy", "getProofObservation",
@@ -141,6 +142,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View a data source and its connection settings"
 		case "introspectDataSourceSchema":
 			operation = "View a data source's cached schema"
+		case "getCachedDataSourceSchemaPage":
+			operation = "View a large cached data source schema in pages"
 		case "refreshDataSourceSchema":
 			operation = "Refresh a data source's cached schema from the provider"
 		case "executeQuery":

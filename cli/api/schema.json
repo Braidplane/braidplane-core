@@ -2801,6 +2801,10 @@
           "schema_diagnostic": {
             "$ref": "#/components/schemas/DataSourceSchemaDiagnostic"
           },
+          "schema_included": {
+            "description": "",
+            "type": "boolean"
+          },
           "schema_status": {
             "$ref": "#/components/schemas/DataSourceSchemaStatus"
           },

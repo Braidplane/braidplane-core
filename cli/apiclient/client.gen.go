@@ -8847,6 +8847,7 @@ type DataSource struct {
 	ReadOnly                     bool                        `json:"read_only"`
 	Schema                       IntrospectSchemaResponse    `json:"schema"`
 	SchemaDiagnostic             *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
+	SchemaIncluded               *bool                       `json:"schema_included,omitempty"`
 	SchemaStatus                 DataSourceSchemaStatus      `json:"schema_status"`
 	Slug                         Slug                        `json:"slug"`
 	TestError                    *string                     `json:"test_error,omitempty"`

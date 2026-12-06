@@ -502,6 +502,18 @@ func TestPublicGitConfigurationProjectsOnlyDeclaredFields(t *testing.T) {
 	}
 }
 
+func TestEmptyGoogleWorkspaceSchemaResponse(t *testing.T) {
+	schema, err := emptySchemaResponseForDataSourceType(model.DataSourceTypeGoogleWorkspace)
+	require.NoError(t, err)
+	files, err := schema.AsFileSchemaResponse()
+	require.NoError(t, err)
+	require.Equal(t, api.FileSchemaResponseTypeGoogleWorkspace, files.Type)
+	require.Empty(t, files.Files)
+	raw, err := schema.MarshalJSON()
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"files":[]`)
+}
+
 func TestDataSourceToHTTP(t *testing.T) {
 	t.Parallel()
 
