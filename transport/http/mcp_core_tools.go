@@ -44,6 +44,12 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_notifications", "listNotifications", "200", "lists authorized notification records", "organization scope and page parity", nil},
+	{"get_notification", "getNotification", "200", "reads one notification record", "exact notification scope", nil},
+	{"list_notification_delivery_attempts", "listNotificationDeliveryAttempts", "200", "lists delivery status for one notification", "exact notification scope and provider diagnostic redaction", nil},
+	{"list_alert_delivery_attempts", "listAlertDeliveryAttempts", "200", "lists recent delivery status for selected notifications", "organization scope, per-notification limits and provider diagnostic redaction", nil},
+	{"acknowledge_notification", "acknowledgeNotification", "200", "marks a notification acknowledged", "write consent, notification scope and actor attribution", nil},
+	{"resolve_notification", "resolveNotification", "200", "resolves a notification", "write consent, notification scope and actor attribution", nil},
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"compare_runtime_variables", "compareRuntimeVariables", "200", "compares non-secret definitions and overrides across an organization", "organization scope and used-key parity", nil},
 	{"create_environment", "createEnvironment", "201", "creates an organization environment catalog entry", "organization scope and audited creation", nil},
@@ -81,12 +87,20 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	notificationsAvailable := func() bool { return s.notificationsService != nil }
+	notificationsWritable := func() bool { return notificationsAvailable() && s.admissionService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listNotifications":                {s.prepareMCPListNotifications, notificationsAvailable},
+		"getNotification":                  {s.prepareMCPGetNotification, notificationsAvailable},
+		"listNotificationDeliveryAttempts": {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},
+		"listAlertDeliveryAttempts":        {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
+		"acknowledgeNotification":          {s.prepareMCPAcknowledgeNotification, notificationsWritable},
+		"resolveNotification":              {s.prepareMCPResolveNotification, notificationsWritable},
 		"getProject":                       {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getOrganization":                  {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment":        {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},

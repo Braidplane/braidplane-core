@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/notifications"
-	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
@@ -25,14 +25,13 @@ type unavailableNotificationEffects struct {
 	notificationsvc.NotificationEmailProducer
 }
 
-func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqueuer, slack notificationsvc.ConnectionProvider) notificationsvc.Service {
+func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqueuer, slack notificationsvc.ConnectionProvider, audit notificationsvc.LifecycleEventProducer) notificationsvc.Service {
 	effects := unavailableNotificationEffects{}
-	audit := notificationsvc.LifecycleEventProducerFunc(func(context.Context, postgres.DBTX, slug.Slug, model.EventActor, eventrecorder.Event) {})
 	return notificationsvc.New(txm, notifications.New(), clock.New(), effects, effects, audit,
 		notificationsvc.ConnectionProviders{model.AlertDestinationTypeSlack: slack}, "", notificationsvc.WithDelegatedAlertTestQueue(enqueuer))
 }
 
-func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(token, name, args string, status int) string) {
 	t.Helper()
 	const org, foreign = "/organizations/first", "/organizations/second"
 	const notifications, policies = "/notifications", "/alert-policies"
@@ -43,6 +42,21 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.S
 	const destination = destinations + "/synthetic-email"
 	const sourceCatalog = "/alert-policy-source-metadata"
 	const sourceReferences = sourceCatalog + "?source_kind=project&source_action=create"
+	const noticeArgs = `{"path":{"notification_slug":"synthetic"}}`
+	const otherArgs = `{"path":{"notification_slug":"other"}}`
+	const batchArgs = `{"query":{"notification_slugs":["synthetic"],"limit_per_notification":1}}`
+	parity := func(token, name, args, rest string) {
+		t.Helper()
+		if token != native {
+			require.JSONEq(t, rest, mcpStructuredResult(t, call(token, name, args, http.StatusOK)))
+		}
+	}
+	denied := func(token, name, args string) {
+		t.Helper()
+		if token != native {
+			require.Contains(t, call(token, name, args, http.StatusOK), "AUTH_FORBIDDEN")
+		}
+	}
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -93,7 +107,11 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		require.NoError(t, err)
 	}
 	for _, token := range []string{user, machine, native} {
-		require.Contains(t, request(t, http.MethodGet, org+record, token, "", http.StatusOK), "Local notification")
+		notice := request(t, http.MethodGet, org+record, token, "", http.StatusOK)
+		require.Contains(t, notice, "Local notification")
+		parity(token, "get_notification", noticeArgs, notice)
+		denied(token, "get_notification", otherArgs)
+		denied(token, "list_notifications", "{}")
 		require.Contains(t, request(t, http.MethodGet, org+policy, token, "", http.StatusOK), "Local policy")
 		for _, path := range []string{notifications, policies, notifications + "/other", policies + "/other"} {
 			request(t, http.MethodGet, org+path, token, "", http.StatusForbidden)
@@ -101,6 +119,9 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		attempts := request(t, http.MethodGet, org+deliveries, token, "", http.StatusOK)
 		require.Contains(t, attempts, "local-attempt")
 		require.NotContains(t, attempts, "other-attempt")
+		parity(token, "list_notification_delivery_attempts", noticeArgs, attempts)
+		denied(token, "list_notification_delivery_attempts", otherArgs)
+		denied(token, "list_alert_delivery_attempts", batchArgs)
 		if token == native {
 			require.Contains(t, attempts, "synthetic-provider-error")
 		} else {
@@ -129,13 +150,17 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		listed := request(t, http.MethodGet, org+notifications, token, "", http.StatusOK)
 		require.Contains(t, listed, "Other local notification")
 		require.NotContains(t, listed, "Foreign notification")
+		parity(token, "list_notifications", "{}", listed)
+		paged := request(t, http.MethodGet, org+notifications+"?limit=1", token, "", http.StatusOK)
+		parity(token, "list_notifications", `{"query":{"limit":1.0}}`, paged)
 		listed = request(t, http.MethodGet, org+policies, token, "", http.StatusOK)
 		require.Contains(t, listed, "Other local policy")
 		require.NotContains(t, listed, "Foreign policy")
-		attempts := request(t, http.MethodGet, org+batch, token, "", http.StatusOK)
+		attempts := request(t, http.MethodGet, org+batch+"&limit_per_notification=1", token, "", http.StatusOK)
 		require.Contains(t, attempts, "local-attempt")
 		require.NotContains(t, attempts, "other-attempt")
 		require.NotContains(t, attempts, "foreign-attempt")
+		parity(token, "list_alert_delivery_attempts", strings.Replace(batchArgs, `"limit_per_notification":1`, `"limit_per_notification":1.0`, 1), attempts)
 		if token != native {
 			require.NotContains(t, attempts, "synthetic-provider-")
 		}
@@ -156,6 +181,7 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		request(t, http.MethodGet, foreign+record, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+policy, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPost, org+record+"/acknowledge", token, `{}`, http.StatusForbidden)
+		denied(token, "acknowledge_notification", noticeArgs)
 		request(t, http.MethodGet, foreign+deliveries, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+batch, token, "", http.StatusUnauthorized)
 		request(t, http.MethodGet, foreign+destination, token, "", http.StatusUnauthorized)
@@ -188,10 +214,18 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,118,'resource','notifications',111),(10,NULL,15,118,'resource','notifications',111);
 `)
 	for _, token := range []string{writer, machine} {
+		denied(token, "acknowledge_notification", otherArgs)
+		denied(token, "resolve_notification", otherArgs)
 		request(t, http.MethodPost, org+notifications+"/other/resolve", token, "", http.StatusForbidden)
 		request(t, http.MethodPost, foreign+record+"/resolve", token, "", http.StatusUnauthorized)
 	}
 	request(t, http.MethodPost, org+record+"/resolve", user, "", http.StatusForbidden)
-	require.Contains(t, request(t, http.MethodPost, org+record+"/acknowledge", writer, "", http.StatusOK), `"lifecycle_state":"acknowledged"`)
-	require.Contains(t, request(t, http.MethodPost, org+record+"/resolve", machine, "", http.StatusOK), `"lifecycle_state":"resolved"`)
+	denied(user, "acknowledge_notification", noticeArgs)
+	denied(user, "resolve_notification", noticeArgs)
+	acknowledged := mcpStructuredResult(t, call(writer, "acknowledge_notification", noticeArgs, http.StatusOK))
+	require.Contains(t, acknowledged, `"lifecycle_state":"acknowledged"`)
+	require.JSONEq(t, request(t, http.MethodGet, org+record, writer, "", http.StatusOK), acknowledged)
+	resolved := mcpStructuredResult(t, call(machine, "resolve_notification", noticeArgs, http.StatusOK))
+	require.Contains(t, resolved, `"lifecycle_state":"resolved"`)
+	require.JSONEq(t, request(t, http.MethodGet, org+record, machine, "", http.StatusOK), resolved)
 }

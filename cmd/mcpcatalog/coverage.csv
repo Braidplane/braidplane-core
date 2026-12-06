@@ -28,7 +28,7 @@ UI POST /workspace,workflow_stage,Core workspace navigation,select a returned me
 abandonProjectRepositorySetup,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 acceptMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 acceptMyMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-acknowledgeNotification,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+acknowledgeNotification,tool,,,scoped lifecycle write with authenticated actor,
 attachDataSourceOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 authorizeProofObservation,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -113,7 +113,7 @@ getGoogleWorkspaceFile,pending_policy,,provider contact,,Map delegated principal
 getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 getMemberInvitation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getNotification,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getNotification,tool,,,exact notification metadata,
 getODCSArtifact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSContract,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSRevision,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -159,7 +159,7 @@ initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or fi
 inspectODCSRevision,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 introspectDataSourceSchema,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-listAlertDeliveryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listAlertDeliveryAttempts,tool,,,bounded recent delivery status without raw diagnostics,
 listAlertDestinations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAlertPolicies,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAlertPolicySourceMetadata,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -185,8 +185,8 @@ listMemberInvitations,pending_adapter,,read,,Verify exact target and REST parity
 listMembers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listNotificationConnections,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listNotificationDeliveryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listNotifications,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listNotificationDeliveryAttempts,tool,,,exact notification delivery status without raw diagnostics,
+listNotifications,tool,,,organization notification catalog,
 listODCSContracts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listODCSRevisions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
@@ -233,7 +233,7 @@ requestPasswordReset,workflow_stage,Core account setup,product state change,firs
 resendMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 resendVerificationEmail,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 resetPassword,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
-resolveNotification,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+resolveNotification,tool,,,scoped lifecycle write with authenticated actor,
 restoreDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 restoreQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

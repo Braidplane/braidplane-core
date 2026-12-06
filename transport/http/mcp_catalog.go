@@ -70,6 +70,16 @@ type mcpCatalogEntry struct {
 	encodedSize   int
 }
 
+type mcpPolicyInputKey struct{}
+
+func mcpAuthorizedInput(ctx context.Context) (authorization.Input, error) {
+	input, ok := ctx.Value(mcpPolicyInputKey{}).(authorization.Input)
+	if !ok || input.OrgSlug == nil {
+		return authorization.Input{}, xerror.Unexpected().Detail("MCP adapter is missing its authorized operation")
+	}
+	return input, nil
+}
+
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
 	definitions, err := s.coreMCPTools()
 	if err != nil {
@@ -308,6 +318,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 			return safeMCPToolError(err)
 		}
 	}
+	ctx = context.WithValue(ctx, mcpPolicyInputKey{}, policyInput)
 	response, err := invocation.Execute(ctx, principal.Organization)
 	if err != nil {
 		return safeMCPToolError(err)
