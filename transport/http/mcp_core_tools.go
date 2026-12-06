@@ -42,6 +42,12 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
+		if tool.Name == "update_disabled_pipeline_trigger" {
+			contract.InputSchema, err = disabledTriggerUpdateSchema(contract.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+		}
 		tools = append(tools, MCPPublicToolContract{tool.Name, tool.Operation, tool.SuccessStatus, tool.Effect, tool.Acceptance, contract})
 	}
 	return tools, nil
