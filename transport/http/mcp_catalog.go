@@ -65,9 +65,10 @@ type MCPInvocation struct {
 
 // MCPAdditionalCheck checks another target. An omitted action uses the primary action.
 type MCPAdditionalCheck struct {
-	Target  model.AuthorizationTarget
-	Purpose string
-	Action  model.Action
+	Resource model.Resource
+	Target   model.AuthorizationTarget
+	Purpose  string
+	Action   model.Action
 }
 
 type mcpCatalogEntry struct {
@@ -76,6 +77,16 @@ type mcpCatalogEntry struct {
 	input, output  *jsonschema.Schema
 	encodedSize    int
 	definitionHash [sha256.Size]byte
+}
+
+type mcpPolicyInputKey struct{}
+
+func mcpAuthorizedInput(ctx context.Context) (authorization.Input, error) {
+	input, ok := ctx.Value(mcpPolicyInputKey{}).(authorization.Input)
+	if !ok || input.OrgSlug == nil {
+		return authorization.Input{}, xerror.Unexpected().Detail("MCP adapter is missing its authorized operation")
+	}
+	return input, nil
 }
 
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
@@ -345,14 +356,22 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 	for _, check := range invocation.AdditionalChecks {
 		input := policyInput
 		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Resource != model.ResourceUnknown && check.Resource != input.Resource {
+			input.Resource = check.Resource
+			input.ProjectDataSourceBindings = false
+		}
 		if check.Action != model.Unknown {
 			input.Action = check.Action
 		}
 		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
 		if err != nil {
+			if invocation.auditDenied != nil {
+				invocation.auditDenied(ctxBeforeAuthorization, input)
+			}
 			return nil, err
 		}
 	}
+	ctx = context.WithValue(ctx, mcpPolicyInputKey{}, policyInput)
 	return invocation.Execute(ctx, *policyInput.OrgSlug)
 }
 

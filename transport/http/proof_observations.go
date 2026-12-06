@@ -27,12 +27,16 @@ import (
 )
 
 func mapProofObservationError(err error) error {
+	return mapProofObservationErrorContext(context.Background(), err)
+}
+
+func mapProofObservationErrorContext(ctx context.Context, err error) error {
 	for _, unavailable := range []*xerror.Error{proofreceiptsvc.ErrObservationAuditUnavailable, proofevidencesvc.ErrAdmissionLimit} {
 		if xerror.Is(err, unavailable) {
 			return apierror.New(fiber.StatusServiceUnavailable, unavailable.Code(), unavailable.Message())
 		}
 	}
-	return mapServiceError(err)
+	return mapServiceErrorContext(ctx, err)
 }
 
 func (s *server) observationScope(c fiber.Ctx, org, project, environment string, action model.Action, resource model.Resource) (proofreceiptsvc.ObservationScope, slug.Slug, error) {

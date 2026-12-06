@@ -56,6 +56,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_proof_receipts", "listProofReceipts", "200", "lists audited retained Proof receipts in one environment", "environment scope and organization-wide data-source authority", nil},
+	{"get_proof_receipt", "getProofReceipt", "200", "reads and audits one retained Proof receipt", "exact receipt and recorded repository source identity", nil},
 	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
 	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
 	{
@@ -126,12 +128,15 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
+	proofReceiptsAvailable := func() bool { return s.eventsService != nil && s.proofReceiptService != nil }
 	proofObservationsAvailable := func() bool { return s.eventsService != nil && s.proofObservationService != nil }
 	projectWritesAvailable := func() bool { return s.projectsService != nil && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listProofReceipts":                  {s.prepareMCPListProofReceipts, proofReceiptsAvailable},
+		"getProofReceipt":                    {s.prepareMCPGetProofReceipt, proofReceiptsAvailable},
 		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
 		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},

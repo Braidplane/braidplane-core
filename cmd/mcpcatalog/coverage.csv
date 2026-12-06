@@ -144,7 +144,7 @@ getProjectRepositorySetup,tool,,,project-scoped status without provider authoriz
 getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider authorization links,
 getProofObservation,tool,,,audited retained observation status,
 getProofObservationPolicy,tool,,,audited environment observation policy,
-getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getProofReceipt,tool,,,audited exact retained receipt and recorded source,
 getQuery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -206,7 +206,7 @@ listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listProofReceipts,tool,,,audited retained receipt list with separate source authority,
 listQueries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
