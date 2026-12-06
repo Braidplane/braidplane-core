@@ -11979,7 +11979,7 @@
               "$ref": "#/$defs/PipelineRunCompositionInspection"
             },
             "diagnostics_truncated": {
-              "description": "The response omitted some diagnostic entries to fit the transport limit.",
+              "description": "The response omitted diagnostic or composition entries to fit the transport limit.",
               "type": "boolean"
             },
             "incremental_diagnostics": {
@@ -12990,7 +12990,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. Continue deeper inspection from a visible boundary run using this endpoint; very wide branches may still exceed the decision limit. Missing, denied or retained-away context is omitted without hidden identities or totals.",
+          "description": "Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. A visible boundary run can be inspected separately when present. The MCP size limit may leave only the selected run in a truncated result. Missing, denied or retained-away context is omitted without hidden identities or totals.",
           "properties": {
             "context_unavailable": {
               "type": "boolean"

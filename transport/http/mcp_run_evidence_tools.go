@@ -68,6 +68,17 @@ func boundMCPRunDetail(result *api.PipelineRunRecord) error {
 		return err
 	}
 	result.DiagnosticsTruncated = new(true)
+	if composition := result.Composition; composition != nil {
+		if err := boundMCPRunEvidenceItems(result, &composition.Targets); err != nil {
+			return err
+		}
+		if err := boundMCPRunEvidenceItems(result, &composition.Operations); err != nil {
+			return err
+		}
+		if err := boundMCPRunEvidenceItems(result, &composition.Pins); err != nil {
+			return err
+		}
+	}
 	if result.Timeline.StructuralChecks != nil {
 		if err := boundMCPRunEvidenceItems(result, result.Timeline.StructuralChecks); err != nil {
 			return err
