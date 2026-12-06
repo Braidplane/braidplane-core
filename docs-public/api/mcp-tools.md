@@ -100,7 +100,7 @@ REST responses
 
 ## `delete_pipeline_trigger`
 
-Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and trigger retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
+Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 
 OpenAPI operation `deletePipelineTrigger` uses `DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
@@ -110,6 +110,7 @@ REST responses
 - `401` Authentication required
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
+- `409` A retained run still references one of the trigger's webhook deliveries
 
 **MCP structured result**
 
