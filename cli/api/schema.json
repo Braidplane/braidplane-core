@@ -3662,6 +3662,9 @@
           },
           {
             "format": "double",
+            "not": {
+              "type": "integer"
+            },
             "type": "number"
           },
           {

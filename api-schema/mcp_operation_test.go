@@ -1,6 +1,7 @@
 package apischema
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/apischema"
@@ -167,6 +168,19 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	delete(operation.Responses, "204")
 	_, err = doc.projectMCPOperation(operation, nil, "200", false, nil)
 	require.ErrorContains(t, err, "reviewed media mapping")
+}
+
+func TestMCPDriftImpactValuesAcceptIntegersAndFractions(t *testing.T) {
+	contract, err := MCPOperationSchema("getDriftImpactReport", "200")
+	require.NoError(t, err)
+	var output map[string]any
+	require.NoError(t, json.Unmarshal(contract.OutputSchema, &output))
+	valueSchema := map[string]any{"$defs": output["$defs"], "$ref": "#/$defs/DriftImpactValue"}
+	raw, err := json.Marshal(valueSchema)
+	require.NoError(t, err)
+	value := compileExport(t, raw)
+	require.NoError(t, value.Validate(json.Number("42")))
+	require.NoError(t, value.Validate(json.Number("4.2")))
 }
 
 func TestMCPOptionalOperationResult(t *testing.T) {

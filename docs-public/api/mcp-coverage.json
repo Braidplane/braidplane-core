@@ -7001,6 +7001,9 @@
                     },
                     {
                       "format": "double",
+                      "not": {
+                        "type": "integer"
+                      },
                       "type": "number"
                     },
                     {
@@ -7242,6 +7245,9 @@
                     },
                     {
                       "format": "double",
+                      "not": {
+                        "type": "integer"
+                      },
                       "type": "number"
                     },
                     {
