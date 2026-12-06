@@ -2094,9 +2094,10 @@
     },
     {
       "id": "exportSecurityAuditEvents",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "exports a complete matching set of retained security audit events as CSV",
+      "acceptance": "organization scope, delegated redaction and bounded CSV parity",
+      "tool": "export_security_audit_events",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/security-audit-events/export",
@@ -12363,6 +12364,219 @@
             "description": "Paginated list of retained security audit events",
             "mediaTypes": [
               "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "export_security_audit_events",
+      "operation": "exportSecurityAuditEvents",
+      "successStatus": "200",
+      "effect": "exports a complete matching set of retained security audit events as CSV",
+      "acceptance": "organization scope, delegated redaction and bounded CSV parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/security-audit-events/export",
+        "description": "Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering. The MCP tool returns the complete CSV in `csv` when it fits the 96 KiB encoded result limit. Narrow the date range or use the authorized REST CSV export for larger results.",
+        "inputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Filter by event action"
+                },
+                "actor_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by actor slug"
+                },
+                "actor_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventActorType"
+                    }
+                  ],
+                  "description": "Filter by actor type"
+                },
+                "entity_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by affected entity slug"
+                },
+                "entity_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Filter by affected entity type"
+                },
+                "occurred_before": {
+                  "allOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Include events occurring strictly before this timestamp"
+                },
+                "occurred_from": {
+                  "allOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Include events occurring at or after this timestamp"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "csv": {
+              "description": "UTF-8 CSV with a header row and the complete matching event rows.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "csv"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Retained security audit event CSV",
+            "mediaTypes": [
+              "text/csv"
             ]
           },
           {

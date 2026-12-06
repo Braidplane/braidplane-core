@@ -55269,6 +55269,15 @@ func (response ExportSecurityAuditEvents400JSONResponse) VisitExportSecurityAudi
 	return ctx.JSON(&response)
 }
 
+type ExportSecurityAuditEvents401JSONResponse ErrorResponse
+
+func (response ExportSecurityAuditEvents401JSONResponse) VisitExportSecurityAuditEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ExportSecurityAuditEvents403JSONResponse ErrorResponse
 
 func (response ExportSecurityAuditEvents403JSONResponse) VisitExportSecurityAuditEventsResponse(ctx fiber.Ctx) error {

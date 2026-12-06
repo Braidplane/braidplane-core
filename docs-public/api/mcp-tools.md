@@ -259,6 +259,19 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
+## `export_security_audit_events`
+
+Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering. The MCP tool returns the complete CSV in `csv` when it fits the 96 KiB encoded result limit. Narrow the date range or use the authorized REST CSV export for larger results.
+
+OpenAPI operation `exportSecurityAuditEvents` uses `GET /organizations/{slug}/security-audit-events/export`.
+
+REST responses
+
+- `200` Retained security audit event CSV
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+
 ## `list_proof_receipts`
 
 Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.

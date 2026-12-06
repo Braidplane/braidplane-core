@@ -9110,8 +9110,15 @@ paths:
             text/csv:
               schema:
                 type: string
+                description: UTF-8 CSV with a header row and the complete matching event rows.
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
