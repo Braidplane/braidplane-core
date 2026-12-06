@@ -1228,10 +1228,10 @@
     {
       "id": "createPipelineTrigger",
       "status": "partial_tool",
-      "effects": "creates a disabled schedule or completion definition with no execution grant",
-      "acceptance": "exact environment and target pipeline authority with no new execution grant or webhook credentials",
-      "pendingVariant": "Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.",
-      "tool": "create_disabled_pipeline_trigger",
+      "effects": "creates a schedule or disabled completion trigger",
+      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
+      "pendingVariant": "Schedule retries and preflight need exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.",
+      "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
@@ -1255,7 +1255,7 @@
           "pipeline_triggers:update=project_environments",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated creation admits disabled schedules and completions without issuing a credential or execution grant"
+        "conditions": "Delegated creation binds enabled schedule revisions to their OAuth origin and admits disabled completion definitions without issuing credentials"
       }
     },
     {
@@ -2954,9 +2954,10 @@
     },
     {
       "id": "getPipelineReadiness",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "evaluates readiness of one saved pipeline across its project’s environments",
+      "acceptance": "exact pipeline scope and independent access to related saved operations",
+      "tool": "get_pipeline_readiness",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness",
@@ -3242,9 +3243,10 @@
     },
     {
       "id": "getProjectReadiness",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "evaluates readiness of saved pipelines across a project’s environments",
+      "acceptance": "project scope and independent access to related saved operations",
+      "tool": "get_project_readiness",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/readiness",
@@ -4077,9 +4079,10 @@
     },
     {
       "id": "listEvents",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists durable organization events",
+      "acceptance": "organization scope and event field redaction",
+      "tool": "list_events",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/events",
@@ -5030,9 +5033,10 @@
     },
     {
       "id": "listSecurityAuditEvents",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists retained security audit events",
+      "acceptance": "strict audit class and redaction",
+      "tool": "list_security_audit_events",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/security-audit-events",
@@ -6449,10 +6453,10 @@
     {
       "id": "updatePipelineTrigger",
       "status": "partial_tool",
-      "effects": "replaces a trigger definition with enabled set to false and any completion execution grant turned off",
-      "acceptance": "exact trigger and target pipeline authority with no new execution grant",
-      "pendingVariant": "Delegated activation and completion execution grants need the initiating grant bound to future worker execution.",
-      "tool": "update_disabled_pipeline_trigger",
+      "effects": "replaces a trigger definition and can enable a schedule under the calling grant",
+      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules",
+      "pendingVariant": "Schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.",
+      "tool": "update_pipeline_trigger",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
@@ -6474,7 +6478,7 @@
           "pipelines:execute=deployed_pipelines",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated updates require a disabled definition plus exact schedule or webhook execute authority or read on both completion endpoints"
+        "conditions": "Delegated updates bind enabled schedule revisions to their OAuth origin and require exact schedule or webhook execute authority or read access on both completion endpoints"
       }
     },
     {
@@ -6788,6 +6792,711 @@
     }
   ],
   "tools": [
+    {
+      "name": "get_project_readiness",
+      "operation": "getProjectReadiness",
+      "successStatus": "200",
+      "effect": "evaluates readiness of saved pipelines across a project’s environments",
+      "acceptance": "project scope and independent access to related saved operations",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/readiness",
+        "description": "Evaluates persisted project requirements across enabled project environments.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "ReadinessDiagnostic": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "field_path": {
+                  "type": "string"
+                },
+                "next_action": {
+                  "description": "Machine-readable action to address this diagnostic.",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirement_key": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "informational"
+                  ],
+                  "type": "string"
+                },
+                "step_slug": {
+                  "description": "Step containing the requirement, or an empty string for a pipeline-level requirement.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "environment_slug",
+                "pipeline_slug",
+                "step_slug",
+                "requirement_key",
+                "field_path",
+                "next_action"
+              ],
+              "type": "object"
+            },
+            "ReadinessEnvironment": {
+              "properties": {
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirements": {
+                  "description": "Present on pipeline readiness responses. Each row groups the authored usages of one requirement in this environment.",
+                  "items": {
+                    "$ref": "#/$defs/ReadinessRequirement"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "status",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "ReadinessRequirement": {
+              "properties": {
+                "capability": {
+                  "$ref": "#/$defs/DataSourceRefCapability"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "data_source_ref",
+                    "runtime_variable",
+                    "saved_operation"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                },
+                "target": {
+                  "$ref": "#/$defs/ReadinessTarget"
+                },
+                "usages": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessUsage"
+                  },
+                  "type": "array"
+                },
+                "variable": {
+                  "$ref": "#/$defs/ReadinessVariable"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "status",
+                "usages"
+              ],
+              "type": "object"
+            },
+            "ReadinessStatus": {
+              "enum": [
+                "ready",
+                "blocked",
+                "warning",
+                "informational"
+              ],
+              "type": "string"
+            },
+            "ReadinessTarget": {
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "supports_capability": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "$ref": "#/$defs/DataSourceType"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "type",
+                "active",
+                "read_only",
+                "supports_capability"
+              ],
+              "type": "object"
+            },
+            "ReadinessUsage": {
+              "properties": {
+                "field_path": {
+                  "type": "string"
+                },
+                "step_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_slug",
+                "field_path"
+              ],
+              "type": "object"
+            },
+            "ReadinessVariable": {
+              "properties": {
+                "present": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "enum": [
+                    "override",
+                    "default",
+                    "missing"
+                  ],
+                  "type": "string"
+                },
+                "type_mismatch": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source",
+                "present",
+                "type_mismatch"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "environments": {
+              "items": {
+                "$ref": "#/$defs/ReadinessEnvironment"
+              },
+              "type": "array"
+            },
+            "status": {
+              "$ref": "#/$defs/ReadinessStatus"
+            }
+          },
+          "required": [
+            "status",
+            "environments"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment readiness report",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid path parameter",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_pipeline_readiness",
+      "operation": "getPipelineReadiness",
+      "successStatus": "200",
+      "effect": "evaluates readiness of one saved pipeline across its project’s environments",
+      "acceptance": "exact pipeline scope and independent access to related saved operations",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness",
+        "description": "Evaluates persisted pipeline requirements across enabled project environments.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "ReadinessDiagnostic": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "field_path": {
+                  "type": "string"
+                },
+                "next_action": {
+                  "description": "Machine-readable action to address this diagnostic.",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirement_key": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "informational"
+                  ],
+                  "type": "string"
+                },
+                "step_slug": {
+                  "description": "Step containing the requirement, or an empty string for a pipeline-level requirement.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "environment_slug",
+                "pipeline_slug",
+                "step_slug",
+                "requirement_key",
+                "field_path",
+                "next_action"
+              ],
+              "type": "object"
+            },
+            "ReadinessEnvironment": {
+              "properties": {
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirements": {
+                  "description": "Present on pipeline readiness responses. Each row groups the authored usages of one requirement in this environment.",
+                  "items": {
+                    "$ref": "#/$defs/ReadinessRequirement"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "status",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "ReadinessRequirement": {
+              "properties": {
+                "capability": {
+                  "$ref": "#/$defs/DataSourceRefCapability"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "data_source_ref",
+                    "runtime_variable",
+                    "saved_operation"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                },
+                "target": {
+                  "$ref": "#/$defs/ReadinessTarget"
+                },
+                "usages": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessUsage"
+                  },
+                  "type": "array"
+                },
+                "variable": {
+                  "$ref": "#/$defs/ReadinessVariable"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "status",
+                "usages"
+              ],
+              "type": "object"
+            },
+            "ReadinessStatus": {
+              "enum": [
+                "ready",
+                "blocked",
+                "warning",
+                "informational"
+              ],
+              "type": "string"
+            },
+            "ReadinessTarget": {
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "supports_capability": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "$ref": "#/$defs/DataSourceType"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "type",
+                "active",
+                "read_only",
+                "supports_capability"
+              ],
+              "type": "object"
+            },
+            "ReadinessUsage": {
+              "properties": {
+                "field_path": {
+                  "type": "string"
+                },
+                "step_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_slug",
+                "field_path"
+              ],
+              "type": "object"
+            },
+            "ReadinessVariable": {
+              "properties": {
+                "present": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "enum": [
+                    "override",
+                    "default",
+                    "missing"
+                  ],
+                  "type": "string"
+                },
+                "type_mismatch": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source",
+                "present",
+                "type_mismatch"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "environments": {
+              "items": {
+                "$ref": "#/$defs/ReadinessEnvironment"
+              },
+              "type": "array"
+            },
+            "status": {
+              "$ref": "#/$defs/ReadinessStatus"
+            }
+          },
+          "required": [
+            "status",
+            "environments"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment readiness report",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid path parameter",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "list_pipeline_validation_results",
       "operation": "listPipelineValidationResults",
@@ -8221,6 +8930,1030 @@
           {
             "status": "404",
             "description": "Report not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_events",
+      "operation": "listEvents",
+      "successStatus": "200",
+      "effect": "lists durable organization events",
+      "acceptance": "organization scope and event field redaction",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/events",
+        "description": "List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.",
+        "inputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Filter by event action"
+                },
+                "actor_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by actor slug"
+                },
+                "actor_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventActorType"
+                    }
+                  ],
+                  "description": "Filter by actor type"
+                },
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "entity_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by affected entity slug"
+                },
+                "entity_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Filter by affected entity type"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "event_occurred_at",
+                      "enum": [
+                        "event_occurred_at"
+                      ],
+                      "examples": [
+                        "event_occurred_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventClass": {
+              "enum": [
+                "unknown",
+                "activity",
+                "security_audit"
+              ],
+              "examples": [
+                "activity"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "EventRecord": {
+              "description": "Durable event record for organization activity or security-audit history.",
+              "properties": {
+                "action": {
+                  "$ref": "#/$defs/EventAction"
+                },
+                "actor_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "actor_type": {
+                  "$ref": "#/$defs/EventActorType"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "entity_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "entity_type": {
+                  "$ref": "#/$defs/EventEntityType"
+                },
+                "event_class": {
+                  "$ref": "#/$defs/EventClass"
+                },
+                "metadata": {
+                  "additionalProperties": true,
+                  "description": "Sanitized event metadata safe for display.",
+                  "type": "object"
+                },
+                "occurred_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "request_id": {
+                  "anyOf": [
+                    {
+                      "description": "Request correlation identifier when the event originated from a correlated request.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "schema_version": {
+                  "description": "Version of the stable event record contract.",
+                  "format": "int32",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "schema_version",
+                "event_class",
+                "slug",
+                "actor_type",
+                "actor_slug",
+                "entity_type",
+                "entity_slug",
+                "action",
+                "request_id",
+                "occurred_at",
+                "metadata",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of durable event records",
+          "properties": {
+            "event_log_retention_days": {
+              "anyOf": [
+                {
+                  "description": "Current online event-history retention boundary. Present on security-audit list responses.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "events": {
+              "items": {
+                "$ref": "#/$defs/EventRecord"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-03-16T18:40:00Z_event-abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-03-16T18:20:00Z_event-xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "events",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Paginated list of durable event records",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_security_audit_events",
+      "operation": "listSecurityAuditEvents",
+      "successStatus": "200",
+      "effect": "lists retained security audit events",
+      "acceptance": "strict audit class and redaction",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/security-audit-events",
+        "description": "List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.",
+        "inputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Filter by event action"
+                },
+                "actor_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by actor slug"
+                },
+                "actor_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventActorType"
+                    }
+                  ],
+                  "description": "Filter by actor type"
+                },
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction"
+                },
+                "entity_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by affected entity slug"
+                },
+                "entity_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Filter by affected entity type"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "occurred_before": {
+                  "allOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Include events occurring strictly before this timestamp"
+                },
+                "occurred_from": {
+                  "allOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Include events occurring at or after this timestamp"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "event_occurred_at",
+                      "enum": [
+                        "event_occurred_at"
+                      ],
+                      "examples": [
+                        "event_occurred_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventClass": {
+              "enum": [
+                "unknown",
+                "activity",
+                "security_audit"
+              ],
+              "examples": [
+                "activity"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "EventRecord": {
+              "description": "Durable event record for organization activity or security-audit history.",
+              "properties": {
+                "action": {
+                  "$ref": "#/$defs/EventAction"
+                },
+                "actor_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "actor_type": {
+                  "$ref": "#/$defs/EventActorType"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "entity_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "entity_type": {
+                  "$ref": "#/$defs/EventEntityType"
+                },
+                "event_class": {
+                  "$ref": "#/$defs/EventClass"
+                },
+                "metadata": {
+                  "additionalProperties": true,
+                  "description": "Sanitized event metadata safe for display.",
+                  "type": "object"
+                },
+                "occurred_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "request_id": {
+                  "anyOf": [
+                    {
+                      "description": "Request correlation identifier when the event originated from a correlated request.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "schema_version": {
+                  "description": "Version of the stable event record contract.",
+                  "format": "int32",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "schema_version",
+                "event_class",
+                "slug",
+                "actor_type",
+                "actor_slug",
+                "entity_type",
+                "entity_slug",
+                "action",
+                "request_id",
+                "occurred_at",
+                "metadata",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of durable event records",
+          "properties": {
+            "event_log_retention_days": {
+              "anyOf": [
+                {
+                  "description": "Current online event-history retention boundary. Present on security-audit list responses.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "events": {
+              "items": {
+                "$ref": "#/$defs/EventRecord"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-03-16T18:40:00Z_event-abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-03-16T18:20:00Z_event-xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "events",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Paginated list of retained security audit events",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
             "mediaTypes": [
               "application/json"
             ]
@@ -13734,15 +15467,15 @@
       }
     },
     {
-      "name": "create_disabled_pipeline_trigger",
+      "name": "create_pipeline_trigger",
       "operation": "createPipelineTrigger",
       "successStatus": "201",
-      "effect": "creates a disabled schedule or completion definition with no execution grant",
-      "acceptance": "exact environment and target pipeline authority with no new execution grant or webhook credentials",
+      "effect": "creates a schedule or disabled completion trigger",
+      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -14346,10 +16079,26 @@
             {
               "properties": {
                 "body": {
-                  "properties": {
-                    "enabled": {
-                      "const": false
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "schedule"
+                        }
+                      }
                     },
+                    {
+                      "properties": {
+                        "enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
                     "completion": {
                       "properties": {
                         "execution_grant_enabled": {
@@ -15151,15 +16900,15 @@
       }
     },
     {
-      "name": "update_disabled_pipeline_trigger",
+      "name": "update_pipeline_trigger",
       "operation": "updatePipelineTrigger",
       "successStatus": "200",
-      "effect": "replaces a trigger definition with enabled set to false and any completion execution grant turned off",
-      "acceptance": "exact trigger and target pipeline authority with no new execution grant",
+      "effect": "replaces a trigger definition and can enable a schedule under the calling grant",
+      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -15796,10 +17545,26 @@
             {
               "properties": {
                 "body": {
-                  "properties": {
-                    "enabled": {
-                      "const": false
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "schedule"
+                        }
+                      }
                     },
+                    {
+                      "properties": {
+                        "enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
                     "completion": {
                       "properties": {
                         "execution_grant_enabled": {
