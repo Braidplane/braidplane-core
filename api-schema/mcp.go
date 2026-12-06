@@ -7,28 +7,20 @@ import (
 	"sync"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"gopkg.in/yaml.v3"
 )
 
-var mcpSource = sync.OnceValues(func() (mcpDocument, error) {
-	var doc mcpDocument
-	if err := yaml.Unmarshal(Source(), &doc); err != nil {
-		return mcpDocument{}, xerror.Wrapf("read Core schemas: %w", err)
-	}
-	if doc.OpenAPI != "3.0.4" {
-		return mcpDocument{}, xerror.Unexpected().Detailf("unsupported Core OpenAPI dialect %q", doc.OpenAPI)
-	}
-	return doc, nil
+var mcpSource = sync.OnceValues(func() (*MCPProjector, error) {
+	return newMCPProjector(Source(), false)
 })
 
 // MCPObjectSchema derives a standalone JSON Schema for a catalog-selected Core
 // component. The catalog owns operation selection and sensitive-field mapping.
 func MCPObjectSchema(name string) (json.RawMessage, error) {
-	doc, err := mcpSource()
+	projector, err := mcpSource()
 	if err != nil {
 		return nil, err
 	}
-	return exportObject(doc.Components.Schemas, name)
+	return exportObject(projector.doc.Components.Schemas, name)
 }
 
 func exportObject(components map[string]map[string]any, name string) (json.RawMessage, error) {
@@ -36,11 +28,11 @@ func exportObject(components map[string]map[string]any, name string) (json.RawMe
 	if root["type"] != "object" || root["nullable"] == true {
 		return nil, xerror.Unexpected().Detailf("expected Core object component %q", name)
 	}
-	return exportMCPSchema(components, root)
+	return exportMCPSchema(components, root, false)
 }
 
-func exportMCPSchema(components map[string]map[string]any, root map[string]any) (json.RawMessage, error) {
-	export := schemaExport{components: components, defs: map[string]any{}}
+func exportMCPSchema(components map[string]map[string]any, root map[string]any, internal bool) (json.RawMessage, error) {
+	export := schemaExport{components: components, defs: map[string]any{}, internal: internal}
 	object, err := export.convert(root)
 	if err != nil {
 		return nil, err
@@ -59,6 +51,7 @@ func exportMCPSchema(components map[string]map[string]any, root map[string]any) 
 type schemaExport struct {
 	components map[string]map[string]any
 	defs       map[string]any
+	internal   bool
 }
 
 func (e schemaExport) convert(raw any) (map[string]any, error) {
@@ -149,6 +142,10 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 			}
 		case "type", "description", "title", "default", "enum", "required", "minimum", "maximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties":
 			out[key] = value
+		case "x-internal":
+			if internal, valid := value.(bool); !valid || internal && !e.internal {
+				return nil, xerror.Unexpected().Detail("internal MCP schema requires an explicit internal operation")
+			}
 		case "nullable", "x-enum-varnames", "x-go-type", "x-go-type-skip-optional-pointer", "x-omitempty":
 		default:
 			return nil, xerror.Unexpected().Detailf("unsupported Core schema keyword %q", key)

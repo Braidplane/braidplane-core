@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -132,6 +133,8 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		{name: "modern discovery", protocol: mcpModern, method: "server/discover", body: discover, token: "fixture", status: 200, contains: `"supportedVersions":["2026-07-28","2025-11-25"]`},
 		{name: "modern list", protocol: mcpModern, method: "tools/list", body: list, token: "fixture", status: 200, contains: `"name":"get_project"`},
 		{name: "modern typed read", protocol: mcpModern, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 200, contains: `"resultType":"complete"`, queries: 1},
+		{name: "modern typed read with encoded name", protocol: mcpModern, method: "tools/call", mirror: "=?base64?Z2V0X3Byb2plY3Q=?=", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 200, contains: "Visible project", queries: 1},
+		{name: "modern typed read requires a name mirror", protocol: mcpModern, method: "tools/call", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 400, contains: `-32020`},
 		{name: "legacy initialize", body: initialize, token: "fixture", status: 200, contains: `"protocolVersion":"2025-11-25"`},
 		{name: "legacy initialize negotiates the supported revision", body: strings.Replace(initialize, mcpLegacy, "2025-06-18", 1), token: "fixture", status: 200, contains: `"protocolVersion":"2025-11-25"`},
 		{name: "modern cancellation without method header", protocol: mcpModern, body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`, token: "fixture", status: 202},
@@ -157,6 +160,8 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		{name: "no subscriptions", protocol: mcpModern, method: "subscriptions/listen", body: `{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
 		{name: "resource reads are unavailable", protocol: mcpModern, method: "resources/read", mirror: "fixture://resource", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://resource",` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
 		{name: "resource reads require a name mirror", protocol: mcpModern, method: "resources/read", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://resource",` + mcpFixtureMeta + `}}`, token: "fixture", status: 400, contains: `-32020`},
+		{name: "resource URI requires Base64 encoding for non-ASCII", protocol: mcpModern, method: "resources/read", mirror: "fixture://résumé", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://résumé",` + mcpFixtureMeta + `}}`, token: "fixture", status: 400, contains: `-32020`},
+		{name: "resource URI decodes a Base64 name mirror", protocol: mcpModern, method: "resources/read", mirror: "=?base64?" + base64.StdEncoding.EncodeToString([]byte("fixture://résumé")) + "?=", body: `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"fixture://résumé",` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
 		{name: "encoded name mirror for an unavailable prompt", protocol: mcpModern, method: "prompts/get", mirror: "=?base64?Zml4dHVyZQ==?=", body: `{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"fixture",` + mcpFixtureMeta + `}}`, token: "fixture", status: 404, contains: `-32601`},
 		{name: "foreign origin", protocol: mcpModern, method: "server/discover", body: discover, token: "fixture", origin: "https://other.example.test", status: 403},
 		{name: "missing token", protocol: mcpModern, method: "server/discover", body: discover, status: 401},

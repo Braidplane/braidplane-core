@@ -207,7 +207,7 @@ func (s *service) UpdateEnvironment(
 			return xerror.Wrapf("find environment before update: %w", findErr)
 		}
 		if delegated && update.Protected != existing.Protected {
-			return xerror.New(xerror.KindForbidden, "ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN", "Delegated callers cannot change environment protection")
+			return ErrProtectionChangeForbidden
 		}
 		if existing.Protected {
 			if err := protectedenv.ConfirmEnvironment(toEnvironment(existing), update.ProtectedEnvironmentConfirmation); err != nil {

@@ -679,9 +679,10 @@
     },
     {
       "id": "compareRuntimeVariables",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "compares non-secret definitions and overrides across an organization",
+      "acceptance": "organization scope and used-key parity",
+      "tool": "compare_runtime_variables",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/runtime-variable-comparison",
@@ -1010,9 +1011,10 @@
     },
     {
       "id": "createEnvironment",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "creates an organization environment catalog entry",
+      "acceptance": "organization scope and audited creation",
+      "tool": "create_environment",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/environments",
@@ -1607,9 +1609,10 @@
     },
     {
       "id": "deleteEnvironmentRuntimeVariable",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "deletes a non-secret environment variable override",
+      "acceptance": "variable scope and protected confirmation",
+      "tool": "delete_environment_runtime_variable",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}",
@@ -1851,9 +1854,10 @@
     },
     {
       "id": "deleteRuntimeVariableDefinition",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "deletes an organization default and preserves environment overrides",
+      "acceptance": "definition scope and confirmation of protected environments",
+      "tool": "delete_runtime_variable_definition",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/runtime-variable-definitions/{runtime_variable_key}",
@@ -1902,9 +1906,10 @@
     },
     {
       "id": "disableProjectEnvironment",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "removes a project's opt-in to a runtime environment",
+      "acceptance": "association scope and protected confirmation",
+      "tool": "disable_project_environment",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}",
@@ -1988,9 +1993,10 @@
     },
     {
       "id": "enableProjectEnvironment",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "enables an environment for a project and can set the project default",
+      "acceptance": "project scope and protected confirmation",
+      "tool": "enable_project_environment",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}",
@@ -2344,9 +2350,10 @@
     },
     {
       "id": "getEnvironment",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads metadata for one organization environment",
+      "acceptance": "resource scope and tenant isolation",
+      "tool": "get_environment",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/environments/{environment_slug}",
@@ -2368,9 +2375,10 @@
     },
     {
       "id": "getEnvironmentRuntimeVariable",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads one non-secret runtime variable override",
+      "acceptance": "resource scope and value parity",
+      "tool": "get_environment_runtime_variable",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}",
@@ -2392,9 +2400,11 @@
     },
     {
       "id": "getEnvironmentSecret",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads metadata for one secret without retrieving its value",
+      "sensitiveChannel": "metadata only; existing Core secret entry",
+      "acceptance": "exact secret metadata scope and value isolation",
+      "tool": "get_environment_secret_metadata",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}",
@@ -3909,9 +3919,10 @@
     },
     {
       "id": "listEnvironmentRuntimeVariables",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists non-secret overrides for one environment",
+      "acceptance": "environment scope and page parity",
+      "tool": "list_environment_runtime_variables",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables",
@@ -3933,9 +3944,11 @@
     },
     {
       "id": "listEnvironmentSecrets",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists secret metadata without retrieving secret values",
+      "sensitiveChannel": "metadata only; existing Core secret entry",
+      "acceptance": "environment scope and value isolation",
+      "tool": "list_environment_secret_metadata",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/environments/{environment_slug}/secrets",
@@ -3957,9 +3970,10 @@
     },
     {
       "id": "listEnvironments",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists the organization's paginated environment catalog",
+      "acceptance": "organization scope and page parity",
+      "tool": "list_environments",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/environments",
@@ -4690,9 +4704,10 @@
     },
     {
       "id": "listProjectEnvironments",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists environments enabled for one project",
+      "acceptance": "project scope and environment discovery",
+      "tool": "list_project_environments",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments",
@@ -6125,9 +6140,10 @@
     },
     {
       "id": "updateEnvironment",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "updates environment metadata while preserving its protection setting",
+      "acceptance": "scoped metadata update, confirmation and protection invariants",
+      "tool": "update_environment",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/environments/{environment_slug}",
@@ -6461,9 +6477,10 @@
     },
     {
       "id": "upsertEnvironmentRuntimeVariable",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "sets a non-secret runtime variable override",
+      "acceptance": "creation and existing variable scope with protected confirmation",
+      "tool": "upsert_environment_runtime_variable",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}",
@@ -6508,9 +6525,10 @@
     },
     {
       "id": "upsertRuntimeVariableDefinition",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "sets an organization definition and optional non-secret default",
+      "acceptance": "definition scope and confirmation of protected environments",
+      "tool": "upsert_runtime_variable_definition",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/runtime-variable-definitions/{runtime_variable_key}",
@@ -10607,6 +10625,1625 @@
       }
     },
     {
+      "name": "compare_runtime_variables",
+      "operation": "compareRuntimeVariables",
+      "successStatus": "200",
+      "effect": "compares non-secret definitions and overrides across an organization",
+      "acceptance": "organization scope and used-key parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/runtime-variable-comparison",
+        "description": "Compare runtime variables across organization environments",
+        "inputSchema": {
+          "$defs": {
+            "RuntimeVariableKey": {
+              "description": "Runtime variable key referenced as `{{runtime.env.key}}` in pipeline specs.",
+              "examples": [
+                "s3_prefix"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "used_key": {
+                  "allOf": [
+                    {
+                      "items": {
+                        "$ref": "#/$defs/RuntimeVariableKey"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "description": "Keys used by the pipeline under review, including keys absent from every environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "RuntimeVariable": {
+              "description": "Non-secret runtime variable scoped to one organization runtime environment.",
+              "properties": {
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "description": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/RuntimeVariableDescription"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "key": {
+                  "$ref": "#/$defs/RuntimeVariableKey"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "value": {
+                  "description": "String representation of the scalar value.",
+                  "examples": [
+                    "dev/dir"
+                  ],
+                  "type": "string"
+                },
+                "value_type": {
+                  "$ref": "#/$defs/RuntimeVariableValueType"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "key",
+                "value_type",
+                "value",
+                "description",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableComparisonCell": {
+              "properties": {
+                "blocked": {
+                  "type": "boolean"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "enum": [
+                    "override",
+                    "default",
+                    "missing"
+                  ],
+                  "type": "string"
+                },
+                "type_mismatch": {
+                  "type": "boolean"
+                },
+                "variable": {
+                  "$ref": "#/$defs/RuntimeVariable"
+                }
+              },
+              "required": [
+                "source",
+                "required",
+                "type_mismatch",
+                "blocked"
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableComparisonRow": {
+              "properties": {
+                "cells": {
+                  "description": "One cell per environment in the same order as environments.",
+                  "items": {
+                    "$ref": "#/$defs/RuntimeVariableComparisonCell"
+                  },
+                  "type": "array"
+                },
+                "definition": {
+                  "$ref": "#/$defs/RuntimeVariableDefinition"
+                },
+                "key": {
+                  "$ref": "#/$defs/RuntimeVariableKey"
+                },
+                "used": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "used",
+                "cells"
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableDefinition": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/RuntimeVariableDefinitionSettings"
+                },
+                {
+                  "properties": {
+                    "key": {
+                      "$ref": "#/$defs/RuntimeVariableKey"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableDefinitionSettings": {
+              "properties": {
+                "default_value": {
+                  "description": "Scalar represented as text. Omit to leave the key without a default.",
+                  "maxLength": 4000,
+                  "type": "string"
+                },
+                "description": {
+                  "$ref": "#/$defs/RuntimeVariableDescription"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "value_type": {
+                  "$ref": "#/$defs/RuntimeVariableValueType"
+                }
+              },
+              "required": [
+                "value_type",
+                "required"
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableDescription": {
+              "description": "Optional operator description for a non-secret runtime variable.",
+              "examples": [
+                "S3 prefix used by this project environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "RuntimeVariableKey": {
+              "description": "Runtime variable key referenced as `{{runtime.env.key}}` in pipeline specs.",
+              "examples": [
+                "s3_prefix"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "RuntimeVariableValueType": {
+              "description": "Scalar runtime variable value type.",
+              "enum": [
+                "text",
+                "integer",
+                "boolean",
+                "date",
+                "uuid"
+              ],
+              "examples": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "environments": {
+              "items": {
+                "$ref": "#/$defs/Slug"
+              },
+              "type": "array"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/$defs/RuntimeVariableComparisonRow"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "environments",
+            "rows"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Runtime variable comparison",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_environment",
+      "operation": "createEnvironment",
+      "successStatus": "201",
+      "effect": "creates an organization environment catalog entry",
+      "acceptance": "organization scope and audited creation",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/environments",
+        "description": "Creates an organization-scoped runtime environment catalog entry. Environment slugs are unique within the organization.",
+        "inputSchema": {
+          "$defs": {
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewEnvironment": {
+              "additionalProperties": false,
+              "description": "Request to create a new runtime environment catalog entry.",
+              "properties": {
+                "color": {
+                  "$ref": "#/$defs/EnvironmentColor"
+                },
+                "description": {
+                  "$ref": "#/$defs/EnvironmentDescription"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "protected": {
+                  "default": false,
+                  "description": "Whether this catalog environment requires explicit confirmation before protected runtime-changing operations.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug (auto-generated from name if not provided)"
+                }
+              },
+              "required": [
+                "name",
+                "color"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewEnvironment"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization-owned runtime target catalog entry.",
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/EnvironmentColor"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "delete_reason": {
+              "anyOf": [
+                {
+                  "examples": [
+                    "Superseded by prod"
+                  ],
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deleted_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EnvironmentDescription"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "protected": {
+              "description": "Whether protected runtime-changing operations require explicit confirmation.",
+              "type": "boolean"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "description",
+            "color",
+            "protected",
+            "deleted_at",
+            "delete_reason",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "color": "red",
+          "description": "Protected production runtime target",
+          "name": "Production",
+          "protected": true,
+          "slug": "prod"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Environment created",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Environment slug already exists in organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_environment_runtime_variable",
+      "operation": "deleteEnvironmentRuntimeVariable",
+      "successStatus": "204",
+      "effect": "deletes a non-secret environment variable override",
+      "acceptance": "variable scope and protected confirmation",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}",
+        "description": "Removes one runtime variable from an organization runtime environment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "runtime_variable_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "s3_prefix"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Runtime variable key. Keys are referenced in pipeline specs as `{{runtime.env.key}}`."
+                }
+              },
+              "required": [
+                "environment_slug",
+                "runtime_variable_key"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Exact environment slug required when mutating a protected runtime environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Runtime variable deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid delete request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, environment, or runtime variable not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_runtime_variable_definition",
+      "operation": "deleteRuntimeVariableDefinition",
+      "successStatus": "204",
+      "effect": "deletes an organization default and preserves environment overrides",
+      "acceptance": "definition scope and confirmation of protected environments",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/runtime-variable-definitions/{runtime_variable_key}",
+        "description": "Existing environment overrides for this key are preserved.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "runtime_variable_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "s3_prefix"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Runtime variable key. Keys are referenced in pipeline specs as `{{runtime.env.key}}`."
+                }
+              },
+              "required": [
+                "runtime_variable_key"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "protected_environment_confirmations": {
+                  "allOf": [
+                    {
+                      "items": {
+                        "$ref": "#/$defs/Slug"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "description": "Supply the exact slugs of every active protected environment. Retry with those slugs if confirmation is rejected."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Runtime variable definition deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or missing protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "disable_project_environment",
+      "operation": "disableProjectEnvironment",
+      "successStatus": "204",
+      "effect": "removes a project's opt-in to a runtime environment",
+      "acceptance": "association scope and protected confirmation",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}",
+        "description": "Removes a project's opt-in to an environment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Exact environment slug required when mutating a protected runtime environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Project environment disabled"
+          },
+          {
+            "status": "400",
+            "description": "Invalid disable request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "enable_project_environment",
+      "operation": "enableProjectEnvironment",
+      "successStatus": "200",
+      "effect": "enables an environment for a project and can set the project default",
+      "acceptance": "project scope and protected confirmation",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}",
+        "description": "Enables an organization environment for a project. Setting `is_default` true makes it the project's sole default environment.",
+        "inputSchema": {
+          "$defs": {
+            "EnableProjectEnvironmentRequest": {
+              "additionalProperties": false,
+              "description": "Request to enable an environment for a project.",
+              "properties": {
+                "is_default": {
+                  "default": false,
+                  "description": "Whether this environment should become the project's default environment.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/EnableProjectEnvironmentRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Environment enabled for a project.",
+          "properties": {
+            "enabled_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "environment_color": {
+              "$ref": "#/$defs/EnvironmentColor"
+            },
+            "environment_description": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EnvironmentDescription"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "environment_name": {
+              "$ref": "#/$defs/Name"
+            },
+            "environment_protected": {
+              "description": "Whether protected runtime-changing operations require explicit confirmation for this environment.",
+              "type": "boolean"
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "is_default": {
+              "description": "Whether this is the project's default environment.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "environment_slug",
+            "environment_name",
+            "environment_description",
+            "environment_color",
+            "environment_protected",
+            "is_default",
+            "enabled_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "is_default": true
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Project environment enabled",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid enable request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Project environment default conflict",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_environment",
+      "operation": "getEnvironment",
+      "successStatus": "200",
+      "effect": "reads metadata for one organization environment",
+      "acceptance": "resource scope and tenant isolation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments/{environment_slug}",
+        "description": "Returns an organization-scoped runtime environment catalog entry.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization-owned runtime target catalog entry.",
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/EnvironmentColor"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "delete_reason": {
+              "anyOf": [
+                {
+                  "examples": [
+                    "Superseded by prod"
+                  ],
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deleted_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EnvironmentDescription"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "protected": {
+              "description": "Whether protected runtime-changing operations require explicit confirmation.",
+              "type": "boolean"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "description",
+            "color",
+            "protected",
+            "deleted_at",
+            "delete_reason",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_environment_runtime_variable",
+      "operation": "getEnvironmentRuntimeVariable",
+      "successStatus": "200",
+      "effect": "reads one non-secret runtime variable override",
+      "acceptance": "resource scope and value parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}",
+        "description": "Returns one non-secret runtime variable for an organization runtime environment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "runtime_variable_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "s3_prefix"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Runtime variable key. Keys are referenced in pipeline specs as `{{runtime.env.key}}`."
+                }
+              },
+              "required": [
+                "environment_slug",
+                "runtime_variable_key"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "RuntimeVariableDescription": {
+              "description": "Optional operator description for a non-secret runtime variable.",
+              "examples": [
+                "S3 prefix used by this project environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "RuntimeVariableKey": {
+              "description": "Runtime variable key referenced as `{{runtime.env.key}}` in pipeline specs.",
+              "examples": [
+                "s3_prefix"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "RuntimeVariableValueType": {
+              "description": "Scalar runtime variable value type.",
+              "enum": [
+                "text",
+                "integer",
+                "boolean",
+                "date",
+                "uuid"
+              ],
+              "examples": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Non-secret runtime variable scoped to one organization runtime environment.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/RuntimeVariableDescription"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "key": {
+              "$ref": "#/$defs/RuntimeVariableKey"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "value": {
+              "description": "String representation of the scalar value.",
+              "examples": [
+                "dev/dir"
+              ],
+              "type": "string"
+            },
+            "value_type": {
+              "$ref": "#/$defs/RuntimeVariableValueType"
+            }
+          },
+          "required": [
+            "environment_slug",
+            "key",
+            "value_type",
+            "value",
+            "description",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Runtime variable details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, environment, or runtime variable not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_environment_secret_metadata",
+      "operation": "getEnvironmentSecret",
+      "successStatus": "200",
+      "effect": "reads metadata for one secret without retrieving its value",
+      "acceptance": "exact secret metadata scope and value isolation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}",
+        "description": "Returns safe metadata for one write-only environment secret. Plaintext secret values are never returned.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_secret_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "API_TOKEN"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Environment secret key. Keys are referenced in pipeline specs as `{{runtime.secrets.KEY}}`."
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_secret_key",
+                "environment_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EnvironmentSecretDescription": {
+              "description": "Optional operator description for a write-only environment secret.",
+              "examples": [
+                "API token used by this runtime environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "EnvironmentSecretKey": {
+              "description": "Environment secret key referenced as `{{runtime.secrets.KEY}}` in pipeline specs.",
+              "examples": [
+                "API_TOKEN"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Safe metadata for a write-only environment secret scoped to one organization runtime environment. Plaintext values are never returned.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EnvironmentSecretDescription"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "key": {
+              "$ref": "#/$defs/EnvironmentSecretKey"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "environment_slug",
+            "key",
+            "description",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment secret metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, environment, or environment secret not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_organization",
       "operation": "getOrganization",
       "successStatus": "200",
@@ -11101,6 +12738,875 @@
           {
             "status": "403",
             "description": "Data source read permission is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_environment_runtime_variables",
+      "operation": "listEnvironmentRuntimeVariables",
+      "successStatus": "200",
+      "effect": "lists non-secret overrides for one environment",
+      "acceptance": "environment scope and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables",
+        "description": "Lists non-secret product-managed runtime variables for one organization runtime environment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "RuntimeVariable": {
+              "description": "Non-secret runtime variable scoped to one organization runtime environment.",
+              "properties": {
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "description": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/RuntimeVariableDescription"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "key": {
+                  "$ref": "#/$defs/RuntimeVariableKey"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "value": {
+                  "description": "String representation of the scalar value.",
+                  "examples": [
+                    "dev/dir"
+                  ],
+                  "type": "string"
+                },
+                "value_type": {
+                  "$ref": "#/$defs/RuntimeVariableValueType"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "key",
+                "value_type",
+                "value",
+                "description",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableDescription": {
+              "description": "Optional operator description for a non-secret runtime variable.",
+              "examples": [
+                "S3 prefix used by this project environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "RuntimeVariableKey": {
+              "description": "Runtime variable key referenced as `{{runtime.env.key}}` in pipeline specs.",
+              "examples": [
+                "s3_prefix"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "RuntimeVariableValueType": {
+              "description": "Scalar runtime variable value type.",
+              "enum": [
+                "text",
+                "integer",
+                "boolean",
+                "date",
+                "uuid"
+              ],
+              "examples": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of organization runtime environment variables",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-05-25T10:30:00Z_s3_prefix"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-05-25T10:10:00Z_batch_size"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "runtime_variables": {
+              "items": {
+                "$ref": "#/$defs/RuntimeVariable"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "runtime_variables",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of runtime variables",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_environment_secret_metadata",
+      "operation": "listEnvironmentSecrets",
+      "successStatus": "200",
+      "effect": "lists secret metadata without retrieving secret values",
+      "acceptance": "environment scope and value isolation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments/{environment_slug}/secrets",
+        "description": "Lists safe metadata for write-only environment secrets. Plaintext secret values are never returned.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EnvironmentSecret": {
+              "description": "Safe metadata for a write-only environment secret scoped to one organization runtime environment. Plaintext values are never returned.",
+              "properties": {
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "description": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/EnvironmentSecretDescription"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "key": {
+                  "$ref": "#/$defs/EnvironmentSecretKey"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "key",
+                "description",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "EnvironmentSecretDescription": {
+              "description": "Optional operator description for a write-only environment secret.",
+              "examples": [
+                "API token used by this runtime environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "EnvironmentSecretKey": {
+              "description": "Environment secret key referenced as `{{runtime.secrets.KEY}}` in pipeline specs.",
+              "examples": [
+                "API_TOKEN"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of organization runtime environment secret metadata",
+          "properties": {
+            "environment_secrets": {
+              "items": {
+                "$ref": "#/$defs/EnvironmentSecret"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-05-25T10:30:00Z_API_TOKEN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-05-25T10:10:00Z_WEBHOOK_SECRET"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "environment_secrets",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of environment secret metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_environments",
+      "operation": "listEnvironments",
+      "successStatus": "200",
+      "effect": "lists the organization's paginated environment catalog",
+      "acceptance": "organization scope and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments",
+        "description": "Lists runtime environment catalog entries in the organization. Deleted entries are excluded unless requested.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                },
+                "include_deleted": {
+                  "allOf": [
+                    {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  ],
+                  "description": "Include deleted environments in the catalog list."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "environment_created_at",
+                      "enum": [
+                        "environment_created_at",
+                        "environment_updated_at",
+                        "environment_name"
+                      ],
+                      "examples": [
+                        "environment_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Environment": {
+              "description": "Organization-owned runtime target catalog entry.",
+              "properties": {
+                "color": {
+                  "$ref": "#/$defs/EnvironmentColor"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "delete_reason": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "Superseded by prod"
+                      ],
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "deleted_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "description": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/EnvironmentDescription"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "protected": {
+                  "description": "Whether protected runtime-changing operations require explicit confirmation.",
+                  "type": "boolean"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "description",
+                "color",
+                "protected",
+                "deleted_at",
+                "delete_reason",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of environments",
+          "properties": {
+            "environments": {
+              "items": {
+                "$ref": "#/$defs/Environment"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-05-25T10:30:00Z_prod"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-05-25T10:10:00Z_dev"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "environments",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of environments",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "environments": [
+                {
+                  "color": "red",
+                  "created_at": "2026-05-25T10:30:00Z",
+                  "delete_reason": null,
+                  "deleted_at": null,
+                  "description": "Protected production runtime target",
+                  "name": "Production",
+                  "protected": true,
+                  "slug": "prod",
+                  "updated_at": "2026-05-25T10:30:00Z"
+                }
+              ],
+              "has_more": false,
+              "next_cursor": null,
+              "prev_cursor": null
+            }
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
             "mediaTypes": [
               "application/json"
             ]
@@ -11656,6 +14162,313 @@
           {
             "status": "400",
             "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_project_environments",
+      "operation": "listProjectEnvironments",
+      "successStatus": "200",
+      "effect": "lists environments enabled for one project",
+      "acceptance": "project scope and environment discovery",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments",
+        "description": "Lists environments enabled for a project.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "environment_created_at",
+                      "enum": [
+                        "environment_created_at",
+                        "environment_updated_at",
+                        "environment_name"
+                      ],
+                      "examples": [
+                        "environment_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "ProjectEnvironment": {
+              "description": "Environment enabled for a project.",
+              "properties": {
+                "enabled_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "environment_color": {
+                  "$ref": "#/$defs/EnvironmentColor"
+                },
+                "environment_description": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/EnvironmentDescription"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "environment_name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "environment_protected": {
+                  "description": "Whether protected runtime-changing operations require explicit confirmation for this environment.",
+                  "type": "boolean"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "is_default": {
+                  "description": "Whether this is the project's default environment.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "environment_name",
+                "environment_description",
+                "environment_color",
+                "environment_protected",
+                "is_default",
+                "enabled_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of project-enabled environments",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-05-25T10:30:00Z_prod"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-05-25T10:10:00Z_dev"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "project_environments": {
+              "items": {
+                "$ref": "#/$defs/ProjectEnvironment"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "project_environments",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of enabled project environments",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or project not found",
             "mediaTypes": [
               "application/json"
             ]
@@ -12882,6 +15695,308 @@
       }
     },
     {
+      "name": "update_environment",
+      "operation": "updateEnvironment",
+      "successStatus": "200",
+      "effect": "updates environment metadata while preserving its protection setting",
+      "acceptance": "scoped metadata update, confirmation and protection invariants",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/environments/{environment_slug}",
+        "description": "Updates mutable environment catalog metadata. Full replacement of mutable fields. Delegated callers must preserve the current protection setting.",
+        "inputSchema": {
+          "$defs": {
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateEnvironment": {
+              "additionalProperties": false,
+              "description": "Request to update runtime environment catalog metadata.",
+              "properties": {
+                "color": {
+                  "$ref": "#/$defs/EnvironmentColor"
+                },
+                "description": {
+                  "$ref": "#/$defs/EnvironmentDescription"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "protected": {
+                  "default": false,
+                  "description": "Whether this catalog environment requires explicit confirmation before protected runtime-changing operations.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "name",
+                "color",
+                "protected"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateEnvironment"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EnvironmentColor": {
+              "description": "Controlled visual palette color for runtime environment identity.",
+              "enum": [
+                "blue",
+                "amber",
+                "red",
+                "green",
+                "purple",
+                "gray"
+              ],
+              "examples": [
+                "blue"
+              ],
+              "type": "string"
+            },
+            "EnvironmentDescription": {
+              "description": "Optional environment description for operators.",
+              "examples": [
+                "Protected production runtime target"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization-owned runtime target catalog entry.",
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/EnvironmentColor"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "delete_reason": {
+              "anyOf": [
+                {
+                  "examples": [
+                    "Superseded by prod"
+                  ],
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deleted_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EnvironmentDescription"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "protected": {
+              "description": "Whether protected runtime-changing operations require explicit confirmation.",
+              "type": "boolean"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "description",
+            "color",
+            "protected",
+            "deleted_at",
+            "delete_reason",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "color": "red",
+          "description": "Protected production runtime target",
+          "name": "Production",
+          "protected": true
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid update request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden, including a delegated request to change environment protection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "update_organization",
       "operation": "updateOrganization",
       "successStatus": "204",
@@ -12944,6 +16059,492 @@
           {
             "status": "404",
             "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "upsert_environment_runtime_variable",
+      "operation": "upsertEnvironmentRuntimeVariable",
+      "successStatus": "200",
+      "effect": "sets a non-secret runtime variable override",
+      "acceptance": "creation and existing variable scope with protected confirmation",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/environments/{environment_slug}/runtime-variables/{runtime_variable_key}",
+        "description": "Creates or replaces one non-secret runtime variable for an organization runtime environment.",
+        "inputSchema": {
+          "$defs": {
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "RuntimeVariableDescription": {
+              "description": "Optional operator description for a non-secret runtime variable.",
+              "examples": [
+                "S3 prefix used by this project environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "RuntimeVariableValueType": {
+              "description": "Scalar runtime variable value type.",
+              "enum": [
+                "text",
+                "integer",
+                "boolean",
+                "date",
+                "uuid"
+              ],
+              "examples": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpsertRuntimeVariable": {
+              "additionalProperties": false,
+              "description": "Request to create or replace a non-secret runtime variable for an organization runtime environment.",
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/RuntimeVariableDescription"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "value": {
+                  "description": "String representation of the scalar value. It is validated according to value_type.",
+                  "examples": [
+                    "dev/dir"
+                  ],
+                  "maxLength": 4000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "value_type": {
+                  "$ref": "#/$defs/RuntimeVariableValueType"
+                }
+              },
+              "required": [
+                "value_type",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpsertRuntimeVariable"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "runtime_variable_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "s3_prefix"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Runtime variable key. Keys are referenced in pipeline specs as `{{runtime.env.key}}`."
+                }
+              },
+              "required": [
+                "environment_slug",
+                "runtime_variable_key"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "RuntimeVariableDescription": {
+              "description": "Optional operator description for a non-secret runtime variable.",
+              "examples": [
+                "S3 prefix used by this project environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "RuntimeVariableKey": {
+              "description": "Runtime variable key referenced as `{{runtime.env.key}}` in pipeline specs.",
+              "examples": [
+                "s3_prefix"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "RuntimeVariableValueType": {
+              "description": "Scalar runtime variable value type.",
+              "enum": [
+                "text",
+                "integer",
+                "boolean",
+                "date",
+                "uuid"
+              ],
+              "examples": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Non-secret runtime variable scoped to one organization runtime environment.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/RuntimeVariableDescription"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "key": {
+              "$ref": "#/$defs/RuntimeVariableKey"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "value": {
+              "description": "String representation of the scalar value.",
+              "examples": [
+                "dev/dir"
+              ],
+              "type": "string"
+            },
+            "value_type": {
+              "$ref": "#/$defs/RuntimeVariableValueType"
+            }
+          },
+          "required": [
+            "environment_slug",
+            "key",
+            "value_type",
+            "value",
+            "description",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Runtime variable upserted",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid runtime variable key, type, value, or protected confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "upsert_runtime_variable_definition",
+      "operation": "upsertRuntimeVariableDefinition",
+      "successStatus": "200",
+      "effect": "sets an organization definition and optional non-secret default",
+      "acceptance": "definition scope and confirmation of protected environments",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/runtime-variable-definitions/{runtime_variable_key}",
+        "description": "Create or replace an organization runtime variable definition",
+        "inputSchema": {
+          "$defs": {
+            "RuntimeVariableDefinitionSettings": {
+              "properties": {
+                "default_value": {
+                  "description": "Scalar represented as text. Omit to leave the key without a default.",
+                  "maxLength": 4000,
+                  "type": "string"
+                },
+                "description": {
+                  "$ref": "#/$defs/RuntimeVariableDescription"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "value_type": {
+                  "$ref": "#/$defs/RuntimeVariableValueType"
+                }
+              },
+              "required": [
+                "value_type",
+                "required"
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableDescription": {
+              "description": "Optional operator description for a non-secret runtime variable.",
+              "examples": [
+                "S3 prefix used by this project environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "RuntimeVariableValueType": {
+              "description": "Scalar runtime variable value type.",
+              "enum": [
+                "text",
+                "integer",
+                "boolean",
+                "date",
+                "uuid"
+              ],
+              "examples": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpsertRuntimeVariableDefinition": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/RuntimeVariableDefinitionSettings"
+                },
+                {
+                  "properties": {
+                    "create_only": {
+                      "description": "Reject the write if a definition for this key already exists.",
+                      "type": "boolean"
+                    },
+                    "protected_environment_confirmations": {
+                      "description": "Exact slug of every protected environment affected by organization-wide settings.",
+                      "items": {
+                        "$ref": "#/$defs/Slug"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpsertRuntimeVariableDefinition"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "runtime_variable_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "s3_prefix"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Runtime variable key. Keys are referenced in pipeline specs as `{{runtime.env.key}}`."
+                }
+              },
+              "required": [
+                "runtime_variable_key"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "RuntimeVariableDefinitionSettings": {
+              "properties": {
+                "default_value": {
+                  "description": "Scalar represented as text. Omit to leave the key without a default.",
+                  "maxLength": 4000,
+                  "type": "string"
+                },
+                "description": {
+                  "$ref": "#/$defs/RuntimeVariableDescription"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "value_type": {
+                  "$ref": "#/$defs/RuntimeVariableValueType"
+                }
+              },
+              "required": [
+                "value_type",
+                "required"
+              ],
+              "type": "object"
+            },
+            "RuntimeVariableDescription": {
+              "description": "Optional operator description for a non-secret runtime variable.",
+              "examples": [
+                "S3 prefix used by this project environment"
+              ],
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "RuntimeVariableKey": {
+              "description": "Runtime variable key referenced as `{{runtime.env.key}}` in pipeline specs.",
+              "examples": [
+                "s3_prefix"
+              ],
+              "maxLength": 100,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "RuntimeVariableValueType": {
+              "description": "Scalar runtime variable value type.",
+              "enum": [
+                "text",
+                "integer",
+                "boolean",
+                "date",
+                "uuid"
+              ],
+              "examples": [
+                "text"
+              ],
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "allOf": [
+            {
+              "$ref": "#/$defs/RuntimeVariableDefinitionSettings"
+            },
+            {
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/RuntimeVariableKey"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Saved definition",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid definition or missing protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "A definition with this key already exists and create_only was requested",
             "mediaTypes": [
               "application/json"
             ]

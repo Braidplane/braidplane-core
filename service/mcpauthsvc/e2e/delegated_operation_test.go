@@ -280,7 +280,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
-	environmentService := environmentssvc.New(txm, environmentRepo, audit)
+	environmentService := environmentssvc.New(txm, environmentRepo, audit, environmentssvc.WithCredentialService(sourceStack.Credentials))
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
@@ -376,6 +376,12 @@ WHERE credential_hash = ANY($1)`, []string{
 	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
 		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
 	})
+	t.Run("MCP environment catalog and project runtime selection", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		auditStart := len(audit.actors)
+		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
+		checkMCPEnvironmentCatalog(t, db, server, tokens, userToken, machineToken, readOnly, nativeKey, request)
+	})
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
@@ -433,7 +439,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
 	})
 	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

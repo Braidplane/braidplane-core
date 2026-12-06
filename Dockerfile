@@ -127,6 +127,7 @@ COPY --from=debian-runtime-build /build/expat-sources /usr/share/licenses/braidp
 COPY --from=go-builder /out/braidplane-healthcheck /braidplane-healthcheck
 COPY --from=go-builder /out/braidplane-server /braidplane-server
 COPY --from=go-builder /out/braidplane-admin /braidplane-admin
+COPY --chmod=0555 connector/git/ssh-askpass.sh /usr/local/libexec/braidplane/git-ssh-askpass
 COPY config.toml /etc/braidplane/config.toml
 ENV CONFIG_PATH=/etc/braidplane/config.toml HOME=/tmp
 USER 65532:65532

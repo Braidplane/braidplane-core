@@ -12725,6 +12725,7 @@ components:
                 $ref: '#/components/schemas/Slug'
 
     RuntimeVariableDefinition:
+      type: object
       allOf:
         - $ref: '#/components/schemas/RuntimeVariableDefinitionSettings'
         - type: object
