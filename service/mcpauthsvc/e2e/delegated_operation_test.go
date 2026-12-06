@@ -574,6 +574,10 @@ INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config
     (44,10,34,'http-cache','Local HTTP cache','http','{"base_url":"https://api.example.test"}',true,NULL),
     (45,20,35,'http-cache','Foreign HTTP cache','http','{"base_url":"https://other.example.test"}',true,NULL),
     (46,20,36,'repository','Foreign repository','git','{"repo_url":"https://other.example.test/foreign.git"}',true,NULL);
+UPDATE data_sources SET
+    created_at=CASE id WHEN 41 THEN '2099-01-01T10:00:00.900Z'::timestamptz ELSE '2099-01-01T10:00:00.100Z'::timestamptz END,
+    updated_at=CASE id WHEN 41 THEN '2099-01-01T10:00:00.900Z'::timestamptz ELSE '2099-01-01T10:00:00.100Z'::timestamptz END
+WHERE id IN (41,42);
 INSERT INTO schema_metadata (slug,data_source_id,schema_data) VALUES
     ('first-cache',44,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"local-orders","path":"/orders","method":"GET","diagnostics":["synthetic-private-diagnostic"]}]}}'),
     ('second-cache',45,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"foreign-orders","path":"/orders","method":"GET"}]}}');
@@ -651,6 +655,31 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			firstPage := request(t, http.MethodGet, first+sourceList+"?limit=1", token, "", http.StatusOK)
 			for _, limit := range []string{"1", "1.0", "1e0"} {
 				require.JSONEq(t, firstPage, mcpStructuredResult(t, call(token, "list_data_sources", `{"query":{"limit":`+limit+`}}`, http.StatusOK)))
+			}
+			for _, sort := range []string{"data_source_created_at", "data_source_updated_at"} {
+				firstArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc"}}`, sort)
+				var firstPage, secondPage, previous api.DataSourceListResponse
+				firstBody := mcpStructuredResult(t, call(token, "list_data_sources", firstArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(firstBody), &firstPage))
+				require.Len(t, firstPage.DataSources, 1)
+				require.Equal(t, "warehouse", firstPage.DataSources[0].Slug)
+				require.NotNil(t, firstPage.NextCursor)
+
+				nextArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","cursor":%q}}`, sort, *firstPage.NextCursor)
+				nextBody := mcpStructuredResult(t, call(token, "list_data_sources", nextArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(nextBody), &secondPage))
+				require.Len(t, secondPage.DataSources, 1)
+				require.Equal(t, "repository", secondPage.DataSources[0].Slug)
+				require.NotNil(t, secondPage.PrevCursor)
+
+				prevArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","direction":"prev","cursor":%q}}`, sort, *secondPage.PrevCursor)
+				prevBody := mcpStructuredResult(t, call(token, "list_data_sources", prevArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(prevBody), &previous))
+				require.Equal(t, firstPage.NextCursor, previous.NextCursor)
+				require.Nil(t, previous.PrevCursor)
+				require.JSONEq(t, firstBody, prevBody)
+				restPrev := first + sourceList + "?limit=1&order=desc&direction=prev&sort_by=" + sort + "&cursor=" + url.QueryEscape(*secondPage.PrevCursor)
+				require.JSONEq(t, request(t, http.MethodGet, restPrev, token, "", http.StatusOK), prevBody)
 			}
 			require.Contains(t, call(token, "list_data_sources", `{"query":{"limit":1.5}}`, http.StatusOK), "VALIDATION_FAILED")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)

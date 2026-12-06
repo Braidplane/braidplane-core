@@ -1090,25 +1090,30 @@ func (s *service) ListByOrg(
 	}
 
 	result, hasMore := model.FinalizePage(result, normalized)
-	nextCursor, prevCursor := model.BuildBoundaryCursors(
-		result,
-		normalized,
-		hasMore,
-		func(item DataSource, sortBy string) (string, string) {
-			cursorValue := item.CreatedAt.Format(time.RFC3339)
-			switch sortBy {
-			case model.ListSortUpdatedAt:
-				cursorValue = item.UpdatedAt.Format(time.RFC3339)
-			case model.ListSortName:
-				cursorValue = item.Name
-			}
-			return cursorValue, item.Slug.String()
-		},
-	)
+	cursorParts := func(item DataSource, sortBy string) (string, string) {
+		switch sortBy {
+		case model.ListSortUpdatedAt:
+			return item.UpdatedAt.Format(time.RFC3339Nano), item.Slug.String()
+		case model.ListSortName:
+			return item.Name, item.Slug.String()
+		default:
+			return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
+		}
+	}
+	nextCursor, prevCursor := model.BuildBoundaryCursors(result, normalized, hasMore, cursorParts)
+	responseHasMore := hasMore
+	if normalized.Direction == model.ListDirectionPrev && normalized.Cursor != "" && len(result) > 0 {
+		responseHasMore = true
+		value, name := cursorParts(result[len(result)-1], normalized.SortBy)
+		nextCursor = model.EncodeCursor(value, name)
+		if !hasMore {
+			prevCursor = nil
+		}
+	}
 
 	return model.ListResponse[DataSource]{
 		Items:      result,
-		HasMore:    hasMore,
+		HasMore:    responseHasMore,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
