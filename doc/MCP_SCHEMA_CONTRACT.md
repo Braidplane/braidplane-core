@@ -110,10 +110,14 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
 - Core accepts up to 64 KiB of request JSON and 256 KiB for the response
   envelope. A single tool's structured result is capped at 96 KiB before the
   backward-compatible text copy. Numeric JSON literals are limited to 1024 bytes,
-  with exponents between -1024 and 1024. Each catalog page has up to eight definitions. ODCS revision creation
-  permits a 2 MiB request envelope for a document up to the existing 1 MiB
-  product limit. Creation, revision retrieval, inspection, and artifact reads
-  allow up to 2 MiB of structured output and an 8 MiB response envelope.
+  with exponents between -1024 and 1024. Each catalog page has up to eight definitions.
+- ODCS revision creation allows a 2 MiB request envelope for a document up to
+  the existing 1 MiB product limit. Creation, revision retrieval and listing,
+  inspection, and artifact reads allow 2 MiB plus 8 KiB of structured output
+  and an 8 MiB response envelope. For larger inspections, use
+  `get_odcs_revision` for the canonical document or the authorized REST
+  inspection endpoint for complete coverage. Reduce the limit for large
+  revision lists.
 - The MCP server identity carries the binary's Go module version when available.
   A development build can report its source revision. Protocol dates and the
   numeric catalog format version are separate from that product identity.

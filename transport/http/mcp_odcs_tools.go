@@ -13,6 +13,7 @@ import (
 
 const (
 	mcpCreateODCSRevisionTool  = "create_odcs_revision"
+	mcpListODCSRevisionsTool   = "list_odcs_revisions"
 	mcpGetODCSRevisionTool     = "get_odcs_revision"
 	mcpInspectODCSRevisionTool = "inspect_odcs_revision"
 	mcpGetODCSArtifactTool     = "get_odcs_artifact"

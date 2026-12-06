@@ -48,7 +48,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"create_odcs_contract", "createODCSContract", "201", "creates an ODCS contract catalog identity", "project write scope and strict body validation", nil},
 	{"get_odcs_contract", "getODCSContract", "200", "reads metadata for one recorded ODCS contract", "exact contract scope and tenant isolation", nil},
 	{"update_odcs_contract", "updateODCSContract", "200", "updates a contract's display name and catalog status", "contract write scope and transactional reauthorization", nil},
-	{"list_odcs_revisions", "listODCSRevisions", "200", "lists recorded revision metadata for one contract", "exact contract scope and page parity", nil},
+	{mcpListODCSRevisionsTool, "listODCSRevisions", "200", "lists recorded revision metadata for one contract", "exact contract scope and page parity", nil},
 	{mcpCreateODCSRevisionTool, "createODCSRevision", "201", "records an immutable ODCS revision", "contract write scope and immutable version conflicts", nil},
 	{mcpGetODCSRevisionTool, "getODCSRevision", "200", "reads an admitted stored ODCS revision", "exact contract scope and corrupted revision rejection", nil},
 	{mcpInspectODCSRevisionTool, "inspectODCSRevision", "200", "inspects a stored revision and projects the selected schema object", "exact contract scope and projection parity", nil},

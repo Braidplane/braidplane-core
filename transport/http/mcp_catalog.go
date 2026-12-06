@@ -328,6 +328,14 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(response)
+	if err == nil && len(output) > budget.result {
+		switch entry.Name {
+		case mcpInspectODCSRevisionTool:
+			return mcpToolError("MCP_RESULT_TOO_LARGE", "Use get_odcs_revision for canonical JSON or the authorized REST inspection for complete coverage")
+		case mcpListODCSRevisionsTool:
+			return mcpToolError("MCP_RESULT_TOO_LARGE", "Retry with a smaller limit to read revision metadata")
+		}
+	}
 	if err != nil || len(output) > budget.result || !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}

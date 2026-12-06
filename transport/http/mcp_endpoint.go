@@ -51,12 +51,13 @@ func mcpBudgetForTool(name string) mcpWireBudget {
 	switch name {
 	case mcpCreateODCSRevisionTool:
 		budget.request = httpsecurity.MCPMaxEnvelopeBytes
-	case mcpGetODCSRevisionTool, mcpInspectODCSRevisionTool, mcpGetODCSArtifactTool:
+	case mcpGetODCSRevisionTool, mcpInspectODCSRevisionTool, mcpGetODCSArtifactTool, mcpListODCSRevisionsTool:
 	default:
 		return budget
 	}
-	// Artifact bytes are base64 encoded, and the protocol may also carry an escaped text copy.
-	budget.result, budget.response = 2*1024*1024, 8*1024*1024
+	// The schema_objects result can repeat the document's names and IDs. Reserve
+	// bounded space for a second copy, revision metadata, and the escaped wire response.
+	budget.result, budget.response = 2*1024*1024+8*1024, 8*1024*1024
 	return budget
 }
 

@@ -682,6 +682,9 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			_, err = contracts.CreateRevision(t.Context(), fixture.org, fixture.project, fixture.contract, "v1", []byte(strings.Replace(document, "read-orders", identity, 1)))
 			require.NoError(t, err)
 		}
+		_, err := contracts.CreateRevision(t.Context(), "first", "visible", "read-orders", "paging-revision",
+			[]byte(strings.Replace(document, `"version":"1"`, `"version":"paging"`, 1)))
+		require.NoError(t, err)
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -744,6 +747,52 @@ WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='read-orders';
 				require.Contains(t, call(token, read.tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 			}
 			request(t, http.MethodPost, visible+"/read-orders/impact", token, `{}`, http.StatusForbidden)
+		}
+		type pageMetadata struct {
+			Next    *string `json:"next_cursor"`
+			Prev    *string `json:"prev_cursor"`
+			HasMore bool    `json:"has_more"`
+		}
+		legacyCall := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		for _, subject := range []struct {
+			token string
+			call  func(string, string, string, int) string
+		}{{readOnly.AccessToken, call}, {machineToken, legacyCall}} {
+			for _, target := range []struct{ tool, path, contract string }{
+				{"list_odcs_contracts", visible, ""},
+				{"list_odcs_revisions", visible + "/read-orders/revisions", "read-orders"},
+			} {
+				readPage := func(direction, cursor string) (string, pageMetadata) {
+					t.Helper()
+					var args map[string]any
+					require.NoError(t, json.Unmarshal([]byte(mcpODCSArguments(t, "visible", target.contract, "", "", nil)), &args))
+					query := map[string]any{"limit": 1, "direction": direction}
+					suffix := "?limit=1&direction=" + direction
+					if cursor != "" {
+						query["cursor"] = cursor
+						suffix += "&cursor=" + url.QueryEscape(cursor)
+					}
+					args["query"] = query
+					wire, err := json.Marshal(args)
+					require.NoError(t, err)
+					result := mcpStructuredResult(t, subject.call(subject.token, target.tool, string(wire), http.StatusOK))
+					require.JSONEq(t, request(t, http.MethodGet, target.path+suffix, subject.token, "", http.StatusOK), result)
+					var metadata pageMetadata
+					require.NoError(t, json.Unmarshal([]byte(result), &metadata))
+					return result, metadata
+				}
+				initial, firstPage := readPage("next", "")
+				require.NotNil(t, firstPage.Next)
+				_, secondPage := readPage("next", *firstPage.Next)
+				require.NotNil(t, secondPage.Prev)
+				back, previous := readPage("prev", *secondPage.Prev)
+				require.JSONEq(t, initial, back)
+				require.Nil(t, previous.Prev)
+				_, last := readPage("prev", "")
+				require.NotNil(t, last.Prev)
+				require.Nil(t, last.Next)
+				require.False(t, last.HasMore)
+			}
 		}
 		older := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
@@ -1078,7 +1127,7 @@ VALUES ('odcs-write-user-project',10,19,NULL,1964,'project','projects',11),
 			token, version string
 			call           func(string, string, string, int) string
 		}{{userToken, "large-modern", call}, {machineToken, "large-legacy", legacyCall}} {
-			const documentTemplate = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"orders","version":%q,"description":{"purpose":%q},"schema":[]}`
+			const documentTemplate = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"orders","version":%q,"schema":[{"name":%q,"id":"order","properties":[]}]}`
 			padding := odcs.MaxDocumentBytes - len(fmt.Sprintf(documentTemplate, fixture.version, ""))
 			document := fmt.Sprintf(documentTemplate, fixture.version, strings.Repeat("x", padding))
 			require.Len(t, document, odcs.MaxDocumentBytes)
@@ -1091,6 +1140,9 @@ VALUES ('odcs-write-user-project',10,19,NULL,1964,'project','projects',11),
 			var revision api.ODCSRevision
 			require.NoError(t, json.Unmarshal([]byte(retrieved), &revision))
 			require.Len(t, revision.Document, odcs.MaxDocumentBytes)
+			require.Greater(t, len(retrieved), 2*odcs.MaxDocumentBytes)
+			metadataArgs := `{"path":{"project_slug":"visible","contract_slug":"orders"},"query":{"limit":1}}`
+			require.Contains(t, mcpStructuredResult(t, fixture.call(fixture.token, "list_odcs_revisions", metadataArgs, http.StatusOK)), fixture.version)
 			var inspection api.ODCSRevisionInspection
 			inspected := mcpStructuredResult(t, fixture.call(fixture.token, "inspect_odcs_revision", args, http.StatusOK))
 			require.NoError(t, json.Unmarshal([]byte(inspected), &inspection))
