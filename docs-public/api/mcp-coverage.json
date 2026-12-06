@@ -5568,7 +5568,6 @@
       "id": "revokeMemberInvitation",
       "status": "tool",
       "effects": "revokes one pending invitation or records that its deadline passed",
-      "sensitiveChannel": "exact invitation scope and required audit without token material",
       "acceptance": "exact invitation scope and required audit without token material",
       "tool": "revoke_member_invitation",
       "policy": {

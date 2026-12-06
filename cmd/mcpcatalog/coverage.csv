@@ -239,7 +239,7 @@ restoreQuery,pending_adapter,,product state change,,Verify exact target and REST
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 revalidatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 revokeDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-revokeMemberInvitation,tool,,product state change,exact invitation scope and required audit without token material,
+revokeMemberInvitation,tool,,product state change,,
 revokeRoleGrant,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 rotateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 rotateDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
