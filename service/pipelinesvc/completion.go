@@ -43,7 +43,7 @@ func (s *service) AcceptCompletionRetryRun(ctx context.Context, org, project, en
 		return jobs.PipelineRunExecutionArgs{}, xerror.InvalidInput(xerror.PipelineRun).Detail("completion retry does not match its accepted root")
 	}
 	source.EnvironmentSlug = environment
-	validated, err := validateRunSourceSummary(source)
+	validated, err := validateRunSourceSummary(source, false)
 	if err != nil {
 		return jobs.PipelineRunExecutionArgs{}, err
 	}

@@ -1451,15 +1451,18 @@ type PipelineTrigger struct {
 }
 
 type PipelineTriggerDelegation struct {
-	PipelineTriggerID int64
-	TriggerRevision   int64
-	Operation         string
-	OperationScopeKey string
-	Issuer            string
-	Audience          string
-	UserGrantID       pgtype.Int8
-	MachineClientID   pgtype.Text
-	PrincipalID       string
+	PipelineTriggerID        int64
+	TriggerRevision          int64
+	Operation                string
+	OperationScopeKey        string
+	Issuer                   string
+	Audience                 string
+	UserGrantID              pgtype.Int8
+	MachineClientID          pgtype.Text
+	PrincipalID              string
+	PinnedDeploymentID       pgtype.Int8
+	PinnedDeploymentRevision pgtype.Int8
+	PinnedResolutionDigest   pgtype.Text
 }
 
 type PipelineTriggerRetryAttempt struct {

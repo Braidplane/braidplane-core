@@ -42,8 +42,8 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
-		if tool.Name == "create_disabled_pipeline_trigger" || tool.Name == "update_disabled_pipeline_trigger" {
-			contract.InputSchema, err = disabledTriggerToolSchema(contract.InputSchema)
+		if tool.Operation == "createPipelineTrigger" || tool.Operation == "updatePipelineTrigger" {
+			contract.InputSchema, err = delegatedTriggerToolSchema(contract.InputSchema)
 			if err != nil {
 				return nil, err
 			}
@@ -62,10 +62,14 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"get_project_readiness", "getProjectReadiness", "200", "evaluates readiness of saved pipelines across a project’s environments", "project scope and independent access to related saved operations", nil},
+	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
 	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
 	{"get_pipeline_validation_result", "getPipelineValidationResult", "200", "reads the status of one retained validation result", "exact result scope and redacted diagnostics", nil},
 	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
 	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
+	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
+	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
@@ -90,13 +94,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
 	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
 	{
-		"create_disabled_pipeline_trigger", "createPipelineTrigger", "201", "creates a disabled schedule or completion definition with no execution grant", "exact environment and target pipeline authority with no new execution grant or webhook credentials",
+		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule or disabled completion trigger", "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
 		[]apischema.MCPFieldOmission{
 			{Component: "NewPipelineTrigger", Property: "webhook", FromInput: true},
 			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},
 		},
 	},
-	{"update_disabled_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition with enabled set to false and any completion execution grant turned off", "exact trigger and target pipeline authority with no new execution grant", nil},
+	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule under the calling grant", "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules", nil},
 	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery", "exact trigger authority with write consent and required webhook audit", nil},
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
@@ -183,25 +187,25 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
 	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
+	readinessAvailable := func() bool {
+		return pipelinesAvailable() && s.environmentsService != nil && s.dataSourceRefsService != nil && s.queriesService != nil
+	}
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
+	eventsAvailable := func() bool { return s.eventsService != nil }
 	runEvidenceAvailable := func() bool { return pipelinesAvailable() && s.pipelineTriggersService != nil }
 	projectWritesAvailable := func() bool { return s.projectsService != nil && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
-		"listNotifications":                   {s.prepareMCPListNotifications, notificationsAvailable},
-		"getNotification":                     {s.prepareMCPGetNotification, notificationsAvailable},
-		"listNotificationDeliveryAttempts":    {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},
-		"listAlertDeliveryAttempts":           {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
-		"acknowledgeNotification":             {s.prepareMCPAcknowledgeNotification, notificationsWritable},
-		"resolveNotification":                 {s.prepareMCPResolveNotification, notificationsWritable},
+		"listEvents":                          {s.prepareMCPListEvents, eventsAvailable},
+		"listSecurityAuditEvents":             {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
 		"revokeMemberInvitation":              {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},
 		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
 		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
-		"createPipelineTrigger":               {s.prepareMCPCreateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
-		"updatePipelineTrigger":               {s.prepareMCPUpdateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
+		"createPipelineTrigger":               {s.prepareMCPCreatePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
+		"updatePipelineTrigger":               {s.prepareMCPUpdatePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"deletePipelineTrigger":               {s.prepareMCPDeletePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},
 		"listPipelineWebhookDeliveries":       {s.prepareMCPListPipelineWebhookDeliveries, webhooksAvailable},
@@ -229,6 +233,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
+		"getProjectReadiness":                {s.prepareMCPReadiness, func() bool { return readinessAvailable() && s.projectsService != nil }},
+		"getPipelineReadiness":               {s.prepareMCPReadiness, readinessAvailable},
 		"getPipeline":                        {s.prepareMCPGetPipeline, pipelinesAvailable},
 		"getPipelineDraft":                   {s.prepareMCPGetPipelineDraft, pipelinesAvailable},
 		"listPipelineVersions":               {s.prepareMCPListPipelineVersions, pipelinesAvailable},
@@ -246,6 +252,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getMemberInvitation":                {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
 		"removeMember":                       {s.prepareMCPRemoveMember, func() bool { return s.membersService != nil && s.admissionService != nil }},
+		"listNotifications":                  {s.prepareMCPListNotifications, notificationsAvailable},
+		"getNotification":                    {s.prepareMCPGetNotification, notificationsAvailable},
+		"listNotificationDeliveryAttempts":   {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},
+		"listAlertDeliveryAttempts":          {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
+		"acknowledgeNotification":            {s.prepareMCPAcknowledgeNotification, notificationsWritable},
+		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganization":                    {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},

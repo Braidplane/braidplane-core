@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -26,6 +27,17 @@ func (p DelegatedPrincipal) Source() Source {
 	default:
 		return ""
 	}
+}
+
+// EventActor attributes a delegated effect to the authenticated user or API key.
+func (p DelegatedPrincipal) EventActor() model.EventActor {
+	if p.User != "" {
+		return model.UserEventActor(p.User)
+	}
+	if p.APIKey != "" {
+		return model.APIKeyEventActor(p.APIKey)
+	}
+	return model.SystemEventActor()
 }
 
 type delegatedPrincipalKey struct{}

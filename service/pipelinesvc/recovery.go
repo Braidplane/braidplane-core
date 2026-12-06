@@ -53,7 +53,7 @@ func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environm
 	}
 	source.EnvironmentSlug = environmentSlug
 	source.Summary = "Operator sink recovery"
-	source, err = validateRunSourceSummary(source)
+	source, err = validateRunSourceSummary(source, false)
 	if err != nil {
 		return nil, err
 	}

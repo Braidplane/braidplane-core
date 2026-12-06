@@ -48024,6 +48024,15 @@ func (response ListEvents400JSONResponse) VisitListEventsResponse(ctx fiber.Ctx)
 	return ctx.JSON(&response)
 }
 
+type ListEvents401JSONResponse ErrorResponse
+
+func (response ListEvents401JSONResponse) VisitListEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ListEvents403JSONResponse ErrorResponse
 
 func (response ListEvents403JSONResponse) VisitListEventsResponse(ctx fiber.Ctx) error {
@@ -54821,6 +54830,15 @@ type ListSecurityAuditEvents400JSONResponse ErrorResponse
 func (response ListSecurityAuditEvents400JSONResponse) VisitListSecurityAuditEventsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type ListSecurityAuditEvents401JSONResponse ErrorResponse
+
+func (response ListSecurityAuditEvents401JSONResponse) VisitListSecurityAuditEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }
