@@ -116,7 +116,7 @@ func TestODCSReferencesApplyDeployReloadAndTenantIsolation(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, result.Failed)
 	}
-	versions, err := store.ListVersions(ctx, org, defaultProjectSlug, "orders-sync")
+	versions, err := store.ListVersions(ctx, org, defaultProjectSlug, "orders-sync", model.ListRequest{})
 	require.NoError(t, err)
 	require.Len(t, versions, 1)
 	version := versions[0]
@@ -208,7 +208,7 @@ func TestODCSReferencesApplyDeployReloadAndTenantIsolation(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, result.Failed)
 	}
-	versions, err = store.ListVersions(ctx, org, defaultProjectSlug, "orders-sync")
+	versions, err = store.ListVersions(ctx, org, defaultProjectSlug, "orders-sync", model.ListRequest{})
 	require.NoError(t, err)
 	require.Len(t, versions, 1)
 
@@ -219,7 +219,7 @@ func TestODCSReferencesApplyDeployReloadAndTenantIsolation(t *testing.T) {
 	result, err := store.ReconcileFromGit(ctx, org, defaultProjectSlug, git, pipelinesvc.ReconcileFromGitParams{DryRun: true, SourceRef: &sourceRef, LastAppliedCommit: &commit})
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Failed)
-	versions, err = store.ListVersions(ctx, org, defaultProjectSlug, "orders-sync")
+	versions, err = store.ListVersions(ctx, org, defaultProjectSlug, "orders-sync", model.ListRequest{})
 	require.NoError(t, err)
 	require.Len(t, versions, 1)
 }

@@ -33,9 +33,9 @@ func TestRoleGrantAdministration(t *testing.T) {
 			require.Equal(t, stored.NewRoleGrant, grant)
 			return &stored, nil
 		},
-		ListRoleGrantsFn: func(_ context.Context, org slug.Slug) ([]model.RoleGrant, error) {
+		ListRoleGrantsFn: func(_ context.Context, org slug.Slug, _ model.RoleGrantListRequest) (model.ListResponse[model.RoleGrant], error) {
 			require.Equal(t, slug.Slug("acme"), org)
-			return []model.RoleGrant{stored}, nil
+			return model.ListResponse[model.RoleGrant]{Items: []model.RoleGrant{stored}}, nil
 		},
 		RevokeRoleGrantFn: func(_ context.Context, org, grant slug.Slug, actor model.EventActor) error {
 			require.Equal(t, slug.Slug("acme"), org)

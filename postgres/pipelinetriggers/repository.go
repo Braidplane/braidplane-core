@@ -63,7 +63,7 @@ type Repository interface {
 		ctx context.Context,
 		tx postgres.DBTX,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
-		req model.ListRequest,
+		req model.PipelineTriggerListRequest,
 	) ([]*PipelineTrigger, error)
 	UpdatePipelineTrigger(
 		ctx context.Context,

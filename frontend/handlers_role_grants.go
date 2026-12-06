@@ -83,7 +83,18 @@ func (r *Router) renderRoleGrantsPage(c fiber.Ctx, status int, form api.NewRoleG
 		SubjectKind:  subjectKind,
 		SubjectSlug:  subjectSlug,
 	}
-	response, err := r.apiClient.ListRoleGrantsWithResponse(ctx, org.String(), frontendRequestEditor(ctx, cookie))
+	params := &api.ListRoleGrantsParams{Limit: new(api.LimitParam(20))}
+	if cursor := c.Query("cursor"); cursor != "" {
+		params.Cursor = &cursor
+	}
+	if direction := api.ListRoleGrantsParamsDirection(c.Query("direction")); direction.Valid() {
+		params.Direction = &direction
+	}
+	if kind := api.ListRoleGrantsParamsSubjectKind(subjectKind); subjectSlug != "" && kind.Valid() {
+		params.SubjectKind = &kind
+		params.SubjectSlug = &subjectSlug
+	}
+	response, err := r.apiClient.ListRoleGrantsWithResponse(ctx, org.String(), params, frontendRequestEditor(ctx, cookie))
 	switch {
 	case err != nil:
 		page.ListError = "Could not load role grants. Try again."
@@ -94,6 +105,8 @@ func (r *Router) renderRoleGrantsPage(c fiber.Ctx, status int, form api.NewRoleG
 		return redirectToLogin(c, c.OriginalURL())
 	case response.JSON200 != nil:
 		page.ListAvailable = true
+		page.PrevCursor = response.JSON200.PrevCursor
+		page.NextCursor = response.JSON200.NextCursor
 		for _, grant := range response.JSON200.Grants {
 			if subjectSlug == "" || (string(grant.SubjectKind) == subjectKind && grant.SubjectSlug == subjectSlug) {
 				page.Grants = append(page.Grants, grant)

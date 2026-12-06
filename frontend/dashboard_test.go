@@ -215,6 +215,7 @@ func TestRouter_LoadDashboardData_LoadsPanelsConcurrently(t *testing.T) {
 			gate.enter(r.Context())
 			writeJSON(w, `{"data_source_refs":[],"has_more":false,"next_cursor":null,"prev_cursor":null}`)
 		case "/api/organizations/acme/projects/default/environments/dev/pipeline-deployments":
+			assert.Empty(t, r.URL.RawQuery)
 			writeJSON(w, `{"deployments":[]}`)
 		case "/api/organizations/acme/projects/default/environments/dev/data-source-bindings":
 			writeJSON(w, `{"data_source_bindings":[],"has_more":false,"next_cursor":null,"prev_cursor":null}`)
