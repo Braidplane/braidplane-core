@@ -271,6 +271,26 @@ REST responses
 - `200` Safe attempt details scoped to this project
 - `404` Attempt not found in this project
 
+## `abandon_project_repository_setup`
+
+Archives the exact incomplete attempt without deleting its repository or connection.
+Requires organization update, project update and explicit resource preservation consent.
+A running attempt or an attached pipeline backend cannot be abandoned.
+Previous consent cannot authorize a new attempt. The returned attempt remains readable by its slug.
+
+
+OpenAPI operation `abandonProjectRepositorySetup` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup/abandon`.
+
+REST responses
+
+- `200` Archived attempt with retained resource provenance
+- `400` Missing explicit preservation consent
+- `401` Authentication required or organization access unavailable
+- `403` Required permission missing
+- `404` Attempt not found in this project
+- `409` Attempt is running, attached or no longer current
+- `429` Repository setup operation limit reached
+
 ## `list_pipeline_creation_proposals`
 
 Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.

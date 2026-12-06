@@ -54301,6 +54301,15 @@ func (response AbandonProjectRepositorySetup400JSONResponse) VisitAbandonProject
 	return ctx.JSON(&response)
 }
 
+type AbandonProjectRepositorySetup401JSONResponse ErrorResponse
+
+func (response AbandonProjectRepositorySetup401JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type AbandonProjectRepositorySetup403JSONResponse ErrorResponse
 
 func (response AbandonProjectRepositorySetup403JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
@@ -54324,6 +54333,15 @@ type AbandonProjectRepositorySetup409JSONResponse ErrorResponse
 func (response AbandonProjectRepositorySetup409JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type AbandonProjectRepositorySetup429JSONResponse ErrorResponse
+
+func (response AbandonProjectRepositorySetup429JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

@@ -25,7 +25,7 @@ UI POST /oauth/mcp/token,workflow_stage,MCP access and setup,validate the author
 UI POST /organizations/:slug/switch,workflow_stage,Core workspace navigation,select a returned membership in the current session,,Verify route guards and the browser-side effect
 UI POST /orgs/:slug/data-sources/parse-uri,workflow_stage,Browser action,parse submitted connection URI,first-party browser,Verify route guards and the browser-side effect
 UI POST /workspace,workflow_stage,Core workspace navigation,select a returned membership or newly created organization in the current session,,Verify route guards and the browser-side effect
-abandonProjectRepositorySetup,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+abandonProjectRepositorySetup,tool,,,,
 acceptMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and emailed invitation token,Verify a delegated credential cannot accept an invitation or gain membership
 acceptMyMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and their pending invitations,Verify a delegated credential cannot accept an invitation or gain membership
 acknowledgeNotification,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter

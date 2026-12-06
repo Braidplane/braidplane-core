@@ -83,6 +83,10 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
+	{
+		"abandon_project_repository_setup", "abandonProjectRepositorySetup", "200", "archives an exact incomplete setup attempt and keeps existing repository resources", "organization, project and attempt update authority, preservation consent and redacted provider URLs",
+		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
+	},
 	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
@@ -243,6 +247,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
 		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
 		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},

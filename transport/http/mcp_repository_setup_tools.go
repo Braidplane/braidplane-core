@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -43,6 +45,39 @@ func (s *server) prepareMCPRepositorySetupRead(raw json.RawMessage) (MCPInvocati
 				return nil, xerror.Unexpected().Detail("Missing retained repository setup")
 			}
 			return struct{}{}, nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPRepositorySetupAbandon(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Project string `json:"project_slug"`
+		} `json:"path"`
+		Body api.AbandonProjectRepositorySetupRequest `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	project, err := slug.New(args.Path.Project)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	setup, err := slug.New(args.Body.SetupSlug)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceOrganizations,
+		AdditionalChecks: []MCPAdditionalCheck{
+			{Resource: model.ResourceProjects, Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project}},
+			{Resource: model.ResourceProjects, Purpose: "setup", Target: model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: project, Slug: setup}},
+		},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "pipeline.reconcile"); err != nil {
+				return nil, err
+			}
+			return s.abandonProjectRepositorySetup(ctx, org, project, setup, bool(args.Body.PreserveResources), reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

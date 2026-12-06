@@ -2391,6 +2391,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Required permission missing
           content:
@@ -2405,6 +2411,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Attempt is running, attached or no longer current
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Repository setup operation limit reached
           content:
             application/json:
               schema:
