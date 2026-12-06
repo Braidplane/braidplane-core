@@ -122,7 +122,7 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 	require.ErrorIs(t, err, pipelinesvc.ErrPipelineNotFound)
 	_, err = svc.GetDraft(ctx, orgSlug, defaultProjectSlug, pipelineSlug, actorSlug)
 	require.ErrorIs(t, err, pipelinesvc.ErrPipelineDraftNotFound)
-	_, err = svc.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
+	_, err = svc.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug, nil)
 	require.ErrorIs(t, err, pipelinesvc.ErrPipelineNotFound)
 	runs, err := svc.ListRuns(
 		ctx,
@@ -149,9 +149,9 @@ func TestService_GitSourceRemovalAndRematerializationPreserveRunsDraftsAndCheckp
 	require.NotNil(t, restored.Draft)
 	require.Equal(t, "Recovered Draft", restored.Draft.Spec.Metadata.Name)
 
-	versions, err := svc.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
+	versions, err := svc.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug, nil)
 	require.NoError(t, err)
-	require.Len(t, versions, 1)
+	require.Len(t, versions.Items, 1)
 
 	runs, err = svc.ListRuns(
 		ctx,

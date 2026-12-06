@@ -45,10 +45,12 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 	}
 
 	if isHTMXRequest(c) && c.Get("HX-History-Restore-Request") != "true" && c.Get("HX-Target") == "create-data-source" && c.Query("create") == "true" {
-		if !r.resolvePagePermissions(c, orgSlug.String()).Can("datasources", "create") {
+		permissions := r.resolvePagePermissions(c, orgSlug.String())
+		if !permissions.Can("datasources", "create") {
 			return c.SendStatus(fiber.StatusForbidden)
 		}
 		formData := r.defaultDataSourceCreateFormData()
+		formData.SetupOnly = !permissions.Can("datasources", "read")
 		r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
 		r.loadConnectorChoices(c, orgSlug.String(), &formData)
 		return renderTempl(c, views.DataSourceCreateForm(orgSlug.String(), requestRuntimeEnvironmentSlug(c), formData))
@@ -101,6 +103,9 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 		limit := api.LimitParam(20)
 		params.Limit = &limit
 
+		if direction := api.ListDataSourcesParamsDirection(c.Query("direction")); direction.Valid() {
+			params.Direction = &direction
+		}
 		cursor := strings.TrimSpace(c.Query("cursor"))
 		if cursor != "" {
 			params.Cursor = &cursor
@@ -119,6 +124,15 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 	if listErr != nil {
 		if status == fiber.StatusUnauthorized {
 			return redirectToLogin(c, c.OriginalURL())
+		}
+		permissions := r.resolvePagePermissions(c, orgSlug.String())
+		if status == fiber.StatusForbidden && c.Query("create") == "true" && permissions.Can("datasources", "create") {
+			form := r.dataSourceCreateFormForList(c, orgSlug.String(), permissions)
+			form.SetupOnly = true
+			if c.Query("created") == "true" {
+				form.TestMessage, form.TestSuccess = "Data source created.", true
+			}
+			return r.renderDataSourceSetup(c, orgSlug.String(), pageError, "", form)
 		}
 
 		if status == fiber.StatusForbidden && pageError == "" {
@@ -148,7 +162,6 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 			c.Get(fiber.HeaderCookie),
 		)
 		shellData.Subtitle = "Connector inventory, credential-safe setup, connection readiness, and schema entry points."
-		permissions := r.resolvePagePermissions(c, orgSlug.String())
 		formData := r.dataSourceCreateFormForList(c, orgSlug.String(), permissions)
 		c.Status(status)
 		return renderTempl(
@@ -243,6 +256,11 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 			pageFeedback,
 		),
 	)
+}
+
+func (r *Router) renderDataSourceSetup(c fiber.Ctx, orgSlug, summary, details string, form views.DataSourceCreateFormData) error {
+	shell := r.buildShellDataForOrganizationPage(c, "Set up a data source", orgSlug, summary, details, c.Get(fiber.HeaderCookie))
+	return renderTempl(c, views.DataSourceSetupPage(shell, orgSlug, form))
 }
 
 func (r *Router) dataSourceCreateFormForList(c fiber.Ctx, orgSlug string, permissions views.OrganizationPermissions) views.DataSourceCreateFormData {
@@ -484,6 +502,9 @@ func (r *Router) handleCreateDataSourceSubmit(c fiber.Ctx) error {
 		)
 	}
 
+	if c.FormValue("setup_only") == "true" {
+		return redirectHTMXOrSeeOther(c, "/orgs/"+orgSlug.String()+"/data-sources?create=true&created=true#create-data-source")
+	}
 	selected := ""
 	if created != nil && (created.Type == api.DataSourceTypeSnowflake || created.Type == api.DataSourceTypeRegistered) {
 		selected = created.Slug
@@ -3713,6 +3734,11 @@ func (r *Router) renderDataSourcesPageWithError(
 		if listStatus == fiber.StatusUnauthorized {
 			return redirectToLogin(c, c.OriginalURL())
 		}
+		permissions := r.resolvePagePermissions(c, orgSlug.String())
+		if listStatus == fiber.StatusForbidden && c.FormValue("setup_only") == "true" && permissions.Can("datasources", "create") {
+			formData.SetupOnly = true
+			return r.renderDataSourceSetup(c, orgSlug.String(), summary, details, formData)
+		}
 
 		fallback := backendErrorDetails(
 			"reload data sources after failed action",
@@ -3731,8 +3757,6 @@ func (r *Router) renderDataSourcesPageWithError(
 			details,
 			c.Get(fiber.HeaderCookie),
 		)
-		permissions := r.resolvePagePermissions(c, orgSlug.String())
-
 		return renderTempl(
 			c,
 			views.DataSourcesPage(

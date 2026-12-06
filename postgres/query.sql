@@ -748,14 +748,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (p.created_at, p.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (p.created_at, p.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -767,14 +767,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (p.updated_at, p.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (p.updated_at, p.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -2342,14 +2342,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (om.created_at, u.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (om.created_at, u.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -2361,14 +2361,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (om.updated_at, u.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (om.updated_at, u.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -2453,14 +2453,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (o.created_at, o.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (o.created_at, o.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -2472,14 +2472,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (o.updated_at, o.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (o.updated_at, o.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -2790,14 +2790,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (omi.created_at, omi.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (omi.created_at, omi.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -2809,14 +2809,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (omi.updated_at, omi.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (omi.updated_at, omi.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -2847,14 +2847,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (omi.expires_at, omi.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (omi.expires_at, omi.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -3235,14 +3235,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (r.created_at, r.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (r.created_at, r.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -3254,14 +3254,14 @@ WHERE
                     (
                         sqlc.arg ('order_dir') = 'asc'
                         AND (r.updated_at, r.slug) > (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
                     OR (
                         sqlc.arg ('order_dir') = 'desc'
                         AND (r.updated_at, r.slug) < (
-                            sqlc.narg ('cursor_timestamp')::timestamptz,
+                            sqlc.narg ('cursor_timestamp')::timestamptz AT TIME ZONE 'UTC',
                             sqlc.narg ('cursor_slug')::text
                         )
                     )
@@ -8989,7 +8989,19 @@ JOIN pipeline_specs ps ON ps.project_id = pv.project_id
 WHERE o.slug = sqlc.arg('org_slug')
     AND p.slug = sqlc.arg('project_slug')
     AND pv.pipeline_slug = sqlc.arg('pipeline_slug')
-ORDER BY pv.created_at DESC, pv.id DESC;
+    AND (
+        sqlc.narg('cursor_created_at')::timestamptz IS NULL
+        OR (NOT sqlc.arg('backward')::boolean AND (pv.created_at, pv.id) <
+            (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_version_id')::bigint))
+        OR (sqlc.arg('backward')::boolean AND (pv.created_at, pv.id) >
+            (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_version_id')::bigint))
+    )
+ORDER BY
+    CASE WHEN NOT sqlc.arg('backward')::boolean THEN pv.created_at END DESC,
+    CASE WHEN NOT sqlc.arg('backward')::boolean THEN pv.id END DESC,
+    CASE WHEN sqlc.arg('backward')::boolean THEN pv.created_at END ASC,
+    CASE WHEN sqlc.arg('backward')::boolean THEN pv.id END ASC
+LIMIT sqlc.narg('page_limit')::bigint;
 
 -- name: FindPipelineVersionByID :one
 SELECT pv.*
@@ -9196,7 +9208,25 @@ WHERE o.slug = sqlc.arg('org_slug')
     AND e.slug = sqlc.arg('environment_slug')
     AND e.deleted_at IS NULL
     AND pe.deleted_at IS NULL
-ORDER BY pd.updated_at DESC, pd.pipeline_slug ASC;
+    AND (
+        sqlc.narg('cursor_updated_at')::timestamptz IS NULL
+        OR (NOT sqlc.arg('backward')::boolean AND (
+            pd.updated_at < sqlc.narg('cursor_updated_at')::timestamptz
+            OR (pd.updated_at = sqlc.narg('cursor_updated_at')::timestamptz
+                AND pd.pipeline_slug > sqlc.narg('cursor_pipeline_slug')::text)
+        ))
+        OR (sqlc.arg('backward')::boolean AND (
+            pd.updated_at > sqlc.narg('cursor_updated_at')::timestamptz
+            OR (pd.updated_at = sqlc.narg('cursor_updated_at')::timestamptz
+                AND pd.pipeline_slug < sqlc.narg('cursor_pipeline_slug')::text)
+        ))
+    )
+ORDER BY
+    CASE WHEN NOT sqlc.arg('backward')::boolean THEN pd.updated_at END DESC,
+    CASE WHEN NOT sqlc.arg('backward')::boolean THEN pd.pipeline_slug END ASC,
+    CASE WHEN sqlc.arg('backward')::boolean THEN pd.updated_at END ASC,
+    CASE WHEN sqlc.arg('backward')::boolean THEN pd.pipeline_slug END DESC
+LIMIT sqlc.narg('page_limit')::bigint;
 
 -- =====================
 -- Pipeline Triggers
@@ -9423,6 +9453,8 @@ WHERE o.slug = sqlc.arg('org_slug')
     AND e.slug = sqlc.arg('environment_slug')
     AND e.deleted_at IS NULL
     AND pe.deleted_at IS NULL
+    AND (sqlc.narg('filter_pipeline_slug')::text IS NULL OR ps.slug = sqlc.narg('filter_pipeline_slug')::text)
+    AND (sqlc.narg('filter_enabled')::boolean IS NULL OR pt.enabled = sqlc.narg('filter_enabled')::boolean)
     AND (
         sqlc.narg('cursor_slug')::text IS NULL
         OR (
@@ -13468,8 +13500,14 @@ JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organiza
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=sqlc.arg('org_slug') AND p.slug=sqlc.arg('project_slug')
   AND (sqlc.arg('owner_slug')::text = '' OR u.slug = sqlc.arg('owner_slug'))
-  AND c.slug > sqlc.arg('after_slug')
-ORDER BY c.slug
+  AND (
+    sqlc.arg('cursor_slug')::text = ''
+    OR (NOT sqlc.arg('backward')::boolean AND c.slug > sqlc.arg('cursor_slug'))
+    OR (sqlc.arg('backward')::boolean AND c.slug < sqlc.arg('cursor_slug'))
+  )
+ORDER BY
+    CASE WHEN NOT sqlc.arg('backward')::boolean THEN c.slug END ASC,
+    CASE WHEN sqlc.arg('backward')::boolean THEN c.slug END DESC
 LIMIT sqlc.arg('page_limit');
 
 -- name: UpdatePipelineCreationProposalResult :execrows
@@ -14607,7 +14645,7 @@ WHERE t.matches = 1
 RETURNING slug;
 
 -- name: ListRoleGrants :many
-SELECT g.slug, g.scope, g.target_kind, r.slug AS role_slug,
+SELECT g.id, g.slug, g.scope, g.target_kind, r.slug AS role_slug,
        CASE WHEN g.member_id IS NULL THEN 'api_key' ELSE 'member' END::text AS subject_kind,
        COALESCE(u.slug, k.slug)::text AS subject_slug, COALESCE(t.slug, '')::text AS target_slug,
        CASE WHEN g.scope = 'resource' THEN COALESCE(t.project_slug, '') ELSE '' END::text AS project_slug,
@@ -14621,7 +14659,17 @@ LEFT JOIN users u ON u.id = m.user_id
 LEFT JOIN api_keys k ON (k.organization_id, k.id) = (g.organization_id, g.api_key_id)
 LEFT JOIN authorization_target_locators t ON (t.organization_id, t.kind, t.id) = (g.organization_id, g.target_kind, g.target_id)
 WHERE o.slug = sqlc.arg('org_slug')
-ORDER BY g.id;
+    AND (sqlc.arg('subject_kind')::text = ''
+        OR (sqlc.arg('subject_kind') = 'member' AND g.member_id IS NOT NULL)
+        OR (sqlc.arg('subject_kind') = 'api_key' AND g.api_key_id IS NOT NULL))
+    AND (sqlc.arg('subject_slug')::text = '' OR COALESCE(u.slug, k.slug) = sqlc.arg('subject_slug'))
+    AND (sqlc.narg('cursor_id')::bigint IS NULL
+        OR (NOT sqlc.arg('backward')::boolean AND g.id > sqlc.narg('cursor_id'))
+        OR (sqlc.arg('backward')::boolean AND g.id < sqlc.narg('cursor_id')))
+ORDER BY
+    CASE WHEN NOT sqlc.arg('backward')::boolean THEN g.id END ASC,
+    CASE WHEN sqlc.arg('backward')::boolean THEN g.id END DESC
+LIMIT sqlc.narg('page_limit')::bigint;
 
 -- name: RevokeRoleGrant :one
 DELETE FROM authorization_scoped_grants g USING organizations o, roles r
@@ -15317,6 +15365,41 @@ SELECT EXISTS (
         AND owner.environment_slug = sqlc.arg('environment_slug') AND owner.trigger_slug = sqlc.arg('trigger_slug')
         AND owner.trigger_revision = sqlc.arg('trigger_revision') AND owner.pipeline_slug = sqlc.arg('pipeline_slug')
         AND owner.run_slug = sqlc.arg('run_slug') AND owner.job_id = sqlc.arg('job_id')::bigint
+);
+
+-- name: HasOwnedStandingScheduleRetry :one
+SELECT EXISTS (
+    SELECT 1
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) =
+        (attempt.project_environment_id, attempt.run_slug) AND run.pipeline_slug = attempt.pipeline_slug
+    JOIN river_job job ON job.id = run.worker_job_id
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+        (attempt.pipeline_trigger_id, attempt.project_environment_id)
+    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+        (trigger.id, attempt.trigger_revision)
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND trigger.slug = sqlc.arg('trigger_slug') AND trigger.trigger_type = 'schedule'
+        AND attempt.attempt_slug = sqlc.arg('attempt_slug') AND attempt.trigger_revision = sqlc.arg('trigger_revision')
+        AND attempt.pipeline_slug = sqlc.arg('pipeline_slug') AND attempt.status IN ('queued', 'running')
+        AND attempt.source_type = 'schedule' AND attempt.attempt_number > 1
+        AND run.run_slug = sqlc.arg('run_slug') AND run.status IN ('queued', 'running')
+        AND run.source_type = 'schedule' AND run.source_environment_slug = e.slug
+        AND (run.source_attempt_number, run.source_root_run_slug, run.source_retry_of_run_slug) =
+            (attempt.attempt_number, attempt.root_run_slug, attempt.retry_of_run_slug)
+        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = attempt.trigger_revision
+        AND run.source_schedule_scheduled_fire_at = attempt.source_schedule_scheduled_fire_at
+        AND run.source_schedule_actual_fire_at = attempt.source_schedule_actual_fire_at
+        AND job.id = sqlc.arg('job_id')::bigint AND job.kind = 'pipeline_trigger_retry_execution'
+        AND job.queue = 'pipeline_retry' AND job.state = 'running'
+        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+            'environment_slug', e.slug, 'retry_attempt_slug', attempt.attempt_slug)
+        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
 );
 
 -- name: ExcludeRefusedStandingRetryObligations :exec

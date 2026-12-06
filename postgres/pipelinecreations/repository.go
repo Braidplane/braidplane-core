@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -29,8 +30,8 @@ type Repository struct{}
 
 func New() *Repository { return &Repository{} }
 
-func (*Repository) List(ctx context.Context, db postgres.DBTX, org, project, owner, after slug.Slug, limit int) ([]*Row, error) {
-	rows, err := dbgen.New(db).ListPipelineCreationProposals(ctx, dbgen.ListPipelineCreationProposalsParams{OrgSlug: org, ProjectSlug: project, OwnerSlug: owner.String(), AfterSlug: after, PageLimit: int64(limit)})
+func (*Repository) List(ctx context.Context, db postgres.DBTX, org, project, owner slug.Slug, req model.ListRequest) ([]*Row, error) {
+	rows, err := dbgen.New(db).ListPipelineCreationProposals(ctx, dbgen.ListPipelineCreationProposalsParams{OrgSlug: org, ProjectSlug: project, OwnerSlug: owner.String(), CursorSlug: req.Cursor, Backward: req.Direction == model.ListDirectionPrev, PageLimit: int64(req.Limit)})
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}

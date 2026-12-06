@@ -37,7 +37,7 @@ type ODCSCatalogView struct {
 	Metadata                                                         *api.ODCSRevisionMetadata
 	Objects                                                          []ODCSCatalogObject
 	Consumers                                                        []api.ODCSConsumerImpact
-	NextContracts, NextRevisions                                     *string
+	PrevCursor, NextCursor                                           *string
 }
 
 func ODCSCatalogHref(org, project, contract, revision string, selector bool, cursor string) string {
@@ -61,15 +61,25 @@ func ODCSCatalogHref(org, project, contract, revision string, selector bool, cur
 	return path
 }
 
+func odcsCatalogContextHref(data ODCSCatalogView, contract, revision string) string {
+	href := ODCSCatalogHref(data.Org, data.Project, contract, revision, data.Selector, "")
+	safe := DefinitionReturnHref(data.DefinitionReturn, data.Org, data.Project)
+	if safe == "" {
+		return href
+	}
+	contextURL, _ := url.Parse(href)
+	query := contextURL.Query()
+	query.Set("definition_return", safe)
+	contextURL.RawQuery = query.Encode()
+	return contextURL.String()
+}
+
 func ODCSCatalogSectionHref(data ODCSCatalogView, section string) string {
-	href, _ := url.Parse(ODCSCatalogHref(data.Org, data.Project, data.Contract, data.Revision, data.Selector, ""))
+	href, _ := url.Parse(odcsCatalogContextHref(data, data.Contract, data.Revision))
 	query := href.Query()
 	query.Set("section", section)
 	if data.Object != "" {
 		query.Set("object", data.Object)
-	}
-	if safe := DefinitionReturnHref(data.DefinitionReturn, data.Org, data.Project); safe != "" {
-		query.Set("definition_return", safe)
 	}
 	href.RawQuery = query.Encode()
 	return href.String()

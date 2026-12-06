@@ -44,12 +44,27 @@ func (r *Router) handlePipelineSchedulesPageWithProject(c fiber.Ctx, activeProje
 	}
 
 	filters := views.PipelineScheduleFilters{
-		PipelineSlug: strings.TrimSpace(c.Query("pipeline_slug")),
-		Enabled:      strings.TrimSpace(c.Query("enabled")),
+		PipelineSlug:  strings.TrimSpace(c.Query("pipeline_slug")),
+		Enabled:       strings.TrimSpace(c.Query("enabled")),
+		ListCursor:    c.Query("list_cursor"),
+		ListDirection: c.Query("list_direction"),
 	}
 	triggerParams := &api.ListPipelineTriggersParams{}
-	triggerLimit := api.LimitParam(100)
-	triggerParams.Limit = &triggerLimit
+	if filters.PipelineSlug != "" {
+		triggerParams.PipelineSlug = &filters.PipelineSlug
+	}
+	switch filters.Enabled {
+	case "enabled":
+		triggerParams.Enabled = new(true)
+	case "paused":
+		triggerParams.Enabled = new(false)
+	}
+	if filters.ListCursor != "" {
+		triggerParams.Cursor = &filters.ListCursor
+	}
+	if direction := api.ListPipelineTriggersParamsDirection(filters.ListDirection); direction.Valid() {
+		triggerParams.Direction = &direction
+	}
 
 	triggerList, status, errorResponse, listErr := r.listPipelineTriggersViaAPI(
 		c.Context(),
@@ -88,11 +103,12 @@ func (r *Router) handlePipelineSchedulesPageWithProject(c fiber.Ctx, activeProje
 				nil,
 				filters,
 				views.PipelineScheduleSelectedDetail{},
+				nil, nil,
 			),
 		)
 	}
 
-	triggers := views.FilterPipelineScheduleTriggers(triggerList.PipelineTriggers, filters)
+	triggers := triggerList.PipelineTriggers
 	selectedTriggerSlug := strings.TrimSpace(c.Query("trigger_slug"))
 	if selectedTriggerSlug == "" && c.Query("preview") != "closed" && len(triggers) > 0 {
 		selectedTriggerSlug = triggers[0].Slug
@@ -123,6 +139,7 @@ func (r *Router) handlePipelineSchedulesPageWithProject(c fiber.Ctx, activeProje
 			triggers,
 			filters,
 			selectedDetail,
+			triggerList.PrevCursor, triggerList.NextCursor,
 		),
 	)
 }
@@ -329,6 +346,7 @@ func (r *Router) renderPipelineSchedulesPageDefaultEnvironmentError(
 			nil,
 			views.PipelineScheduleFilters{},
 			views.PipelineScheduleSelectedDetail{},
+			nil, nil,
 		),
 	)
 }

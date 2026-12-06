@@ -1898,15 +1898,16 @@ func TestServer_ListPipelineVersions(t *testing.T) {
 				ListVersionsFn: func(
 					_ context.Context,
 					orgSlug, projectSlug, pipelineSlug slug.Slug,
-				) ([]*pipelinesvc.PipelineVersionSummary, error) {
+					_ *model.ListRequest,
+				) (model.ListResponse[*pipelinesvc.PipelineVersionSummary], error) {
 					require.Equal(t, slug.Slug("acme"), orgSlug)
 					require.Equal(t, slug.Slug("acme-users-sync"), pipelineSlug)
-					return []*pipelinesvc.PipelineVersionSummary{{
+					return model.ListResponse[*pipelinesvc.PipelineVersionSummary]{Items: []*pipelinesvc.PipelineVersionSummary{{
 						SpecHash:      fullSpecHash,
 						ShortSpecHash: "abc1234fffff",
 						PipelineSlug:  pipelineSlug,
 						CreatedAt:     now,
-					}}, nil
+					}}}, nil
 				},
 			},
 		})
@@ -1998,11 +1999,12 @@ func TestServer_PipelineDeployments(t *testing.T) {
 				ListDeploymentsFn: func(
 					_ context.Context,
 					orgSlug, projectSlug, environmentSlug slug.Slug,
-				) ([]*pipelinesvc.PipelineDeploymentDetail, error) {
+					_ *model.ListRequest,
+				) (model.ListResponse[*pipelinesvc.PipelineDeploymentDetail], error) {
 					require.Equal(t, slug.Slug("acme"), orgSlug)
 					require.Equal(t, slug.Slug("default"), projectSlug)
 					require.Equal(t, slug.Slug("dev"), environmentSlug)
-					return []*pipelinesvc.PipelineDeploymentDetail{{
+					return model.ListResponse[*pipelinesvc.PipelineDeploymentDetail]{Items: []*pipelinesvc.PipelineDeploymentDetail{{
 						ProjectSlug:                 projectSlug,
 						EnvironmentSlug:             environmentSlug,
 						PipelineSlug:                slug.Slug("acme-users-sync"),
@@ -2012,7 +2014,7 @@ func TestServer_PipelineDeployments(t *testing.T) {
 						DeployedByActorSlug:         strPtr("alice"),
 						DeployedAt:                  now,
 						UpdatedAt:                   now,
-					}}, nil
+					}}}, nil
 				},
 			},
 		})

@@ -13,7 +13,7 @@ import (
 type FakeRolesRepo struct {
 	RevokeRoleGrantFn         func(ctx context.Context, tx postgres.DBTX, orgSlug, grantSlug slug.Slug) (slug.Slug, error)
 	CreateRoleGrantFn         func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, grant model.NewRoleGrant) (*model.RoleGrant, error)
-	ListRoleGrantsFn          func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug) ([]model.RoleGrant, error)
+	ListRoleGrantsFn          func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.RoleGrantListRequest) ([]roles.RoleGrantRow, error)
 	CreateFn                  func(ctx context.Context, tx postgres.DBTX, params *roles.CreateParams) (*roles.Role, error)
 	EnsureDefaultFn           func(ctx context.Context, tx postgres.DBTX, params *roles.CreateParams) (*roles.Role, error)
 	FindBySlugFn              func(ctx context.Context, tx postgres.DBTX, orgSlug, roleSlug slug.Slug) (*roles.Role, error)
@@ -88,8 +88,8 @@ func (f *FakeRolesRepo) Restore(ctx context.Context, tx postgres.DBTX, p *roles.
 	return f.RestoreFn(ctx, tx, p)
 }
 
-func (f *FakeRolesRepo) ListRoleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug) ([]model.RoleGrant, error) {
-	return f.ListRoleGrantsFn(ctx, tx, orgSlug)
+func (f *FakeRolesRepo) ListRoleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.RoleGrantListRequest) ([]roles.RoleGrantRow, error) {
+	return f.ListRoleGrantsFn(ctx, tx, orgSlug, req)
 }
 
 func (f *FakeRolesRepo) CreateRoleGrant(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, grant model.NewRoleGrant) (*model.RoleGrant, error) {

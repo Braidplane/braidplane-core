@@ -1513,6 +1513,7 @@ func (r *Router) listProjectPipelineDeploymentsViaAPI(
 	return deployments, environmentColors, http.StatusOK, nil, nil
 }
 
+// listPipelineDeploymentsViaAPI reads each environment once so updates cannot move deployments between pages.
 func (r *Router) listPipelineDeploymentsViaAPI(
 	ctx context.Context,
 	cookieHeader string,
@@ -1525,6 +1526,7 @@ func (r *Router) listPipelineDeploymentsViaAPI(
 		organizationSlug,
 		projectSlugForAPI(projectSlug),
 		environmentSlug,
+		nil,
 		frontendRequestEditor(ctx, cookieHeader),
 	)
 	if err != nil {
