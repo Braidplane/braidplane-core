@@ -59,6 +59,8 @@ OpenAPI operation `createDataSourceRef` uses `POST /organizations/{slug}/project
 REST responses
 
 - `201` Data source ref created
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, or pipeline not found
 - `409` Data source ref slug already exists for the pipeline
 
@@ -72,6 +74,8 @@ REST responses
 
 - `204` Environment data source binding deleted
 - `400` Invalid delete request or protected environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, pipeline, environment, ref, or binding not found
 
 **MCP structured result**
@@ -90,6 +94,8 @@ REST responses
 
 - `204` Data source ref deleted
 - `400` Invalid delete request or protected environment binding prevents cascade
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, pipeline, or data source ref not found
 
 **MCP structured result**
@@ -107,6 +113,8 @@ OpenAPI operation `getDataSourceBinding` uses `GET /organizations/{slug}/project
 REST responses
 
 - `200` Environment data source binding details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, pipeline, environment, ref, or binding not found
 
 ## `get_data_source_ref`
@@ -118,6 +126,8 @@ OpenAPI operation `getDataSourceRef` uses `GET /organizations/{slug}/projects/{p
 REST responses
 
 - `200` Data source ref details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, pipeline, or data source ref not found
 
 ## `list_data_source_bindings`
@@ -129,6 +139,8 @@ OpenAPI operation `listDataSourceBindings` uses `GET /organizations/{slug}/proje
 REST responses
 
 - `200` List of environment data source bindings
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, or environment not found
 
 ## `list_data_source_refs`
@@ -140,6 +152,8 @@ OpenAPI operation `listDataSourceRefs` uses `GET /organizations/{slug}/projects/
 REST responses
 
 - `200` List of data source refs
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization or project not found
 
 ## `update_data_source_ref`
@@ -151,7 +165,9 @@ OpenAPI operation `updateDataSourceRef` uses `PUT /organizations/{slug}/projects
 REST responses
 
 - `200` Data source ref updated
-- `400` Update would make existing environment bindings incompatible
+- `400` Invalid request or missing or incorrect protected-environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, pipeline, or data source ref not found
 
 ## `upsert_data_source_binding`
@@ -163,7 +179,9 @@ OpenAPI operation `upsertDataSourceBinding` uses `PUT /organizations/{slug}/proj
 REST responses
 
 - `200` Environment data source binding upserted
-- `400` Concrete data source is incompatible with the logical ref contract
+- `400` Invalid request or missing or incorrect protected-environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
 - `404` Organization, project, pipeline, environment, ref, or concrete data source not found
 - `422` Concrete data source is inactive or otherwise unavailable
 

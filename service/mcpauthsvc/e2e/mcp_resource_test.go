@@ -81,7 +81,7 @@ func mcpStructuredResult(t *testing.T, raw string) string {
 	return string(reply.Result.Structured)
 }
 
-type mcpFixtureCall func(token, name, args string, status int) string
+type mcpFixtureCall = func(token, name, args string, status int) string
 
 func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService) mcpFixtureCall {
 	t.Helper()

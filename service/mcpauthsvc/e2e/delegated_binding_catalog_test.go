@@ -2,7 +2,9 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -168,9 +170,56 @@ VALUES (10,19,NULL,112,'resource','datasources',108),(10,NULL,15,112,'resource',
 		require.NotContains(t, listed, "Foreign bound source")
 		request(t, http.MethodGet, org+sharedSource, token, "", http.StatusForbidden)
 	}
+	exec(`
+WITH extra_ref AS (
+    INSERT INTO data_source_refs (pipeline_spec_id,slug,name,data_source_type,required_capabilities)
+    VALUES (71,'spare','Second reference','postgres',ARRAY['pipeline_source']) RETURNING id
+)
+INSERT INTO data_source_bindings (organization_id,project_id,pipeline_spec_id,project_environment_id,data_source_ref_id,data_source_id)
+SELECT 10,11,71,71,id,107 FROM extra_ref;
+`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), "DELETE FROM data_source_refs WHERE pipeline_spec_id=71 AND slug='spare'")
+		require.NoError(t, err)
+	})
 	for _, token := range []string{user, machine} {
-		matches(token, "list_data_source_refs", strings.TrimSuffix(projectArgs, "}")+`,"query":{"limit":1.0}}`, references+"?limit=1")
-		matches(token, "list_data_source_bindings", strings.TrimSuffix(envArgs, "}")+`,"query":{"limit":1.0}}`, bindings+"?limit=1")
+		for _, collection := range []struct{ path, tool, args, items string }{
+			{references, "list_data_source_refs", projectArgs, "data_source_refs"},
+			{bindings, "list_data_source_bindings", envArgs, "data_source_bindings"},
+		} {
+			load := func(direction, cursor string) map[string]json.RawMessage {
+				query := map[string]any{"limit": 1.0}
+				params := url.Values{"limit": {"1"}}
+				for key, value := range map[string]string{"direction": direction, "cursor": cursor} {
+					if value != "" {
+						params.Set(key, value)
+						query[key] = value
+					}
+				}
+				encoded, err := json.Marshal(query)
+				require.NoError(t, err)
+				args := strings.TrimSuffix(collection.args, "}") + `,"query":` + string(encoded) + "}"
+				rest := request(t, http.MethodGet, org+collection.path+"?"+params.Encode(), token, "", http.StatusOK)
+				require.JSONEq(t, rest, mcpStructuredResult(t, invoke(token, collection.tool, args)))
+				var page map[string]json.RawMessage
+				require.NoError(t, json.Unmarshal([]byte(rest), &page))
+				var items []json.RawMessage
+				require.NoError(t, json.Unmarshal(page[collection.items], &items))
+				require.Len(t, items, 1)
+				return page
+			}
+			cursor := func(page map[string]json.RawMessage, field string) string {
+				var value string
+				require.NoError(t, json.Unmarshal(page[field], &value))
+				require.NotEmpty(t, value)
+				return value
+			}
+			first := load("", "")
+			last := load("next", cursor(first, "next_cursor"))
+			require.NotEqual(t, first[collection.items], last[collection.items])
+			require.Equal(t, first[collection.items], load("prev", cursor(last, "prev_cursor"))[collection.items])
+			require.Equal(t, last[collection.items], load("prev", "")[collection.items])
+		}
 	}
 	request(t, http.MethodPut, org+binding, user, bindingBody, http.StatusForbidden)
 	denied(user, "upsert_data_source_binding", withBody(bindingArgs, bindingBody))
