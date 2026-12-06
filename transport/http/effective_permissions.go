@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
@@ -18,6 +21,8 @@ var (
 	authorizationKeyPattern      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
 	authorizationDeliveryPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 )
+
+const effectivePermissionsOperation = "getEffectivePermissions"
 
 func (s *server) GetEffectivePermissions(c fiber.Ctx, orgParam api.SlugParam, params api.GetEffectivePermissionsParams) error {
 	c.Set(fiber.HeaderCacheControl, "private, no-store")
@@ -39,23 +44,64 @@ func (s *server) GetEffectivePermissions(c fiber.Ctx, orgParam api.SlugParam, pa
 	}
 
 	input.ProjectDataSourceBindings = params.ProjectDatasourceBindings != nil && *params.ProjectDatasourceBindings
-	input.Target, err = parseAuthorizationTarget(params)
+	input.Target, err = effectivePermissionsTarget(params)
 	if err != nil {
 		return err
 	}
-	projectEnvironment := input.Target.Kind == "project_environments" && input.Target.ProjectSlug != "" && input.Target.EnvironmentSlug != ""
-	if !projectEnvironment && ((input.Target.Kind == "") != (input.Target.Slug == "") || (input.Target.Kind == "" && input.Target != (model.AuthorizationTarget{}))) {
-		return apierror.ValidationFailed("A target requires a kind and slug")
-	}
-	permissions, err := s.authorizationService.EffectivePermissions(c.Context(), input)
+	result, err := s.readEffectivePermissions(c.Context(), input)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) readEffectivePermissions(ctx context.Context, input authorization.Input) (api.GetEffectivePermissions200JSONResponse, error) {
+	permissions, err := s.authorizationService.EffectivePermissions(ctx, input)
+	if err != nil {
+		return api.GetEffectivePermissions200JSONResponse{}, err
 	}
 	allowed := make([]api.Permission, 0, len(permissions))
 	for _, permission := range permissions {
 		allowed = append(allowed, permissionToHTTP(permission))
 	}
-	return c.JSON(fiber.Map{"permissions": allowed})
+	return api.GetEffectivePermissions200JSONResponse{Permissions: allowed}, nil
+}
+
+func effectivePermissionsTarget(params api.GetEffectivePermissionsParams) (model.AuthorizationTarget, error) {
+	target, err := parseAuthorizationTarget(params)
+	if err != nil {
+		return target, err
+	}
+	projectEnvironment := target.Kind == "project_environments" && target.ProjectSlug != "" && target.EnvironmentSlug != ""
+	if !projectEnvironment && ((target.Kind == "") != (target.Slug == "") || (target.Kind == "" && target != (model.AuthorizationTarget{}))) {
+		return target, apierror.ValidationFailed("A target requires a kind and slug")
+	}
+	return target, nil
+}
+
+func prepareMCPEffectivePermissions(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Query api.GetEffectivePermissionsParams `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	target, err := effectivePermissionsTarget(args.Query)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Target:                    target,
+		projectDataSourceBindings: args.Query.ProjectDatasourceBindings != nil && *args.Query.ProjectDatasourceBindings,
+		inspectOwnPermissions:     true,
+	}, nil
+}
+
+func (s *server) inspectMCPEffectivePermissions(ctx context.Context, input authorization.Input) (api.GetEffectivePermissions200JSONResponse, error) {
+	if input.Operation != effectivePermissionsOperation {
+		return api.GetEffectivePermissions200JSONResponse{}, xerror.Unexpected().Detail("invalid MCP permission inspection operation")
+	}
+	return s.readEffectivePermissions(ctx, input)
 }
 
 func parseAuthorizationTarget(params api.GetEffectivePermissionsParams) (model.AuthorizationTarget, error) {
