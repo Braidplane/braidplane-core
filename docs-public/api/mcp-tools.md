@@ -159,6 +159,75 @@ REST responses
 - `403` Pipeline read permission required
 - `404` Creation proposal not found in this project
 
+## `list_pipeline_triggers`
+
+Lists environment-scoped pipeline trigger definitions without secret values.
+
+OpenAPI operation `listPipelineTriggers` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
+
+REST responses
+
+- `200` List of pipeline triggers
+- `400` Invalid pagination parameters or cursor
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, or environment not found
+
+## `get_pipeline_trigger`
+
+Returns one environment-scoped pipeline trigger definition without secret values.
+
+OpenAPI operation `getPipelineTrigger` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+REST responses
+
+- `200` Pipeline trigger details
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `list_pipeline_schedule_fires`
+
+Lists persisted schedule-fire diagnostics for one environment-scoped pipeline trigger.
+
+OpenAPI operation `listPipelineScheduleFires` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/fires`.
+
+REST responses
+
+- `200` List of pipeline schedule fires
+- `400` Invalid pagination or request parameters
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `list_pipeline_webhook_deliveries`
+
+Lists operator-safe delivery diagnostics for one environment-scoped webhook trigger.
+
+OpenAPI operation `listPipelineWebhookDeliveries` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries`.
+
+REST responses
+
+- `200` List of safe pipeline webhook delivery diagnostics
+- `400` Invalid pagination parameters
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `get_pipeline_webhook_delivery`
+
+Returns one operator-safe delivery diagnostic without request or mapped values.
+
+OpenAPI operation `getPipelineWebhookDelivery` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}`.
+
+REST responses
+
+- `200` Safe pipeline webhook delivery diagnostic
+- `400` Invalid delivery identity
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, or delivery not found
+
 ## `get_pipeline_run`
 
 Retrieve run metadata and diagnostics timeline for a persisted environment-scoped pipeline run

@@ -52,6 +52,7 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
+	CheckPurpose              string
 	Action                    model.Action
 	Resource                  model.Resource
 	Target                    model.AuthorizationTarget
@@ -78,6 +79,14 @@ type mcpCatalogEntry struct {
 }
 
 type mcpPolicyInputKey struct{}
+
+func mcpAuthorizedInput(ctx context.Context) (authorization.Input, error) {
+	input, ok := ctx.Value(mcpPolicyInputKey{}).(authorization.Input)
+	if !ok || input.OrgSlug == nil {
+		return authorization.Input{}, xerror.Unexpected().Detail("MCP adapter is missing its authorized operation")
+	}
+	return input, nil
+}
 
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
 	definitions, err := s.coreMCPTools()
@@ -313,7 +322,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	policyInput := authorization.Input{
 		Operation: entry.PolicyOperation, Source: principal.Source(), OrgSlug: &principal.Organization,
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
-		Resource: invocation.Resource, Target: invocation.Target,
+		Resource: invocation.Resource, Target: invocation.Target, CheckPurpose: invocation.CheckPurpose,
 		ProjectDataSourceBindings: invocation.projectDataSourceBindings,
 	}
 	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
