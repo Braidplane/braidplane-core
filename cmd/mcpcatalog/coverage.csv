@@ -140,8 +140,8 @@ getPipelineVersion,pending_adapter,,read,,Verify exact target and REST parity be
 getPipelineWebhookDelivery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProject,tool,,,,
 getProjectReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProjectRepositorySetup,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProjectRepositorySetupAttempt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getProjectRepositorySetup,tool,,,project-scoped status without provider authorization links,
+getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider authorization links,
 getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

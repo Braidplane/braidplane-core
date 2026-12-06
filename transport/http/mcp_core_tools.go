@@ -34,7 +34,11 @@ type MCPPublicToolContract struct {
 func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	tools := make([]MCPPublicToolContract, 0, len(mcpCoreToolDefinitions))
 	for _, tool := range mcpCoreToolDefinitions {
-		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		project := apischema.MCPOperationSchema
+		if tool.Operation == "getProjectRepositorySetup" {
+			project = apischema.MCPOptionalOperationResult
+		}
+		contract, err := project(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 		if err != nil {
 			return nil, err
 		}
@@ -44,6 +48,14 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{
+		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
+		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
+	},
+	{
+		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
+		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
+	},
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"compare_runtime_variables", "compareRuntimeVariables", "200", "compares non-secret definitions and overrides across an organization", "organization scope and used-key parity", nil},
 	{"create_environment", "createEnvironment", "201", "creates an organization environment catalog entry", "organization scope and audited creation", nil},
@@ -81,12 +93,15 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"getProjectRepositorySetup":        {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"getProjectRepositorySetupAttempt": {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"getProject":                       {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getOrganization":                  {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment":        {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
