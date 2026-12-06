@@ -58,6 +58,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
 	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
+	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
+	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
 		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
@@ -153,6 +155,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},
 		"updateProject":                      {s.prepareMCPUpdateProject, projectWritesAvailable},
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
+		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
+		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganization":                    {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment":          {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
 		"listPipelineRuns":                   {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},

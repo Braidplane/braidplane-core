@@ -3413,9 +3413,10 @@
     },
     {
       "id": "getRole",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads a role and its assigned permissions",
+      "acceptance": "exact role scope",
+      "tool": "get_role",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/roles/{role_slug}",
@@ -4900,9 +4901,10 @@
     },
     {
       "id": "listRolePermissionCatalog",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists permissions assignable to organization roles",
+      "acceptance": "organization role scope",
+      "tool": "list_role_permission_catalog",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/authorization/permission-catalog",
@@ -7355,6 +7357,314 @@
             "mediaTypes": [
               "application/json"
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_role",
+      "operation": "getRole",
+      "successStatus": "200",
+      "effect": "reads a role and its assigned permissions",
+      "acceptance": "exact role scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/roles/{role_slug}",
+        "description": "Returns the role identified by its slug.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "role_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the role"
+                }
+              },
+              "required": [
+                "role_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Permission": {
+              "description": "Permission granted to a role",
+              "properties": {
+                "action": {
+                  "description": "Action on the resource. Organization export is a separate grant from read access.",
+                  "enum": [
+                    "create",
+                    "delete",
+                    "restore",
+                    "purge",
+                    "read",
+                    "update",
+                    "execute",
+                    "*"
+                  ],
+                  "examples": [
+                    "read"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "Resource type (e.g., members, organizations)",
+                  "examples": [
+                    "members"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource",
+                "action"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "deleted_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "is_default": {
+              "description": "Whether this role is a system default role",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "permissions": {
+              "items": {
+                "$ref": "#/$defs/Permission"
+              },
+              "type": "array"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "is_default",
+            "permissions",
+            "deleted_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Role details",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "created_at": "2025-10-04T10:30:00Z",
+              "deleted_at": null,
+              "is_default": false,
+              "name": "Editor",
+              "permissions": [
+                {
+                  "action": "read",
+                  "resource": "members"
+                }
+              ],
+              "slug": "editor",
+              "updated_at": "2025-10-04T10:30:00Z"
+            }
+          },
+          {
+            "status": "404",
+            "description": "Role not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_role_permission_catalog",
+      "operation": "listRolePermissionCatalog",
+      "successStatus": "200",
+      "effect": "lists permissions assignable to organization roles",
+      "acceptance": "organization role scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/authorization/permission-catalog",
+        "description": "List permissions that can be assigned to organization roles",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Permission": {
+              "description": "Permission granted to a role",
+              "properties": {
+                "action": {
+                  "description": "Action on the resource. Organization export is a separate grant from read access.",
+                  "enum": [
+                    "create",
+                    "delete",
+                    "restore",
+                    "purge",
+                    "read",
+                    "update",
+                    "execute",
+                    "*"
+                  ],
+                  "examples": [
+                    "read"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "Resource type (e.g., members, organizations)",
+                  "examples": [
+                    "members"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource",
+                "action"
+              ],
+              "type": "object"
+            },
+            "RolePermissionOption": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Permission"
+                },
+                {
+                  "properties": {
+                    "action_label": {
+                      "type": "string"
+                    },
+                    "resource_label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resource_label",
+                    "action_label"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "permissions": {
+              "items": {
+                "$ref": "#/$defs/RolePermissionOption"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "permissions"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Grantable permissions with display labels",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Organization role read permission required"
           }
         ]
       }
