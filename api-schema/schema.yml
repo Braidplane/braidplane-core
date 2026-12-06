@@ -5320,7 +5320,9 @@ paths:
         For the next page, pass `next_cursor` as `cursor` with `direction=next`.
         For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`.
         Archived definitions are excluded by default. Including them requires
-        query restore permission.
+        query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without
+        a page or cursor, retry the same request with a smaller `limit`.
+        Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
       tags:
         - queries
       operationId: listQueries

@@ -771,7 +771,7 @@ REST responses
 
 ## `list_queries`
 
-Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission.
+Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 
 OpenAPI operation `listQueries` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries`.
 

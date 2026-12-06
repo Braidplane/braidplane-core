@@ -113,10 +113,10 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		require.Contains(t, definition, "Local definition")
 		if token != native {
 			require.JSONEq(t, definition, mcpStructuredResult(t, invoke(token, "get_query", queryArgs)))
-			require.Contains(t, invoke(token, "get_query", `{"path":{"ds_slug":"warehouse","query_slug":"sibling"}}`), "AUTH_FORBIDDEN")
-			require.Contains(t, invoke(token, "get_query", `{"path":{"ds_slug":"repository","query_slug":"orders"}}`), "AUTH_FORBIDDEN")
-			require.Contains(t, invoke(token, "get_query", `{"path":{"slug":"second","ds_slug":"warehouse","query_slug":"orders"}}`), "VALIDATION_FAILED")
-			require.Contains(t, invoke(token, "list_queries", listArgs), "AUTH_FORBIDDEN")
+			requireQueryCatalogToolError(t, invoke(token, "get_query", `{"path":{"ds_slug":"warehouse","query_slug":"sibling"}}`), "AUTH_FORBIDDEN")
+			requireQueryCatalogToolError(t, invoke(token, "get_query", `{"path":{"ds_slug":"repository","query_slug":"orders"}}`), "AUTH_FORBIDDEN")
+			requireQueryCatalogToolError(t, invoke(token, "get_query", `{"path":{"slug":"second","ds_slug":"warehouse","query_slug":"orders"}}`), "VALIDATION_FAILED")
+			requireQueryCatalogToolError(t, invoke(token, "list_queries", listArgs), "AUTH_FORBIDDEN")
 		}
 		request(t, http.MethodGet, catalog, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, summary, token, "", http.StatusForbidden)
@@ -161,7 +161,7 @@ VALUES (10,19,NULL,92,'resource','datasources',41),(10,NULL,15,92,'resource','da
 			require.JSONEq(t, list, mcpStructuredResult(t, invoke(token, "list_queries", listArgs)))
 			require.JSONEq(t, request(t, http.MethodGet, catalog+"?limit=1", token, "", http.StatusOK),
 				mcpStructuredResult(t, invoke(token, "list_queries", `{"path":{"ds_slug":"warehouse"},"query":{"limit":1.0}}`)))
-			require.Contains(t, invoke(token, "list_queries", deletedArgs), "AUTH_FORBIDDEN")
+			requireQueryCatalogToolError(t, invoke(token, "list_queries", deletedArgs), "AUTH_FORBIDDEN")
 		}
 		request(t, http.MethodGet, catalog+"?include_deleted=true", token, "", http.StatusForbidden)
 	}
@@ -178,7 +178,7 @@ FROM generate_series(1,3) AS n`, large)
 			require.NoError(t, err)
 		})
 		for _, token := range []string{readUser, machine} {
-			require.Contains(t, invoke(token, "list_queries", listArgs), "MCP_RESULT_TOO_LARGE")
+			requireQueryCatalogToolError(t, invoke(token, "list_queries", listArgs), "MCP_RESULT_TOO_LARGE")
 			small := invoke(token, "list_queries", `{"path":{"ds_slug":"warehouse"},"query":{"limit":1}}`)
 			firstPage := mcpStructuredResult(t, small)
 			require.JSONEq(t, request(t, http.MethodGet, catalog+"?limit=1", token, "", http.StatusOK), firstPage)
@@ -250,7 +250,29 @@ VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organiz
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92`)
 	request(t, http.MethodGet, catalog+query, readUser, "", http.StatusForbidden)
 	for _, token := range []string{readUser, machine} {
-		require.Contains(t, invoke(token, "get_query", queryArgs), "AUTH_FORBIDDEN")
-		require.Contains(t, invoke(token, "list_queries", listArgs), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(token, "get_query", queryArgs), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(token, "list_queries", listArgs), "AUTH_FORBIDDEN")
 	}
+}
+
+func requireQueryCatalogToolError(t *testing.T, raw, code string) {
+	t.Helper()
+	var reply struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+	require.True(t, reply.Result.IsError, "%s", raw)
+	require.Len(t, reply.Result.Content, 1)
+	require.Equal(t, "text", reply.Result.Content[0].Type)
+	var detail struct {
+		Code string `json:"code"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(reply.Result.Content[0].Text), &detail))
+	require.Equal(t, code, detail.Code)
 }

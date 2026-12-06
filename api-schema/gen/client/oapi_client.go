@@ -31234,7 +31234,7 @@ type ClientInterface interface {
 
 	// ListQueries List queries
 	//
-	// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission.
+	// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries (the `ListQueries` operationId).
 	ListQueries(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListQueriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35004,7 +35004,7 @@ func (c *Client) SelectDataSourceProviderRepository(ctx context.Context, slug Sl
 
 // ListQueries List queries
 //
-// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission.
+// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries (the `ListQueries` operationId).
 func (c *Client) ListQueries(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListQueriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56655,7 +56655,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListQueriesWithResponse List queries
 	//
-	// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission.
+	// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75329,7 +75329,7 @@ func (c *ClientWithResponses) SelectDataSourceProviderRepositoryWithResponse(ctx
 
 // ListQueriesWithResponse List queries
 //
-// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission.
+// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 //
 // Returns a wrapper object for the known response body format(s).
 //
