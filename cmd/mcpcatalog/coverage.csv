@@ -135,7 +135,7 @@ getPipelineRunCompletion,tool,,,independently authorized retained relationships,
 getPipelineRunConnected,tool,,,independently authorized retained relationships,
 getPipelineRunProgress,tool,,,,
 getPipelineTrigger,tool,,,trigger definition and completion endpoint authority,
-getPipelineValidationResult,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineValidationResult,tool,,read,,
 getPipelineVersion,tool,,,immutable authored spec,
 getPipelineWebhookDelivery,tool,,,delivery status without payload or credentials,
 getProject,tool,,,,
@@ -200,7 +200,7 @@ listPipelineRunTriggerRetryAttempts,tool,,,independently authorized trigger and 
 listPipelineRuns,tool,,,,
 listPipelineScheduleFires,tool,,,retained status without raw diagnostics,
 listPipelineTriggers,tool,,,environment and completion endpoint authority,
-listPipelineValidationResults,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineValidationResults,tool,,read,,
 listPipelineVersions,tool,,,,
 listPipelineWebhookDeliveries,tool,,,revision-scoped delivery status without payload or credentials,
 listPipelines,tool,,,,
