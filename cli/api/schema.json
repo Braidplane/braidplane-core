@@ -10025,13 +10025,16 @@
             "type": "boolean"
           },
           "next_cursor": {
-            "$ref": "#/components/schemas/Slug"
+            "type": "string"
           },
           "pipeline_creations": {
             "items": {
               "$ref": "#/components/schemas/PipelineCreationProposal"
             },
             "type": "array"
+          },
+          "prev_cursor": {
+            "type": "string"
           }
         },
         "required": [
@@ -10260,6 +10263,18 @@
               "$ref": "#/components/schemas/PipelineDeployment"
             },
             "type": "array"
+          },
+          "has_more": {
+            "description": "",
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "description": "",
+            "type": "string"
+          },
+          "prev_cursor": {
+            "description": "",
+            "type": "string"
           }
         },
         "required": [
@@ -13187,6 +13202,10 @@
           "composition": {
             "$ref": "#/components/schemas/PipelineRunCompositionInspection"
           },
+          "diagnostics_truncated": {
+            "description": "",
+            "type": "boolean"
+          },
           "incremental_diagnostics": {
             "$ref": "#/components/schemas/PipelineRunIncrementalDiagnostics"
           },
@@ -15928,6 +15947,18 @@
       "PipelineVersionListResponse": {
         "description": "",
         "properties": {
+          "has_more": {
+            "description": "",
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "description": "",
+            "type": "string"
+          },
+          "prev_cursor": {
+            "description": "",
+            "type": "string"
+          },
           "versions": {
             "items": {
               "$ref": "#/components/schemas/PipelineVersionRef"
@@ -18224,6 +18255,15 @@
               "$ref": "#/components/schemas/RoleGrant"
             },
             "type": "array"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "prev_cursor": {
+            "type": "string"
           }
         },
         "required": [
@@ -22192,12 +22232,51 @@
       "get": {
         "description": "",
         "operationId": "listRoleGrants",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LimitParam"
+          },
+          {
+            "$ref": "#/components/parameters/CursorParam"
+          },
+          {
+            "$ref": "#/components/parameters/PageDirectionParam"
+          },
+          {
+            "in": "query",
+            "name": "subject_kind",
+            "schema": {
+              "enum": [
+                "member",
+                "api_key"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject_slug",
+            "schema": {
+              "$ref": "#/components/schemas/Slug"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RoleGrantList"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -27434,6 +27513,9 @@
           },
           {
             "$ref": "#/components/parameters/CursorParam"
+          },
+          {
+            "$ref": "#/components/parameters/PageDirectionParam"
           }
         ],
         "responses": {
@@ -27810,6 +27892,9 @@
           },
           {
             "$ref": "#/components/parameters/CursorParam"
+          },
+          {
+            "$ref": "#/components/parameters/PageDirectionParam"
           }
         ],
         "responses": {
@@ -27849,6 +27934,15 @@
           },
           {
             "$ref": "#/components/parameters/EnvironmentSlugParam"
+          },
+          {
+            "$ref": "#/components/parameters/LimitParam"
+          },
+          {
+            "$ref": "#/components/parameters/CursorParam"
+          },
+          {
+            "$ref": "#/components/parameters/PageDirectionParam"
           }
         ],
         "responses": {
@@ -27857,6 +27951,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PipelineDeploymentListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -27904,6 +28008,25 @@
           },
           {
             "$ref": "#/components/parameters/CursorParam"
+          },
+          {
+            "$ref": "#/components/parameters/PageDirectionParam"
+          },
+          {
+            "description": "",
+            "in": "query",
+            "name": "pipeline_slug",
+            "schema": {
+              "$ref": "#/components/schemas/Slug"
+            }
+          },
+          {
+            "description": "",
+            "in": "query",
+            "name": "enabled",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -27912,6 +28035,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PipelineTriggerListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -30335,11 +30468,10 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "$ref": "#/components/schemas/Slug"
-            }
+            "$ref": "#/components/parameters/CursorParam"
+          },
+          {
+            "$ref": "#/components/parameters/PageDirectionParam"
           }
         ],
         "responses": {
@@ -31456,6 +31588,15 @@
           },
           {
             "$ref": "#/components/parameters/PipelineSlugParam"
+          },
+          {
+            "$ref": "#/components/parameters/LimitParam"
+          },
+          {
+            "$ref": "#/components/parameters/CursorParam"
+          },
+          {
+            "$ref": "#/components/parameters/PageDirectionParam"
           }
         ],
         "responses": {
@@ -31464,6 +31605,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PipelineVersionListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },

@@ -95,6 +95,9 @@ func (r *Router) handleOrganizationsPage(c fiber.Ctx) error {
 	limit := api.LimitParam(20)
 	params.Limit = &limit
 
+	if direction := api.ListOrganizationsParamsDirection(c.Query("direction")); direction.Valid() {
+		params.Direction = &direction
+	}
 	cursor := strings.TrimSpace(c.Query("cursor"))
 	if cursor != "" {
 		cursorParam := cursor

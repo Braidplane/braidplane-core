@@ -231,7 +231,7 @@ func (s *service) ListContracts(ctx context.Context, org, project slug.Slug, req
 	next, prev := model.BuildBoundaryCursors(items, normalized, more, func(item model.ODCSContract, _ string) (string, string) {
 		return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
 	})
-	return model.ListResponse[model.ODCSContract]{Items: items, HasMore: more, NextCursor: next, PrevCursor: prev}, nil
+	return model.ListResponse[model.ODCSContract]{Items: items, HasMore: next != nil, NextCursor: next, PrevCursor: prev}, nil
 }
 
 func (s *service) ListRevisions(ctx context.Context, org, project, identity slug.Slug, req model.ListRequest) (model.ListResponse[model.ODCSRevision], error) {
@@ -253,5 +253,5 @@ func (s *service) ListRevisions(ctx context.Context, org, project, identity slug
 	next, prev := model.BuildBoundaryCursors(items, normalized, more, func(item model.ODCSRevision, _ string) (string, string) {
 		return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
 	})
-	return model.ListResponse[model.ODCSRevision]{Items: items, HasMore: more, NextCursor: next, PrevCursor: prev}, nil
+	return model.ListResponse[model.ODCSRevision]{Items: items, HasMore: next != nil, NextCursor: next, PrevCursor: prev}, nil
 }

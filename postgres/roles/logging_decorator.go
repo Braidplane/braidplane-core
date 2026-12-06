@@ -234,7 +234,7 @@ func (_d RepositoryWithLogging) ListByOrganization(ctx context.Context, tx postg
 }
 
 // ListRoleGrants implements Repository.
-func (_d RepositoryWithLogging) ListRoleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug) (ra1 []model.RoleGrant, err error) {
+func (_d RepositoryWithLogging) ListRoleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.RoleGrantListRequest) (ra1 []RoleGrantRow, err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -258,7 +258,7 @@ func (_d RepositoryWithLogging) ListRoleGrants(ctx context.Context, tx postgres.
 			Err:         err,
 		})
 	}()
-	ra1, err = _d._base.ListRoleGrants(_ctx, tx, orgSlug)
+	ra1, err = _d._base.ListRoleGrants(_ctx, tx, orgSlug, req)
 	return
 }
 

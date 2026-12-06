@@ -2014,6 +2014,7 @@ func (s *runtimeBoundaryPipelineStore) ListVersions(
 	slug.Slug,
 	slug.Slug,
 	slug.Slug,
+	model.ListRequest,
 ) ([]*pipelinesrepo.PipelineVersion, error) {
 	return nil, errFakeRepositoryMethodNotUsed
 }
@@ -2078,6 +2079,7 @@ func (s *runtimeBoundaryPipelineStore) ListDeployments(
 	slug.Slug,
 	slug.Slug,
 	slug.Slug,
+	model.ListRequest,
 ) ([]*pipelinesrepo.PipelineDeployment, error) {
 	return nil, errFakeRepositoryMethodNotUsed
 }

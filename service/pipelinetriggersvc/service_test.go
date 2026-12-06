@@ -329,7 +329,7 @@ func TestPipelineTriggerReadListAndDelete(t *testing.T) {
 	require.NotNil(t, got.ScheduleConfig)
 	require.Equal(t, "0 2 * * *", got.ScheduleConfig.Cron)
 
-	list, err := svc.ListPipelineTriggers(ctx, orgSlug, projectSlug, environmentSlug, model.ListRequest{Limit: 2})
+	list, err := svc.ListPipelineTriggers(ctx, orgSlug, projectSlug, environmentSlug, model.PipelineTriggerListRequest{ListRequest: model.ListRequest{Limit: 2}})
 	require.NoError(t, err)
 	require.Len(t, list.Items, 1)
 	require.False(t, list.HasMore)
@@ -1031,7 +1031,7 @@ func (r *fakeTriggerRepository) ListPipelineTriggers(
 	slug.Slug,
 	slug.Slug,
 	slug.Slug,
-	model.ListRequest,
+	model.PipelineTriggerListRequest,
 ) ([]*pipelinetriggers.PipelineTrigger, error) {
 	if r.existing == nil {
 		return nil, nil
