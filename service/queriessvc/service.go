@@ -902,27 +902,21 @@ func (s *service) ListByDataSource(
 	}
 
 	result, hasMore := model.FinalizePage(result, normalized)
-	cursorParts := func(item *Query, sortBy string) (string, string) {
-		cursorValue := item.CreatedAt.Format(time.RFC3339Nano)
-		switch sortBy {
-		case model.ListSortUpdatedAt:
-			cursorValue = item.UpdatedAt.Format(time.RFC3339Nano)
-		case model.ListSortName:
-			cursorValue = item.Name
-		}
-		return cursorValue, item.Slug.String()
-	}
-	nextCursor, prevCursor := model.BuildBoundaryCursors(result, normalized, hasMore, cursorParts)
-	if normalized.Direction == model.ListDirectionPrev {
-		nextCursor = nil
-		if normalized.Cursor != "" && len(result) > 0 {
-			value, querySlug := cursorParts(result[len(result)-1], normalized.SortBy)
-			nextCursor = model.EncodeCursor(value, querySlug)
-		}
-		if !hasMore {
-			prevCursor = nil
-		}
-	}
+	nextCursor, prevCursor := model.BuildBoundaryCursors(
+		result,
+		normalized,
+		hasMore,
+		func(item *Query, sortBy string) (string, string) {
+			cursorValue := item.CreatedAt.Format(time.RFC3339Nano)
+			switch sortBy {
+			case model.ListSortUpdatedAt:
+				cursorValue = item.UpdatedAt.Format(time.RFC3339Nano)
+			case model.ListSortName:
+				cursorValue = item.Name
+			}
+			return cursorValue, item.Slug.String()
+		},
+	)
 
 	return model.ListResponse[*Query]{
 		Items:      result,
