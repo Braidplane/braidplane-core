@@ -9244,7 +9244,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [
@@ -23440,7 +23440,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [
@@ -23724,7 +23724,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [
@@ -23953,7 +23953,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [
@@ -24338,7 +24338,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [
@@ -24864,7 +24864,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [
@@ -25142,7 +25142,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [
@@ -25476,7 +25476,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`."
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
                 },
                 "direction": {
                   "allOf": [

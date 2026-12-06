@@ -20676,7 +20676,7 @@ type ListMyMemberInvitationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20703,7 +20703,7 @@ type ListOrganizationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20745,7 +20745,7 @@ type ListAlertDestinationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort alert destinations by
@@ -20772,7 +20772,7 @@ type ListAlertPoliciesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort alert policies by
@@ -20817,7 +20817,7 @@ type ListAPIKeysParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20859,7 +20859,7 @@ type ListDataSourcesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20906,7 +20906,7 @@ type ListQueriesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20936,7 +20936,7 @@ type ListQueryExecutionsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20963,7 +20963,7 @@ type ListEnvironmentsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21002,7 +21002,7 @@ type ListEnvironmentRuntimeVariablesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
@@ -21029,7 +21029,7 @@ type ListEnvironmentSecretsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
@@ -21056,7 +21056,7 @@ type ListEventsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21113,7 +21113,7 @@ type ListMemberInvitationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21143,7 +21143,7 @@ type ListMembersParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21170,7 +21170,7 @@ type ListNotificationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21215,7 +21215,7 @@ type ListNotificationDeliveryAttemptsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort alert delivery attempts by
@@ -21242,7 +21242,7 @@ type ListProjectsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21275,7 +21275,7 @@ type ListODCSContractsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
@@ -21316,7 +21316,7 @@ type ListODCSRevisionsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
@@ -21349,7 +21349,7 @@ type ListDataSourceRefsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
@@ -21367,7 +21367,7 @@ type ListProjectEnvironmentsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21400,7 +21400,7 @@ type ListDataSourceBindingsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
@@ -21409,7 +21409,7 @@ type ListPipelineTriggersParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
@@ -21418,7 +21418,7 @@ type ListPipelineWebhookDeliveriesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Direction Page direction (next for forward navigation, prev for backward navigation)
@@ -21433,7 +21433,7 @@ type ListPipelineScheduleFiresParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Direction Page direction (next for forward navigation, prev for backward navigation)
@@ -21457,7 +21457,7 @@ type ListProofReceiptsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Direction Page direction (next for forward navigation, prev for backward navigation)
@@ -21472,7 +21472,7 @@ type ListPipelineRunsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21527,7 +21527,7 @@ type ListPipelinesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Direction Page direction (next for forward navigation, prev for backward navigation)
@@ -21570,7 +21570,7 @@ type ListRolesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21615,7 +21615,7 @@ type ListSecurityAuditEventsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21708,7 +21708,7 @@ type ListPersonalAccessTokensParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass the last response's `next_cursor` for the next page. If the operation supports `direction=prev`, pass `prev_cursor` for the previous page. The cursor format depends on `sort_by`.
+	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
