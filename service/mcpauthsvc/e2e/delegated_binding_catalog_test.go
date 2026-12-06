@@ -159,8 +159,8 @@ VALUES (10,19,NULL,112,'resource','datasources',108),(10,NULL,15,112,'resource',
 		request(t, http.MethodGet, org+sharedSource, token, "", http.StatusForbidden)
 	}
 	for _, token := range []string{user, machine} {
-		matches(token, "list_data_source_refs", projectArgs, references)
-		matches(token, "list_data_source_bindings", envArgs, bindings)
+		matches(token, "list_data_source_refs", strings.TrimSuffix(projectArgs, "}")+`,"query":{"limit":1.0}}`, references+"?limit=1")
+		matches(token, "list_data_source_bindings", strings.TrimSuffix(envArgs, "}")+`,"query":{"limit":1.0}}`, bindings+"?limit=1")
 	}
 	request(t, http.MethodPut, org+binding, user, bindingBody, http.StatusForbidden)
 	denied(user, "upsert_data_source_binding", withBody(bindingArgs, bindingBody))

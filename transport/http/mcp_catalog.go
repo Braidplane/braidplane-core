@@ -23,6 +23,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
 const (
@@ -370,6 +371,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, errCachedSchemaCursor,
+		protectedenv.ErrConfirmationRequired,
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

@@ -51,12 +51,17 @@ func (path mcpBindingPath) invocation(action model.Action, execute func(context.
 }
 
 func (s *server) prepareMCPListDataSourceRefs(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPBindingArgs[struct{}, api.ListDataSourceRefsParams](raw)
+	type query struct {
+		api.ListDataSourceRefsParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPBindingArgs[struct{}, query](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListDataSourceRefsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	return args.Path.invocation(model.Read, func(ctx context.Context, org slug.Slug) (any, error) {
-		return s.listDataSourceRefs(ctx, org, args.Path.Project, args.Query)
+		return s.listDataSourceRefs(ctx, org, args.Path.Project, args.Query.ListDataSourceRefsParams)
 	}), nil
 }
 
@@ -125,13 +130,18 @@ func (s *server) prepareMCPDeleteDataSourceRef(raw json.RawMessage) (MCPInvocati
 }
 
 func (s *server) prepareMCPListDataSourceBindings(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPBindingArgs[struct{}, api.ListDataSourceBindingsParams](raw)
+	type query struct {
+		api.ListDataSourceBindingsParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPBindingArgs[struct{}, query](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListDataSourceBindingsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	path := args.Path
 	return path.invocation(model.Read, func(ctx context.Context, org slug.Slug) (any, error) {
-		return s.listDataSourceBindings(ctx, org, path.Project, path.Environment, args.Query)
+		return s.listDataSourceBindings(ctx, org, path.Project, path.Environment, args.Query.ListDataSourceBindingsParams)
 	}), nil
 }
 
