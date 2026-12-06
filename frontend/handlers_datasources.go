@@ -45,10 +45,12 @@ func (r *Router) handleDataSourcesPage(c fiber.Ctx) error {
 	}
 
 	if isHTMXRequest(c) && c.Get("HX-History-Restore-Request") != "true" && c.Get("HX-Target") == "create-data-source" && c.Query("create") == "true" {
-		if !r.resolvePagePermissions(c, orgSlug.String()).Can("datasources", "create") {
+		permissions := r.resolvePagePermissions(c, orgSlug.String())
+		if !permissions.Can("datasources", "create") {
 			return c.SendStatus(fiber.StatusForbidden)
 		}
 		formData := r.defaultDataSourceCreateFormData()
+		formData.SetupOnly = !permissions.Can("datasources", "read")
 		r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
 		r.loadConnectorChoices(c, orgSlug.String(), &formData)
 		return renderTempl(c, views.DataSourceCreateForm(orgSlug.String(), requestRuntimeEnvironmentSlug(c), formData))

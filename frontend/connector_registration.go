@@ -128,6 +128,10 @@ func registeredTokenFields(descriptor *api.ConnectorDescriptor) *[]api.Connector
 
 func (r *Router) createDataSourceFormPayload(c fiber.Ctx, org string, form *views.DataSourceCreateFormData) (api.CreateDataSourceBody, string) {
 	var payload api.CreateDataSourceBody
+	if c.FormValue("setup_only") == "true" && form.Type == "http" &&
+		(form.HTTPAuth.Mode == "authorization_code" || form.HTTPAuth.Mode == "client_credentials") {
+		return payload, "HTTP OAuth requires access to the saved data source settings to finish connecting."
+	}
 	if !strings.Contains(form.Type, "/") {
 		typed, message := buildCreateDataSourcePayloadWithPrivateHosts(c, r.allowPrivateDataSourceHosts)
 		if message != "" {
