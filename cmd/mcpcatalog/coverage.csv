@@ -57,7 +57,7 @@ createODCSRevision,pending_adapter,,product state change,,Verify exact target an
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
-createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule retains its originating authorization,,Pinned schedules and schedule retries and preflight need exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
+createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule retains its originating authorization,,Schedule retries and preflight need exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
@@ -271,7 +271,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds an enabled schedule revision to its originating authorization,,Pinned schedules and schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.
+updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds an enabled schedule revision to its originating authorization,,Schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.
 updateProject,tool,,,exact project metadata update,
 updateQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

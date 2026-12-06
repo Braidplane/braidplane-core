@@ -3881,6 +3881,7 @@ func (s *service) executeResolvedVersion(
 			executionErr = xerror.Join(executionErr, ErrPipelineExecutionNotStarted)
 		}
 	}()
+	var pinned authorization.StandingScheduleDeployment
 	target, standingRun, standingActor, standing := authorization.StandingSchedulePublication(ctx)
 	if standing {
 		if target.Org != orgSlug || target.Project != projectSlug || target.Environment != environmentSlug ||
@@ -3891,7 +3892,19 @@ func (s *service) executeResolvedVersion(
 			actor.Type != standingActor.Type || ptr.Value(actor.Slug) != ptr.Value(standingActor.Slug) {
 			return nil, authorization.ErrQueuedDelegationDenied
 		}
-		if deployment == nil || resolutionDigest == nil || version.ID != deployment.CurrentVersionID {
+		var err error
+		pinned, err = postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (authorization.StandingScheduleDeployment, error) {
+			return authorization.FindStandingSchedulePin(ctx, db, version.SpecHash)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if pinned.ID != 0 {
+			if deployment == nil || deployment.ID != pinned.ID {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+			resolutionDigest = &pinned.ResolutionDigest
+		} else if deployment == nil || resolutionDigest == nil || version.ID != deployment.CurrentVersionID {
 			return nil, deploymentplan.ErrInvalid.Detail("Standing schedule requires an exact deployed resolution")
 		}
 	}
@@ -3938,7 +3951,10 @@ func (s *service) executeResolvedVersion(
 		RuntimeInput:      runtimeInput,
 		EventInput:        eventInput,
 	}
-	if deployment != nil && version.ID == deployment.CurrentVersionID {
+	if pinned.ID != 0 {
+		runReq.DeploymentID = &pinned.ID
+		runReq.DeploymentRevision = &pinned.Revision
+	} else if deployment != nil && version.ID == deployment.CurrentVersionID {
 		runReq.DeploymentID = &deployment.ID
 		runReq.DeploymentRevision = &deployment.Revision
 	}
@@ -3968,7 +3984,7 @@ func (s *service) executeResolvedVersion(
 	var proofLink *proofreceipts.LifecycleLink
 	var acceptedAt time.Time
 	accepted := false
-	if deployment != nil {
+	if deployment != nil && (pinned.ID == 0 || pinned.Revision == deployment.Revision) {
 		link, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (*proofreceipts.LifecycleLink, error) {
 			return s.proofLinks.FindDeploymentLink(ctx, db, orgSlug, projectSlug, environmentSlug, pipeline.Metadata.Slug)
 		})

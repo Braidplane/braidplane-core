@@ -7289,8 +7289,9 @@ paths:
       description: >-
         Creates an environment-scoped trigger definition. Schedule and webhook definitions
         require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
-        Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a
-        captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation.
+        Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning
+        the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment.
+        Disable schedule preflight and automatic retries for this form of activation.
         Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
         authorization is revoked or loses permission. Delegated completion definitions must disable the trigger
         and its execution grant. Webhook creation uses the first-party path that delivers the one-time verification secret.
@@ -7503,9 +7504,10 @@ paths:
       description: >-
         Fully replaces mutable pipeline trigger definition fields and increments the trigger revision.
         Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute,
-        including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an
-        unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic
-        retries for this form of activation. Each enabled revision uses the originating user grant or machine
+        including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using
+        latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain
+        that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation.
+        Each enabled revision uses the originating user grant or machine
         registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhook
         and completion definitions must disable the trigger. Completion definitions must also disable their execution grant.
       tags:
