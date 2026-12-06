@@ -716,7 +716,7 @@ SELECT jsonb_agg(jsonb_build_object('id','fixture-'||n,'path','/fixture-'||n,'me
 FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 			var largeSchema json.RawMessage
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT schema_data FROM schema_metadata WHERE data_source_id=44`).Scan(&largeSchema))
-			var initialCursor string
+			initialCursors := make(map[string]string, len(subjects))
 			for _, token := range subjects {
 				full := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
 				require.Greater(t, len(full), 96*1024)
@@ -758,7 +758,7 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 					}
 					cursor = *page.NextCursor
 					if pageNumber == 0 {
-						initialCursor = cursor
+						initialCursors[token] = cursor
 					}
 				}
 				require.JSONEq(t, full, assembled.String())
@@ -784,6 +784,8 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 				SET schema_data=jsonb_set($1::jsonb, '{payload,operations,0,description}', to_jsonb('changed visible description'::text))
 				WHERE data_source_id=44`, largeSchema)
 			for _, token := range subjects {
+				initialCursor := initialCursors[token]
+				require.NotEmpty(t, initialCursor)
 				args := fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, initialCursor)
 				require.Contains(t, call(token, pageTool, args, http.StatusOK), "CACHED_SCHEMA_CURSOR_INVALID")
 				request(t, http.MethodGet, first+cachedSchemaPage+"?cursor="+url.QueryEscape(initialCursor), token, "", http.StatusBadRequest)
