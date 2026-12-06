@@ -31397,7 +31397,7 @@ type ClientInterface interface {
 
 	// RemoveMember Remove a member
 	//
-	// Removes a user from the organization.
+	// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 	//
 	// Corresponds with DELETE /organizations/{slug}/members/{user_slug} (the `RemoveMember` operationId).
 	RemoveMember(ctx context.Context, slug SlugParam, userSlug UserSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35717,7 +35717,7 @@ func (c *Client) CreateMember(ctx context.Context, slug SlugParam, body CreateMe
 
 // RemoveMember Remove a member
 //
-// Removes a user from the organization.
+// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 //
 // Corresponds with DELETE /organizations/{slug}/members/{user_slug} (the `RemoveMember` operationId).
 func (c *Client) RemoveMember(ctx context.Context, slug SlugParam, userSlug UserSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56635,7 +56635,7 @@ type ClientWithResponsesInterface interface {
 
 	// RemoveMemberWithResponse Remove a member
 	//
-	// Removes a user from the organization.
+	// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75618,7 +75618,7 @@ func (c *ClientWithResponses) CreateMemberWithResponse(ctx context.Context, slug
 
 // RemoveMemberWithResponse Remove a member
 //
-// Removes a user from the organization.
+// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 //
 // Returns a wrapper object for the known response body format(s).
 //

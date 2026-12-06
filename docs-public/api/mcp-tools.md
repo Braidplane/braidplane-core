@@ -50,7 +50,7 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 ## `remove_member`
 
-Removes a user from the organization.
+Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 
 OpenAPI operation `removeMember` uses `DELETE /organizations/{slug}/members/{user_slug}`.
 

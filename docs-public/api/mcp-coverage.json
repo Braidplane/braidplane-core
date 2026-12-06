@@ -5290,7 +5290,7 @@
     {
       "id": "removeMember",
       "status": "tool",
-      "effects": "removes an exact organization membership and its active delegation",
+      "effects": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
       "acceptance": "exact member scope, consent, last administrator and audit",
       "tool": "remove_member",
       "policy": {
@@ -6668,12 +6668,12 @@
       "name": "remove_member",
       "operation": "removeMember",
       "successStatus": "204",
-      "effect": "removes an exact organization membership and its active delegation",
+      "effect": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
       "acceptance": "exact member scope, consent, last administrator and audit",
       "contract": {
         "method": "DELETE",
         "path": "/organizations/{slug}/members/{user_slug}",
-        "description": "Removes a user from the organization.",
+        "description": "Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.",
         "inputSchema": {
           "$defs": {
             "Slug": {

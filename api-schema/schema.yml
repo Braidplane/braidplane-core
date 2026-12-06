@@ -3611,7 +3611,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Remove a member
-      description: Removes a user from the organization.
+      description: Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
       tags:
         - members
       operationId: removeMember
