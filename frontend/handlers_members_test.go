@@ -225,7 +225,8 @@ func TestRouter_HandleMembersPage_PaginatesInvitationsSeparately(t *testing.T) {
 		assert.NotEmpty(t, r.Header.Get("Cookie"))
 		switch r.URL.Path {
 		case "/api/organizations/acme-hq/members":
-			assert.Empty(t, r.URL.Query().Get("cursor"))
+			assert.Equal(t, "member-page-2", r.URL.Query().Get("cursor"))
+			assert.Equal(t, "next", r.URL.Query().Get("direction"))
 			writeJSON(w, `{"members":[],"has_more":false,"next_cursor":null,"prev_cursor":null}`)
 		case "/api/organizations/acme-hq/member-invitations":
 			assert.Equal(t, "pending", r.URL.Query().Get("status"))
@@ -259,7 +260,7 @@ func TestRouter_HandleMembersPage_PaginatesInvitationsSeparately(t *testing.T) {
 	registerTestSessionRoute(app, store)
 	router.RegisterRoutes(app, CommunityPresentation{})
 
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/members?invitation_cursor=invite-page-2&direction=prev", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/members?cursor=member-page-2&direction=next&invitation_cursor=invite-page-2&invitation_direction=prev", nil)
 	req.Header.Set("Cookie", getAuthenticatedSessionCookie(t, app))
 	addCSRFToken(t, app, req)
 
@@ -272,10 +273,11 @@ func TestRouter_HandleMembersPage_PaginatesInvitationsSeparately(t *testing.T) {
 	html := string(body)
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.Contains(t, html, `href="/organizations/acme-hq/members?invitation_cursor=invite-page-1&amp;direction=prev"`)
-	require.Contains(t, html, `href="/organizations/acme-hq/members?invitation_cursor=invite-page-3&amp;direction=next"`)
-	require.Contains(t, html, "Previous invitations")
-	require.Contains(t, html, "Next invitations")
+	require.Contains(t, html, `href="/organizations/acme-hq/members?cursor=member-page-2&amp;direction=next&amp;invitation_cursor=invite-page-1&amp;invitation_direction=prev"`)
+	require.Contains(t, html, `href="/organizations/acme-hq/members?cursor=member-page-2&amp;direction=next&amp;invitation_cursor=invite-page-3&amp;invitation_direction=next"`)
+	require.Contains(t, html, `aria-label="Invitation pages"`)
+	require.Contains(t, html, ">Previous</a>")
+	require.Contains(t, html, ">Next</a>")
 }
 
 func TestRouter_HandleMembersPage_GatesActionsFromRolePermissions(t *testing.T) {

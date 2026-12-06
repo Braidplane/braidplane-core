@@ -109,3 +109,29 @@ func TestMCPRunDetailKeepsFailureWhenDiagnosticsExceedBudget(t *testing.T) {
 	require.NoError(t, err)
 	require.LessOrEqual(t, len(after), mcpMaxToolResultBytes)
 }
+
+func TestMCPRunDetailKeepsFailureWhenCompositionExceedsBudget(t *testing.T) {
+	pins := make([]api.PipelineContractPinInspection, 4000)
+	detail := api.PipelineRunRecord{
+		Metadata: api.PipelineRunMetadata{RunSlug: "selected"},
+		Timeline: api.PipelineRunTimeline{Failure: &api.PipelineRunFailureContext{Error: "The run failed."}},
+		Composition: &api.PipelineRunCompositionInspection{
+			CompiledPlanDigest: new("compiled-plan"), Pins: pins,
+			Operations: make([]api.PipelineOperationInspection, 4000),
+			Targets:    make([]api.PipelineTargetInspection, 4000),
+		},
+	}
+	encoded, err := json.Marshal(detail)
+	require.NoError(t, err)
+	require.Greater(t, len(encoded), mcpMaxToolResultBytes)
+	require.NoError(t, boundMCPRunDetail(&detail))
+	require.True(t, *detail.DiagnosticsTruncated)
+	require.Equal(t, "selected", detail.Metadata.RunSlug)
+	require.Equal(t, "The run failed.", detail.Timeline.Failure.Error)
+	require.Equal(t, "compiled-plan", *detail.Composition.CompiledPlanDigest)
+	require.NotEmpty(t, detail.Composition.Pins)
+	require.Less(t, len(detail.Composition.Pins), len(pins))
+	encoded, err = json.Marshal(detail)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(encoded), mcpMaxToolResultBytes)
+}

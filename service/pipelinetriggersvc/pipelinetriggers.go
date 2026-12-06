@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -183,12 +184,25 @@ func (s *service) GetPipelineTrigger(
 func (s *service) ListPipelineTriggers(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
-	req model.ListRequest,
+	req model.PipelineTriggerListRequest,
 ) (model.ListResponse[model.PipelineTrigger], error) {
-	normalized, queryReq := model.PrepareListQuery(req, model.ListSortCreatedAt)
+	normalized := model.NormalizeListRequest(req.ListRequest, model.ListSortCreatedAt)
+	var scope string
+	if req.PipelineSlug != "" || req.Enabled != nil {
+		scope = "triggers/" + orgSlug.String() + "/" + projectSlug.String() + "/" +
+			environmentSlug.String() + "/" + req.PipelineSlug.String() + "/"
+		if req.Enabled != nil {
+			scope += strconv.FormatBool(*req.Enabled)
+		}
+		boundary, err := model.DecodeScopedCursor(req.Cursor, scope)
+		if err != nil {
+			return model.ListResponse[model.PipelineTrigger]{}, err
+		}
+		req.Cursor = boundary
+	}
 	var triggers []model.PipelineTrigger
 	err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		repoTriggers, err := s.repo.ListPipelineTriggers(ctx, db, orgSlug, projectSlug, environmentSlug, queryReq)
+		repoTriggers, err := s.repo.ListPipelineTriggers(ctx, db, orgSlug, projectSlug, environmentSlug, req)
 		if err != nil {
 			return err
 		}
@@ -211,9 +225,13 @@ func (s *service) ListPipelineTriggers(
 			return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
 		},
 	)
+	if scope != "" {
+		nextCursor = model.EncodeScopedCursor(nextCursor, scope)
+		prevCursor = model.EncodeScopedCursor(prevCursor, scope)
+	}
 	return model.ListResponse[model.PipelineTrigger]{
 		Items:      triggers,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -253,10 +271,19 @@ func (s *service) ListPipelineScheduleFires(
 		return ScheduleFireList{}, err
 	}
 
-	return ScheduleFireList{
-		ListResponse: model.DirectionalListPage(fires, normalized, func(item model.PipelineScheduleFire, _ string) (string, string) {
+	fires, hasMore := model.FinalizePage(fires, normalized)
+	nextCursor, prevCursor := model.BuildBoundaryCursors(
+		fires,
+		normalized,
+		hasMore,
+		func(item model.PipelineScheduleFire, _ string) (string, string) {
 			return item.ScheduledFireAt.Format(time.RFC3339Nano), item.FireSlug.String()
-		}),
+		},
+	)
+	return ScheduleFireList{
+		ListResponse: model.ListResponse[model.PipelineScheduleFire]{
+			Items: fires, HasMore: nextCursor != nil, NextCursor: nextCursor, PrevCursor: prevCursor,
+		},
 		UpcomingPreflights: preflights,
 	}, nil
 }

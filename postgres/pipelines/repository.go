@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -166,6 +167,7 @@ type Repository interface {
 		ctx context.Context,
 		tx postgres.DBTX,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
+		req model.ListRequest,
 	) ([]*PipelineVersion, error)
 	SetCurrentVersion(
 		ctx context.Context,
@@ -188,6 +190,7 @@ type Repository interface {
 		ctx context.Context,
 		tx postgres.DBTX,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
+		req model.ListRequest,
 	) ([]*PipelineDeployment, error)
 	ProjectEnvironmentEnabled(
 		ctx context.Context,
@@ -994,14 +997,32 @@ func (r *repository) ListVersions(
 	ctx context.Context,
 	tx postgres.DBTX,
 	orgSlug, projectSlug, pipelineSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*PipelineVersion, error) {
+	key, timestamp, _, err := postgres.BuildCursorValues(req.Cursor, model.ListSortCreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	var cursorID pgtype.Int8
+	if key.Valid {
+		id, err := strconv.ParseInt(key.String, 10, 64)
+		if err != nil || id < 1 {
+			return nil, xerror.InvalidInput(xerror.Cursor).Detail("invalid version cursor boundary")
+		}
+		cursorID = pgtype.Int8{Int64: id, Valid: true}
+	}
+
 	queries := dbgen.New(tx)
 	rows, err := queries.ListPipelineVersionsByPipeline(
 		ctx,
 		dbgen.ListPipelineVersionsByPipelineParams{
-			OrgSlug:      orgSlug,
-			ProjectSlug:  projectSlug,
-			PipelineSlug: string(pipelineSlug),
+			OrgSlug:         orgSlug,
+			ProjectSlug:     projectSlug,
+			PipelineSlug:    string(pipelineSlug),
+			Backward:        req.Direction == model.ListDirectionPrev,
+			CursorCreatedAt: timestamp,
+			CursorVersionID: cursorID,
+			PageLimit:       pgtype.Int8{Int64: int64(req.Limit), Valid: req.Limit > 0},
 		},
 	)
 	if err != nil {
@@ -1097,13 +1118,27 @@ func (r *repository) ListDeployments(
 	ctx context.Context,
 	tx postgres.DBTX,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*PipelineDeployment, error) {
+	key, timestamp, _, err := postgres.BuildCursorValues(req.Cursor, model.ListSortUpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if key.Valid {
+		if _, err := slug.New(key.String); err != nil {
+			return nil, xerror.InvalidInput(xerror.Cursor).Detail("invalid deployment cursor boundary")
+		}
+	}
 	rows, err := dbgen.New(tx).ListPipelineDeployments(
 		ctx,
 		dbgen.ListPipelineDeploymentsParams{
-			OrgSlug:         orgSlug,
-			ProjectSlug:     projectSlug,
-			EnvironmentSlug: environmentSlug,
+			OrgSlug:            orgSlug,
+			ProjectSlug:        projectSlug,
+			EnvironmentSlug:    environmentSlug,
+			Backward:           req.Direction == model.ListDirectionPrev,
+			CursorUpdatedAt:    timestamp,
+			CursorPipelineSlug: key,
+			PageLimit:          pgtype.Int8{Int64: int64(req.Limit), Valid: req.Limit > 0},
 		},
 	)
 	if err != nil {
