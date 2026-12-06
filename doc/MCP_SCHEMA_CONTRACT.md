@@ -56,7 +56,15 @@ Explicit local discriminators may become JSON Schema `oneOf` when their mappings
 cover the same branches. The branch constraints continue to validate the input.
 
 Tool arguments group values under `path`, `query` and `body`. The delegated
-grant supplies the organization selector. A mapped JSON success result uses
+grant supplies the organization selector. Delegated trigger updates can disable a trigger or edit a disabled definition.
+Send `enabled: false`; for completion triggers, also send
+`execution_grant_enabled: false`. Activation remains unavailable until future
+runs can recheck the initiating grant.
+
+Delegated creation supports disabled schedules and completion triggers. This
+path never issues a webhook key; use the first-party workflow for webhooks.
+
+A mapped JSON success result uses
 the public response schema. A mapped 204 emits an empty object. Unmapped success
 statuses and non-JSON success content block a tool registration. Documented
 error statuses remain in the reference. The MCP response carries safe error

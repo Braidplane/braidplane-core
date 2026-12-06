@@ -10121,6 +10121,10 @@ SELECT
     pt.slug AS trigger_slug,
     pt.revision AS trigger_revision,
     pt.enabled,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pt.revision)
+    ) AS standing_delegated,
     ps.slug AS pipeline_slug,
     pt.version_policy,
     pinned.spec_hash AS pinned_version_hash,
@@ -10205,7 +10209,11 @@ SELECT
     pinned.spec_hash AS pinned_version_hash,
     pf.pipeline_version_hash,
     pf.resolution_digest,
-    pf.schema_refreshes
+    pf.schema_refreshes,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pf.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers pt ON pt.id = pf.pipeline_trigger_id AND pt.revision = pf.trigger_revision
 JOIN project_environments pe ON pe.id = pt.project_environment_id
@@ -10392,6 +10400,10 @@ SELECT
     psf.fire_slug,
     psf.status,
     psf.trigger_revision,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, psf.trigger_revision)
+    ) AS standing_delegated,
     psf.pipeline_slug,
     psf.version_policy,
     psf.pinned_version_hash,
@@ -10768,7 +10780,11 @@ SELECT
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
-    pt.slug AS trigger_slug
+    pt.slug AS trigger_slug,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, ptra.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_trigger_retry_attempts ptra
 JOIN pipeline_triggers pt ON pt.id = ptra.pipeline_trigger_id
     AND pt.project_environment_id = ptra.project_environment_id
@@ -15290,3 +15306,72 @@ FOR SHARE OF q;
 
 -- name: LockDeploymentPreviewRuntimeVariables :one
 SELECT o.slug FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR SHARE;
+
+-- name: SaveStandingTriggerDelegation :execrows
+INSERT INTO pipeline_trigger_delegations (
+    pipeline_trigger_id, trigger_revision, operation, operation_scope_key, issuer, audience,
+    user_grant_id, machine_client_id, principal_id
+)
+SELECT trigger.id, trigger.revision, sqlc.arg('operation'), sqlc.arg('operation_scope_key'),
+    sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.narg('user_grant_id'),
+    sqlc.narg('machine_client_id'), sqlc.arg('principal_id')
+FROM pipeline_triggers trigger
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+    AND trigger.slug = sqlc.arg('trigger_slug') AND trigger.revision = sqlc.arg('trigger_revision')
+    AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL;
+
+-- name: FindStandingTriggerDelegation :one
+SELECT d.operation, d.operation_scope_key, d.principal_id,
+    trigger.id AS trigger_id, trigger.pipeline_id, trigger.project_environment_id,
+    COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug,
+    COALESCE(u.operation_scope_keys, m.operation_scope_keys, '{}'::text[]) AS operation_scope_keys,
+    (trigger.revision = d.trigger_revision AND trigger.enabled
+        AND trigger.pipeline_slug = sqlc.arg('pipeline_slug')::text
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL) AS current_revision
+FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers trigger ON trigger.id = d.pipeline_trigger_id
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+LEFT JOIN active_mcp_oauth_user_grants u
+    ON (u.grant_id, u.issuer, u.audience) = (d.user_grant_id, d.issuer, d.audience)
+    AND u.organization_slug = o.slug AND d.principal_id = 'member:' || u.member_id::text
+    AND d.operation_scope_key = ANY(u.operation_scope_keys)
+LEFT JOIN active_mcp_oauth_machine_clients m
+    ON (m.issuer, m.audience, m.client_id) = (d.issuer, d.audience, d.machine_client_id)
+    AND m.organization_slug = o.slug AND d.principal_id = 'api_key:' || m.api_key_id::text
+    AND d.operation_scope_key = ANY(m.operation_scope_keys)
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+    AND trigger.slug = sqlc.arg('trigger_slug') AND d.trigger_revision = sqlc.arg('trigger_revision');
+
+-- name: ExcludeRefusedStandingRetryObligations :exec
+WITH refused AS (
+    SELECT o.id AS organization_id, attempt.project_environment_id, attempt.root_run_slug
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_trigger_delegations d
+        ON (d.pipeline_trigger_id, d.trigger_revision) = (attempt.pipeline_trigger_id, attempt.trigger_revision)
+    JOIN project_environments pe ON pe.id = attempt.project_environment_id
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) = (pe.id, attempt.run_slug)
+        AND run.source_type = 'schedule' AND run.source_root_run_slug = attempt.root_run_slug
+        AND run.status = 'canceled'
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+        AND attempt.attempt_slug = sqlc.arg('attempt_slug') AND attempt.source_type = 'schedule'
+), locked AS MATERIALIZED (
+    SELECT refused.*, pg_advisory_xact_lock(hashtextextended(
+        project_environment_id::text || ':' || root_run_slug, 0))
+    FROM refused
+)
+UPDATE pipeline_run_terminal_obligations o
+SET excluded = true, exclusion_reason = 'standing_schedule_retry_refused'
+FROM locked
+WHERE (o.organization_id, o.project_environment_id, o.root_run_slug) =
+    (locked.organization_id, locked.project_environment_id, locked.root_run_slug)
+    AND o.source_type = 'schedule' AND NOT o.excluded AND o.resolved_at IS NULL;

@@ -434,11 +434,12 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 		request(t, http.MethodGet, first+path, writer, "", http.StatusServiceUnavailable)
 	})
-	t.Run("invitation reads use effective expiration without writing", func(t *testing.T) {
+	t.Run("invitation reads and revocation use exact delegated scope", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		modern := newMCPFixtureCall(t, server, tokens)
 		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
-		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request, func(token, name, args string, status int) string {
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkInvitationCatalog(t, db, invitationAudit, readOnly, writer, machineToken, nativeKey, request, func(token, name, args string, status int) string {
 			if token == machineToken {
 				return legacy(token, name, args, status)
 			}

@@ -1430,6 +1430,18 @@ type PipelineTrigger struct {
 	SchedulePreflightLeadMinutes pgtype.Int4
 }
 
+type PipelineTriggerDelegation struct {
+	PipelineTriggerID int64
+	TriggerRevision   int64
+	Operation         string
+	OperationScopeKey string
+	Issuer            string
+	Audience          string
+	UserGrantID       pgtype.Int8
+	MachineClientID   pgtype.Text
+	PrincipalID       string
+}
+
 type PipelineTriggerRetryAttempt struct {
 	ID                            int
 	ProjectEnvironmentID          int64
