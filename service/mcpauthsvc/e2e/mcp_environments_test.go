@@ -67,7 +67,7 @@ DELETE FROM roles WHERE id=6201;
 	const (
 		envPath         = `"path":{"environment_slug":"mcp-fixture"}`
 		associationPath = `"path":{"project_slug":"visible","environment_slug":"mcp-fixture"}`
-		projectPath     = `{"path":{"project_slug":"visible"}}`
+		projectPath     = `{"path":{"project_slug":"visible"},"query":{"limit":1.0}}`
 		envREST         = "/organizations/first/environments/mcp-fixture"
 		projectREST     = "/organizations/first/projects/visible/environments"
 		create          = `{"body":{"slug":"mcp-fixture","name":"MCP fixture","color":"blue","protected":true}}`
@@ -78,7 +78,7 @@ DELETE FROM roles WHERE id=6201;
 	require.Contains(t, created, "MCP fixture")
 	require.JSONEq(t, rest(t, http.MethodGet, envREST, machine, "", http.StatusOK), created)
 	require.JSONEq(t, rest(t, http.MethodGet, "/organizations/first/environments?limit=1", user, "", http.StatusOK),
-		ok(user, "list_environments", `{"query":{"limit":1}}`))
+		ok(user, "list_environments", `{"query":{"limit":1.0}}`))
 	require.Contains(t, call(user, "create_environment", create, http.StatusOK), "ENVIRONMENT_ALREADY_EXISTS")
 
 	const (
@@ -95,8 +95,8 @@ DELETE FROM roles WHERE id=6201;
 		"{"+variablePath+`,"body":{"value_type":"text","value":"eu-fixture",`+confirmation+"}}")
 	require.Contains(t, storedVariable, "eu-fixture")
 	require.JSONEq(t, storedVariable, ok(readOnly, "get_environment_runtime_variable", "{"+variablePath+"}"))
-	require.JSONEq(t, rest(t, http.MethodGet, variableREST, user, "", http.StatusOK),
-		ok(user, "list_environment_runtime_variables", "{"+envPath+"}"))
+	require.JSONEq(t, rest(t, http.MethodGet, variableREST+"?limit=1", user, "", http.StatusOK),
+		ok(user, "list_environment_runtime_variables", "{"+envPath+`,"query":{"limit":1.0}}`))
 	const (
 		definitionPath  = `"path":{"runtime_variable_key":"REGION"}`
 		definitionBody  = `"body":{"value_type":"text","required":true,"default_value":"fallback-region","create_only":true`
@@ -125,8 +125,8 @@ DELETE FROM roles WHERE id=6201;
 	metadata := ok(readOnly, "get_environment_secret_metadata", secretPath)
 	require.JSONEq(t, storedSecret, metadata)
 	require.NotContains(t, metadata, `"value"`)
-	metadata = ok(machine, "list_environment_secret_metadata", "{"+envPath+"}")
-	require.JSONEq(t, rest(t, http.MethodGet, secretREST, machine, "", http.StatusOK), metadata)
+	metadata = ok(machine, "list_environment_secret_metadata", "{"+envPath+`,"query":{"limit":1.0}}`)
+	require.JSONEq(t, rest(t, http.MethodGet, secretREST+"?limit=1", machine, "", http.StatusOK), metadata)
 	require.NotContains(t, metadata, secretValue)
 	rest(t, http.MethodDelete, secretREST+"/SERVICE_KEY"+confirmed, nativeKey, "", http.StatusNoContent)
 
@@ -154,7 +154,7 @@ VALUES (10,19,NULL,6201,'project','projects',11),(10,NULL,15,6201,'project','pro
 		require.Contains(t, call(token, "enable_project_environment", `{"path":{"project_slug":"hidden","environment_slug":"mcp-fixture"},"body":{`+confirmation+`}}`, http.StatusOK), "AUTH_FORBIDDEN")
 		require.Contains(t, call(token, "enable_project_environment", "{"+associationPath+"}", http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
 		require.Contains(t, ok(token, "enable_project_environment", "{"+associationPath+",\"body\":{"+confirmation+"}}"), "Updated MCP fixture")
-		require.JSONEq(t, rest(t, http.MethodGet, projectREST, token, "", http.StatusOK), ok(token, "list_project_environments", projectPath))
+		require.JSONEq(t, rest(t, http.MethodGet, projectREST+"?limit=1", token, "", http.StatusOK), ok(token, "list_project_environments", projectPath))
 		require.Contains(t, call(token, "disable_project_environment", "{"+associationPath+"}", http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
 		require.JSONEq(t, "{}", ok(token, "disable_project_environment", "{"+associationPath+",\"query\":{"+confirmation+"}}"))
 		require.NotContains(t, ok(token, "list_project_environments", projectPath), "mcp-fixture")

@@ -36,27 +36,35 @@ func (s *server) prepareMCPGetEnvironment(raw json.RawMessage) (MCPInvocation, e
 
 func (s *server) prepareMCPListEnvironments(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
-		Query api.ListEnvironmentsParams `json:"query"`
+		Query struct {
+			api.ListEnvironmentsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListEnvironmentsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	return MCPInvocation{
 		Action: model.Read, Resource: model.ResourceEnvironments,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.listEnvironments(ctx, org, args.Query)
+			return s.listEnvironments(ctx, org, args.Query.ListEnvironmentsParams)
 		},
 	}, nil
 }
 
 func (s *server) prepareMCPListProjectEnvironments(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
-		Path  mcpEnvironmentPath                `json:"path"`
-		Query api.ListProjectEnvironmentsParams `json:"query"`
+		Path  mcpEnvironmentPath `json:"path"`
+		Query struct {
+			api.ListProjectEnvironmentsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListProjectEnvironmentsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	project, err := slug.New(args.Path.Project)
 	if err != nil {
 		return MCPInvocation{}, err
@@ -65,7 +73,7 @@ func (s *server) prepareMCPListProjectEnvironments(raw json.RawMessage) (MCPInvo
 		Action: model.Read, Resource: model.ResourceEnvironments,
 		Target: model.AuthorizationTarget{Kind: "projects", Slug: project, ProjectSlug: project},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.listProjectEnvironments(ctx, org, project, args.Query)
+			return s.listProjectEnvironments(ctx, org, project, args.Query.ListProjectEnvironmentsParams)
 		},
 	}, nil
 }

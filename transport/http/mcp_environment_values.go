@@ -18,12 +18,16 @@ type mcpEnvironmentKeyPath struct {
 
 func (s *server) prepareMCPListEnvironmentRuntimeVariables(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
-		Path  mcpEnvironmentPath                        `json:"path"`
-		Query api.ListEnvironmentRuntimeVariablesParams `json:"query"`
+		Path  mcpEnvironmentPath `json:"path"`
+		Query struct {
+			api.ListEnvironmentRuntimeVariablesParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListEnvironmentRuntimeVariablesParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	env, err := slug.New(args.Path.Environment)
 	if err != nil {
 		return MCPInvocation{}, err
@@ -32,7 +36,7 @@ func (s *server) prepareMCPListEnvironmentRuntimeVariables(raw json.RawMessage) 
 		Action: model.Read, Resource: model.ResourceEnvironments,
 		Target: model.AuthorizationTarget{Kind: "environments", Slug: env, EnvironmentSlug: env},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.listEnvironmentRuntimeVariables(ctx, org, env, args.Query)
+			return s.listEnvironmentRuntimeVariables(ctx, org, env, args.Query.ListEnvironmentRuntimeVariablesParams)
 		},
 	}, nil
 }
@@ -106,12 +110,16 @@ func (s *server) prepareMCPDeleteEnvironmentRuntimeVariable(raw json.RawMessage)
 
 func (s *server) prepareMCPListEnvironmentSecrets(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
-		Path  mcpEnvironmentPath               `json:"path"`
-		Query api.ListEnvironmentSecretsParams `json:"query"`
+		Path  mcpEnvironmentPath `json:"path"`
+		Query struct {
+			api.ListEnvironmentSecretsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListEnvironmentSecretsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	env, err := slug.New(args.Path.Environment)
 	if err != nil {
 		return MCPInvocation{}, err
@@ -120,7 +128,7 @@ func (s *server) prepareMCPListEnvironmentSecrets(raw json.RawMessage) (MCPInvoc
 		Action: model.Read, Resource: model.ResourceEnvironments,
 		Target: model.AuthorizationTarget{Kind: "environments", Slug: env, EnvironmentSlug: env},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.listEnvironmentSecrets(ctx, org, env, args.Query)
+			return s.listEnvironmentSecrets(ctx, org, env, args.Query.ListEnvironmentSecretsParams)
 		},
 	}, nil
 }
