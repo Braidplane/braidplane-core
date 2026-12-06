@@ -18,7 +18,8 @@ var (
 	// ErrInvalidPipelineTriggerInput indicates that the trigger definition is not launchable.
 	ErrInvalidPipelineTriggerInput = xerror.ValidationFailed()
 
-	ErrDelegatedTriggerActivation = xerror.New(xerror.KindForbidden, "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE", "Delegated trigger updates must disable the trigger and any completion execution grant")
+	ErrDelegatedTriggerActivation = xerror.New(xerror.KindForbidden, "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE", "Delegated trigger definitions must disable the trigger and any completion execution grant")
+	ErrDelegatedWebhookIssuance   = xerror.New(xerror.KindForbidden, "DELEGATED_WEBHOOK_ISSUANCE_UNAVAILABLE", "Webhook creation requires first-party secret delivery")
 
 	// ErrProjectEnvironmentNotFound indicates that the target environment is not enabled for the project.
 	ErrProjectEnvironmentNotFound = xerror.NotFound(xerror.ProjectEnvironment)

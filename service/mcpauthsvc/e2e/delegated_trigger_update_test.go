@@ -102,4 +102,81 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
  OR (actor_type='user' AND actor_slug='member' AND metadata->>'trigger_slug'='synthetic-completion'))`).Scan(&audited))
 	require.Equal(t, 4, persisted)
 	require.Equal(t, 3, audited)
+	checkDisabledTriggerCreates(t, db, writer, machine, request, call, legacyCall, path, schedule, completion, webhook)
+}
+
+func checkDisabledTriggerCreates(t *testing.T, db *pgxpool.Pool, writer, machine string,
+	request func(*testing.T, string, string, string, string, int) string, call, legacyCall triggerUpdateCall,
+	path, schedule, completion, webhook string,
+) {
+	t.Helper()
+	const tool = "create_disabled_pipeline_trigger"
+	path = strings.TrimSuffix(path, "/")
+	withSlug := func(slug, body string) string {
+		return fmt.Sprintf(`{"slug":%q,%s`, slug, strings.TrimPrefix(body, "{"))
+	}
+	args := func(body string) string {
+		return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa"},"body":%s}`, body)
+	}
+	schedule = withSlug("disabled-create-schedule", schedule)
+	completion = withSlug("disabled-create-completion", completion)
+	webhook = withSlug("disabled-create-webhook", webhook)
+	request(t, http.MethodPost, path, writer, schedule, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args(schedule), http.StatusOK), "AUTH_FORBIDDEN")
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=3983;
+DELETE FROM roles WHERE id=3983;
+DELETE FROM pipeline_triggers WHERE project_environment_id=71 AND slug IN ('disabled-create-schedule','disabled-create-completion','disabled-create-legacy');`)
+		require.NoError(t, err)
+	})
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES(3983,10,'Selected environment trigger creator','environment-trigger-creator');
+INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','create') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 3983,id FROM permissions WHERE (resource,action)=('pipeline_triggers','create');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+ (10,19,NULL,3983,'resource','project_environments',71),(10,NULL,15,3983,'resource','project_environments',71);`)
+	request(t, http.MethodPost, strings.Replace(path, "catalog-qa", "catalog-staging", 1), writer, schedule, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, strings.Replace(args(schedule), "catalog-qa", "catalog-staging", 1), http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodPost, path, writer, completion, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args(completion), http.StatusOK), "AUTH_FORBIDDEN")
+	active := strings.Replace(schedule, `"enabled":false`, `"enabled":true`, 1)
+	require.Contains(t, request(t, http.MethodPost, path, writer, active, http.StatusForbidden), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+	requireMCPErrorCode(t, call(writer, tool, args(active), http.StatusOK), "VALIDATION_FAILED")
+	request(t, http.MethodPost, path, writer, webhook, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args(webhook), http.StatusOK), "VALIDATION_FAILED")
+	requireMCPErrorCode(t, call(writer, tool, args(strings.Replace(webhook, `,"webhook":{"input_mappings":[]}`, "", 1)), http.StatusOK), "VALIDATION_FAILED")
+	exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 3983,id FROM permissions WHERE (resource,action)=('pipeline_triggers','update')`)
+	grant := strings.Replace(completion, `"execution_grant_enabled":false`, `"execution_grant_enabled":true`, 1)
+	require.Contains(t, request(t, http.MethodPost, path, machine, grant, http.StatusForbidden), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+	requireMCPErrorCode(t, call(machine, tool, args(grant), http.StatusOK), "VALIDATION_FAILED")
+	for _, entry := range []struct {
+		body, token string
+		invoke      triggerUpdateCall
+	}{
+		{schedule, writer, nil},
+		{completion, machine, call},
+		{strings.Replace(schedule, "disabled-create-schedule", "disabled-create-legacy", 1), writer, legacyCall},
+	} {
+		var result string
+		if entry.invoke == nil {
+			result = request(t, http.MethodPost, path, entry.token, entry.body, http.StatusCreated)
+		} else {
+			result = mcpStructuredResult(t, entry.invoke(entry.token, tool, args(entry.body), http.StatusOK))
+		}
+		require.Contains(t, result, `"enabled":false`)
+		require.NotContains(t, result, `"webhook_secret"`)
+	}
+	request(t, http.MethodPost, path, writer, schedule, http.StatusConflict)
+	requireMCPErrorCode(t, call(writer, tool, args(schedule), http.StatusOK), "CONFLICT")
+	var retained, withAuthority int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*), count(*) FILTER (WHERE pt.enabled OR pt.receiver_id IS NOT NULL
+ OR coalesce((pt.completion_config->>'execution_grant_enabled')::boolean,false)) FROM pipeline_triggers pt
+ WHERE project_environment_id=71 AND slug LIKE 'disabled-create-%'`).Scan(&retained, &withAuthority))
+	require.Equal(t, 3, retained)
+	require.Zero(t, withAuthority)
 }

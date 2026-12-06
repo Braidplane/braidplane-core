@@ -46,13 +46,14 @@ func (r *repository) ListDueScheduleTriggersForSystem(
 			return nil, err
 		}
 		triggers = append(triggers, DueScheduleTrigger{
-			OrgSlug:         row.OrgSlug,
-			ProjectSlug:     row.ProjectSlug,
-			EnvironmentSlug: row.EnvironmentSlug,
-			TriggerSlug:     row.TriggerSlug,
-			TriggerRevision: row.TriggerRevision,
-			Enabled:         row.Enabled,
-			PipelineSlug:    row.PipelineSlug,
+			OrgSlug:           row.OrgSlug,
+			ProjectSlug:       row.ProjectSlug,
+			EnvironmentSlug:   row.EnvironmentSlug,
+			TriggerSlug:       row.TriggerSlug,
+			TriggerRevision:   row.TriggerRevision,
+			Enabled:           row.Enabled,
+			StandingDelegated: row.StandingDelegated,
+			PipelineSlug:      row.PipelineSlug,
 			VersionPolicy: model.PipelineTriggerVersionPolicy{
 				Mode:              versionPolicyMode,
 				PinnedVersionHash: optionalTextString(row.PinnedVersionHash),
@@ -157,13 +158,14 @@ func (r *repository) LoadClaimedScheduleFire(
 	return ClaimedScheduleFire{
 		Resuming: row.Status == "running",
 		Trigger: DueScheduleTrigger{
-			OrgSlug:         row.OrgSlug,
-			ProjectSlug:     row.ProjectSlug,
-			EnvironmentSlug: row.EnvironmentSlug,
-			TriggerSlug:     row.TriggerSlug,
-			TriggerRevision: row.TriggerRevision,
-			Enabled:         true,
-			PipelineSlug:    slug.FromString(row.PipelineSlug),
+			OrgSlug:           row.OrgSlug,
+			ProjectSlug:       row.ProjectSlug,
+			EnvironmentSlug:   row.EnvironmentSlug,
+			TriggerSlug:       row.TriggerSlug,
+			TriggerRevision:   row.TriggerRevision,
+			Enabled:           true,
+			StandingDelegated: row.StandingDelegated,
+			PipelineSlug:      slug.FromString(row.PipelineSlug),
 			VersionPolicy: model.PipelineTriggerVersionPolicy{
 				Mode:              versionPolicyMode,
 				PinnedVersionHash: optionalTextString(row.PinnedVersionHash),
