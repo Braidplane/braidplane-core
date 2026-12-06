@@ -1108,6 +1108,10 @@ VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','project
 `)
 		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		mcpCall := newMCPFixtureCall(t, server, tokens)
+		const createTool, updateTool = "create_project", "update_project"
+		const createArgs = `{"body":{"name":"Unapproved project"}}`
+		const updateArgs = `{"path":{"project_slug":"visible"},"body":{"name":"Unapproved project"}}`
 		const retentionPath = "/retention"
 		const retentionPolicy = `{"query_execution_retention_days":26,"replay_checkpoint_retention_days":27,"run_history_retention_days":28,"event_log_retention_days":29}`
 		for _, token := range []string{writeUser, machineToken} {
@@ -1115,6 +1119,8 @@ VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','project
 			request(t, http.MethodPost, first+"/projects", token, `{"name":"Unapproved project"}`, http.StatusForbidden)
 			request(t, http.MethodPost, first+"/environments", token, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
 			request(t, http.MethodPut, first+retentionPath, token, retentionPolicy, http.StatusForbidden)
+			require.Contains(t, mcpCall(token, createTool, createArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, mcpCall(token, updateTool, strings.Replace(updateArgs, "visible", "hidden", 1), http.StatusOK), "AUTH_FORBIDDEN")
 		}
 		require.Len(t, audit.actors, 2)
 		exec(`
@@ -1124,6 +1130,8 @@ VALUES (10,19,NULL,57,'organization','organizations',10),(10,NULL,15,57,'organiz
 		request(t, http.MethodPut, first, readOnly, `{"name":"Unapproved name"}`, http.StatusForbidden)
 		request(t, http.MethodPost, first+"/projects", readOnly, `{"name":"Unapproved project"}`, http.StatusForbidden)
 		request(t, http.MethodPost, first+"/environments", readOnly, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
+		require.Contains(t, mcpCall(readOnly, createTool, createArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, mcpCall(readOnly, updateTool, updateArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		for _, subject := range []struct{ token, project, environment string }{
 			{writeUser, "created-by-user", "dev"}, {machineToken, "created-by-machine", "sandbox"},
 		} {
@@ -1162,7 +1170,6 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			require.JSONEq(t, retentionPolicy, updated)
 			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[priorAuditCount:])
 		}
-		mcpCall := newMCPFixtureCall(t, server, tokens)
 		require.Contains(t, mcpCall(readOnly, "update_organization", `{"body":{"name":"Denied MCP write"}}`, http.StatusOK), "AUTH_FORBIDDEN")
 		for _, subject := range []struct {
 			token, name string
@@ -1174,6 +1181,31 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			require.Contains(t, mcpCall(subject.token, "get_organization", `{}`, http.StatusOK), subject.name)
 			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[before:])
 		}
+		exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 57,id FROM permissions WHERE (resource,action)=('projects','read')`)
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,15,14,'resource','projects',11)`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants
+WHERE organization_id=10 AND api_key_id=15 AND role_id=14 AND target_kind='projects' AND target_id=11`)
+			require.NoError(t, err)
+		})
+		for _, subject := range []struct {
+			token, slug string
+			actor       model.EventActor
+		}{{writeUser, "mcp-user-project", model.UserEventActor("member")}, {machineToken, "mcp-machine-project", model.APIKeyEventActor("worker")}} {
+			before := len(audit.actors)
+			create := fmt.Sprintf(`{"body":{"name":%q,"slug":%q}}`, subject.slug, subject.slug)
+			created := mcpStructuredResult(t, mcpCall(subject.token, createTool, create, http.StatusOK))
+			require.JSONEq(t, request(t, http.MethodGet, first+"/projects/"+subject.slug, subject.token, "", http.StatusOK), created)
+			updated := mcpStructuredResult(t, mcpCall(subject.token, updateTool, strings.Replace(updateArgs, "Unapproved project", subject.slug+"-rename", 1), http.StatusOK))
+			require.JSONEq(t, request(t, http.MethodGet, first+projectPath, subject.token, "", http.StatusOK), updated)
+			require.Equal(t, []model.EventActor{subject.actor, subject.actor}, audit.actors[before:])
+		}
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM project_environments pe
+JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id
+WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('mcp-user-project','mcp-machine-project') AND e.slug='dev'`).Scan(&defaultCount))
+		require.Equal(t, 2, defaultCount)
+		require.Contains(t, mcpCall(writeUser, createTool, `{"body":{"name":"Rejected","pipeline_backend_data_source_slug":"legacy"}}`, http.StatusOK), "VALIDATION_FAILED")
 		mcpRevocation := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		admission.afterWriteCheck = func(ctx context.Context) error {
 			return tokens.RevokeUserToken(postgres.WithoutTransactionChecks(ctx), mcpRevocation, clientID, resource)
