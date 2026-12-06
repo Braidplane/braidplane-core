@@ -41,6 +41,7 @@ func providerRepositoryWebHref(raw string) string {
 
 // DataSourceCreateFormData stores sticky values for the datasource create form.
 type DataSourceCreateFormData struct {
+	SetupOnly                   bool
 	Connectors                  []api.ConnectorDescriptor
 	ConnectorError              string
 	RegisteredValues            map[string]string

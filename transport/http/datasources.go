@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -15,6 +16,7 @@ import (
 	snowflakeconnector "github.com/Braidplane/braidplane-core/connector/sql/snowflake"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -35,6 +37,46 @@ type testDataSourceConnectionPayload struct {
 	Type        model.DataSourceType
 	Config      any
 	Credentials any
+}
+
+func (s *server) PrepareDataSourceSetup(c fiber.Ctx, orgParam api.SlugParam) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	org, err := slug.New(orgParam)
+	if err != nil {
+		return apierror.ValidationFailed("Invalid organization slug")
+	}
+	if err := s.canOrg(c, org, model.Create, model.ResourceDataSources); err != nil {
+		return err
+	}
+	setup, err := s.dataSourceSetup(org)
+	if err != nil {
+		return err
+	}
+	if authorization.DelegatedSource(c.Context()) == "" {
+		connectors := s.listConnectorDescriptors().Connectors
+		setup.Connectors = &connectors
+	}
+	return c.JSON(setup)
+}
+
+func (s *server) dataSourceSetupAuthority() (string, bool) {
+	authority, ok := httpsecurity.MCPOAuthAuthority(s.frontendURL)
+	if !ok || s.datasourcesService == nil || s.admissionService == nil {
+		return "", false
+	}
+	return authority, slices.ContainsFunc(s.connectorRegistry.Descriptors(), func(descriptor connector.Descriptor) bool {
+		return descriptor.Availability.Code == connector.Available && slices.ContainsFunc(descriptor.Methods, func(method connector.ConnectionMethod) bool {
+			return method.Availability.Code == connector.Available
+		})
+	})
+}
+
+func (s *server) dataSourceSetup(org slug.Slug) (api.DataSourceSetup, error) {
+	authority, ok := s.dataSourceSetupAuthority()
+	if !ok {
+		return api.DataSourceSetup{}, apierror.New(fiber.StatusServiceUnavailable, "DATA_SOURCE_SETUP_UNAVAILABLE", "The first-party data source setup form is unavailable")
+	}
+	return api.DataSourceSetup{SetupUrl: fmt.Sprintf("https://%s/orgs/%s/data-sources?create=true#create-data-source", authority, org)}, nil
 }
 
 // CreateDataSource creates a new data source.

@@ -3632,7 +3632,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Remove a member
-      description: Removes a user from the organization.
+      description: Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
       tags:
         - members
       operationId: removeMember
@@ -3642,6 +3642,24 @@ paths:
       responses:
         '204':
           description: Member removed
+        '400':
+          description: Invalid member selector or attempted removal of the last administrator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or credential is bound to another organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks permission or write consent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Member not found
           content:
@@ -4132,6 +4150,40 @@ paths:
                       $ref: '#/components/schemas/ConnectorDescriptor'
         '403':
           description: Data source read permission is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/data-source-setup:
+    get:
+      summary: Prepare data source setup
+      description: Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+      tags: [data-sources]
+      operationId: prepareDataSourceSetup
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+      responses:
+        '200':
+          description: Setup information for the authorized organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceSetup'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Data source create permission is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Data source setup is unavailable on this installation
           content:
             application/json:
               schema:
@@ -12986,6 +13038,21 @@ components:
         - description
         - created_at
         - updated_at
+
+    DataSourceSetup:
+      type: object
+      additionalProperties: false
+      required: [setup_url]
+      properties:
+        setup_url:
+          type: string
+          format: uri
+          description: First-party browser URL that requires its own signed-in session.
+        connectors:
+          type: array
+          description: Installation connector definitions for native callers rendering the setup form.
+          items:
+            $ref: '#/components/schemas/ConnectorDescriptor'
 
     DataSourceRefCapability:
       type: string

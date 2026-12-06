@@ -10209,6 +10209,15 @@ type DataSourceSchemaImportResponse struct {
 // Example: ready
 type DataSourceSchemaStatus string
 
+// DataSourceSetup defines model for DataSourceSetup.
+type DataSourceSetup struct {
+	// Connectors Installation connector definitions for native callers rendering the setup form.
+	Connectors *[]ConnectorDescriptor `json:"connectors,omitempty"`
+
+	// SetupUrl First-party browser URL that requires its own signed-in session.
+	SetupUrl string `json:"setup_url"`
+}
+
 // DataSourceType Type of the data source
 //
 // Example: postgres
@@ -31019,6 +31028,13 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/connector-descriptors (the `ListConnectorDescriptors` operationId).
 	ListConnectorDescriptors(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareDataSourceSetup Prepare data source setup
+	//
+	// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+	//
+	// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+	PrepareDataSourceSetup(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDataSources List data sources
 	//
 	// Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -31668,7 +31684,7 @@ type ClientInterface interface {
 
 	// RemoveMember Remove a member
 	//
-	// Removes a user from the organization.
+	// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 	//
 	// Corresponds with DELETE /organizations/{slug}/members/{user_slug} (the `RemoveMember` operationId).
 	RemoveMember(ctx context.Context, slug SlugParam, userSlug UserSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34506,6 +34522,23 @@ func (c *Client) ListConnectorDescriptors(ctx context.Context, slug SlugParam, r
 	return c.Client.Do(req)
 }
 
+// PrepareDataSourceSetup Prepare data source setup
+//
+// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+//
+// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+func (c *Client) PrepareDataSourceSetup(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareDataSourceSetupRequest(c.Server, slug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListDataSources List data sources
 //
 // Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -36005,7 +36038,7 @@ func (c *Client) CreateMember(ctx context.Context, slug SlugParam, body CreateMe
 
 // RemoveMember Remove a member
 //
-// Removes a user from the organization.
+// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 //
 // Corresponds with DELETE /organizations/{slug}/members/{user_slug} (the `RemoveMember` operationId).
 func (c *Client) RemoveMember(ctx context.Context, slug SlugParam, userSlug UserSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -42597,6 +42630,40 @@ func NewListConnectorDescriptorsRequest(server string, slug SlugParam) (*http.Re
 	}
 
 	operationPath := fmt.Sprintf("/organizations/%s/connector-descriptors", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrepareDataSourceSetupRequest constructs an http.Request for the PrepareDataSourceSetup method
+func NewPrepareDataSourceSetupRequest(server string, slug SlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-source-setup", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -56502,6 +56569,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /organizations/{slug}/connector-descriptors (the `ListConnectorDescriptors` operationId).
 	ListConnectorDescriptorsWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*ListConnectorDescriptorsResponse, error)
 
+	// PrepareDataSourceSetupWithResponse Prepare data source setup
+	//
+	// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+	PrepareDataSourceSetupWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceSetupResponse, error)
+
 	// ListDataSourcesWithResponse List data sources
 	//
 	// Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -57249,7 +57325,7 @@ type ClientWithResponsesInterface interface {
 
 	// RemoveMemberWithResponse Remove a member
 	//
-	// Removes a user from the organization.
+	// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61460,6 +61536,68 @@ func (r ListConnectorDescriptorsResponse) ContentType() string {
 	return ""
 }
 
+type PrepareDataSourceSetupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceSetup
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON200() *DataSourceSetup {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareDataSourceSetupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareDataSourceSetupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareDataSourceSetupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareDataSourceSetupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListDataSourcesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -65295,8 +65433,29 @@ func (r CreateMemberResponse) ContentType() string {
 type RemoveMemberResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RemoveMemberResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RemoveMemberResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RemoveMemberResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -75052,6 +75211,21 @@ func (c *ClientWithResponses) ListConnectorDescriptorsWithResponse(ctx context.C
 	return ParseListConnectorDescriptorsResponse(rsp)
 }
 
+// PrepareDataSourceSetupWithResponse Prepare data source setup
+//
+// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+func (c *ClientWithResponses) PrepareDataSourceSetupWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceSetupResponse, error) {
+	rsp, err := c.PrepareDataSourceSetup(ctx, slug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareDataSourceSetupResponse(rsp)
+}
+
 // ListDataSourcesWithResponse List data sources
 //
 // Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -76309,7 +76483,7 @@ func (c *ClientWithResponses) CreateMemberWithResponse(ctx context.Context, slug
 
 // RemoveMemberWithResponse Remove a member
 //
-// Removes a user from the organization.
+// Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80981,6 +81155,53 @@ func ParseListConnectorDescriptorsResponse(rsp *http.Response) (*ListConnectorDe
 	return response, nil
 }
 
+// ParsePrepareDataSourceSetupResponse parses an HTTP response from a PrepareDataSourceSetupWithResponse call
+func ParsePrepareDataSourceSetupResponse(rsp *http.Response) (*PrepareDataSourceSetupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareDataSourceSetupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceSetup
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListDataSourcesResponse parses an HTTP response from a ListDataSourcesWithResponse call
 func ParseListDataSourcesResponse(rsp *http.Response) (*ListDataSourcesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -83869,6 +84090,27 @@ func ParseRemoveMemberResponse(rsp *http.Response) (*RemoveMemberResponse, error
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
