@@ -353,7 +353,7 @@ func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
 	entries, err := compileMCPCatalog(tools)
 	require.NoError(t, err)
 	principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
-	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()),
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal, []string{authorization.DelegationScopeKey(principal.Source(), "listConnectorDescriptors")},
 		func(context.Context, postgres.DBTX) error { return nil })
 	ctx = context.WithValue(ctx, mcpPrincipalKey{}, principal)
 	listed, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
