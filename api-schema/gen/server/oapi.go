@@ -50912,6 +50912,15 @@ func (response ListPipelineValidationResults400JSONResponse) VisitListPipelineVa
 	return ctx.JSON(&response)
 }
 
+type ListPipelineValidationResults401JSONResponse ErrorResponse
+
+func (response ListPipelineValidationResults401JSONResponse) VisitListPipelineValidationResultsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ListPipelineValidationResults403JSONResponse ErrorResponse
 
 func (response ListPipelineValidationResults403JSONResponse) VisitListPipelineValidationResultsResponse(ctx fiber.Ctx) error {
@@ -50937,6 +50946,15 @@ type GetPipelineValidationResult200JSONResponse PipelineValidationResultRecord
 func (response GetPipelineValidationResult200JSONResponse) VisitGetPipelineValidationResultResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetPipelineValidationResult401JSONResponse ErrorResponse
+
+func (response GetPipelineValidationResult401JSONResponse) VisitGetPipelineValidationResultResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }

@@ -61,6 +61,7 @@ REST responses
 
 - `200` List of pipeline validation results
 - `400` Invalid validation result list request
+- `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
 ## `get_pipeline_validation_result`
@@ -72,6 +73,7 @@ OpenAPI operation `getPipelineValidationResult` uses `GET /organizations/{slug}/
 REST responses
 
 - `200` Pipeline validation result
+- `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 - `404` Validation result not found
 
