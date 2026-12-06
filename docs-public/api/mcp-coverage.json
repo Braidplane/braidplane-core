@@ -6933,6 +6933,20 @@
             ]
           },
           {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Invitation access or delegated consent denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "404",
             "description": "Invitation not found",
             "mediaTypes": [

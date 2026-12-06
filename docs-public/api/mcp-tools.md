@@ -59,6 +59,8 @@ OpenAPI operation `getMemberInvitation` uses `GET /organizations/{slug}/member-i
 REST responses
 
 - `200` Invitation details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
 - `404` Invitation not found
 
 ## `remove_member`

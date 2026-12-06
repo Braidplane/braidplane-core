@@ -48353,6 +48353,24 @@ func (response GetMemberInvitation200JSONResponse) VisitGetMemberInvitationRespo
 	return ctx.JSON(&response)
 }
 
+type GetMemberInvitation401JSONResponse ErrorResponse
+
+func (response GetMemberInvitation401JSONResponse) VisitGetMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetMemberInvitation403JSONResponse ErrorResponse
+
+func (response GetMemberInvitation403JSONResponse) VisitGetMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetMemberInvitation404JSONResponse ErrorResponse
 
 func (response GetMemberInvitation404JSONResponse) VisitGetMemberInvitationResponse(ctx fiber.Ctx) error {
