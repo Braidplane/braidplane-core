@@ -51,12 +51,14 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
-	Action              model.Action
-	Resource            model.Resource
-	Target              model.AuthorizationTarget
-	CheckWriteAdmission bool
-	AdditionalChecks    []MCPAdditionalCheck
-	Execute             func(context.Context, slug.Slug) (any, error)
+	Action                    model.Action
+	Resource                  model.Resource
+	Target                    model.AuthorizationTarget
+	CheckWriteAdmission       bool
+	AdditionalChecks          []MCPAdditionalCheck
+	Execute                   func(context.Context, slug.Slug) (any, error)
+	inspectOwnPermissions     bool
+	projectDataSourceBindings bool
 }
 
 // MCPAdditionalCheck checks another target. An omitted action uses the primary action.
@@ -286,7 +288,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
 	invocation, err := entry.Prepare(arguments)
-	if err != nil || invocation.Execute == nil {
+	if err != nil || (invocation.Execute == nil && !invocation.inspectOwnPermissions) {
 		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
 	deadline := time.Now().Add(mcpRequestTimeout)
@@ -309,14 +311,33 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		Operation: entry.PolicyOperation, Source: principal.Source(), OrgSlug: &principal.Organization,
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
 		Resource: invocation.Resource, Target: invocation.Target,
+		ProjectDataSourceBindings: invocation.projectDataSourceBindings,
 	}
-	writeAdmission := invocation.Action != model.Read || invocation.CheckWriteAdmission
+	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
 	if writeAdmission && s.admissionService == nil {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
 	}
-	ctx, err = s.authorizeRequest(ctx, policyInput, writeAdmission)
+	value, err := s.executeMCPInvocation(ctx, policyInput, invocation, writeAdmission)
 	if err != nil {
 		return safeMCPToolError(err)
+	}
+	output, err := json.Marshal(value)
+	if len(output) > mcpMaxToolResultBytes {
+		return mcpToolError("MCP_RESULT_TOO_LARGE", "Tool result exceeds the MCP size limit")
+	}
+	if err != nil || !validMCPValue(entry.output, output) {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
+	}
+	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
+}
+
+func (s *server) executeMCPInvocation(ctx context.Context, policyInput authorization.Input, invocation MCPInvocation, writeAdmission bool) (any, error) {
+	if invocation.inspectOwnPermissions {
+		return s.inspectMCPEffectivePermissions(ctx, policyInput)
+	}
+	ctx, err := s.authorizeRequest(ctx, policyInput, writeAdmission)
+	if err != nil {
+		return nil, err
 	}
 	for _, check := range invocation.AdditionalChecks {
 		input := policyInput
@@ -326,21 +347,10 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		}
 		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
 		if err != nil {
-			return safeMCPToolError(err)
+			return nil, err
 		}
 	}
-	response, err := invocation.Execute(ctx, principal.Organization)
-	if err != nil {
-		return safeMCPToolError(err)
-	}
-	output, err := json.Marshal(response)
-	if len(output) > mcpMaxToolResultBytes {
-		return mcpToolError("MCP_RESULT_TOO_LARGE", "Tool result exceeds the MCP size limit")
-	}
-	if err != nil || !validMCPValue(entry.output, output) {
-		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
-	}
-	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
+	return invocation.Execute(ctx, *policyInput.OrgSlug)
 }
 
 func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.CallToolResult {

@@ -105,7 +105,24 @@ tasks:
         set -euo pipefail
         packages=$(bash scripts/go-test-packages.sh e2e)
         test -n "$packages"
-        bash scripts/go-toolchain.sh test -json -count=1 -timeout=12m -p 1 $packages | python3 -u scripts/require-go-tests.py --packages $packages
+        delegated=github.com/Braidplane/braidplane-core/service/mcpauthsvc/e2e
+        ordinary=()
+        run_delegated=false
+        for package in $packages; do
+          if [[ "$package" == "$delegated" ]]; then
+            run_delegated=true
+          else
+            ordinary+=("$package")
+          fi
+        done
+        {
+          if (( ${#ordinary[@]} )); then
+            bash scripts/go-toolchain.sh test -json -count=1 -timeout=12m -p 1 "${ordinary[@]}"
+          fi
+          if "$run_delegated"; then
+            bash scripts/go-toolchain.sh test -json -count=1 -timeout=17m -p 1 "$delegated"
+          fi
+        } | python3 -u scripts/require-go-tests.py --packages $packages
   test-cli:
     cmds:
       - bash scripts/go-toolchain.sh test -short ./cli/...

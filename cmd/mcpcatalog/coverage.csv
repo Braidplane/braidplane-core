@@ -58,7 +58,7 @@ createOrganization,pending_policy,,product state change,,Map delegated principal
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
 createPipelineTrigger,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-createProject,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 createRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
@@ -105,7 +105,7 @@ getDataSourceBinding,pending_adapter,,read,,Verify exact target and REST parity 
 getDataSourceProofConfiguration,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDataSourceRef,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDriftImpactReport,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getEffectivePermissions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getEffectivePermissions,tool,,,self-only current effective permissions,
 getEnvironment,tool,,,,
 getEnvironmentRuntimeVariable,tool,,,,
 getEnvironmentSecret,tool,,,metadata only; existing Core secret entry,
@@ -124,7 +124,7 @@ getOrganizationRetentionPolicy,pending_adapter,,read,,Verify exact target and RE
 getPersonalAccessToken,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getPipeline,tool,,,authored spec and authorized member draft,
 getPipelineCompiledPlan,tool,,,retained identity only,
-getPipelineCreationProposal,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineCreationProposal,tool,,,owner-only retained proposal with provider metadata redacted,
 getPipelineDeployment,tool,,,,
 getPipelineDraft,tool,,,owned draft with delegated redaction,
 getPipelineExecutionControl,tool,,,,
@@ -193,7 +193,7 @@ listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegat
 listOrganizationRetentionRuns,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listOrganizations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listPersonalAccessTokens,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-listPipelineCreationProposals,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineCreationProposals,tool,,,owner restriction before pagination and provider metadata redaction,
 listPipelineDeployments,tool,,,,
 listPipelineRunTriggerRetryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineRuns,tool,,,,
@@ -272,7 +272,7 @@ updateOrganizationRetentionPolicy,pending_adapter,,product state change,,Verify 
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updatePipelineTrigger,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updateProject,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+updateProject,tool,,,exact project metadata update,
 updateQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateSuccessfulRunRecency,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity

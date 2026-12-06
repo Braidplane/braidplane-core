@@ -48,6 +48,30 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `list_pipeline_creation_proposals`
+
+Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+
+OpenAPI operation `listPipelineCreationProposals` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
+
+REST responses
+
+- `200` Recorded proposals and continuation cursor
+- `400` Invalid project or continuation cursor
+- `403` Pipeline read permission required
+
+## `get_pipeline_creation_proposal`
+
+Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
+
+OpenAPI operation `getPipelineCreationProposal` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug}`.
+
+REST responses
+
+- `200` Safe saved proposal metadata
+- `403` Pipeline read permission required
+- `404` Creation proposal not found in this project
+
 ## `list_pipelines`
 
 Lists persisted pipelines for a project.
@@ -397,6 +421,62 @@ REST responses
 }
 ```
 
+## `create_project`
+
+Creates a new project in the organization. Project slugs are unique within the organization.
+
+OpenAPI operation `createProject` uses `POST /organizations/{slug}/projects`.
+
+REST responses
+
+- `201` Project created
+- `404` Organization not found
+- `409` Project slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations",
+    "slug": "operations"
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2026-05-12T10:30:00Z",
+  "name": "Operations",
+  "pipeline_backend": null,
+  "slug": "operations",
+  "updated_at": "2026-05-12T10:30:00Z"
+}
+```
+
+## `update_project`
+
+Updates a project identified by organization slug and project slug. Full replacement of mutable fields.
+
+OpenAPI operation `updateProject` uses `PUT /organizations/{slug}/projects/{project_slug}`.
+
+REST responses
+
+- `200` Project updated
+- `404` Organization or project not found
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations workspace"
+  }
+}
+```
+
 ## `get_project`
 
 Returns a project identified by organization slug and project slug.
@@ -432,6 +512,18 @@ REST responses
 - `400` Bad request
 - `403` Not authorized to read the selected query
 - `404` Query or organization not found
+
+## `get_effective_permissions`
+
+Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
+
+OpenAPI operation `getEffectivePermissions` uses `GET /organizations/{slug}/authorization/permissions`.
+
+REST responses
+
+- `200` Allowed Core resource and action pairs for this target. Missing targets and denied access both return an empty list.
+- `400` Invalid selector or permission
+- `401` Authentication required
 
 ## `list_connector_descriptors`
 
