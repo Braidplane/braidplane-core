@@ -996,6 +996,46 @@ REST responses
 - `403` Not authorized to read the selected query
 - `404` Query or organization not found
 
+## `archive_query`
+
+Soft-deletes a query. Normal query list, get, update, and execute paths treat deleted queries as not found.
+
+OpenAPI operation `deleteQuery` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
+
+REST responses
+
+- `204` Query deleted successfully
+- `400` Bad request
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the saved query
+- `404` Query not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `restore_query`
+
+Restores a previously soft-deleted query and preserves its execution history.
+
+OpenAPI operation `restoreQuery` uses `POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore`.
+
+REST responses
+
+- `204` Query restored successfully
+- `400` Bad request
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the saved query
+- `404` Query not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `get_effective_permissions`
 
 Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.

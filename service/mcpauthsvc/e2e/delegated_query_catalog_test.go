@@ -236,9 +236,11 @@ VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organiz
 		request(t, http.MethodGet, "/organizations/second/query-execution-summary", token, "", http.StatusUnauthorized)
 		require.Contains(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK), "synthetic-authorized-row")
 	}
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92 AND scope='organization'`)
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92 AND (scope='organization' OR target_kind='datasources')`)
 	request(t, http.MethodDelete, catalog+query, readUser, "", http.StatusForbidden)
 	request(t, http.MethodPost, catalog+"/archived/restore", readUser, "", http.StatusForbidden)
+	requireQueryCatalogToolError(t, invoke(readUser, "archive_query", queryArgs), "AUTH_FORBIDDEN")
+	requireQueryCatalogToolError(t, invoke(readUser, "restore_query", queryArgs), "AUTH_FORBIDDEN")
 	for _, token := range []string{writeUser, machine} {
 		request(t, http.MethodDelete, foreign+query, token, "", http.StatusUnauthorized)
 		request(t, http.MethodDelete, catalog+query, token, "", http.StatusNoContent)
@@ -246,6 +248,15 @@ VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organiz
 		request(t, http.MethodDelete, catalog+query+"/purge", token, "", http.StatusForbidden)
 		request(t, http.MethodPost, catalog+query+"/restore", token, "", http.StatusNoContent)
 		require.Contains(t, request(t, http.MethodGet, catalog+query, readUser, "", http.StatusOK), "Updated definition")
+
+		sibling := strings.Replace(queryArgs, "orders", "sibling", 1)
+		requireQueryCatalogToolError(t, invoke(token, "archive_query", sibling), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(token, "restore_query", sibling), "AUTH_FORBIDDEN")
+		require.JSONEq(t, "{}", mcpStructuredResult(t, invoke(token, "archive_query", queryArgs)))
+		request(t, http.MethodGet, catalog+query, readUser, "", http.StatusNotFound)
+		require.JSONEq(t, "{}", mcpStructuredResult(t, invoke(token, "restore_query", queryArgs)))
+		require.Contains(t, request(t, http.MethodGet, catalog+query, readUser, "", http.StatusOK), "Updated definition")
+		require.Contains(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK), "synthetic-authorized-row")
 	}
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92`)
 	request(t, http.MethodGet, catalog+query, readUser, "", http.StatusForbidden)
