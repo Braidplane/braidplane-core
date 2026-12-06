@@ -124,6 +124,48 @@ REST responses
 - `403` Not authorized to update notifications
 - `404` Organization or notification not found
 
+## `get_role`
+
+Returns the role identified by its slug.
+
+OpenAPI operation `getRole` uses `GET /organizations/{slug}/roles/{role_slug}`.
+
+REST responses
+
+- `200` Role details
+- `404` Role not found
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2025-10-04T10:30:00Z",
+  "deleted_at": null,
+  "is_default": false,
+  "name": "Editor",
+  "permissions": [
+    {
+      "action": "read",
+      "resource": "members"
+    }
+  ],
+  "slug": "editor",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
+## `list_role_permission_catalog`
+
+List permissions that can be assigned to organization roles
+
+OpenAPI operation `listRolePermissionCatalog` uses `GET /organizations/{slug}/authorization/permission-catalog`.
+
+REST responses
+
+- `200` Grantable permissions with display labels
+- `401` Authentication required
+- `403` Organization role read permission required
+
 ## `get_project_repository_setup`
 
 Inspect resumable project repository setup
