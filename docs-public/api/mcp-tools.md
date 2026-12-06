@@ -711,6 +711,8 @@ REST responses
 
 - `200` The next fragment of cached schema JSON
 - `400` The cursor is invalid, the cached schema has changed, or the cached schema cannot be rendered
+- `401` Authentication required or delegated credential outside its organization
+- `403` Data source access or delegated consent denied
 - `404` Data source not found
 
 ## `get_data_source`

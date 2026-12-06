@@ -47400,6 +47400,24 @@ func (response GetCachedDataSourceSchemaPage400JSONResponse) VisitGetCachedDataS
 	return ctx.JSON(&response)
 }
 
+type GetCachedDataSourceSchemaPage401JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage401JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage403JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage403JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetCachedDataSourceSchemaPage404JSONResponse ErrorResponse
 
 func (response GetCachedDataSourceSchemaPage404JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
