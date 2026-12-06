@@ -474,7 +474,7 @@ return ""
 					<input class="input input-bordered input-sm w-full" type="number" name="maximum_bytes_billed" value={ formData.MaximumBytesBilled } min="1" placeholder="1000000000"/>
 				</label>
 				<div class="md:col-span-2 xl:col-span-3" data-ds-fields="http">
-					@HTTPAuthenticationFields(formData.HTTPAuth, "data-source-create-http", formData.MethodAvailable("http", "oauth"))
+					@HTTPAuthenticationFields(formData.HTTPAuth, "data-source-create-http", !formData.SetupOnly && formData.MethodAvailable("http", "oauth"), !formData.SetupOnly)
 				</div>
 				if formData.AllowPrivateDataSourceHosts {
 					<label class="label cursor-pointer justify-start gap-2" data-ds-fields="http">
@@ -691,7 +691,9 @@ return ""
 		>
 			<button class="btn btn-outline btn-sm" type="submit" data-ds-fields={ formData.TestConnectorTypes() } formaction={ templ.URL(DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Test connection</button>
 			<button class="btn btn-primary btn-sm" type="submit" hx-post={ DataSourceCreateHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Create data source</button>
-			<span class="text-xs text-base-content/70">Creation saves the source; OAuth apps must then be connected from Settings.</span>
+			if !formData.SetupOnly {
+				<span class="text-xs text-base-content/70">Creation saves the source; HTTP OAuth apps must then be connected from Settings.</span>
+			}
 		</div>
 		<div
 			class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
@@ -724,7 +726,14 @@ return ""
 			@FormError("data-source-create-feedback", formData.TestMessage, formData.InvalidField == "")
 		}
 		@FormRequestError()
+		if formData.SetupOnly {
+			<input type="hidden" name="setup_only" value="true"/>
+		}
 	</form>
+}
+
+templ DataSourceSetupPage(shellData AuthenticatedShellData, orgSlug string, formData DataSourceCreateFormData) {
+	@AuthenticatedShell(shellData, DataSourceCreateForm(orgSlug, shellData.ActiveEnvironmentSlug, formData))
 }
 
 templ OAuthCallbackTimeOption(checked bool) {
