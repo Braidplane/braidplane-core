@@ -130,9 +130,9 @@ getPipelineDraft,tool,,,owned draft with delegated redaction,
 getPipelineExecutionControl,tool,,,,
 getPipelineOperationalCapabilities,tool,,,,
 getPipelineReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineRun,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineRunCompletion,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getPipelineRunConnected,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineRun,tool,,,delegated run diagnostics with authorized artifact handoffs,
+getPipelineRunCompletion,tool,,,independently authorized retained relationships,
+getPipelineRunConnected,tool,,,independently authorized retained relationships,
 getPipelineRunProgress,tool,,,,
 getPipelineTrigger,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineValidationResult,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -195,7 +195,7 @@ listOrganizations,pending_policy,,read,,Map delegated principals and targets and
 listPersonalAccessTokens,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 listPipelineCreationProposals,tool,,,owner restriction before pagination and provider metadata redaction,
 listPipelineDeployments,tool,,,,
-listPipelineRunTriggerRetryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineRunTriggerRetryAttempts,tool,,,independently authorized trigger and run history,
 listPipelineRuns,tool,,,,
 listPipelineScheduleFires,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineTriggers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

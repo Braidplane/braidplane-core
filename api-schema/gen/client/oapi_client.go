@@ -15471,7 +15471,7 @@ type PipelineRunCompositionInspection struct {
 // PipelineRunCompositionInspectionStatus defines model for PipelineRunCompositionInspection.Status.
 type PipelineRunCompositionInspectionStatus string
 
-// PipelineRunConnected Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. Continue deeper inspection from a visible boundary run using this endpoint; very wide branches may still exceed the decision limit. Missing, denied or retained-away context is omitted without hidden identities or totals.
+// PipelineRunConnected Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. A visible boundary run can be inspected separately when present. The MCP size limit may leave only the selected run in a truncated result. Missing, denied or retained-away context is omitted without hidden identities or totals.
 type PipelineRunConnected struct {
 	ContextUnavailable bool                   `json:"context_unavailable"`
 	Nodes              []PipelineConnectedRun `json:"nodes"`
@@ -15919,6 +15919,9 @@ type PipelineRunRecord struct {
 
 	// Composition Safe projection of the exact stored deployment selected by this run. Contains no operation bodies, document fields, runtime values or credentials. Historical reads preserve the exact recorded selection.
 	Composition *PipelineRunCompositionInspection `json:"composition,omitempty"`
+
+	// DiagnosticsTruncated The response omitted diagnostic or composition entries to fit the transport limit.
+	DiagnosticsTruncated *bool `json:"diagnostics_truncated,omitempty"`
 
 	// IncrementalDiagnostics Sanitized detailed incremental diagnostics for run detail surfaces.
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
