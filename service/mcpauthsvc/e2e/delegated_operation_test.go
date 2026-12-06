@@ -747,6 +747,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		const pageTool = "get_cached_data_source_schema_page"
 		const proofDetail = repository + "/proof"
 		const proofList = "/proof-configurations"
+		const proofArgs = `{"path":{"ds_slug":"repository"}}`
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -886,6 +887,8 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
+			require.Contains(t, call(token, "get_data_source_proof_configuration", proofArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, "list_proof_configurations", "{}", http.StatusOK), "AUTH_FORBIDDEN")
 		}
 		exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (123,10,'Proof pipeline reader','proof-pipeline-reader');
@@ -899,6 +902,8 @@ VALUES (10,19,NULL,16,'resource','datasources',42),(10,NULL,15,16,'resource','da
 `)
 		for _, token := range subjects {
 			detail := request(t, http.MethodGet, first+proofDetail, token, "", http.StatusOK)
+			require.JSONEq(t, detail, mcpStructuredResult(t, call(token, "get_data_source_proof_configuration", proofArgs, http.StatusOK)))
+			require.Contains(t, call(token, "list_proof_configurations", "{}", http.StatusOK), "AUTH_FORBIDDEN")
 			require.Contains(t, detail, "Local repository")
 			require.NotContains(t, detail, "legacy-fixture-")
 			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
@@ -911,6 +916,7 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 `)
 		for _, token := range subjects {
 			list := request(t, http.MethodGet, first+proofList, token, "", http.StatusOK)
+			require.JSONEq(t, `{"configurations":`+list+`}`, mcpStructuredResult(t, call(token, "list_proof_configurations", "{}", http.StatusOK)))
 			require.Contains(t, list, "Local repository")
 			require.NotContains(t, list, "Foreign repository")
 		}

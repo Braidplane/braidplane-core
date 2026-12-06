@@ -1053,6 +1053,7 @@ paths:
   /organizations/{slug}/proof-configurations:
     get:
       summary: List data-source-owned Proof configurations
+      description: Requires organization-wide `datasources:read` and `pipelines:read`. If the unpaginated MCP list returns `MCP_RESULT_TOO_LARGE`, use the authorized REST inventory.
       operationId: listProofConfigurations
       tags: [proof]
       parameters:
@@ -1345,6 +1346,7 @@ paths:
       - $ref: '#/components/parameters/DataSourceSlugParam'
     get:
       summary: Get a data source's Proof settings and available assessment targets
+      description: Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
       operationId: getDataSourceProofConfiguration
       tags: [proof]
       responses:

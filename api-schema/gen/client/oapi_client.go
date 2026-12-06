@@ -31201,6 +31201,8 @@ type ClientInterface interface {
 
 	// GetDataSourceProofConfiguration Get a data source's Proof settings and available assessment targets
 	//
+	// Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
+	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/proof (the `GetDataSourceProofConfiguration` operationId).
 	GetDataSourceProofConfiguration(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -32915,6 +32917,8 @@ type ClientInterface interface {
 	GetProjectRepositorySetupAttempt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListProofConfigurations List data-source-owned Proof configurations
+	//
+	// Requires organization-wide `datasources:read` and `pipelines:read`. If the unpaginated MCP list returns `MCP_RESULT_TOO_LARGE`, use the authorized REST inventory.
 	//
 	// Corresponds with GET /organizations/{slug}/proof-configurations (the `ListProofConfigurations` operationId).
 	ListProofConfigurations(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34904,6 +34908,8 @@ func (c *Client) ConnectDataSourceHTTPOAuth(ctx context.Context, slug SlugParam,
 }
 
 // GetDataSourceProofConfiguration Get a data source's Proof settings and available assessment targets
+//
+// Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/proof (the `GetDataSourceProofConfiguration` operationId).
 func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -38759,6 +38765,8 @@ func (c *Client) GetProjectRepositorySetupAttempt(ctx context.Context, slug Slug
 }
 
 // ListProofConfigurations List data-source-owned Proof configurations
+//
+// Requires organization-wide `datasources:read` and `pipelines:read`. If the unpaginated MCP list returns `MCP_RESULT_TOO_LARGE`, use the authorized REST inventory.
 //
 // Corresponds with GET /organizations/{slug}/proof-configurations (the `ListProofConfigurations` operationId).
 func (c *Client) ListProofConfigurations(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56764,6 +56772,8 @@ type ClientWithResponsesInterface interface {
 
 	// GetDataSourceProofConfigurationWithResponse Get a data source's Proof settings and available assessment targets
 	//
+	// Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/proof (the `GetDataSourceProofConfiguration` operationId).
@@ -58694,6 +58704,8 @@ type ClientWithResponsesInterface interface {
 	GetProjectRepositorySetupAttemptWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*GetProjectRepositorySetupAttemptResponse, error)
 
 	// ListProofConfigurationsWithResponse List data-source-owned Proof configurations
+	//
+	// Requires organization-wide `datasources:read` and `pipelines:read`. If the unpaginated MCP list returns `MCP_RESULT_TOO_LARGE`, use the authorized REST inventory.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75987,6 +75999,8 @@ func (c *ClientWithResponses) ConnectDataSourceHTTPOAuthWithResponse(ctx context
 
 // GetDataSourceProofConfigurationWithResponse Get a data source's Proof settings and available assessment targets
 //
+// Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
+//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/proof (the `GetDataSourceProofConfiguration` operationId).
@@ -79201,6 +79215,8 @@ func (c *ClientWithResponses) GetProjectRepositorySetupAttemptWithResponse(ctx c
 }
 
 // ListProofConfigurationsWithResponse List data-source-owned Proof configurations
+//
+// Requires organization-wide `datasources:read` and `pipelines:read`. If the unpaginated MCP list returns `MCP_RESULT_TOO_LARGE`, use the authorized REST inventory.
 //
 // Returns a wrapper object for the known response body format(s).
 //

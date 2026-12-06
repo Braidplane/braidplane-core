@@ -120,6 +120,36 @@ REST responses
 - `404` Organization or connection is not accessible
 - `503` Credential storage is unavailable
 
+## `get_data_source_proof_configuration`
+
+Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
+
+OpenAPI operation `getDataSourceProofConfiguration` uses `GET /organizations/{slug}/data-sources/{ds_slug}/proof`.
+
+REST responses
+
+- `200` Current settings and actionable eligibility status
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `default` Request failed
+
+## `list_proof_configurations`
+
+Requires organization-wide `datasources:read` and `pipelines:read`. If the unpaginated MCP list returns `MCP_RESULT_TOO_LARGE`, use the authorized REST inventory.
+
+OpenAPI operation `listProofConfigurations` uses `GET /organizations/{slug}/proof-configurations`.
+
+REST responses
+
+- `200` Managed Git sources and their assessment settings
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `default` Request failed
+
 ## `get_project_readiness`
 
 Evaluates persisted project requirements across enabled project environments.

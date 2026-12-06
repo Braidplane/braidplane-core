@@ -23378,6 +23378,7 @@
     },
     "/organizations/{slug}/data-sources/{ds_slug}/proof": {
       "get": {
+        "description": "",
         "operationId": "getDataSourceProofConfiguration",
         "responses": {
           "200": {

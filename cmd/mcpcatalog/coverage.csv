@@ -102,7 +102,7 @@ getAlertPolicy,tool,,,,
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 getDataSource,tool,,read,,Verifies the exact target and REST field parity. Large cached schemas remain available via the page tool.
 getDataSourceBinding,tool,,,,
-getDataSourceProofConfiguration,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getDataSourceProofConfiguration,tool,,,,
 getDataSourceRef,tool,,,,
 getDriftImpactReport,tool,,read,,
 getEffectivePermissions,tool,,,self-only current effective permissions,
@@ -206,7 +206,7 @@ listPipelineWebhookDeliveries,tool,,,revision-scoped delivery status without pay
 listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
-listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listProofConfigurations,tool,,,,
 listProofReceipts,tool,,,,
 listQueries,tool,,,authorized saved statements,
 listQueryExecutions,tool,,,delegated retained results,
