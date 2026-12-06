@@ -97,6 +97,9 @@ jobs:
           path: ~/.cache/braidplane/golangci-lint
           key: community-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain/versions.env') }}-${{ github.sha }}
           restore-keys: community-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain/versions.env') }}-
+      - name: Check committed MCP catalog before generation
+        if: ${{ matrix.check == 'test' }}
+        run: bash scripts/go-toolchain.sh run ./cmd/mcpcatalog -check
       - name: Generate and run the selected verification check
         run: |
           source ci/toolchain/versions.env
