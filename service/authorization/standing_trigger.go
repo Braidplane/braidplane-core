@@ -25,11 +25,18 @@ type standingSchedulePublication struct {
 	target StandingTriggerTarget
 	run    slug.Slug
 	jobID  int64
+	actor  model.EventActor
 }
 
 // WithStandingSchedulePublication binds result writes and provider calls to a standing occurrence.
-func WithStandingSchedulePublication(ctx context.Context, target StandingTriggerTarget, run slug.Slug, jobID int64) context.Context {
-	return context.WithValue(ctx, queuedPublicationKey{}, standingSchedulePublication{target: target, run: run, jobID: jobID})
+func WithStandingSchedulePublication(ctx context.Context, target StandingTriggerTarget, run slug.Slug, jobID int64, actor model.EventActor) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, standingSchedulePublication{target: target, run: run, jobID: jobID, actor: actor})
+}
+
+// StandingSchedulePublication identifies the scope and retained run owned by a scheduled worker.
+func StandingSchedulePublication(ctx context.Context) (StandingTriggerTarget, slug.Slug, model.EventActor, bool) {
+	value, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication)
+	return value.target, value.run, value.actor, ok
 }
 
 // CheckStandingScheduleRun requires the exact claimed occurrence as well as its current grant.
