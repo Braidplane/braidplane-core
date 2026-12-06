@@ -1969,6 +1969,33 @@ type SnowflakeWifBinding struct {
 	ReconcileAfter pgtype.Timestamptz
 }
 
+type StandingScheduleRetryOwner struct {
+	RunID                      int64
+	RunSlug                    string
+	PipelineSlug               string
+	RunStatus                  string
+	JobID                      int64
+	AttemptSlug                string
+	AttemptStatus              string
+	TriggerRevision            int64
+	TriggerID                  int64
+	TriggerSlug                string
+	PipelineID                 int64
+	ProjectEnvironmentID       int64
+	OrganizationID             int32
+	ProjectID                  int64
+	EnvironmentID              int64
+	OrganizationSlug           string
+	ProjectSlug                string
+	EnvironmentSlug            string
+	CurrentRevision            pgtype.Bool
+	DeploymentID               pgtype.Int8
+	DeploymentRevision         pgtype.Int8
+	DeploymentResolutionDigest pgtype.Text
+	PipelineVersionID          pgtype.Int8
+	PipelineVersionSpecHash    pgtype.Text
+}
+
 type StandingScheduleRunOwner struct {
 	RunID                int64
 	RunSlug              string

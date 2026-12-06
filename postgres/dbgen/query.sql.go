@@ -1210,7 +1210,7 @@ FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
-JOIN live_pipeline_connector_origins origin ON origin.job_id = $7::bigint
+CROSS JOIN pipeline_connector_origins_for_run($7::bigint, NULL::bigint) origin
 JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
 WHERE req.id = $8::uuid AND req.state = 'pending'
@@ -14391,92 +14391,23 @@ func (q *Queries) FindOwnedStandingSchedulePin(ctx context.Context, arg FindOwne
 }
 
 const findOwnedStandingScheduleRetry = `-- name: FindOwnedStandingScheduleRetry :one
-SELECT root_run.deployment_id, root_run.deployment_revision, root_run.deployment_resolution_digest
-FROM pipeline_trigger_retry_attempts attempt
-JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) =
-    (attempt.project_environment_id, attempt.run_slug) AND run.pipeline_slug = attempt.pipeline_slug
-JOIN river_job job ON job.id = run.worker_job_id
-JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
-JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
-JOIN organizations o ON o.id = pe.organization_id
-JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
-JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
-    (attempt.pipeline_trigger_id, attempt.project_environment_id)
-JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
-    (trigger.id, attempt.trigger_revision)
-LEFT JOIN pipeline_schedule_fires fire ON (fire.pipeline_trigger_id, fire.project_environment_id) =
-    (trigger.id, attempt.project_environment_id)
-    AND fire.fire_slug = attempt.root_run_slug AND fire.run_slug = attempt.root_run_slug
-    AND fire.pipeline_slug = attempt.pipeline_slug AND fire.trigger_revision = attempt.trigger_revision
-    AND fire.status = 'failed'
-    AND (fire.version_policy, fire.pinned_version_hash) IS NOT DISTINCT FROM (attempt.version_policy, attempt.pinned_version_hash)
-    AND (fire.scheduled_fire_at, fire.actual_fire_at) =
-        (attempt.source_schedule_scheduled_fire_at, attempt.source_schedule_actual_fire_at)
-LEFT JOIN pipeline_runs root_run ON (root_run.project_environment_id, root_run.project_id) = (pe.id, p.id)
-    AND root_run.run_slug = fire.run_slug AND root_run.pipeline_slug = fire.pipeline_slug
-    AND root_run.status = 'failed' AND root_run.source_type = 'schedule' AND root_run.source_attempt_number = 1
-    AND root_run.source_root_run_slug = root_run.run_slug AND root_run.source_retry_of_run_slug IS NULL
-    AND root_run.source_environment_slug = e.slug
-    AND (root_run.source_schedule_trigger_slug, root_run.source_schedule_trigger_revision) = (trigger.slug, fire.trigger_revision)
-    AND (root_run.source_schedule_scheduled_fire_at, root_run.source_schedule_actual_fire_at) = (fire.scheduled_fire_at, fire.actual_fire_at)
-    AND root_run.pipeline_version_spec_hash = attempt.pipeline_version_spec_hash
-    AND root_run.deployment_id > 0 AND root_run.deployment_revision > 0
-    AND root_run.deployment_resolution_digest ~ '^sha256:[0-9a-f]{64}$'
-    AND COALESCE(root_run.timeline #> '{failure,outcome_uncertain}', 'false'::jsonb) = 'false'::jsonb
-    AND (fire.pinned_version_hash IS NULL OR (
-        fire.pinned_version_hash = root_run.pipeline_version_spec_hash
-        AND (root_run.deployment_id, root_run.deployment_revision, root_run.deployment_resolution_digest) =
-            (standing.pinned_deployment_id, standing.pinned_deployment_revision, standing.pinned_resolution_digest)
-    ))
-    AND (run.pipeline_version_spec_hash IS NULL OR run.pipeline_version_spec_hash = root_run.pipeline_version_spec_hash)
-    AND (num_nonnulls(run.deployment_id, run.deployment_revision, run.deployment_resolution_digest) = 0 OR
-        (run.deployment_id, run.deployment_revision, run.deployment_resolution_digest) =
-        (root_run.deployment_id, root_run.deployment_revision, root_run.deployment_resolution_digest))
-    AND EXISTS (
-        SELECT 1 FROM pipeline_runs previous
-        WHERE (previous.project_environment_id, previous.project_id) = (pe.id, p.id)
-            AND previous.run_slug = attempt.retry_of_run_slug AND previous.pipeline_slug = attempt.pipeline_slug
-            AND previous.status = 'failed' AND previous.source_type = 'schedule'
-            AND previous.source_attempt_number = attempt.attempt_number - 1
-            AND previous.source_root_run_slug = root_run.run_slug AND previous.source_environment_slug = e.slug
-            AND (previous.source_schedule_trigger_slug, previous.source_schedule_trigger_revision) =
-                (trigger.slug, fire.trigger_revision)
-            AND (previous.source_schedule_scheduled_fire_at, previous.source_schedule_actual_fire_at) =
-                (fire.scheduled_fire_at, fire.actual_fire_at)
-            AND (previous.pipeline_version_id, previous.pipeline_version_spec_hash) =
-                (root_run.pipeline_version_id, root_run.pipeline_version_spec_hash)
-            AND (previous.deployment_id, previous.deployment_revision, previous.deployment_resolution_digest) =
-                (root_run.deployment_id, root_run.deployment_revision, root_run.deployment_resolution_digest)
-            AND COALESCE(previous.timeline #> '{failure,outcome_uncertain}', 'false'::jsonb) = 'false'::jsonb
-    )
-WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
-    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
-    AND trigger.slug = $4 AND trigger.trigger_type = 'schedule'
-    AND attempt.attempt_slug = $5 AND attempt.trigger_revision = $6
-    AND attempt.pipeline_slug = $7 AND attempt.status IN ('queued', 'running')
-    AND attempt.source_type = 'schedule' AND attempt.attempt_number > 1
-    AND run.run_slug = $8 AND run.status IN ('queued', 'running')
-    AND run.source_type = 'schedule' AND run.source_environment_slug = e.slug
-    AND (run.source_attempt_number, run.source_root_run_slug, run.source_retry_of_run_slug) =
-        (attempt.attempt_number, attempt.root_run_slug, attempt.retry_of_run_slug)
-    AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = attempt.trigger_revision
-    AND run.source_schedule_scheduled_fire_at = attempt.source_schedule_scheduled_fire_at
-    AND run.source_schedule_actual_fire_at = attempt.source_schedule_actual_fire_at
-    AND job.id = $9::bigint AND job.kind = 'pipeline_trigger_retry_execution'
-    AND job.queue = 'pipeline_retry' AND job.state = 'running'
-    AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
-        'environment_slug', e.slug, 'retry_attempt_slug', attempt.attempt_slug)
-    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+SELECT owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest
+FROM standing_schedule_retry_owners owner
+WHERE owner.organization_slug = $1 AND owner.project_slug = $2
+    AND owner.environment_slug = $3 AND owner.trigger_slug = $4
+    AND owner.trigger_revision = $5 AND owner.pipeline_slug = $6
+    AND owner.attempt_slug = $7 AND owner.run_slug = $8
+    AND owner.job_id = $9::bigint
 `
 
 type FindOwnedStandingScheduleRetryParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	TriggerSlug     slug.Slug
-	AttemptSlug     string
+	OrgSlug         string
+	ProjectSlug     string
+	EnvironmentSlug string
+	TriggerSlug     string
 	TriggerRevision int64
 	PipelineSlug    string
+	AttemptSlug     string
 	RunSlug         string
 	JobID           int64
 }
@@ -14494,9 +14425,9 @@ func (q *Queries) FindOwnedStandingScheduleRetry(ctx context.Context, arg FindOw
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
 		arg.TriggerSlug,
-		arg.AttemptSlug,
 		arg.TriggerRevision,
 		arg.PipelineSlug,
+		arg.AttemptSlug,
 		arg.RunSlug,
 		arg.JobID,
 	)
