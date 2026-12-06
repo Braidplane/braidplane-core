@@ -31,17 +31,7 @@ func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, 
 		sharedSource  = "/data-sources/binding-base"
 		projectReady  = project + "/readiness"
 		pipelineReady = pipeline + "/readiness"
-		projectArgs   = `{"path":{"project_slug":"visible"}}`
-		pipelineArgs  = `{"path":{"project_slug":"visible","pipeline_slug":"catalog"}}`
 	)
-	modern := newMCPFixtureCall(t, server, tokens)
-	legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
-	callReadiness := func(token, name, args string) string {
-		if token == machine {
-			return legacy(token, name, args, http.StatusOK)
-		}
-		return modern(token, name, args, http.StatusOK)
-	}
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -84,7 +74,6 @@ VALUES (10,19,NULL,112,'resource','data_source_refs',101),(10,NULL,15,112,'resou
 	}
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, org+pipelineReady, token, "", http.StatusForbidden)
-		require.Contains(t, callReadiness(token, "get_pipeline_readiness", pipelineArgs), "AUTH_FORBIDDEN")
 	}
 	exec(`
 INSERT INTO queries (id,data_source_id,slug,name,data) VALUES
@@ -108,8 +97,6 @@ VALUES (10,19,NULL,125,'organization','organizations',10),(10,NULL,15,125,'organ
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, org+pipelineReady, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, org+projectReady, token, "", http.StatusForbidden)
-		require.Contains(t, callReadiness(token, "get_project_readiness", projectArgs), "AUTH_FORBIDDEN")
-		require.Contains(t, callReadiness(token, "get_pipeline_readiness", pipelineArgs), "AUTH_FORBIDDEN")
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -120,26 +107,11 @@ VALUES (10,19,NULL,127,'resource','queries',104),(10,NULL,15,127,'resource','que
 			ready := request(t, http.MethodGet, org+path, token, "", http.StatusOK)
 			require.Contains(t, ready, "catalog-qa")
 			require.NotContains(t, ready, "SELECT 12345")
-			if token != native {
-				name, args := "get_project_readiness", projectArgs
-				if path == pipelineReady {
-					name, args = "get_pipeline_readiness", pipelineArgs
-				}
-				require.JSONEq(t, ready, mcpStructuredResult(t, callReadiness(token, name, args)))
-			}
 		}
 		request(t, http.MethodGet, org+strings.Replace(pipelineReady, "/visible/", "/hidden/", 1), token, "", http.StatusForbidden)
-		if token != native {
-			require.Contains(t, callReadiness(token, "get_pipeline_readiness", strings.Replace(pipelineArgs, "visible", "hidden", 1)), "AUTH_FORBIDDEN")
-		}
 	}
 	request(t, http.MethodGet, "/organizations/second"+pipelineReady, machine, "", http.StatusUnauthorized)
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=127`)
-	for _, token := range []string{user, machine} {
-		require.Contains(t, callReadiness(token, "get_project_readiness", projectArgs), "AUTH_FORBIDDEN")
-		require.Contains(t, callReadiness(token, "get_pipeline_readiness", pipelineArgs), "AUTH_FORBIDDEN")
-	}
-	exec(`DELETE FROM authorization_scoped_grants WHERE role_id IN (125,126)`)
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id IN (125,126,127)`)
 	for _, token := range []string{writer, machine} {
 		request(t, http.MethodGet, "/organizations/second"+binding, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusForbidden)

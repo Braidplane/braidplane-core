@@ -1,9 +1,11 @@
 package apischema
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/apischema"
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
@@ -128,6 +130,24 @@ func TestMCPOperationSchemaExamples(t *testing.T) {
 	require.ErrorContains(t, err, "unknown public OpenAPI operation")
 }
 
+func TestMCPHTTPAcknowledgementRequiresScalarValue(t *testing.T) {
+	raw, err := MCPObjectSchema("HTTPAcknowledgementCheck")
+	require.NoError(t, err)
+	schema := compileExport(t, raw)
+	for _, value := range []any{"ok", true, 1.5, json.Number("1e309")} {
+		require.NoError(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+	for _, value := range []any{nil, map[string]any{}, []any{}} {
+		require.Error(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+
+	rest, err := openapi3.NewLoader().LoadFromData(Source())
+	require.NoError(t, err)
+	require.NoError(t, rest.Components.Schemas["HTTPAcknowledgementCheck"].Value.VisitJSON(map[string]any{
+		"path": "status", "equals": json.Number("1e309"),
+	}))
+}
+
 func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	doc := mcpDocument{}
 	doc.Components.Parameters = map[string]mcpParameter{
@@ -167,6 +187,19 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	delete(operation.Responses, "204")
 	_, err = doc.projectMCPOperation(operation, nil, "200", false, nil)
 	require.ErrorContains(t, err, "reviewed media mapping")
+}
+
+func TestMCPDriftImpactValuesAcceptIntegersAndFractions(t *testing.T) {
+	contract, err := MCPOperationSchema("getDriftImpactReport", "200")
+	require.NoError(t, err)
+	var output map[string]any
+	require.NoError(t, json.Unmarshal(contract.OutputSchema, &output))
+	valueSchema := map[string]any{"$defs": output["$defs"], "$ref": "#/$defs/DriftImpactValue"}
+	raw, err := json.Marshal(valueSchema)
+	require.NoError(t, err)
+	value := compileExport(t, raw)
+	require.NoError(t, value.Validate(json.Number("42")))
+	require.NoError(t, value.Validate(json.Number("4.2")))
 }
 
 func TestMCPOptionalOperationResult(t *testing.T) {

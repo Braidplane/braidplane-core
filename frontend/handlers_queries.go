@@ -833,6 +833,9 @@ func (r *Router) renderQueriesPage(
 			queryParams.IncludeDeleted = &includeDeleted
 		}
 
+		if direction := api.ListQueriesParamsDirection(c.Query("direction")); direction.Valid() {
+			queryParams.Direction = &direction
+		}
 		cursor := strings.TrimSpace(c.Query("cursor"))
 		if cursor != "" {
 			queryParams.Cursor = &cursor

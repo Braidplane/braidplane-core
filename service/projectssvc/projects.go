@@ -181,7 +181,7 @@ func (s *service) ListProjects(
 
 	return model.ListResponse[model.Project]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

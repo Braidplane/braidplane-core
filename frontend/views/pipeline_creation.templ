@@ -189,9 +189,15 @@ templ PipelineCreationListContent(data PipelineCreationListData) {
 					</li>
 				}
 			</ul>
-			if data.Page.HasMore && data.Page.NextCursor != nil {
-				<a class="btn btn-outline btn-sm" href={ templ.URL(PipelineCreationListHref(data.Org, data.Project, data.Environment, *data.Page.NextCursor)) }>Next page</a>
+			{{ base := PipelineCreationListHref(data.Org, data.Project, data.Environment, "") }}
+			{{ previous := ""; next := "" }}
+			if data.Page.PrevCursor != nil {
+				{{ previous = listPageHref(base, "cursor", "direction", *data.Page.PrevCursor, "prev") }}
 			}
+			if data.Page.NextCursor != nil {
+				{{ next = listPageHref(base, "cursor", "direction", *data.Page.NextCursor, "next") }}
+			}
+			@PageNavigation("Creation proposal pages", previous, next, "")
 		}
 	</div>
 }

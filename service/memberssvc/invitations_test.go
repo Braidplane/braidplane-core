@@ -242,6 +242,23 @@ func TestListMemberInvitationsPreservesNanosecondTimestampCursors(t *testing.T) 
 	require.Contains(t, *got.NextCursor, first.Slug.String())
 }
 
+func TestListMemberInvitationsPaginationRoundTrip(t *testing.T) {
+	t.Parallel()
+	newer, older := invitationFixture(), invitationFixture()
+	newer.Slug = "invitation-newer"
+	older.Slug = "invitation-earlier"
+	repo := &testutil.FakeMemberInvitationsRepo{
+		ListByOrganizationFn: func(_ context.Context, _ postgres.DBTX, org slug.Slug, req model.ListRequest) ([]*memberinvitations.Invitation, error) {
+			require.Equal(t, slug.Slug("fixture"), org)
+			return twoRowListQuery(t, req, &newer, &older), nil
+		},
+	}
+	svc := newInvitationTestService(&testutil.FakeMembersRepo{}, repo, &testutil.FakeEmailProducer{})
+	assertTwoRowRoundTrip(t, func(req model.ListRequest) (model.ListResponse[model.MemberInvitation], error) {
+		return svc.ListMemberInvitations(context.Background(), "fixture", req)
+	})
+}
+
 func TestGetMemberInvitationRecordsExpirationEvent(t *testing.T) {
 	t.Parallel()
 
