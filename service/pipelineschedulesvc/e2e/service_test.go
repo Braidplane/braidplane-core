@@ -126,6 +126,9 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 	require.NoError(t, err)
 	candidateProducer, err := workerproducer.NewNotificationCandidateProducer(queue.NewEnqueuer(enqueueClient))
 	require.NoError(t, err)
+	retryQueue := fmt.Sprintf("%s_standing_e2e_%d", jobs.PipelineRetryQueue, unique)
+	retryProducer, err := workerproducer.NewPipelineRetryProducerForQueue(queue.NewEnqueuer(enqueueClient), retryQueue)
+	require.NoError(t, err)
 	scheduleSvc := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineSvc, scheduleProducer, nil, pipelineschedulesvc.WithNotificationProducer(candidateProducer))
 	stack := newScheduleE2EStack(pool, txm, eventProducer)
 
@@ -232,7 +235,7 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 	var snooze *river.JobSnoozeError
 	require.ErrorAs(t, worker.Work(ctx, &river.Job[jobs.PipelineScheduleFireExecutionArgs]{Args: executionArgs}), &snooze)
 	// The second dispatcher has no in-memory state from the first attempt.
-	restarted := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineSvc, scheduleProducer, nil)
+	restarted := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineSvc, scheduleProducer, retryProducer)
 	require.ErrorIs(t, restarted.ExecuteClaimedScheduleFire(ctx, executionArgs), pipelinesvc.ErrExecutionPaused)
 	resumed, err := pipelineSvc.SetExecutionControl(ctx, scope, held.Revision, false, actor)
 	require.NoError(t, err)
@@ -380,8 +383,12 @@ AND args->>'organization_slug'=$2 AND (args->>'scheduled_fire_at')::timestamptz=
 		standingSlug := must.Slug("standing-users")
 		_, err = triggerSvc.CreatePipelineTrigger(ctx, orgSlug, projectSlug, environmentSlug, model.NewPipelineTrigger{
 			Name: "Standing users", Slug: standingSlug, Type: model.PipelineTriggerTypeSchedule, Enabled: true, PipelineSlug: pipelineSlug,
-			VersionPolicy:  model.PipelineTriggerVersionPolicy{Mode: model.PipelineTriggerVersionPolicyModeLatestDeployed},
-			RetryPolicy:    model.PipelineTriggerRetryPolicy{MaxAttempts: 1, BackoffStrategy: model.PipelineTriggerBackoffStrategyNone},
+			VersionPolicy: model.PipelineTriggerVersionPolicy{Mode: model.PipelineTriggerVersionPolicyModeLatestDeployed},
+			RetryPolicy: model.PipelineTriggerRetryPolicy{
+				Enabled: true, MaxAttempts: 2, BackoffStrategy: model.PipelineTriggerBackoffStrategyFixed,
+				InitialDelaySeconds: 30, MaxDelaySeconds: 30,
+				RetryableFailureKinds: []model.PipelineTriggerRetryFailureKind{model.PipelineTriggerRetryFailureKindDataSource},
+			},
 			ScheduleConfig: &model.PipelineTriggerScheduleConfig{Cron: "0 7 * * *", Timezone: "UTC", MisfirePolicy: model.PipelineTriggerScheduleMisfirePolicySkip},
 		}, model.SystemEventActor())
 		require.NoError(t, err)
@@ -496,7 +503,8 @@ JOIN organizations org ON org.id=pe.organization_id WHERE org.slug=$1 AND tr.slu
 		})
 		standing := enqueue(standingSlug, standingAt)
 		failedAt := standingAt.Add(24 * time.Hour)
-		abandonedAt := failedAt.Add(24 * time.Hour)
+		revokedRetryAt := failedAt.Add(24 * time.Hour)
+		abandonedAt := revokedRetryAt.Add(24 * time.Hour)
 		uncertainAt := abandonedAt.Add(24 * time.Hour)
 		proofAt := uncertainAt.Add(24 * time.Hour)
 		revokedAt := proofAt.Add(24 * time.Hour)
@@ -510,8 +518,10 @@ JOIN organizations org ON org.id=pe.organization_id WHERE org.slug=$1 AND tr.slu
 			require.Equal(t, orgSlug, target.Org)
 			require.Equal(t, model.EventActorTypeUser, actor.Type)
 			require.Equal(t, originSlug, actor.UserSlugValue())
-			if run == (pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: failedAt}).FireSlug() {
-				return xerror.Unexpected().Detail("synthetic certain schedule failure")
+			for _, at := range []time.Time{failedAt, revokedRetryAt} {
+				if run == (pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: at}).FireSlug() {
+					return xerror.Unexpected().Detail("synthetic certain schedule failure")
+				}
 			}
 			if run == ref.FireSlug() {
 				_, err := pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", grantID)
@@ -551,22 +561,92 @@ JOIN organizations o ON o.id=pe.organization_id WHERE o.slug=$1 AND c.run_slug=$
 		require.True(t, checkpoint)
 		require.Equal(t, before+1, queryExecutor.Snapshot())
 
-		failed := enqueue(standingSlug, failedAt)
-		require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, failed))
-		failedFire := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, standingSlug, 1, failedAt)
-		require.Equal(t, "failed", failedFire.status)
-		require.NotNil(t, failedFire.runSlug)
-		var decision string
+		claimRetry := func(at time.Time) (jobs.PipelineTriggerRetryExecutionArgs, slug.Slug, string) {
+			t.Helper()
+			require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, enqueue(standingSlug, at)))
+			failed := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, standingSlug, 1, at)
+			require.Equal(t, "failed", failed.status)
+			require.NotNil(t, failed.runSlug)
+			args := jobs.PipelineTriggerRetryExecutionArgs{OrganizationSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug}
+			var retryRun slug.Slug
+			require.NoError(t, pool.QueryRow(ctx, `
+SELECT attempt_slug, run_slug FROM pipeline_trigger_retry_attempts WHERE retry_of_run_slug=$1 AND status='queued'`,
+				*failed.runSlug).Scan(&args.RetryAttemptSlug, &retryRun))
+			require.NoError(t, pool.QueryRow(ctx, `
+UPDATE river_job SET queue=$1, state='running', attempt=1, attempted_at=now()
+WHERE queue=$2 AND kind='pipeline_trigger_retry_execution' AND args->>'organization_slug'=$3
+    AND args->>'retry_attempt_slug'=$4 RETURNING id`,
+				jobs.PipelineRetryQueue, retryQueue, orgSlug.String(), args.RetryAttemptSlug.String()).Scan(&args.WorkerJobID))
+			return args, retryRun, *failed.runSlug
+		}
+		retry, retryRunSlug, rootRunSlug := claimRetry(failedAt)
+		wrongJob := retry
+		wrongJob.WorkerJobID--
+		require.ErrorIs(t, restarted.ExecuteTriggerRetryAttempt(ctx, wrongJob), authorization.ErrQueuedDelegationDenied)
+		queuedRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, retryRunSlug.String())
+		require.NoError(t, err)
+		require.Equal(t, "queued", queuedRun.Metadata.Status)
+		originalRevision := deployed.Revision
+		newCapture, err := deploymentplan.Read(resolutionPlan, resolutionDigest)
+		require.NoError(t, err)
+		newCapture.Targets[0].BindingRevision = "changed-before-retry"
+		newPlan, newDigest, err := deploymentplan.Encode(*newCapture)
+		require.NoError(t, err)
+		_, err = deploymentresolutions.NewRepository().Create(ctx, pool, orgSlug, projectSlug, environmentSlug, pipelineSlug, compiledDigest, newDigest, newPlan)
+		require.NoError(t, err)
+		newDeployment, err := deploymentRepo.Deploy(ctx, pool, orgSlug, projectSlug, environmentSlug, pipelines.DeployParams{
+			PipelineSlug: pipelineSlug, VersionID: version.ID, ExpectedRevision: &originalRevision,
+			ResolutionDigest: &newDigest, DeployedByActorType: "system",
+		})
+		require.NoError(t, err)
+		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, retry))
+		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, retry))
+		require.Equal(t, before+2, queryExecutor.Snapshot())
+		retryRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, retryRunSlug.String())
+		require.NoError(t, err)
+		require.Equal(t, "succeeded", retryRun.Metadata.Status, "%+v", retryRun.Timeline.Failure)
+		require.Equal(t, version.SpecHash, retryRun.Metadata.PipelineVersionSpecHash)
+		require.Equal(t, originSlug, *retryRun.Metadata.Source.ActorSlug)
+		require.Equal(t, rootRunSlug, retryRun.Metadata.Source.RootRunSlug.String())
+		require.Equal(t, 2, retryRun.Metadata.Source.AttemptNumber)
+		require.NotNil(t, retryRun.Metadata.Source.SourceEventSlug)
+		rootRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, rootRunSlug)
+		require.NoError(t, err)
+		require.NotNil(t, rootRun.Metadata.Source.SourceEventSlug)
+		require.NotEqual(t, rootRun.Metadata.Source.SourceEventSlug, retryRun.Metadata.Source.SourceEventSlug)
 		require.NoError(t, pool.QueryRow(ctx, `
-SELECT decision_reason FROM pipeline_trigger_retry_attempts
-WHERE retry_of_run_slug=$1 AND status='skipped'`, *failedFire.runSlug).Scan(&decision))
-		require.Equal(t, "standing_schedule_retry_unavailable", decision)
+SELECT ev.actor_slug FROM events ev JOIN organizations o ON o.id=ev.organization_id WHERE o.slug=$1 AND ev.slug=$2`,
+			orgSlug, *retryRun.Metadata.Source.SourceEventSlug).Scan(&eventActor))
+		require.Equal(t, originSlug, eventActor)
+		var retryDigest string
+		var retryRevision int64
+		require.NoError(t, pool.QueryRow(ctx, `SELECT deployment_resolution_digest, deployment_revision
+FROM pipeline_runs WHERE run_slug=$1`, retryRunSlug).Scan(&retryDigest, &retryRevision))
+		require.Equal(t, resolutionDigest, retryDigest)
+		require.Equal(t, originalRevision, retryRevision)
+		deployed, err = deploymentRepo.Deploy(ctx, pool, orgSlug, projectSlug, environmentSlug, pipelines.DeployParams{
+			PipelineSlug: pipelineSlug, VersionID: version.ID, ExpectedRevision: &newDeployment.Revision,
+			ResolutionDigest: &resolutionDigest, DeployedByActorType: "system",
+		})
+		require.NoError(t, err)
 		triggerRepo := pipelinetriggers.NewRepository()
 		require.NoError(t, triggerRepo.ReconcileLogicalRunFinalizationsForSystem(ctx, pool))
 		var closedStatus string
 		require.NoError(t, pool.QueryRow(ctx, `
-SELECT status FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1`, *failedFire.runSlug).Scan(&closedStatus))
-		require.Equal(t, "failed", closedStatus)
+SELECT status FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1`, retryRunSlug).Scan(&closedStatus))
+		require.Equal(t, "succeeded", closedStatus)
+
+		refusedRetry, refusedRetryRun, _ := claimRetry(revokedRetryAt)
+		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", grantID)
+		require.NoError(t, err)
+		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, refusedRetry))
+		refusedRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, refusedRetryRun.String())
+		require.NoError(t, err)
+		require.Equal(t, "canceled", refusedRun.Metadata.Status)
+		require.Nil(t, refusedRun.Metadata.Source.SourceEventSlug)
+		require.Equal(t, before+2, queryExecutor.Snapshot())
+		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
+		require.NoError(t, err)
 
 		abandoned := enqueue(standingSlug, abandonedAt)
 		abandonedRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: abandonedAt}
@@ -584,7 +664,7 @@ FOR EACH ROW WHEN (NEW.status = 'succeeded') EXECUTE FUNCTION reject_schedule_te
 		runningFire := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, standingSlug, 1, abandonedAt)
 		require.Equal(t, "running", runningFire.status)
 		require.Nil(t, runningFire.runSlug)
-		require.Equal(t, before+2, queryExecutor.Snapshot())
+		require.Equal(t, before+3, queryExecutor.Snapshot())
 		_, err = pool.Exec(ctx, "UPDATE river_job SET state='retryable' WHERE id=$1", abandoned.WorkerJobID)
 		require.NoError(t, err)
 		reconcileAt := time.Now().UTC()
@@ -646,7 +726,7 @@ SELECT EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts WHERE retry_of_run_
     OR EXISTS (SELECT 1 FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1)`,
 			uncertainRef.FireSlug()).Scan(&hasRetryOrClosure))
 		require.False(t, hasRetryOrClosure)
-		require.Equal(t, before+2, queryExecutor.Snapshot())
+		require.Equal(t, before+3, queryExecutor.Snapshot())
 
 		proof := enqueue(standingSlug, proofAt)
 		proofRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: proofAt}
@@ -665,7 +745,7 @@ SELECT EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts WHERE retry_of_run_
 		require.NoError(t, err)
 		require.Equal(t, "canceled", proofRun.Metadata.Status)
 		require.Nil(t, proofRun.Metadata.Source.SourceEventSlug)
-		require.Equal(t, before+2, queryExecutor.Snapshot())
+		require.Equal(t, before+3, queryExecutor.Snapshot())
 
 		// Reset the synthetic grant to exercise the separate provider refusal boundary.
 		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
@@ -683,7 +763,7 @@ SELECT EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts WHERE retry_of_run_
 		require.NotNil(t, refusedFire.runSlug)
 		require.Equal(t, refused.Metadata.RunSlug, *refusedFire.runSlug)
 		require.Nil(t, refusedFire.sourceEventSlug)
-		require.Equal(t, before+2, queryExecutor.Snapshot())
+		require.Equal(t, before+3, queryExecutor.Snapshot())
 		result, err := scheduleSvc.DispatchDueSchedules(ctx, revoked.ScheduledFireAt.Add(24*time.Hour))
 		require.NoError(t, err)
 		require.Zero(t, result.Enqueued)

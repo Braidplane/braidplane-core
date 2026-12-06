@@ -15427,7 +15427,7 @@ WHERE owner.organization_slug = sqlc.arg('org_slug') AND owner.project_slug = sq
 
 -- name: FindOwnedStandingScheduleRetry :one
 -- An owning worker may fence a refused attempt even when its original resolution is unavailable.
-SELECT owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest
+SELECT owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest, owner.pipeline_version_spec_hash
 FROM standing_schedule_retry_owners owner
 WHERE owner.organization_slug = sqlc.arg('org_slug') AND owner.project_slug = sqlc.arg('project_slug')
     AND owner.environment_slug = sqlc.arg('environment_slug') AND owner.trigger_slug = sqlc.arg('trigger_slug')

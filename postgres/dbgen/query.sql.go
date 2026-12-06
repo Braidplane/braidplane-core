@@ -14391,7 +14391,7 @@ func (q *Queries) FindOwnedStandingSchedulePin(ctx context.Context, arg FindOwne
 }
 
 const findOwnedStandingScheduleRetry = `-- name: FindOwnedStandingScheduleRetry :one
-SELECT owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest
+SELECT owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest, owner.pipeline_version_spec_hash
 FROM standing_schedule_retry_owners owner
 WHERE owner.organization_slug = $1 AND owner.project_slug = $2
     AND owner.environment_slug = $3 AND owner.trigger_slug = $4
@@ -14416,6 +14416,7 @@ type FindOwnedStandingScheduleRetryRow struct {
 	DeploymentID               pgtype.Int8
 	DeploymentRevision         pgtype.Int8
 	DeploymentResolutionDigest pgtype.Text
+	PipelineVersionSpecHash    pgtype.Text
 }
 
 // An owning worker may fence a refused attempt even when its original resolution is unavailable.
@@ -14432,7 +14433,12 @@ func (q *Queries) FindOwnedStandingScheduleRetry(ctx context.Context, arg FindOw
 		arg.JobID,
 	)
 	var i FindOwnedStandingScheduleRetryRow
-	err := row.Scan(&i.DeploymentID, &i.DeploymentRevision, &i.DeploymentResolutionDigest)
+	err := row.Scan(
+		&i.DeploymentID,
+		&i.DeploymentRevision,
+		&i.DeploymentResolutionDigest,
+		&i.PipelineVersionSpecHash,
+	)
 	return i, err
 }
 

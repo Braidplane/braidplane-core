@@ -235,22 +235,29 @@ AND slug IN ('standing-create-user','standing-create-machine')`)
 			require.NoError(t, err)
 		})
 
-		userBody := strings.Replace(active, "disabled-create-schedule", "standing-create-user", 1)
-		machineBody := strings.Replace(active, "disabled-create-schedule", "standing-create-machine", 1)
+		enableRetries := func(body string) string {
+			return strings.Replace(body,
+				`"retry_policy":{"enabled":false,"max_attempts":1,"backoff_strategy":"none","initial_delay_seconds":0,"max_delay_seconds":0,"retryable_failure_kinds":[]}`,
+				`"retry_policy":{"enabled":true,"max_attempts":2,"backoff_strategy":"fixed","initial_delay_seconds":30,"max_delay_seconds":30,"retryable_failure_kinds":["data_source"]}`, 1)
+		}
+		userBody := enableRetries(strings.Replace(active, "disabled-create-schedule", "standing-create-user", 1))
+		machineBody := enableRetries(strings.Replace(active, "disabled-create-schedule", "standing-create-machine", 1))
 		setup := request(t, http.MethodPost, path, writer, userBody, http.StatusCreated)
 		legacy := mcpStructuredResult(t, legacyCall(machine, tool, args(machineBody), http.StatusOK))
 		for _, result := range []string{setup, legacy} {
 			require.Contains(t, result, `"enabled":true`)
+			require.Contains(t, result, `"max_attempts":2`)
 			require.NotContains(t, result, `"webhook_secret"`)
 		}
 		_, err = db.Exec(ctx, `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
 SELECT 10,15,3983,'resource','pipeline_triggers',id FROM pipeline_triggers WHERE project_environment_id=71 AND slug='standing-create-machine'`)
 		require.NoError(t, err)
-		updatedBody := strings.Replace(scheduleDefinition, `"enabled":false`, `"enabled":true`, 1)
+		updatedBody := enableRetries(strings.Replace(scheduleDefinition, `"enabled":false`, `"enabled":true`, 1))
 		updatedBody = strings.Replace(updatedBody, `"mode":"latest_deployed"`, fmt.Sprintf(`"mode":"pinned","pinned_version_hash":%q`, deployedHash), 1)
 		updateArgs := fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa","pipeline_trigger_slug":"standing-create-machine"},"body":%s}`, updatedBody)
 		updated := mcpStructuredResult(t, call(machine, "update_pipeline_trigger", updateArgs, http.StatusOK))
 		require.Contains(t, updated, `"enabled":true`)
+		require.Contains(t, updated, `"max_attempts":2`)
 		var origins int
 		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM pipeline_trigger_delegations d
 JOIN pipeline_triggers tr ON tr.id=d.pipeline_trigger_id WHERE tr.project_environment_id=71 AND (

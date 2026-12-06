@@ -15,9 +15,9 @@ func bindDelegatedSchedule(ctx context.Context, tx postgres.DBTX, org, project, 
 	if authorization.DelegatedSource(ctx) == "" || !trigger.Enabled {
 		return nil
 	}
-	// shortcut: accept preflight and automatic retries once their workers bind the exact originating authority
-	if trigger.Type != model.PipelineTriggerTypeSchedule || trigger.ScheduleConfig == nil || trigger.ScheduleConfig.PreflightLeadTime != 0 || trigger.RetryPolicy.Enabled {
-		return ErrDelegatedTriggerActivation.WithPublicDetail("Turn off schedule preflight and automatic retries before enabling a delegated schedule.")
+	// shortcut: accept preflight once its worker binds the originating authority
+	if trigger.Type != model.PipelineTriggerTypeSchedule || trigger.ScheduleConfig == nil || trigger.ScheduleConfig.PreflightLeadTime != 0 {
+		return ErrDelegatedTriggerActivation.WithPublicDetail("Enable a schedule without preflight when using delegated authorization.")
 	}
 	repo := pipelines.New()
 	protection, err := repo.FindProjectEnvironmentProtection(ctx, tx, org, project, environment)
