@@ -88,7 +88,7 @@ func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsv
 		req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
 		req.Header.Set("Mcp-Method", "tools/call")
 		req.Header.Set("Mcp-Name", name)
-		res, err := app.Test(req)
+		res, err := app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, res.Body.Close()) }()
 		raw, err := io.ReadAll(res.Body)

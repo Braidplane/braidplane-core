@@ -478,6 +478,6 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 		checkTriggerCatalog(t, db, user, machine, native, request)
 	})
 	t.Run("completion reads require persisted trigger and related run authority", func(t *testing.T) {
-		checkCompletionCatalog(t, db, user, machine, request)
+		checkCompletionCatalog(t, db, user, machine, request, newMCPFixtureCall(t, server, tokens))
 	})
 }
