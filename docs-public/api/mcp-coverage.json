@@ -521,7 +521,6 @@
       "id": "acknowledgeNotification",
       "status": "tool",
       "effects": "marks a notification acknowledged",
-      "sensitiveChannel": "scoped lifecycle write with authenticated actor",
       "acceptance": "write consent, notification scope and actor attribution",
       "tool": "acknowledge_notification",
       "policy": {
@@ -2579,7 +2578,6 @@
       "id": "getNotification",
       "status": "tool",
       "effects": "reads one notification record",
-      "sensitiveChannel": "exact notification metadata",
       "acceptance": "exact notification scope",
       "tool": "get_notification",
       "policy": {
@@ -3745,7 +3743,6 @@
       "id": "listAlertDeliveryAttempts",
       "status": "tool",
       "effects": "lists recent delivery status for selected notifications",
-      "sensitiveChannel": "bounded recent delivery status without raw diagnostics",
       "acceptance": "organization scope, per-notification limits and provider diagnostic redaction",
       "tool": "list_alert_delivery_attempts",
       "policy": {
@@ -4365,7 +4362,6 @@
       "id": "listNotificationDeliveryAttempts",
       "status": "tool",
       "effects": "lists delivery status for one notification",
-      "sensitiveChannel": "exact notification delivery status without raw diagnostics",
       "acceptance": "exact notification scope and provider diagnostic redaction",
       "tool": "list_notification_delivery_attempts",
       "policy": {
@@ -4391,7 +4387,6 @@
       "id": "listNotifications",
       "status": "tool",
       "effects": "lists authorized notification records",
-      "sensitiveChannel": "organization notification catalog",
       "acceptance": "organization scope and page parity",
       "tool": "list_notifications",
       "policy": {
@@ -5571,7 +5566,6 @@
       "id": "resolveNotification",
       "status": "tool",
       "effects": "resolves a notification",
-      "sensitiveChannel": "scoped lifecycle write with authenticated actor",
       "acceptance": "write consent, notification scope and actor attribution",
       "tool": "resolve_notification",
       "policy": {

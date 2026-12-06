@@ -28,7 +28,7 @@ UI POST /workspace,workflow_stage,Core workspace navigation,select a returned me
 abandonProjectRepositorySetup,tool,,,,
 acceptMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and emailed invitation token,Verify a delegated credential cannot accept an invitation or gain membership
 acceptMyMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and their pending invitations,Verify a delegated credential cannot accept an invitation or gain membership
-acknowledgeNotification,tool,,,scoped lifecycle write with authenticated actor,
+acknowledgeNotification,tool,,,,
 attachDataSourceOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 authorizeProofObservation,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -113,7 +113,7 @@ getGoogleWorkspaceFile,pending_policy,,provider contact,,Map delegated principal
 getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 getMemberInvitation,tool,,read,,
-getNotification,tool,,,exact notification metadata,
+getNotification,tool,,,,
 getODCSArtifact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSContract,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSRevision,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -160,7 +160,7 @@ inspectODCSRevision,pending_adapter,,read,,Verify exact target and REST parity b
 getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages
 introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-listAlertDeliveryAttempts,tool,,,bounded recent delivery status without raw diagnostics,
+listAlertDeliveryAttempts,tool,,,,
 listAlertDestinations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAlertPolicies,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAlertPolicySourceMetadata,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -186,8 +186,8 @@ listMemberInvitations,pending_adapter,,read,,Verify exact target and REST parity
 listMembers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listNotificationConnections,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listNotificationDeliveryAttempts,tool,,,exact notification delivery status without raw diagnostics,
-listNotifications,tool,,,organization notification catalog,
+listNotificationDeliveryAttempts,tool,,,,
+listNotifications,tool,,,,
 listODCSContracts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listODCSRevisions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
@@ -235,7 +235,7 @@ requestPasswordReset,workflow_stage,Core account setup,product state change,firs
 resendMemberInvitation,credential_boundary,Invitation management,rotates the pending invitation token and queues email,Core member management and recipient email,Verify a delegated credential cannot rotate the token or queue another invitation
 resendVerificationEmail,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 resetPassword,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
-resolveNotification,tool,,,scoped lifecycle write with authenticated actor,
+resolveNotification,tool,,,,
 restoreDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 restoreQuery,tool,,,,
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
