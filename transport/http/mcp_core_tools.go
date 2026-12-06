@@ -62,6 +62,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
+	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
 	{"list_odcs_contracts", "listODCSContracts", "200", "lists recorded ODCS contracts in one project", "project catalog scope and page parity", nil},
 	{"create_odcs_contract", "createODCSContract", "201", "creates an ODCS contract catalog identity", "project write scope and strict body validation", nil},
 	{"get_odcs_contract", "getODCSContract", "200", "reads metadata for one recorded ODCS contract", "exact contract scope and tenant isolation", nil},
@@ -220,6 +222,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
+		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
