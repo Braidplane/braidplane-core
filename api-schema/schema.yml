@@ -9786,7 +9786,7 @@ paths:
   /organizations/{slug}/alert-policy-source-metadata:
     get:
       summary: List alert policy source metadata
-      description: Lists API-discoverable event source entity/action metadata and scoped source-ref choices for alert policy selectors.
+      description: Lists event source entity and action metadata for alert policy selectors. Requires organization-level `alert_policies:read`. Specifying `source_kind` to list observed source references also requires organization-level `events:read`.
       tags:
         - notifications
       operationId: listAlertPolicySourceMetadata
@@ -24741,9 +24741,9 @@ components:
           $ref: '#/components/schemas/AlertPolicySourceRef'
         destination_slugs:
           type: array
+          description: The remaining destinations. This list can be empty after a destination is deleted.
           items:
             $ref: '#/components/schemas/Slug'
-          minItems: 1
         enabled:
           type: boolean
           example: true

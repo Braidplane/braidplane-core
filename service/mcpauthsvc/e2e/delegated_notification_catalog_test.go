@@ -48,6 +48,11 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.S
 	const noticeArgs = `{"path":{"notification_slug":"synthetic"}}`
 	const otherArgs = `{"path":{"notification_slug":"other"}}`
 	const batchArgs = `{"query":{"notification_slugs":["synthetic"],"limit_per_notification":1}}`
+	const policyArgs = `{"path":{"alert_policy_slug":"synthetic"}}`
+	const otherPolicyArgs = `{"path":{"alert_policy_slug":"other"}}`
+	const destinationArgs = `{"path":{"alert_destination_slug":"synthetic-email"}}`
+	const otherDestinationArgs = `{"path":{"alert_destination_slug":"synthetic-slack"}}`
+	const refsArgs = `{"query":{"source_kind":"project","source_action":"create"}}`
 	parity := func(token, name, args, rest string) {
 		t.Helper()
 		if token != native {
@@ -80,6 +85,7 @@ INSERT INTO alert_destinations (id,organization_id,slug,name,type,non_secret_con
     (111,10,'synthetic-email','Local email destination','email','{"recipients":["ops@example.test"],"legacy":"legacy-destination-material"}'),
     (112,10,'synthetic-slack','Local Slack destination','slack','{"connection_slug":"synthetic-slack","legacy":"legacy-destination-material"}'),
     (113,20,'synthetic-email','Foreign email destination','email','{"recipients":["foreign@example.test"]}');
+INSERT INTO alert_policy_destinations (organization_id,alert_policy_id,destination_id) VALUES (10,111,111);
 INSERT INTO credentials (id,organization_id,slug,kind,status) VALUES
     (140,10,'notification-slack','oauth2_grant','active'),(141,20,'notification-slack','oauth2_grant','active');
 INSERT INTO credential_oauth_grants (credential_id,provider,encrypted_token_set,account) VALUES
@@ -115,7 +121,12 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		parity(token, "get_notification", noticeArgs, notice)
 		denied(token, "get_notification", otherArgs)
 		denied(token, "list_notifications", "{}")
-		require.Contains(t, request(t, http.MethodGet, org+policy, token, "", http.StatusOK), "Local policy")
+		policyDetail := request(t, http.MethodGet, org+policy, token, "", http.StatusOK)
+		require.Contains(t, policyDetail, "Local policy")
+		require.Contains(t, policyDetail, `"destination_slugs":["synthetic-email"]`)
+		parity(token, "get_alert_policy", policyArgs, policyDetail)
+		denied(token, "get_alert_policy", otherPolicyArgs)
+		denied(token, "list_alert_policies", "{}")
 		for _, path := range []string{notifications, policies, notifications + "/other", policies + "/other"} {
 			request(t, http.MethodGet, org+path, token, "", http.StatusForbidden)
 		}
@@ -135,6 +146,11 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		request(t, http.MethodGet, org+batch, token, "", http.StatusForbidden)
 		destinationDetail := request(t, http.MethodGet, org+destination, token, "", http.StatusOK)
 		require.Contains(t, destinationDetail, "ops@example.test")
+		parity(token, "get_alert_destination", destinationArgs, destinationDetail)
+		denied(token, "get_alert_destination", otherDestinationArgs)
+		denied(token, "list_alert_destinations", "{}")
+		denied(token, "list_notification_connections", "{}")
+		denied(token, "list_alert_policy_source_metadata", "{}")
 		if token == native {
 			require.Contains(t, destinationDetail, "legacy-destination-material")
 		} else {
@@ -159,6 +175,9 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		listed = request(t, http.MethodGet, org+policies, token, "", http.StatusOK)
 		require.Contains(t, listed, "Other local policy")
 		require.NotContains(t, listed, "Foreign policy")
+		require.Contains(t, listed, `"destination_slugs":[]`)
+		parity(token, "list_alert_policies", "{}", listed)
+		parity(token, "list_alert_policies", `{"query":{"limit":1.0}}`, request(t, http.MethodGet, org+policies+"?limit=1", token, "", http.StatusOK))
 		attempts := request(t, http.MethodGet, org+batch+"&limit_per_notification=1", token, "", http.StatusOK)
 		require.Contains(t, attempts, `"has_more":false`)
 		require.NotContains(t, attempts, `"next_cursor"`)
@@ -173,6 +192,8 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		destinationsList := request(t, http.MethodGet, org+destinations, token, "", http.StatusOK)
 		require.Contains(t, destinationsList, `"connection_slug":"synthetic-slack"`)
 		require.NotContains(t, destinationsList, "Foreign email destination")
+		parity(token, "list_alert_destinations", "{}", destinationsList)
+		parity(token, "list_alert_destinations", `{"query":{"limit":1e0}}`, request(t, http.MethodGet, org+destinations+"?limit=1", token, "", http.StatusOK))
 		if token != native {
 			require.NotContains(t, destinationsList, "legacy-destination-material")
 		}
@@ -181,7 +202,10 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		require.NotContains(t, connectionsList, "foreign-workspace")
 		require.NotContains(t, connectionsList, "synthetic-encrypted-token")
 		require.NotContains(t, connectionsList, "synthetic-legacy-token")
-		require.Contains(t, request(t, http.MethodGet, org+sourceCatalog, token, "", http.StatusOK), `"source_refs":[]`)
+		parity(token, "list_notification_connections", "{}", `{"connections":`+connectionsList+`}`)
+		sources := request(t, http.MethodGet, org+sourceCatalog, token, "", http.StatusOK)
+		require.Contains(t, sources, `"source_refs":[]`)
+		parity(token, "list_alert_policy_source_metadata", "{}", sources)
 	}
 	t.Run("bulk delivery diagnostics report how to split oversized results", func(t *testing.T) {
 		call := newCall(t)
@@ -224,6 +248,7 @@ DELETE FROM notification_records WHERE organization_id=10 AND slug LIKE 'mcp-bat
 		request(t, http.MethodGet, foreign+connections, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPost, org+connections, token, "{}", http.StatusForbidden)
 		request(t, http.MethodGet, org+sourceReferences, token, "", http.StatusForbidden)
+		denied(token, "list_alert_policy_source_metadata", refsArgs)
 		request(t, http.MethodGet, foreign+sourceCatalog, token, "", http.StatusUnauthorized)
 	}
 	require.Contains(t, request(t, http.MethodGet, org+sourceReferences, native, "", http.StatusOK), "local-event-project")
@@ -238,6 +263,7 @@ VALUES (10,19,NULL,130,'organization','organizations',10),(10,NULL,15,130,'organ
 		refs := request(t, http.MethodGet, org+sourceReferences, token, "", http.StatusOK)
 		require.Contains(t, refs, "local-event-project")
 		require.NotContains(t, refs, "foreign-event-project")
+		parity(token, "list_alert_policy_source_metadata", refsArgs, refs)
 		activity := request(t, http.MethodGet, org+"/events", token, "", http.StatusOK)
 		require.Contains(t, activity, "local-event-project")
 		require.NotContains(t, activity, "foreign-event-project")

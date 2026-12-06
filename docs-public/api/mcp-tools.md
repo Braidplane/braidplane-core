@@ -50,6 +50,76 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
 
+## `list_alert_destinations`
+
+Lists tenant-scoped destinations that alert policies can target. Destination records expose only non-secret configuration.
+
+OpenAPI operation `listAlertDestinations` uses `GET /organizations/{slug}/alert-destinations`.
+
+REST responses
+
+- `200` Paginated list of alert destinations
+- `400` Bad request
+
+## `get_alert_destination`
+
+Returns one tenant-scoped alert destination without secret material.
+
+OpenAPI operation `getAlertDestination` uses `GET /organizations/{slug}/alert-destinations/{alert_destination_slug}`.
+
+REST responses
+
+- `200` Alert destination details
+- `404` Organization or alert destination not found
+
+## `list_alert_policies`
+
+Lists tenant-scoped alert policies that select notifications for delivery.
+
+OpenAPI operation `listAlertPolicies` uses `GET /organizations/{slug}/alert-policies`.
+
+REST responses
+
+- `200` Paginated list of alert policies
+- `400` Bad request
+
+## `get_alert_policy`
+
+Returns one tenant-scoped alert policy and its destination bindings.
+
+OpenAPI operation `getAlertPolicy` uses `GET /organizations/{slug}/alert-policies/{alert_policy_slug}`.
+
+REST responses
+
+- `200` Alert policy details
+- `404` Organization or alert policy not found
+
+## `list_alert_policy_source_metadata`
+
+Lists event source entity and action metadata for alert policy selectors. Requires organization-level `alert_policies:read`. Specifying `source_kind` to list observed source references also requires organization-level `events:read`.
+
+OpenAPI operation `listAlertPolicySourceMetadata` uses `GET /organizations/{slug}/alert-policy-source-metadata`.
+
+REST responses
+
+- `200` Source selector metadata for alert policies
+- `400` Bad request
+
+## `list_notification_connections`
+
+List managed notification connections
+
+OpenAPI operation `listNotificationConnections` uses `GET /organizations/{slug}/notification-connections`.
+
+REST responses
+
+- `200` Safe connection metadata
+- `400` Invalid organization slug
+- `401` Authentication is required
+- `403` Not authorized to read notification connections in this organization
+- `404` Organization or connection is not accessible
+- `503` Credential storage is unavailable
+
 ## `get_project_readiness`
 
 Evaluates persisted project requirements across enabled project environments.

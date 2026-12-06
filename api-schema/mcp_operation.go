@@ -123,13 +123,22 @@ func MCPOperationSchema(operationID, successStatus string, omissions ...MCPField
 	return projector.Operation(operationID, successStatus, omissions...)
 }
 
+// MCPArrayOperationSchema wraps a reviewed top-level REST array for MCP structuredContent.
+func MCPArrayOperationSchema(operationID, successStatus, field string) (MCPOperationContract, error) {
+	projector, err := mcpSource()
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+	return projector.operation(operationID, successStatus, field, false, nil)
+}
+
 // MCPOptionalOperationResult projects a REST object response and an explicitly mapped empty 204.
 func MCPOptionalOperationResult(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
 	projector, err := mcpSource()
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	return projector.operation(operationID, successStatus, true, omissions)
+	return projector.operation(operationID, successStatus, "", true, omissions)
 }
 
 // NewMCPProjector binds the conversion to a supplied OpenAPI document. An
@@ -185,10 +194,10 @@ func newMCPProjector(source []byte, includeInternal bool) (*MCPProjector, error)
 
 // Operation projects a selected operation with its reviewed schema omissions.
 func (p *MCPProjector) Operation(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
-	return p.operation(operationID, successStatus, false, omissions)
+	return p.operation(operationID, successStatus, "", false, omissions)
 }
 
-func (p *MCPProjector) operation(operationID, successStatus string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (p *MCPProjector) operation(operationID, successStatus, arrayField string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	location, found := p.operations[operationID]
 	if !p.includeInternal && (!found || location.internal) {
 		return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
@@ -208,7 +217,7 @@ func (p *MCPProjector) operation(operationID, successStatus string, optionalResu
 	}
 	doc := p.doc
 	doc.internal = location.internal
-	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, optionalResult, omissions)
+	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, arrayField, optionalResult, omissions)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
 	}
@@ -216,7 +225,7 @@ func (p *MCPProjector) operation(operationID, successStatus string, optionalResu
 	return contract, nil
 }
 
-func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus, arrayField string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	parameters := map[string]mcpParameter{}
 	for _, group := range [][]mcpParameter{inherited, operation.Parameters} {
 		seen := map[string]bool{}
@@ -363,6 +372,15 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		if schema["type"] == nil && mcpComposedObject(schema, outputComponents) {
 			schema = maps.Clone(schema)
 			schema["type"] = "object"
+		}
+		if arrayField != "" {
+			if schema["type"] != "array" || schema["nullable"] == true {
+				return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s no longer matches the reviewed array result", status)
+			}
+			schema = mcpObject(map[string]any{arrayField: schema}, []string{arrayField})
+			if media.Example != nil {
+				contract.Responses[len(contract.Responses)-1].Example = map[string]any{arrayField: media.Example}
+			}
 		}
 		if schema["type"] != "object" || schema["nullable"] == true {
 			return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s requires a reviewed MCP result object", status)

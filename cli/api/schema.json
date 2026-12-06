@@ -1158,10 +1158,10 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "destination_slugs": {
+            "description": "",
             "items": {
               "$ref": "#/components/schemas/Slug"
             },
-            "minItems": 1,
             "type": "array"
           },
           "enabled": {

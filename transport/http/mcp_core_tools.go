@@ -34,11 +34,7 @@ type MCPPublicToolContract struct {
 func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	tools := make([]MCPPublicToolContract, 0, len(mcpCoreToolDefinitions))
 	for _, tool := range mcpCoreToolDefinitions {
-		project := apischema.MCPOperationSchema
-		if tool.Operation == "getProjectRepositorySetup" {
-			project = apischema.MCPOptionalOperationResult
-		}
-		contract, err := project(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		contract, err := coreMCPOperationSchema(tool)
 		if err != nil {
 			return nil, err
 		}
@@ -53,6 +49,16 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	return tools, nil
 }
 
+func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, error) {
+	if tool.Operation == "listNotificationConnections" {
+		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, "connections")
+	}
+	if tool.Operation == "getProjectRepositorySetup" {
+		return apischema.MCPOptionalOperationResult(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+	}
+	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+}
+
 var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 	{Component: "PipelineCreationProposal", Property: "proposal_url"},
 	{Component: "PipelineCreationProposal", Property: "proposal_provider"},
@@ -62,6 +68,12 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_alert_destinations", "listAlertDestinations", "200", "lists authorized alert destinations", "organization scope and legacy configuration redaction", nil},
+	{"get_alert_destination", "getAlertDestination", "200", "reads one alert destination", "exact destination scope and legacy configuration redaction", nil},
+	{"list_alert_policies", "listAlertPolicies", "200", "lists authorized alert policies", "organization scope and page parity", nil},
+	{"get_alert_policy", "getAlertPolicy", "200", "reads one alert policy", "exact policy scope", nil},
+	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
+	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
 	{"get_project_readiness", "getProjectReadiness", "200", "evaluates readiness of saved pipelines across a project’s environments", "project scope and independent access to related saved operations", nil},
 	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
 	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
@@ -243,6 +255,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listAlertDestinations":               {s.prepareMCPListAlertDestinations, notificationsAvailable},
+		"getAlertDestination":                 {s.prepareMCPGetAlertDestination, notificationsAvailable},
+		"listAlertPolicies":                   {s.prepareMCPListAlertPolicies, notificationsAvailable},
+		"getAlertPolicy":                      {s.prepareMCPGetAlertPolicy, notificationsAvailable},
+		"listAlertPolicySourceMetadata":       {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},
+		"listNotificationConnections":         {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
 		"listEvents":                          {s.prepareMCPListEvents, eventsAvailable},
 		"listSecurityAuditEvents":             {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
 		"listProofReceipts":                   {s.prepareMCPListProofReceipts, proofReceiptsAvailable},

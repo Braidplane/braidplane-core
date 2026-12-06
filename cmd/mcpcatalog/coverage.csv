@@ -97,8 +97,8 @@ executeQuery,pending_adapter,,queued work or provider effects,,Bind the guarded 
 exportSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 formatPipelineSpec,tool,,,submitted spec only,
 getAPIKey,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-getAlertDestination,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getAlertPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getAlertDestination,tool,,,,
+getAlertPolicy,tool,,,,
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 getDataSource,tool,,read,,Verifies the exact target and REST field parity. Large cached schemas remain available via the page tool.
 getDataSourceBinding,tool,,,,
@@ -161,9 +161,9 @@ getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exac
 introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 listAlertDeliveryAttempts,tool,,,,
-listAlertDestinations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listAlertPolicies,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listAlertPolicySourceMetadata,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listAlertDestinations,tool,,,,
+listAlertPolicies,tool,,,,
+listAlertPolicySourceMetadata,tool,,,,
 listConnectorDescriptors,tool,,,,
 listDataSourceBindings,tool,,,,
 listDataSourceBranches,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
@@ -185,7 +185,7 @@ listInventoryUsers,pending_policy,,read,,Define and verify separate instance aut
 listMemberInvitations,tool,,,,
 listMembers,tool,,,,
 listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
-listNotificationConnections,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listNotificationConnections,tool,,,,
 listNotificationDeliveryAttempts,tool,,,,
 listNotifications,tool,,,,
 listODCSContracts,tool,,,,

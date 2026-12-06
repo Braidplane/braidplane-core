@@ -237,7 +237,7 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 			"404": {Description: "Missing", Content: map[string]mcpMedia{"text/plain": {}}},
 		},
 	}
-	contract, err := doc.projectMCPOperation(operation, nil, "204", false, nil)
+	contract, err := doc.projectMCPOperation(operation, nil, "204", "", false, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"text/plain"}, contract.Responses[1].MediaTypes)
 	schema := compileExport(t, contract.InputSchema)
@@ -249,15 +249,27 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	require.Error(t, schema.Validate(map[string]any{"selector": "collapsed"}))
 
 	operation.Parameters = append(operation.Parameters, operation.Parameters[0])
-	_, err = doc.projectMCPOperation(operation, nil, "204", false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", "", false, nil)
 	require.ErrorContains(t, err, "duplicate parameter")
 	operation.Parameters = operation.Parameters[:2]
 	operation.Responses["200"] = mcpResponse{Content: map[string]mcpMedia{"text/csv": {}}}
-	_, err = doc.projectMCPOperation(operation, nil, "204", false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", "", false, nil)
 	require.ErrorContains(t, err, "unmapped success response")
 	delete(operation.Responses, "204")
-	_, err = doc.projectMCPOperation(operation, nil, "200", false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "200", "", false, nil)
 	require.ErrorContains(t, err, "reviewed media mapping")
+}
+
+func TestMCPArrayOperationSchema(t *testing.T) {
+	_, err := MCPOperationSchema("listNotificationConnections", "200")
+	require.ErrorContains(t, err, "requires a reviewed MCP result object")
+
+	contract, err := MCPArrayOperationSchema("listNotificationConnections", "200", "connections")
+	require.NoError(t, err)
+	require.Contains(t, string(contract.OutputSchema), `"required":["connections"]`)
+	require.Contains(t, string(contract.OutputSchema), `"type":"array"`)
+	_, err = MCPArrayOperationSchema("listProjects", "200", "connections")
+	require.ErrorContains(t, err, "no longer matches the reviewed array result")
 }
 
 func TestMCPDriftImpactValuesAcceptIntegersAndFractions(t *testing.T) {

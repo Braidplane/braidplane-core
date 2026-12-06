@@ -8984,8 +8984,10 @@ type AlertDestinationType string
 // AlertPolicy Alert policy that selects notification records and binds delivery destinations.
 type AlertPolicy struct {
 	// CreatedAt Example: 2025-10-04T12:34:56Z
-	CreatedAt        Timestamp `json:"created_at"`
-	DestinationSlugs []Slug    `json:"destination_slugs"`
+	CreatedAt Timestamp `json:"created_at"`
+
+	// DestinationSlugs The remaining destinations. This list can be empty after a destination is deleted.
+	DestinationSlugs []Slug `json:"destination_slugs"`
 
 	// Enabled Example: true
 	Enabled         bool          `json:"enabled"`
@@ -30907,7 +30909,7 @@ type ClientInterface interface {
 
 	// ListAlertPolicySourceMetadata List alert policy source metadata
 	//
-	// Lists API-discoverable event source entity/action metadata and scoped source-ref choices for alert policy selectors.
+	// Lists event source entity and action metadata for alert policy selectors. Requires organization-level `alert_policies:read`. Specifying `source_kind` to list observed source references also requires organization-level `events:read`.
 	//
 	// Corresponds with GET /organizations/{slug}/alert-policy-source-metadata (the `ListAlertPolicySourceMetadata` operationId).
 	ListAlertPolicySourceMetadata(ctx context.Context, slug SlugParam, params *ListAlertPolicySourceMetadataParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34231,7 +34233,7 @@ func (c *Client) UpdateAlertPolicy(ctx context.Context, slug SlugParam, alertPol
 
 // ListAlertPolicySourceMetadata List alert policy source metadata
 //
-// Lists API-discoverable event source entity/action metadata and scoped source-ref choices for alert policy selectors.
+// Lists event source entity and action metadata for alert policy selectors. Requires organization-level `alert_policies:read`. Specifying `source_kind` to list observed source references also requires organization-level `events:read`.
 //
 // Corresponds with GET /organizations/{slug}/alert-policy-source-metadata (the `ListAlertPolicySourceMetadata` operationId).
 func (c *Client) ListAlertPolicySourceMetadata(ctx context.Context, slug SlugParam, params *ListAlertPolicySourceMetadataParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56426,7 +56428,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListAlertPolicySourceMetadataWithResponse List alert policy source metadata
 	//
-	// Lists API-discoverable event source entity/action metadata and scoped source-ref choices for alert policy selectors.
+	// Lists event source entity and action metadata for alert policy selectors. Requires organization-level `alert_policies:read`. Specifying `source_kind` to list observed source references also requires organization-level `events:read`.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75393,7 +75395,7 @@ func (c *ClientWithResponses) UpdateAlertPolicyWithResponse(ctx context.Context,
 
 // ListAlertPolicySourceMetadataWithResponse List alert policy source metadata
 //
-// Lists API-discoverable event source entity/action metadata and scoped source-ref choices for alert policy selectors.
+// Lists event source entity and action metadata for alert policy selectors. Requires organization-level `alert_policies:read`. Specifying `source_kind` to list observed source references also requires organization-level `events:read`.
 //
 // Returns a wrapper object for the known response body format(s).
 //
