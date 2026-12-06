@@ -388,7 +388,7 @@ UPDATE drift_impact_reports SET created_at='2026-02-01T02:00:00Z' WHERE pipeline
 		if token != native {
 			require.Contains(t, callDrift(token, "list_drift_impact_reports", projectArgs), "AUTH_FORBIDDEN")
 			require.Contains(t, callDrift(token, "list_drift_impact_reports", strings.Replace(filteredReports, `"pipeline_slug":"catalog"`, `"pipeline_slug":"missing"`, 1)), "AUTH_FORBIDDEN")
-			require.Contains(t, callDrift(token, "get_drift_impact_report", strings.Replace(reportArgs, `"project_slug":"visible"`, `"project_slug":"hidden"`, 1)), "AUTH_FORBIDDEN")
+			require.Contains(t, callDrift(token, "get_drift_impact_report", withPath(strings.Replace(projectArgs, `"project_slug":"visible"`, `"project_slug":"hidden"`, 1), "report_slug", "hidden-drift")), "AUTH_FORBIDDEN")
 		}
 		request(t, http.MethodGet, strings.Replace(reports, "/visible/", "/hidden/", 1)+"/hidden-drift", token, "", http.StatusForbidden)
 		status := request(t, http.MethodGet, validation, token, "", http.StatusOK)
