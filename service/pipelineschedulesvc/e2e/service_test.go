@@ -504,20 +504,28 @@ SELECT status FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1
 
 		abandoned := enqueue(abandonedAt)
 		abandonedRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: abandonedAt}
-		require.NoError(t, pipelineSvc.StartQueuedRun(ctx, orgSlug, projectSlug, environmentSlug, abandonedRef.FireSlug(), abandonedAt))
-		require.NoError(t, triggerRepo.MarkScheduleFireRunning(ctx, pool, pipelinetriggers.ScheduleFireExecutionRef{
-			OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
-			TriggerSlug: standingSlug, TriggerRevision: 1, ScheduledFireAt: abandonedAt,
-		}))
 		_, err = pool.Exec(ctx, `
-UPDATE pipeline_runs run SET timeline=jsonb_set(timeline, '{revision}', '1'),
-    pipeline_version_id=$3, pipeline_version_spec_hash=$4
-FROM project_environments pe JOIN organizations o ON o.id=pe.organization_id
-WHERE pe.id=run.project_environment_id AND o.slug=$1 AND run.run_slug=$2`, orgSlug, abandonedRef.FireSlug(), version.ID, version.SpecHash)
+CREATE FUNCTION reject_schedule_terminal_write() RETURNS trigger LANGUAGE plpgsql
+AS $$ BEGIN RAISE EXCEPTION 'synthetic schedule terminal persistence failure'; END; $$;
+CREATE TRIGGER reject_schedule_terminal_write BEFORE UPDATE OF status ON pipeline_runs
+FOR EACH ROW WHEN (NEW.status = 'succeeded') EXECUTE FUNCTION reject_schedule_terminal_write();
+`)
 		require.NoError(t, err)
+		executeErr := restarted.ExecuteClaimedScheduleFire(ctx, abandoned)
+		_, err = pool.Exec(ctx, `DROP TRIGGER reject_schedule_terminal_write ON pipeline_runs; DROP FUNCTION reject_schedule_terminal_write()`)
+		require.NoError(t, err)
+		require.Error(t, executeErr)
+		runningFire := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, standingSlug, 1, abandonedAt)
+		require.Equal(t, "running", runningFire.status)
+		require.Nil(t, runningFire.runSlug)
+		require.Equal(t, before+2, queryExecutor.Snapshot())
 		_, err = pool.Exec(ctx, "UPDATE river_job SET state='retryable' WHERE id=$1", abandoned.WorkerJobID)
 		require.NoError(t, err)
-		require.NoError(t, pipelineSvc.ReconcileInterruptedRuns(ctx, abandonedAt.Add(time.Minute)))
+		reconcileAt := time.Now().UTC()
+		if abandonedAt.After(reconcileAt) {
+			reconcileAt = abandonedAt
+		}
+		require.NoError(t, pipelineSvc.ReconcileInterruptedRuns(ctx, reconcileAt.Add(time.Minute)))
 		abandonedRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, abandonedRef.FireSlug().String())
 		require.NoError(t, err)
 		require.Equal(t, "canceled", abandonedRun.Metadata.Status)
@@ -533,6 +541,9 @@ WHERE pe.id=run.project_environment_id AND o.slug=$1 AND run.run_slug=$2`, orgSl
 		require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, abandoned))
 		abandonedFire := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, standingSlug, 1, abandonedAt)
 		require.Equal(t, "failed", abandonedFire.status)
+		require.NotNil(t, abandonedFire.runSlug)
+		require.Equal(t, abandonedRun.Metadata.RunSlug, *abandonedFire.runSlug)
+		require.Nil(t, abandonedFire.sourceEventSlug)
 		var hasClosure bool
 		require.NoError(t, pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1)",
 			abandonedRef.FireSlug()).Scan(&hasClosure))
@@ -569,7 +580,7 @@ SELECT EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts WHERE retry_of_run_
     OR EXISTS (SELECT 1 FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1)`,
 			uncertainRef.FireSlug()).Scan(&hasRetryOrClosure))
 		require.False(t, hasRetryOrClosure)
-		require.Equal(t, before+1, queryExecutor.Snapshot())
+		require.Equal(t, before+2, queryExecutor.Snapshot())
 
 		proof := enqueue(proofAt)
 		proofRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: proofAt}
@@ -588,7 +599,7 @@ SELECT EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts WHERE retry_of_run_
 		require.NoError(t, err)
 		require.Equal(t, "canceled", proofRun.Metadata.Status)
 		require.Nil(t, proofRun.Metadata.Source.SourceEventSlug)
-		require.Equal(t, before+1, queryExecutor.Snapshot())
+		require.Equal(t, before+2, queryExecutor.Snapshot())
 
 		// Reset the synthetic grant to exercise the separate provider refusal boundary.
 		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
@@ -606,7 +617,7 @@ SELECT EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts WHERE retry_of_run_
 		require.NotNil(t, refusedFire.runSlug)
 		require.Equal(t, refused.Metadata.RunSlug, *refusedFire.runSlug)
 		require.Nil(t, refusedFire.sourceEventSlug)
-		require.Equal(t, before+1, queryExecutor.Snapshot())
+		require.Equal(t, before+2, queryExecutor.Snapshot())
 		result, err := scheduleSvc.DispatchDueSchedules(ctx, revoked.ScheduledFireAt.Add(24*time.Hour))
 		require.NoError(t, err)
 		require.Zero(t, result.Enqueued)

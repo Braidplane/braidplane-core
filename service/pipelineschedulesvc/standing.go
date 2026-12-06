@@ -59,8 +59,19 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID, runErr, true)
 		})
 	}
-	if run == nil && runErr == nil {
-		return xerror.Unexpected().Detail("standing schedule completed without a run")
+	if run == nil {
+		if runErr == nil {
+			return xerror.Unexpected().Detail("standing schedule completed without a run")
+		}
+		retained, err := s.executor.GetRun(ctx, target.Org, target.Project, target.Environment, fire.FireSlug.String())
+		if err != nil && !xerror.Is(err, pipelinesvc.ErrPipelineRunNotFound) {
+			return xerror.Join(runErr, err)
+		}
+		// Let fenced reconciliation close an admitted attempt and link its exact run.
+		if retained != nil && (retained.Timeline.Revision > 0 || retained.Metadata.Status == "succeeded" ||
+			retained.Metadata.Status == "failed" || retained.Metadata.Status == "canceled") {
+			return runErr
+		}
 	}
 	if err := s.completeStandingFire(ctx, fire, run, runErr); err != nil {
 		return err
