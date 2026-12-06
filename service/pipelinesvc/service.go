@@ -3881,7 +3881,8 @@ func (s *service) executeResolvedVersion(
 			executionErr = xerror.Join(executionErr, ErrPipelineExecutionNotStarted)
 		}
 	}()
-	if target, standingRun, standingActor, standing := authorization.StandingSchedulePublication(ctx); standing {
+	target, standingRun, standingActor, standing := authorization.StandingSchedulePublication(ctx)
+	if standing {
 		if target.Org != orgSlug || target.Project != projectSlug || target.Environment != environmentSlug ||
 			version == nil || target.Pipeline != version.PipelineSlug || runSlug == nil || *runSlug != standingRun ||
 			source.Type != model.PipelineRunSourceTypeSchedule || source.Schedule == nil ||
@@ -3981,7 +3982,7 @@ func (s *service) executeResolvedVersion(
 				return nil, err
 			}
 			source = pipelinerun.NormalizeAttemptSource(source, acceptedSlug)
-			if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 				if runSlug != nil && (source.Type == model.PipelineRunSourceTypeSchedule || source.Type == model.PipelineRunSourceTypeWebhook) {
 					prior, err := s.runRepo.FindRunBySlug(ctx, tx, orgSlug, projectSlug, environmentSlug, acceptedSlug.String())
 					if err == nil {
@@ -4007,6 +4008,9 @@ func (s *service) executeResolvedVersion(
 					}
 					if !xerror.Is(err, pipelineruns.ErrRunNotFound) {
 						return err
+					}
+					if standing {
+						return authorization.ErrQueuedDelegationDenied
 					}
 				}
 				_, link, err := s.createQueuedRun(ctx, tx, orgSlug, projectSlug, environmentSlug, pipeline.Metadata.Slug,

@@ -13986,6 +13986,15 @@ SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     (job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
         'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
         SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
+    ) OR (job.kind = 'pipeline_schedule_fire_execution' AND pr.source_type = 'schedule'
+        AND EXISTS (
+            SELECT 1 FROM pipeline_schedule_fires fire
+            JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (fire.pipeline_trigger_id, fire.trigger_revision)
+            WHERE (fire.project_environment_id, fire.fire_slug) = (pr.project_environment_id, pr.run_slug)
+                AND fire.pipeline_slug = pr.pipeline_slug AND fire.trigger_revision = pr.source_schedule_trigger_revision
+                AND fire.scheduled_fire_at = pr.source_schedule_scheduled_fire_at
+        )
     ))::boolean AS delegated
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id

@@ -25,6 +25,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -51,6 +52,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/postgres/users"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
@@ -109,7 +111,8 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 	resolver := noopScheduleE2EPipelineRuntimeResolver{resolutions: []model.ResolvedPipelineDataSourceRef{
 		{RefSlug: "warehouse", DataSourceSlug: "warehouse", BindingRevision: "fixture-binding"},
 	}}
-	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, sourceService, resolver)
+	proofLinks := &scheduleProofLinks{LifecycleRepository: newTestProofLinks()}
+	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, sourceService, resolver, proofLinks)
 	triggerSvc := pipelinetriggersvc.New(false, txm, pipelinetriggers.NewRepository(), scheduleCompletionValidator{}, eventProducer, scheduleWebhookSecrets{})
 	enqueueClient, err := queue.NewEnqueueOnly(pool)
 	require.NoError(t, err)
@@ -367,7 +370,7 @@ AND args->>'organization_slug'=$2 AND (args->>'scheduled_fire_at')::timestamptz=
 		deploymentRepo := pipelines.New()
 		deployment, err := deploymentRepo.FindDeployment(ctx, pool, orgSlug, projectSlug, environmentSlug, pipelineSlug)
 		require.NoError(t, err)
-		_, err = deploymentRepo.Deploy(ctx, pool, orgSlug, projectSlug, environmentSlug, pipelines.DeployParams{
+		deployed, err := deploymentRepo.Deploy(ctx, pool, orgSlug, projectSlug, environmentSlug, pipelines.DeployParams{
 			PipelineSlug: pipelineSlug, VersionID: version.ID, ExpectedRevision: &deployment.Revision, ResolutionDigest: &resolutionDigest,
 			DeployedByActorType: "system",
 		})
@@ -425,7 +428,9 @@ WHERE queue=$2 AND kind='pipeline_schedule_fire_execution' AND args->>'organizat
 			}
 		}
 		standing := enqueue(standingAt)
-		revokedAt := standingAt.Add(24 * time.Hour)
+		abandonedAt := standingAt.Add(24 * time.Hour)
+		proofAt := abandonedAt.Add(24 * time.Hour)
+		revokedAt := proofAt.Add(24 * time.Hour)
 		ref := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: revokedAt}
 		before := queryExecutor.Snapshot()
 		queryExecutor.mu.Lock()
@@ -439,6 +444,9 @@ WHERE queue=$2 AND kind='pipeline_schedule_fire_execution' AND args->>'organizat
 			if run == ref.FireSlug() {
 				_, err := pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", grantID)
 				require.NoError(t, err)
+				err = authorization.RunQueuedPublication(ctx, txm, func(context.Context, postgres.DBTX) error { return nil })
+				require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+				return xerror.Join(err, writegate.ErrAcknowledgementUncertain)
 			}
 			return authorization.RunQueuedPublication(ctx, txm, func(context.Context, postgres.DBTX) error { return nil })
 		}
@@ -471,12 +479,48 @@ JOIN organizations o ON o.id=pe.organization_id WHERE o.slug=$1 AND c.run_slug=$
 		require.True(t, checkpoint)
 		require.Equal(t, before+1, queryExecutor.Snapshot())
 
+		abandoned := enqueue(abandonedAt)
+		abandonedRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: abandonedAt}
+		require.NoError(t, pipelineSvc.StartQueuedRun(ctx, orgSlug, projectSlug, environmentSlug, abandonedRef.FireSlug(), abandonedAt))
+		_, err = pool.Exec(ctx, "UPDATE river_job SET state='retryable' WHERE id=$1", abandoned.WorkerJobID)
+		require.NoError(t, err)
+		require.NoError(t, pipelineSvc.ReconcileInterruptedRuns(ctx, abandonedAt.Add(time.Minute)))
+		abandonedRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, abandonedRef.FireSlug().String())
+		require.NoError(t, err)
+		require.Equal(t, "canceled", abandonedRun.Metadata.Status)
+		require.Nil(t, abandonedRun.Metadata.Source.SourceEventSlug)
+
+		proof := enqueue(proofAt)
+		proofRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: proofAt}
+		proofLinks.beforeLink = func(ctx context.Context) (*proofreceipts.LifecycleLink, error) {
+			_, err := pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", grantID)
+			require.NoError(t, err)
+			return &proofreceipts.LifecycleLink{
+				SpecHash:   version.SpecHash,
+				Identifier: pipelineSlug.String() + ":" + version.SpecHash + ":" + deployed.DeployedAt.UTC().Format(time.RFC3339Nano),
+			}, nil
+		}
+		require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, proof))
+		proofLinks.beforeLink = nil
+		require.Zero(t, proofLinks.linkAttempts)
+		proofRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, proofRef.FireSlug().String())
+		require.NoError(t, err)
+		require.Equal(t, "canceled", proofRun.Metadata.Status)
+		require.Nil(t, proofRun.Metadata.Source.SourceEventSlug)
+		require.Equal(t, before+1, queryExecutor.Snapshot())
+
+		// Reset the synthetic grant to exercise the separate provider refusal boundary.
+		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
+		require.NoError(t, err)
 		revoked := enqueue(revokedAt)
 		require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, revoked))
 		refused, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, ref.FireSlug().String())
 		require.NoError(t, err)
 		require.Equal(t, "canceled", refused.Metadata.Status)
 		require.Nil(t, refused.Metadata.Source.SourceEventSlug)
+		require.NotNil(t, refused.Timeline.Failure)
+		require.Equal(t, pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain, refused.Timeline.Failure.ReasonCode)
+		require.True(t, refused.Timeline.Failure.AutomaticRetryProhibited)
 		require.Equal(t, before+1, queryExecutor.Snapshot())
 		result, err := scheduleSvc.DispatchDueSchedules(ctx, revoked.ScheduledFireAt.Add(24*time.Hour))
 		require.NoError(t, err)
@@ -649,7 +693,7 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 			{},
 		},
 	}
-	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, &fakes.DataSourceService{}, noopScheduleE2EPipelineRuntimeResolver{})
+	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, &fakes.DataSourceService{}, noopScheduleE2EPipelineRuntimeResolver{}, newTestProofLinks())
 	triggerSvc := pipelinetriggersvc.New(false, txm, pipelinetriggers.NewRepository(), scheduleCompletionValidator{}, eventProducer, scheduleWebhookSecrets{})
 	enqueueClient, err := queue.NewEnqueueOnly(pool)
 	require.NoError(t, err)
@@ -1678,6 +1722,7 @@ func newScheduleE2EPipelineService(
 		&scheduleE2EQueryExecutor{},
 		&fakes.DataSourceService{},
 		noopScheduleE2EPipelineRuntimeResolver{},
+		newTestProofLinks(),
 	)
 }
 
@@ -1705,6 +1750,7 @@ func newScheduleE2EPipelineServiceWithQueryExecutor(
 	queryExecutor scheduleE2EQueryExecutorPort,
 	sources datasourcessvc.Service,
 	resolver noopScheduleE2EPipelineRuntimeResolver,
+	proofLinks proofreceipts.LifecycleRepository,
 ) pipelinesvc.Service {
 	t.Helper()
 
@@ -1730,7 +1776,7 @@ func newScheduleE2EPipelineServiceWithQueryExecutor(
 		eventProducer,
 		resolver,
 		sinkEffectLedger,
-		newTestProofLinks(),
+		proofLinks,
 		testutil.FakeRunSucceededNotifier{})
 	require.NoError(t, err)
 	return svc

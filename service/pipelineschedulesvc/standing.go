@@ -28,7 +28,7 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 		var err error
 		principal, err = authorization.CheckStandingScheduleRun(ctx, tx, target, fire.FireSlug, workerJobID)
 		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID)
+			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID, authorization.ErrQueuedAuthorityLost)
 		}
 		if err != nil {
 			return err
@@ -54,7 +54,7 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 			if err != nil && !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 				return err
 			}
-			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID)
+			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID, runErr)
 		})
 	}
 	if run == nil && runErr == nil {
@@ -71,13 +71,12 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 	return nil
 }
 
-func (s *Service) finishRefusedStandingFire(ctx context.Context, tx postgres.DBTX, fire ClaimedScheduleFire, workerJobID int64) error {
+func (s *Service) finishRefusedStandingFire(ctx context.Context, tx postgres.DBTX, fire ClaimedScheduleFire, workerJobID int64, cause error) error {
 	target := standingScheduleTarget(fire.Trigger)
-	cause := authorization.ErrQueuedAuthorityLost
 	if err := s.executor.CancelRefusedScheduleRun(ctx, target.Org, target.Project, target.Environment, fire.FireSlug, workerJobID, cause); err != nil {
 		return err
 	}
-	summary := cause.Message()
+	summary := authorization.ErrQueuedAuthorityLost.Message()
 	return s.repo.CompleteScheduleFire(ctx, tx, ScheduleFireCompletion{
 		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, TriggerSlug: target.Trigger,
 		TriggerRevision: target.Revision, ScheduledFireAt: fire.Claim.ScheduledFireAt, Status: scheduleFireStatusFailed, ErrorSummary: &summary,
