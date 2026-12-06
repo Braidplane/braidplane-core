@@ -474,7 +474,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
 		require.Equal(t, []model.EventActor{model.UserEventActor("member")}, setupAudit.actors)
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {

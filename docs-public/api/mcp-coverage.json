@@ -3215,9 +3215,11 @@
     },
     {
       "id": "getProjectRepositorySetup",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads the current stored repository setup status or returns an empty object when inactive",
+      "sensitiveChannel": "project-scoped status without provider authorization links",
+      "acceptance": "project scope and empty result when no setup is active",
+      "tool": "get_project_repository_setup",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
@@ -3239,9 +3241,11 @@
     },
     {
       "id": "getProjectRepositorySetupAttempt",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads one retained repository setup attempt",
+      "sensitiveChannel": "exact attempt status without provider authorization links",
+      "acceptance": "exact setup scope and redacted provider URLs",
+      "tool": "get_project_repository_setup_attempt",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}",
@@ -6742,6 +6746,392 @@
           {
             "status": "404",
             "description": "Member not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_project_repository_setup",
+      "operation": "getProjectRepositorySetup",
+      "successStatus": "200",
+      "effect": "reads the current stored repository setup status or returns an empty object when inactive",
+      "acceptance": "project scope and empty result when no setup is active",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
+        "description": "Inspect resumable project repository setup",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "abandoned_at": {
+                  "description": "Present only for an archived attempt; it cannot resume or authorize provider work.",
+                  "format": "date-time",
+                  "readOnly": true,
+                  "type": "string"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "failure_code": {
+                  "description": "Last incomplete stage. source_test_required means test the saved data source connection successfully before resubmitting the same request; other stages may require correcting provider access.",
+                  "type": "string"
+                },
+                "first_commit_sha": {
+                  "description": "Initial complete template head, which may follow multiple provider bootstrap commits.",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "repository_id": {
+                  "description": "Immutable provider identity, never a Braidplane database ID.",
+                  "type": "string"
+                },
+                "repository_url": {
+                  "type": "string"
+                },
+                "request": {
+                  "$ref": "#/$defs/CreateProjectRepositoryRequest"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "enum": [
+                    "pending",
+                    "repository_created",
+                    "source_created",
+                    "attached"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "project_slug",
+                "request",
+                "status",
+                "data_source_slug"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Durable setup progress without provider credentials",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "204",
+            "description": "No repository setup has started"
+          },
+          {
+            "status": "404",
+            "description": "Project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_project_repository_setup_attempt",
+      "operation": "getProjectRepositorySetupAttempt",
+      "successStatus": "200",
+      "effect": "reads one retained repository setup attempt",
+      "acceptance": "exact setup scope and redacted provider URLs",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}",
+        "description": "Inspect an exact current or abandoned repository setup attempt",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "setup_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "project_slug",
+                "setup_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "abandoned_at": {
+              "description": "Present only for an archived attempt; it cannot resume or authorize provider work.",
+              "format": "date-time",
+              "readOnly": true,
+              "type": "string"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "failure_code": {
+              "description": "Last incomplete stage. source_test_required means test the saved data source connection successfully before resubmitting the same request; other stages may require correcting provider access.",
+              "type": "string"
+            },
+            "first_commit_sha": {
+              "description": "Initial complete template head, which may follow multiple provider bootstrap commits.",
+              "type": "string"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "repository_id": {
+              "description": "Immutable provider identity, never a Braidplane database ID.",
+              "type": "string"
+            },
+            "repository_url": {
+              "type": "string"
+            },
+            "request": {
+              "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "repository_created",
+                "source_created",
+                "attached"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "project_slug",
+            "request",
+            "status",
+            "data_source_slug"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe attempt details scoped to this project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Attempt not found in this project",
             "mediaTypes": [
               "application/json"
             ]
