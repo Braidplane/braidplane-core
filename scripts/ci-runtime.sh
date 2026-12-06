@@ -89,7 +89,13 @@ export ENCRYPTION_KEY_HEX EXECUTION_REQUEST_KEY_HEX
 export BRUNO_BASE_URL="http://127.0.0.1:$SERVER_PORT/api"
 if [ "$suite" = bruno ]; then
     task test-bruno
-    task bruno-ci
+    task bruno-ci || {
+        status=$?
+        if [ -f .worktree/community/api.log ]; then
+            tail -n 12000 .worktree/community/api.log | python3 scripts/ci-bruno-query-failures.py >&2 || true
+        fi
+        exit "$status"
+    }
 else
     # Compile cold fixture dependencies before Playwright's bounded journey budget.
     bash scripts/go-toolchain.sh build -o .worktree/ci-browser-bin/ \

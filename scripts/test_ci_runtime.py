@@ -1,5 +1,7 @@
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -35,9 +37,22 @@ class RuntimeSuiteTest(unittest.TestCase):
                     path.chmod(0o755)
                 for name in ("go-toolchain.sh", "node-toolchain.sh"):
                     (root / "scripts" / name).write_text('#!/bin/bash\necho "toolchain $*" >> "$CALLS"\n')
+                shutil.copyfile(ROOT / "scripts/ci-bruno-query-failures.py", root / "scripts/ci-bruno-query-failures.py")
+                trace = "a" * 32
+                events = [
+                    {"trace_id": "b" * 32, "braidplane.method": "postgres/queries.Repository.Create",
+                     "error.type": "unrelated_failure"},
+                    {"trace_id": trace, "braidplane.method": "postgres/queries.Repository.Create",
+                     "error.type": "database_error", "error.category": "database_error", "msg": "synthetic private data"},
+                    {"trace_id": trace, "braidplane.event": "http.request.completed", "http.method": "POST",
+                     "http.route": "/api/organizations/:slug/data-sources/:ds_slug/queries", "http.status_code": 500,
+                     "error.type": "INTERNAL_ERROR", "authorization": "synthetic private data"},
+                ]
+                fixture_log = "[" * 2000 + "\n" + "\n".join(json.dumps(event) for event in events)
                 (root / "scripts/dev.py").write_text(
                     'from pathlib import Path\nimport time\n'
                     'p=Path(".worktree/community"); p.mkdir(parents=True)\n'
+                    f'(p/"api.log").write_text({fixture_log!r})\n'
                     '(p/"keys.env").write_text("ENCRYPTION_KEY_HEX=synthetic\\nEXECUTION_REQUEST_KEY_HEX=synthetic\\n")\n'
                     'while True: time.sleep(1)\n')
                 result = subprocess.run(["bash", str(ROOT / "scripts/ci-runtime.sh"), suite],
@@ -47,6 +62,15 @@ class RuntimeSuiteTest(unittest.TestCase):
                         "PATH": f'{root / "bin"}:{os.environ["PATH"]}'},
                     capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 42 if failed else 0, result.stderr)
+                if failed:
+                    self.assertIn('Bruno query creation failure:', result.stderr)
+                    self.assertIn('"method": "postgres/queries.Repository.Create"', result.stderr)
+                    self.assertIn('"error.category": "database_error"', result.stderr)
+                    self.assertNotIn('unrelated_failure', result.stderr)
+                    self.assertNotIn('synthetic private data', result.stderr)
+                    self.assertNotIn(trace, result.stderr)
+                else:
+                    self.assertNotIn('Bruno query creation failure:', result.stderr)
                 commands = calls.read_text()
                 self.assertIn("down --volumes --remove-orphans", commands)
                 if suite == "browser":
