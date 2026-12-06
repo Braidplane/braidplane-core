@@ -205,6 +205,9 @@ func withPinnedSSHDestination(env []string, hostname, port, ip string) ([]string
 	return withGitEnvOverrides(env, "GIT_SSH_COMMAND="+sshCommand), nil
 }
 
+// SSHPassphraseFileEnv names the private passphrase file for the packaged SSH helper.
+const SSHPassphraseFileEnv = "BRAIDPLANE_GIT_SSH_PASSPHRASE_FILE"
+
 // SSHAuthEnv supplies temporary credential paths to OpenSSH through the process environment.
 func SSHAuthEnv(env []string, keyPath, knownHostsPath string) []string {
 	// OpenSSH expands the fixed references once, after parsing its option values.

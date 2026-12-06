@@ -61,7 +61,7 @@ func delegatedRunRecord(run *pipelinesvc.PipelineRunDetail, status api.PipelineR
 		Timeline: toAPIPipelineRunTimeline(timeline),
 		IncrementalDiagnostics: api.PipelineRunIncrementalDiagnostics{
 			ReplaySafety: api.PipelineRunReplaySafety{
-				Status:      api.PipelineRunReplaySafetyStatus(run.IncrementalDiagnostics.ReplaySafety.Status),
+				Status:      runReplaySafetyStatus(run.IncrementalDiagnostics.ReplaySafety.Status),
 				BlockedSink: run.IncrementalDiagnostics.ReplaySafety.BlockedSink,
 			},
 			Sources: make([]api.PipelineRunIncrementalSourceDiagnostic, 0, len(run.IncrementalDiagnostics.Sources)),
