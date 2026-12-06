@@ -846,7 +846,7 @@ func (_d ServiceWithLogging) List(ctx context.Context, orgSlug slug.Slug, projec
 }
 
 // ListDeployments implements Service.
-func (_d ServiceWithLogging) ListDeployments(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug) (ppa1 []*PipelineDeploymentDetail, err error) {
+func (_d ServiceWithLogging) ListDeployments(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug, req *model.ListRequest) (p1 model.ListResponse[*PipelineDeploymentDetail], err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -870,7 +870,7 @@ func (_d ServiceWithLogging) ListDeployments(ctx context.Context, orgSlug slug.S
 			Err:         err,
 		})
 	}()
-	ppa1, err = _d._base.ListDeployments(_ctx, orgSlug, projectSlug, environmentSlug)
+	p1, err = _d._base.ListDeployments(_ctx, orgSlug, projectSlug, environmentSlug, req)
 	return
 }
 
@@ -962,7 +962,7 @@ func (_d ServiceWithLogging) ListValidationResults(ctx context.Context, orgSlug 
 }
 
 // ListVersions implements Service.
-func (_d ServiceWithLogging) ListVersions(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug) (ppa1 []*PipelineVersionSummary, err error) {
+func (_d ServiceWithLogging) ListVersions(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug, req *model.ListRequest) (p1 model.ListResponse[*PipelineVersionSummary], err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -986,7 +986,7 @@ func (_d ServiceWithLogging) ListVersions(ctx context.Context, orgSlug slug.Slug
 			Err:         err,
 		})
 	}()
-	ppa1, err = _d._base.ListVersions(_ctx, orgSlug, projectSlug, pipelineSlug)
+	p1, err = _d._base.ListVersions(_ctx, orgSlug, projectSlug, pipelineSlug, req)
 	return
 }
 

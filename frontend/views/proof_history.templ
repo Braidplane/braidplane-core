@@ -44,18 +44,14 @@ templ ProofHistoryContent(shell AuthenticatedShellData, history *api.ProofReceip
 				}
 			</ul>
 		}
-		{{ hasPrev := history.PrevCursor != nil && *history.PrevCursor != "" }}
-		{{ hasNext := history.NextCursor != nil && *history.NextCursor != "" }}
-		if hasPrev || hasNext {
-			<nav class="mt-4 flex flex-wrap gap-3" aria-label="Receipt history pages">
-				if hasPrev {
-					<a class="btn btn-outline btn-sm" href={ templ.URL(ProofHistoryHref(shell.ActiveOrganizationSlug, shell.ActiveProjectSlug, shell.ActiveEnvironmentSlug, *history.PrevCursor, "prev")) }>Newer receipts</a>
-				}
-				if hasNext {
-					<a class="btn btn-outline btn-sm" href={ templ.URL(ProofHistoryHref(shell.ActiveOrganizationSlug, shell.ActiveProjectSlug, shell.ActiveEnvironmentSlug, *history.NextCursor, "next")) }>Older receipts</a>
-				}
-			</nav>
+		{{ previous := ""; next := "" }}
+		if history.PrevCursor != nil {
+			{{ previous = pageLink(*history.PrevCursor, ProofHistoryHref(shell.ActiveOrganizationSlug, shell.ActiveProjectSlug, shell.ActiveEnvironmentSlug, *history.PrevCursor, "prev")) }}
 		}
+		if history.NextCursor != nil {
+			{{ next = pageLink(*history.NextCursor, ProofHistoryHref(shell.ActiveOrganizationSlug, shell.ActiveProjectSlug, shell.ActiveEnvironmentSlug, *history.NextCursor, "next")) }}
+		}
+		@PageNavigation("Receipt history pages", previous, next, "")
 	} else if shell.PageError == "" {
 		<p class="mt-4 text-sm text-base-content/70">Select an enabled project environment to view its receipt history.</p>
 	}

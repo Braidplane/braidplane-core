@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/tenantfixture"
@@ -35,16 +36,22 @@ func TestPipelineCreationDoesNotInventCanonicalProvenanceAndIsTenantScoped(t *te
 	created, err = repo.Create(t.Context(), tx, org[0], "project", &second)
 	require.NoError(t, err)
 	require.True(t, created)
-	page, err := repo.List(t.Context(), tx, org[0], "project", "", "", 1)
+	page, err := repo.List(t.Context(), tx, org[0], "project", "", model.ListRequest{Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, page, 1)
 	require.Equal(t, row.Slug, page[0].Slug)
-	page, err = repo.List(t.Context(), tx, org[0], "project", "", row.Slug, 1)
+	page, err = repo.List(t.Context(), tx, org[0], "project", "", model.ListRequest{Limit: 1, Cursor: row.Slug.String()})
 	require.NoError(t, err)
 	require.Len(t, page, 1)
 	require.Equal(t, second.Slug, page[0].Slug)
+	page, err = repo.List(t.Context(), tx, org[0], "project", "", model.ListRequest{
+		Limit: 1, Cursor: second.Slug.String(), Direction: model.ListDirectionPrev,
+	})
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, row.Slug, page[0].Slug)
 	for _, scope := range []struct{ org, project slug.Slug }{{org[1], "project"}, {org[0], "second"}} {
-		page, err := repo.List(t.Context(), tx, scope.org, scope.project, "", "", 20)
+		page, err := repo.List(t.Context(), tx, scope.org, scope.project, "", model.ListRequest{Limit: 20})
 		require.NoError(t, err)
 		require.Empty(t, page)
 	}

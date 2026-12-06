@@ -95,7 +95,7 @@ func TestPipelineStoreWithLogging_DelegatesAndLogsMethods(t *testing.T) {
 		{
 			method: "ListVersions",
 			call: func() {
-				_, _ = store.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
+				_, _ = store.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug, model.ListRequest{})
 			},
 		},
 		{
