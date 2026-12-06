@@ -1210,7 +1210,7 @@ FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
-JOIN live_pipeline_connector_origins origin ON origin.job_id = $7::bigint
+CROSS JOIN pipeline_connector_origins_for_run($7::bigint, NULL::bigint) origin
 JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
 WHERE req.id = $8::uuid AND req.state = 'pending'
