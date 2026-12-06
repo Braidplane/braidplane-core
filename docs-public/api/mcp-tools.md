@@ -48,6 +48,17 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `get_member_invitation`
+
+Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
+
+OpenAPI operation `getMemberInvitation` uses `GET /organizations/{slug}/member-invitations/{invitation_slug}`.
+
+REST responses
+
+- `200` Invitation details
+- `404` Invitation not found
+
 ## `list_pipeline_creation_proposals`
 
 Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
