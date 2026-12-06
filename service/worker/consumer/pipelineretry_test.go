@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
@@ -60,6 +61,18 @@ func TestPipelineTriggerRetryExecutionWorker(t *testing.T) {
 			require.Equal(t, args, dispatcher.lastArgs)
 		})
 	}
+}
+
+func TestPipelineTriggerRetryExecutionWorkerCancelsUnownedJob(t *testing.T) {
+	t.Parallel()
+
+	worker := NewPipelineTriggerRetryExecutionWorker(
+		&recordingRetryDispatcher{err: authorization.ErrQueuedDelegationDenied},
+		slog.New(slog.DiscardHandler),
+	)
+	err := worker.Work(t.Context(), &river.Job[jobs.PipelineTriggerRetryExecutionArgs]{})
+	require.ErrorAs(t, err, new(*river.JobCancelError))
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 }
 
 func TestPipelineTriggerRetryExecutionWorkerPanicsForNilService(t *testing.T) {

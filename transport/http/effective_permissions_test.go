@@ -30,7 +30,7 @@ func TestProjectAccessAndEffectivePermissionsUseCurrentBinding(t *testing.T) {
 	require.NoError(t, err)
 	app, store := newTestApp(t, testServerConfig{
 		authService: fakeAuthService{CanFn: auth.Can, EffectivePermissionsFn: auth.EffectivePermissions},
-		pipelineCreationsService: fakeCreationService{list: func(context.Context, slug.Slug, slug.Slug, slug.Slug, int) (*pipelinesvc.CreationProposalPage, error) {
+		pipelineCreationsService: fakeCreationService{list: func(context.Context, slug.Slug, slug.Slug, model.ListRequest) (*pipelinesvc.CreationProposalPage, error) {
 			return &pipelinesvc.CreationProposalPage{}, nil
 		}},
 	})

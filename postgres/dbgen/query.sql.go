@@ -18578,6 +18578,71 @@ func (q *Queries) HasOtherAccountDeletionMember(ctx context.Context, arg HasOthe
 	return column_1, err
 }
 
+const hasOwnedStandingScheduleRetry = `-- name: HasOwnedStandingScheduleRetry :one
+SELECT EXISTS (
+    SELECT 1
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) =
+        (attempt.project_environment_id, attempt.run_slug) AND run.pipeline_slug = attempt.pipeline_slug
+    JOIN river_job job ON job.id = run.worker_job_id
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+        (attempt.pipeline_trigger_id, attempt.project_environment_id)
+    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+        (trigger.id, attempt.trigger_revision)
+    WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND trigger.slug = $4 AND trigger.trigger_type = 'schedule'
+        AND attempt.attempt_slug = $5 AND attempt.trigger_revision = $6
+        AND attempt.pipeline_slug = $7 AND attempt.status IN ('queued', 'running')
+        AND attempt.source_type = 'schedule' AND attempt.attempt_number > 1
+        AND run.run_slug = $8 AND run.status IN ('queued', 'running')
+        AND run.source_type = 'schedule' AND run.source_environment_slug = e.slug
+        AND (run.source_attempt_number, run.source_root_run_slug, run.source_retry_of_run_slug) =
+            (attempt.attempt_number, attempt.root_run_slug, attempt.retry_of_run_slug)
+        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = attempt.trigger_revision
+        AND run.source_schedule_scheduled_fire_at = attempt.source_schedule_scheduled_fire_at
+        AND run.source_schedule_actual_fire_at = attempt.source_schedule_actual_fire_at
+        AND job.id = $9::bigint AND job.kind = 'pipeline_trigger_retry_execution'
+        AND job.queue = 'pipeline_retry' AND job.state = 'running'
+        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+            'environment_slug', e.slug, 'retry_attempt_slug', attempt.attempt_slug)
+        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+)
+`
+
+type HasOwnedStandingScheduleRetryParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	AttemptSlug     string
+	TriggerRevision int64
+	PipelineSlug    string
+	RunSlug         string
+	JobID           int64
+}
+
+func (q *Queries) HasOwnedStandingScheduleRetry(ctx context.Context, arg HasOwnedStandingScheduleRetryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOwnedStandingScheduleRetry,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.AttemptSlug,
+		arg.TriggerRevision,
+		arg.PipelineSlug,
+		arg.RunSlug,
+		arg.JobID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasOwnedStandingScheduleRun = `-- name: HasOwnedStandingScheduleRun :one
 SELECT EXISTS (
     SELECT 1 FROM standing_schedule_run_owners owner
@@ -23201,14 +23266,14 @@ WHERE
                     (
                         $7 = 'asc'
                         AND (omi.created_at, omi.slug) > (
-                            $8::timestamptz,
+                            $8::timestamptz AT TIME ZONE 'UTC',
                             $5::text
                         )
                     )
                     OR (
                         $7 = 'desc'
                         AND (omi.created_at, omi.slug) < (
-                            $8::timestamptz,
+                            $8::timestamptz AT TIME ZONE 'UTC',
                             $5::text
                         )
                     )
@@ -23220,14 +23285,14 @@ WHERE
                     (
                         $7 = 'asc'
                         AND (omi.updated_at, omi.slug) > (
-                            $8::timestamptz,
+                            $8::timestamptz AT TIME ZONE 'UTC',
                             $5::text
                         )
                     )
                     OR (
                         $7 = 'desc'
                         AND (omi.updated_at, omi.slug) < (
-                            $8::timestamptz,
+                            $8::timestamptz AT TIME ZONE 'UTC',
                             $5::text
                         )
                     )
@@ -23258,14 +23323,14 @@ WHERE
                     (
                         $7 = 'asc'
                         AND (omi.expires_at, omi.slug) > (
-                            $8::timestamptz,
+                            $8::timestamptz AT TIME ZONE 'UTC',
                             $5::text
                         )
                     )
                     OR (
                         $7 = 'desc'
                         AND (omi.expires_at, omi.slug) < (
-                            $8::timestamptz,
+                            $8::timestamptz AT TIME ZONE 'UTC',
                             $5::text
                         )
                     )
@@ -23425,14 +23490,14 @@ WHERE
                     (
                         $4 = 'asc'
                         AND (om.created_at, u.slug) > (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
                     OR (
                         $4 = 'desc'
                         AND (om.created_at, u.slug) < (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
@@ -23444,14 +23509,14 @@ WHERE
                     (
                         $4 = 'asc'
                         AND (om.updated_at, u.slug) > (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
                     OR (
                         $4 = 'desc'
                         AND (om.updated_at, u.slug) < (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
@@ -23815,17 +23880,22 @@ WITH owners AS (
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, fire_slug AS run_slug,
         trigger_revision, scheduled_fire_at AS scheduled_at, ''::text AS retry_attempt_slug,
         ''::text AS receiver_id, ''::text AS delivery_id, 0::integer AS attempt_number,
-        false AS delegated_replay
-    FROM pipeline_schedule_fires WHERE status = 'running'
+        false AS delegated_replay,
+        EXISTS (
+            SELECT 1 FROM pipeline_trigger_delegations standing
+            WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (fire.pipeline_trigger_id, fire.trigger_revision)
+        ) AS standing_schedule
+    FROM pipeline_schedule_fires fire WHERE fire.status = 'running'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, run_slug,
-        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false
+        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false, false
     FROM pipeline_trigger_retry_attempts WHERE status = 'running' AND source_type <> 'completion'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug,
         CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
         trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number,
-        delegated_replay_job_id IS NOT NULL
+        delegated_replay_job_id IS NOT NULL, false
     FROM pipeline_webhook_deliveries WHERE status = 'running'
         AND encrypted_envelope IS NOT NULL AND envelope_expires_at > NOW()
 )
@@ -23843,7 +23913,12 @@ JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
 JOIN pipeline_triggers pt ON pt.id = owners.pipeline_trigger_id AND pt.project_environment_id = pe.id
 JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = owners.pipeline_slug AND ps.deleted_at IS NULL
 WHERE pe.deleted_at IS NULL AND e.deleted_at IS NULL
-    AND NOT obligation.outcome_uncertain AND (NOT obligation.excluded OR obligation.exclusion_reason = 'canceled')
+    AND (
+        (NOT obligation.outcome_uncertain AND (NOT obligation.excluded OR obligation.exclusion_reason = 'canceled'))
+        OR (owners.standing_schedule AND obligation.source_type = 'schedule' AND obligation.outcome_uncertain
+            AND ((obligation.attempt_status = 'failed' AND NOT obligation.excluded)
+                OR (obligation.attempt_status = 'canceled' AND obligation.excluded AND obligation.exclusion_reason = 'canceled')))
+    )
 ORDER BY obligation.id
 LIMIT 100
 `
@@ -24235,16 +24310,23 @@ JOIN organization_members m ON m.id=c.member_id AND m.organization_id=c.organiza
 JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL
 WHERE o.slug=$1 AND p.slug=$2
   AND ($3::text = '' OR u.slug = $3)
-  AND c.slug > $4
-ORDER BY c.slug
-LIMIT $5
+  AND (
+    $4::text = ''
+    OR (NOT $5::boolean AND c.slug > $4)
+    OR ($5::boolean AND c.slug < $4)
+  )
+ORDER BY
+    CASE WHEN NOT $5::boolean THEN c.slug END ASC,
+    CASE WHEN $5::boolean THEN c.slug END DESC
+LIMIT $6
 `
 
 type ListPipelineCreationProposalsParams struct {
 	OrgSlug     slug.Slug
 	ProjectSlug slug.Slug
 	OwnerSlug   string
-	AfterSlug   slug.Slug
+	CursorSlug  string
+	Backward    bool
 	PageLimit   int64
 }
 
@@ -24270,7 +24352,8 @@ func (q *Queries) ListPipelineCreationProposals(ctx context.Context, arg ListPip
 		arg.OrgSlug,
 		arg.ProjectSlug,
 		arg.OwnerSlug,
-		arg.AfterSlug,
+		arg.CursorSlug,
+		arg.Backward,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -24329,13 +24412,35 @@ WHERE o.slug = $1
     AND e.slug = $3
     AND e.deleted_at IS NULL
     AND pe.deleted_at IS NULL
-ORDER BY pd.updated_at DESC, pd.pipeline_slug ASC
+    AND (
+        $4::timestamptz IS NULL
+        OR (NOT $5::boolean AND (
+            pd.updated_at < $4::timestamptz
+            OR (pd.updated_at = $4::timestamptz
+                AND pd.pipeline_slug > $6::text)
+        ))
+        OR ($5::boolean AND (
+            pd.updated_at > $4::timestamptz
+            OR (pd.updated_at = $4::timestamptz
+                AND pd.pipeline_slug < $6::text)
+        ))
+    )
+ORDER BY
+    CASE WHEN NOT $5::boolean THEN pd.updated_at END DESC,
+    CASE WHEN NOT $5::boolean THEN pd.pipeline_slug END ASC,
+    CASE WHEN $5::boolean THEN pd.updated_at END ASC,
+    CASE WHEN $5::boolean THEN pd.pipeline_slug END DESC
+LIMIT $7::bigint
 `
 
 type ListPipelineDeploymentsParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
+	OrgSlug            slug.Slug
+	ProjectSlug        slug.Slug
+	EnvironmentSlug    slug.Slug
+	CursorUpdatedAt    pgtype.Timestamptz
+	Backward           bool
+	CursorPipelineSlug pgtype.Text
+	PageLimit          pgtype.Int8
 }
 
 type ListPipelineDeploymentsRow struct {
@@ -24359,7 +24464,15 @@ type ListPipelineDeploymentsRow struct {
 }
 
 func (q *Queries) ListPipelineDeployments(ctx context.Context, arg ListPipelineDeploymentsParams) ([]ListPipelineDeploymentsRow, error) {
-	rows, err := q.db.Query(ctx, listPipelineDeployments, arg.OrgSlug, arg.ProjectSlug, arg.EnvironmentSlug)
+	rows, err := q.db.Query(ctx, listPipelineDeployments,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.CursorUpdatedAt,
+		arg.Backward,
+		arg.CursorPipelineSlug,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -24941,49 +25054,53 @@ WHERE o.slug = $1
     AND e.slug = $3
     AND e.deleted_at IS NULL
     AND pe.deleted_at IS NULL
+    AND ($4::text IS NULL OR ps.slug = $4::text)
+    AND ($5::boolean IS NULL OR pt.enabled = $5::boolean)
     AND (
-        $4::text IS NULL
+        $6::text IS NULL
         OR (
             (
-                $5 = 'asc'
+                $7 = 'asc'
                 AND (pt.created_at, pt.slug) > (
-                    $6::timestamptz,
-                    $4::text
+                    $8::timestamptz,
+                    $6::text
                 )
             )
             OR (
-                $5 = 'desc'
+                $7 = 'desc'
                 AND (pt.created_at, pt.slug) < (
-                    $6::timestamptz,
-                    $4::text
+                    $8::timestamptz,
+                    $6::text
                 )
             )
         )
     )
 ORDER BY
     CASE
-        WHEN $5 = 'asc' THEN pt.created_at
+        WHEN $7 = 'asc' THEN pt.created_at
     END ASC,
     CASE
-        WHEN $5 = 'desc' THEN pt.created_at
+        WHEN $7 = 'desc' THEN pt.created_at
     END DESC,
     CASE
-        WHEN $5 = 'asc' THEN pt.slug
+        WHEN $7 = 'asc' THEN pt.slug
     END ASC,
     CASE
-        WHEN $5 = 'desc' THEN pt.slug
+        WHEN $7 = 'desc' THEN pt.slug
     END DESC
-LIMIT $7
+LIMIT $9
 `
 
 type ListPipelineTriggersParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	CursorSlug      pgtype.Text
-	OrderDir        pgtype.Text
-	CursorTimestamp pgtype.Timestamptz
-	LimitCount      int64
+	OrgSlug            slug.Slug
+	ProjectSlug        slug.Slug
+	EnvironmentSlug    slug.Slug
+	FilterPipelineSlug pgtype.Text
+	FilterEnabled      pgtype.Bool
+	CursorSlug         pgtype.Text
+	OrderDir           pgtype.Text
+	CursorTimestamp    pgtype.Timestamptz
+	LimitCount         int64
 }
 
 type ListPipelineTriggersRow struct {
@@ -25035,6 +25152,8 @@ func (q *Queries) ListPipelineTriggers(ctx context.Context, arg ListPipelineTrig
 		arg.OrgSlug,
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
+		arg.FilterPipelineSlug,
+		arg.FilterEnabled,
 		arg.CursorSlug,
 		arg.OrderDir,
 		arg.CursorTimestamp,
@@ -25215,17 +25334,41 @@ JOIN pipeline_specs ps ON ps.project_id = pv.project_id
 WHERE o.slug = $1
     AND p.slug = $2
     AND pv.pipeline_slug = $3
-ORDER BY pv.created_at DESC, pv.id DESC
+    AND (
+        $4::timestamptz IS NULL
+        OR (NOT $5::boolean AND (pv.created_at, pv.id) <
+            ($4::timestamptz, $6::bigint))
+        OR ($5::boolean AND (pv.created_at, pv.id) >
+            ($4::timestamptz, $6::bigint))
+    )
+ORDER BY
+    CASE WHEN NOT $5::boolean THEN pv.created_at END DESC,
+    CASE WHEN NOT $5::boolean THEN pv.id END DESC,
+    CASE WHEN $5::boolean THEN pv.created_at END ASC,
+    CASE WHEN $5::boolean THEN pv.id END ASC
+LIMIT $7::bigint
 `
 
 type ListPipelineVersionsByPipelineParams struct {
-	OrgSlug      slug.Slug
-	ProjectSlug  slug.Slug
-	PipelineSlug string
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	PipelineSlug    string
+	CursorCreatedAt pgtype.Timestamptz
+	Backward        bool
+	CursorVersionID pgtype.Int8
+	PageLimit       pgtype.Int8
 }
 
 func (q *Queries) ListPipelineVersionsByPipeline(ctx context.Context, arg ListPipelineVersionsByPipelineParams) ([]PipelineVersion, error) {
-	rows, err := q.db.Query(ctx, listPipelineVersionsByPipeline, arg.OrgSlug, arg.ProjectSlug, arg.PipelineSlug)
+	rows, err := q.db.Query(ctx, listPipelineVersionsByPipeline,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.PipelineSlug,
+		arg.CursorCreatedAt,
+		arg.Backward,
+		arg.CursorVersionID,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -25649,14 +25792,14 @@ WHERE
                     (
                         $4 = 'asc'
                         AND (p.created_at, p.slug) > (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
                     OR (
                         $4 = 'desc'
                         AND (p.created_at, p.slug) < (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
@@ -25668,14 +25811,14 @@ WHERE
                     (
                         $4 = 'asc'
                         AND (p.updated_at, p.slug) > (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
                     OR (
                         $4 = 'desc'
                         AND (p.updated_at, p.slug) < (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
@@ -26650,7 +26793,7 @@ func (q *Queries) ListRecentAlertDeliveryAttemptsForRecords(ctx context.Context,
 }
 
 const listRoleGrants = `-- name: ListRoleGrants :many
-SELECT g.slug, g.scope, g.target_kind, r.slug AS role_slug,
+SELECT g.id, g.slug, g.scope, g.target_kind, r.slug AS role_slug,
        CASE WHEN g.member_id IS NULL THEN 'api_key' ELSE 'member' END::text AS subject_kind,
        COALESCE(u.slug, k.slug)::text AS subject_slug, COALESCE(t.slug, '')::text AS target_slug,
        CASE WHEN g.scope = 'resource' THEN COALESCE(t.project_slug, '') ELSE '' END::text AS project_slug,
@@ -26664,10 +26807,30 @@ LEFT JOIN users u ON u.id = m.user_id
 LEFT JOIN api_keys k ON (k.organization_id, k.id) = (g.organization_id, g.api_key_id)
 LEFT JOIN authorization_target_locators t ON (t.organization_id, t.kind, t.id) = (g.organization_id, g.target_kind, g.target_id)
 WHERE o.slug = $1
-ORDER BY g.id
+    AND ($2::text = ''
+        OR ($2 = 'member' AND g.member_id IS NOT NULL)
+        OR ($2 = 'api_key' AND g.api_key_id IS NOT NULL))
+    AND ($3::text = '' OR COALESCE(u.slug, k.slug) = $3)
+    AND ($4::bigint IS NULL
+        OR (NOT $5::boolean AND g.id > $4)
+        OR ($5::boolean AND g.id < $4))
+ORDER BY
+    CASE WHEN NOT $5::boolean THEN g.id END ASC,
+    CASE WHEN $5::boolean THEN g.id END DESC
+LIMIT $6::bigint
 `
 
+type ListRoleGrantsParams struct {
+	OrgSlug     slug.Slug
+	SubjectKind string
+	SubjectSlug string
+	CursorID    pgtype.Int8
+	Backward    bool
+	PageLimit   pgtype.Int8
+}
+
 type ListRoleGrantsRow struct {
+	ID              int
 	Slug            slug.Slug
 	Scope           string
 	TargetKind      string
@@ -26681,8 +26844,15 @@ type ListRoleGrantsRow struct {
 	ParentSlug      string
 }
 
-func (q *Queries) ListRoleGrants(ctx context.Context, orgSlug slug.Slug) ([]ListRoleGrantsRow, error) {
-	rows, err := q.db.Query(ctx, listRoleGrants, orgSlug)
+func (q *Queries) ListRoleGrants(ctx context.Context, arg ListRoleGrantsParams) ([]ListRoleGrantsRow, error) {
+	rows, err := q.db.Query(ctx, listRoleGrants,
+		arg.OrgSlug,
+		arg.SubjectKind,
+		arg.SubjectSlug,
+		arg.CursorID,
+		arg.Backward,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -26691,6 +26861,7 @@ func (q *Queries) ListRoleGrants(ctx context.Context, orgSlug slug.Slug) ([]List
 	for rows.Next() {
 		var i ListRoleGrantsRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Slug,
 			&i.Scope,
 			&i.TargetKind,
@@ -26745,14 +26916,14 @@ WHERE
                     (
                         $6 = 'asc'
                         AND (r.created_at, r.slug) > (
-                            $7::timestamptz,
+                            $7::timestamptz AT TIME ZONE 'UTC',
                             $4::text
                         )
                     )
                     OR (
                         $6 = 'desc'
                         AND (r.created_at, r.slug) < (
-                            $7::timestamptz,
+                            $7::timestamptz AT TIME ZONE 'UTC',
                             $4::text
                         )
                     )
@@ -26764,14 +26935,14 @@ WHERE
                     (
                         $6 = 'asc'
                         AND (r.updated_at, r.slug) > (
-                            $7::timestamptz,
+                            $7::timestamptz AT TIME ZONE 'UTC',
                             $4::text
                         )
                     )
                     OR (
                         $6 = 'desc'
                         AND (r.updated_at, r.slug) < (
-                            $7::timestamptz,
+                            $7::timestamptz AT TIME ZONE 'UTC',
                             $4::text
                         )
                     )
@@ -27713,14 +27884,14 @@ WHERE
                     (
                         $4 = 'asc'
                         AND (o.created_at, o.slug) > (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
                     OR (
                         $4 = 'desc'
                         AND (o.created_at, o.slug) < (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
@@ -27732,14 +27903,14 @@ WHERE
                     (
                         $4 = 'asc'
                         AND (o.updated_at, o.slug) > (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )
                     OR (
                         $4 = 'desc'
                         AND (o.updated_at, o.slug) < (
-                            $5::timestamptz,
+                            $5::timestamptz AT TIME ZONE 'UTC',
                             $2::text
                         )
                     )

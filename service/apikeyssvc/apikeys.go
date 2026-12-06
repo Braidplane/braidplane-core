@@ -53,7 +53,7 @@ func (s *service) ListAPIKeys(
 
 	return model.ListResponse[model.APIKey]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

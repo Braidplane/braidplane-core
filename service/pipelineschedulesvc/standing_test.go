@@ -79,14 +79,21 @@ func TestStandingScheduleClosesRevokedRetryWithoutNativeExecution(t *testing.T) 
 		PipelineSlug: "sync-users", AttemptSlug: "attempt-standing", RunSlug: "run-standing",
 		Status: model.PipelineTriggerRetryAttemptStatusQueued, StandingDelegated: true,
 	}
-	repo := &recordingScheduleRepository{loadedRetryAttempts: []TriggerRetryAttempt{attempt}}
+	repo := &recordingScheduleRepository{loadedRetryAttempts: []TriggerRetryAttempt{attempt, attempt}}
 	executor := &recordingPipelineExecutor{}
-	svc := New(testutil.FakeTransactionManager{Tx: &missingStandingGrant{}}, repo, executor, &recordingScheduleFireProducer{}, nil)
-
-	require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), jobs.PipelineTriggerRetryExecutionArgs{
+	db := &missingStandingGrant{}
+	svc := New(testutil.FakeTransactionManager{Tx: db}, repo, executor, &recordingScheduleFireProducer{}, nil)
+	args := jobs.PipelineTriggerRetryExecutionArgs{
 		OrganizationSlug: attempt.OrgSlug, ProjectSlug: attempt.ProjectSlug, EnvironmentSlug: attempt.EnvironmentSlug,
 		RetryAttemptSlug: attempt.AttemptSlug, WorkerJobID: 1,
-	}))
+	}
+	require.ErrorIs(t, svc.ExecuteTriggerRetryAttempt(t.Context(), args), authorization.ErrQueuedDelegationDenied)
+	require.Empty(t, executor.standingCanceled)
+	require.Empty(t, repo.completedRetryAttempts)
+	require.Empty(t, repo.excludedRetryObligations)
+
+	db.ownsScheduleRun = true
+	require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), args))
 	require.Equal(t, []slug.Slug{attempt.RunSlug}, executor.standingCanceled)
 	require.Empty(t, executor.versionCalls)
 	require.Equal(t, []slug.Slug{attempt.AttemptSlug}, repo.excludedRetryObligations)
@@ -152,7 +159,7 @@ type missingStandingGrant struct {
 }
 
 func (db *missingStandingGrant) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
-	if strings.Contains(query, "HasOwnedStandingScheduleRun") {
+	if strings.Contains(query, "HasOwnedStandingSchedule") {
 		return scheduleRunOwnershipRow(db.ownsScheduleRun)
 	}
 	return missingStandingGrantRow{}

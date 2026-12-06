@@ -470,9 +470,11 @@
     },
     {
       "id": "acceptMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation acceptance",
+      "effects": "accepts an offered organization membership",
+      "sensitiveChannel": "verified recipient and emailed invitation token",
+      "acceptance": "Verify a delegated credential cannot accept an invitation or gain membership",
       "policy": {
         "method": "POST",
         "path": "/member-invitations/accept",
@@ -492,9 +494,11 @@
     },
     {
       "id": "acceptMyMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation acceptance",
+      "effects": "accepts an offered organization membership",
+      "sensitiveChannel": "verified recipient and their pending invitations",
+      "acceptance": "Verify a delegated credential cannot accept an invitation or gain membership",
       "policy": {
         "method": "POST",
         "path": "/member-invitations/{slug}/{invitation_slug}/accept",
@@ -964,10 +968,11 @@
     },
     {
       "id": "createDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source setup",
+      "effects": "creates a source from its configuration and credentials",
+      "sensitiveChannel": "prepare_data_source_setup opens the Core form",
+      "acceptance": "Verify organization create permission and deny direct delegated credential submission",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources",
@@ -1060,9 +1065,11 @@
     },
     {
       "id": "createMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation management",
+      "effects": "offers organization membership and queues email",
+      "sensitiveChannel": "Core member management and recipient email",
+      "acceptance": "Verify a delegated credential cannot create an offer or queue its delivery",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations",
@@ -1798,9 +1805,11 @@
     },
     {
       "id": "deleteRevokedAPIKey",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "API key security",
+      "effects": "deletes an already revoked API key record",
+      "sensitiveChannel": "authenticated Core session",
+      "acceptance": "Verify a delegated credential cannot delete the retained key record",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}/delete",
@@ -1818,10 +1827,11 @@
     },
     {
       "id": "deleteRevokedPersonalAccessToken",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account security",
+      "effects": "deletes an already revoked personal access token record",
+      "sensitiveChannel": "authenticated Core session",
+      "acceptance": "Verify a delegated credential cannot delete the retained token record",
       "policy": {
         "method": "POST",
         "path": "/users/profile/personal-access-tokens/{pat_slug}/delete",
@@ -3013,7 +3023,7 @@
     {
       "id": "getPipelineRunConnected",
       "status": "tool",
-      "effects": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
+      "effects": "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run",
       "sensitiveChannel": "independently authorized retained relationships",
       "acceptance": "graph excludes unauthorized retained relationships",
       "tool": "get_pipeline_run_connected",
@@ -3233,9 +3243,11 @@
     },
     {
       "id": "getProjectRepositorySetup",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads the current stored repository setup status or returns an empty object when inactive",
+      "sensitiveChannel": "project-scoped status without provider authorization links",
+      "acceptance": "project scope and empty result when no setup is active",
+      "tool": "get_project_repository_setup",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
@@ -3257,9 +3269,11 @@
     },
     {
       "id": "getProjectRepositorySetupAttempt",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads one retained repository setup attempt",
+      "sensitiveChannel": "exact attempt status without provider authorization links",
+      "acceptance": "exact setup scope and redacted provider URLs",
+      "tool": "get_project_repository_setup_attempt",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}",
@@ -3426,9 +3440,10 @@
     },
     {
       "id": "getRole",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads a role and its assigned permissions",
+      "acceptance": "exact role scope",
+      "tool": "get_role",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/roles/{role_slug}",
@@ -4920,9 +4935,10 @@
     },
     {
       "id": "listRolePermissionCatalog",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists permissions assignable to organization roles",
+      "acceptance": "organization role scope",
+      "tool": "list_role_permission_catalog",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/authorization/permission-catalog",
@@ -5014,6 +5030,32 @@
           "profile:update@mfa=none"
         ],
         "conditions": "MFA changes require a session authenticated in the past five minutes"
+      }
+    },
+    {
+      "id": "prepareDataSourceSetup",
+      "status": "tool",
+      "effects": "returns the first-party form link without passing credentials",
+      "acceptance": "organization create permission and an available connector with independent browser authentication",
+      "tool": "prepare_data_source_setup",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-source-setup",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:create"
+        ],
+        "selectors": [
+          "datasources:create=organization"
+        ],
+        "conditions": "Returns a first-party setup link without processing credentials or contacting a provider"
       }
     },
     {
@@ -5309,9 +5351,10 @@
     },
     {
       "id": "removeMember",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "tool": "remove_member",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/members/{user_slug}",
@@ -5319,14 +5362,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "members:delete"
         ],
         "selectors": [
           "members:delete=members"
-        ]
+        ],
+        "conditions": "Removes the selected membership and its delegated grants; protects the last administrator"
       }
     },
     {
@@ -5358,9 +5404,11 @@
     },
     {
       "id": "requestAccountDeletion",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account deletion",
+      "effects": "requests permanent removal of the signed-in account",
+      "sensitiveChannel": "authenticated Core session and explicit confirmation",
+      "acceptance": "Verify a delegated credential cannot request account deletion",
       "policy": {
         "method": "POST",
         "path": "/users/profile/deletion",
@@ -5395,9 +5443,11 @@
     },
     {
       "id": "resendMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation management",
+      "effects": "rotates the pending invitation token and queues email",
+      "sensitiveChannel": "Core member management and recipient email",
+      "acceptance": "Verify a delegated credential cannot rotate the token or queue another invitation",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations/{invitation_slug}/resend",
@@ -5660,10 +5710,11 @@
     },
     {
       "id": "rotateDataSourceProviderGrant",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Provider grant rotation",
+      "effects": "starts replacement provider consent",
+      "sensitiveChannel": "Core and the provider consent page",
+      "acceptance": "Verify exact source update permission and keep the active grant until replacement consent completes",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/rotate",
@@ -5992,10 +6043,11 @@
     },
     {
       "id": "testDataSourceConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source setup",
+      "effects": "tests draft connection settings without creating a source",
+      "sensitiveChannel": "prepare_data_source_setup opens the Core form",
+      "acceptance": "Verify a draft test keeps credentials in the authorized setup path and creates no source",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/test-connection",
@@ -6131,10 +6183,11 @@
     },
     {
       "id": "updateDataSourceCredentials",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source credential replacement",
+      "effects": "stores replacement credentials for the selected source",
+      "sensitiveChannel": "Core credential form",
+      "acceptance": "Verify exact source update permission and deny direct delegated credential submission",
       "policy": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/credentials",
@@ -6474,9 +6527,11 @@
     },
     {
       "id": "updateUserPassword",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account security",
+      "effects": "changes the password and invalidates prior sessions",
+      "sensitiveChannel": "authenticated Core session and current password",
+      "acceptance": "Verify a delegated credential cannot change the password",
       "policy": {
         "method": "PUT",
         "path": "/users/profile/password",
@@ -6685,6 +6740,791 @@
   ],
   "tools": [
     {
+      "name": "remove_member",
+      "operation": "removeMember",
+      "successStatus": "204",
+      "effect": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/members/{user_slug}",
+        "description": "Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "user_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the user"
+                }
+              },
+              "required": [
+                "user_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Member removed"
+          },
+          {
+            "status": "400",
+            "description": "Invalid member selector or attempted removal of the last administrator",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or credential is bound to another organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The caller lacks permission or write consent",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Member not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_role",
+      "operation": "getRole",
+      "successStatus": "200",
+      "effect": "reads a role and its assigned permissions",
+      "acceptance": "exact role scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/roles/{role_slug}",
+        "description": "Returns the role identified by its slug.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "role_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the role"
+                }
+              },
+              "required": [
+                "role_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Permission": {
+              "description": "Permission granted to a role",
+              "properties": {
+                "action": {
+                  "description": "Action on the resource. Organization export is a separate grant from read access.",
+                  "enum": [
+                    "create",
+                    "delete",
+                    "restore",
+                    "purge",
+                    "read",
+                    "update",
+                    "execute",
+                    "*"
+                  ],
+                  "examples": [
+                    "read"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "Resource type (e.g., members, organizations)",
+                  "examples": [
+                    "members"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource",
+                "action"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "deleted_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "is_default": {
+              "description": "Whether this role is a system default role",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "permissions": {
+              "items": {
+                "$ref": "#/$defs/Permission"
+              },
+              "type": "array"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "is_default",
+            "permissions",
+            "deleted_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Role details",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "created_at": "2025-10-04T10:30:00Z",
+              "deleted_at": null,
+              "is_default": false,
+              "name": "Editor",
+              "permissions": [
+                {
+                  "action": "read",
+                  "resource": "members"
+                }
+              ],
+              "slug": "editor",
+              "updated_at": "2025-10-04T10:30:00Z"
+            }
+          },
+          {
+            "status": "404",
+            "description": "Role not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_role_permission_catalog",
+      "operation": "listRolePermissionCatalog",
+      "successStatus": "200",
+      "effect": "lists permissions assignable to organization roles",
+      "acceptance": "organization role scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/authorization/permission-catalog",
+        "description": "List permissions that can be assigned to organization roles",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Permission": {
+              "description": "Permission granted to a role",
+              "properties": {
+                "action": {
+                  "description": "Action on the resource. Organization export is a separate grant from read access.",
+                  "enum": [
+                    "create",
+                    "delete",
+                    "restore",
+                    "purge",
+                    "read",
+                    "update",
+                    "execute",
+                    "*"
+                  ],
+                  "examples": [
+                    "read"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "Resource type (e.g., members, organizations)",
+                  "examples": [
+                    "members"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource",
+                "action"
+              ],
+              "type": "object"
+            },
+            "RolePermissionOption": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Permission"
+                },
+                {
+                  "properties": {
+                    "action_label": {
+                      "type": "string"
+                    },
+                    "resource_label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resource_label",
+                    "action_label"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "permissions": {
+              "items": {
+                "$ref": "#/$defs/RolePermissionOption"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "permissions"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Grantable permissions with display labels",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Organization role read permission required"
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_project_repository_setup",
+      "operation": "getProjectRepositorySetup",
+      "successStatus": "200",
+      "effect": "reads the current stored repository setup status or returns an empty object when inactive",
+      "acceptance": "project scope and empty result when no setup is active",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
+        "description": "Inspect resumable project repository setup",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "abandoned_at": {
+                  "description": "Present only for an archived attempt; it cannot resume or authorize provider work.",
+                  "format": "date-time",
+                  "readOnly": true,
+                  "type": "string"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "failure_code": {
+                  "description": "Last incomplete stage. source_test_required means test the saved data source connection successfully before resubmitting the same request; other stages may require correcting provider access.",
+                  "type": "string"
+                },
+                "first_commit_sha": {
+                  "description": "Initial complete template head, which may follow multiple provider bootstrap commits.",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "repository_id": {
+                  "description": "Immutable provider identity, never a Braidplane database ID.",
+                  "type": "string"
+                },
+                "repository_url": {
+                  "type": "string"
+                },
+                "request": {
+                  "$ref": "#/$defs/CreateProjectRepositoryRequest"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "enum": [
+                    "pending",
+                    "repository_created",
+                    "source_created",
+                    "attached"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "project_slug",
+                "request",
+                "status",
+                "data_source_slug"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Durable setup progress without provider credentials",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "204",
+            "description": "No repository setup has started"
+          },
+          {
+            "status": "404",
+            "description": "Project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_project_repository_setup_attempt",
+      "operation": "getProjectRepositorySetupAttempt",
+      "successStatus": "200",
+      "effect": "reads one retained repository setup attempt",
+      "acceptance": "exact setup scope and redacted provider URLs",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}",
+        "description": "Inspect an exact current or abandoned repository setup attempt",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "setup_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "project_slug",
+                "setup_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "abandoned_at": {
+              "description": "Present only for an archived attempt; it cannot resume or authorize provider work.",
+              "format": "date-time",
+              "readOnly": true,
+              "type": "string"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "failure_code": {
+              "description": "Last incomplete stage. source_test_required means test the saved data source connection successfully before resubmitting the same request; other stages may require correcting provider access.",
+              "type": "string"
+            },
+            "first_commit_sha": {
+              "description": "Initial complete template head, which may follow multiple provider bootstrap commits.",
+              "type": "string"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "repository_id": {
+              "description": "Immutable provider identity, never a Braidplane database ID.",
+              "type": "string"
+            },
+            "repository_url": {
+              "type": "string"
+            },
+            "request": {
+              "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "repository_created",
+                "source_created",
+                "attached"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "project_slug",
+            "request",
+            "status",
+            "data_source_slug"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe attempt details scoped to this project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Attempt not found in this project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "list_pipeline_creation_proposals",
       "operation": "listPipelineCreationProposals",
       "successStatus": "200",
@@ -6693,7 +7533,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-creations",
-        "description": "Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.",
+        "description": "Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -6731,7 +7571,28 @@
               "additionalProperties": false,
               "properties": {
                 "cursor": {
-                  "$ref": "#/$defs/Slug"
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -7930,13 +8791,16 @@
               "type": "boolean"
             },
             "next_cursor": {
-              "$ref": "#/$defs/Slug"
+              "type": "string"
             },
             "pipeline_creations": {
               "items": {
                 "$ref": "#/$defs/PipelineCreationProposal"
               },
               "type": "array"
+            },
+            "prev_cursor": {
+              "type": "string"
             }
           },
           "required": [
@@ -9276,7 +10140,31 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass next_cursor from the previous page to fetch the next page of trigger definitions."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "enabled": {
+                  "allOf": [
+                    {
+                      "type": "boolean"
+                    }
+                  ],
+                  "description": "Include only triggers with this enabled state."
                 },
                 "limit": {
                   "allOf": [
@@ -9292,6 +10180,14 @@
                     }
                   ],
                   "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Limit results to triggers for this pipeline."
                 }
               },
               "type": "object"
@@ -10039,6 +10935,13 @@
           {
             "status": "200",
             "description": "List of pipeline triggers",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters or cursor",
             "mediaTypes": [
               "application/json"
             ]
@@ -10867,7 +11770,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion definitions must disable the trigger and its execution grant. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -12264,7 +13167,7 @@
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhook and completion definitions must disable the trigger. Completion definitions must also disable their execution grant.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -13853,7 +14756,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass next_cursor with direction next, or prev_cursor with direction prev."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -13869,7 +14772,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -14263,7 +15166,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Pass next_cursor with direction next, or prev_cursor with direction prev."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -14279,7 +15182,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -16987,7 +17890,7 @@
               "$ref": "#/$defs/PipelineRunCompositionInspection"
             },
             "diagnostics_truncated": {
-              "description": "The response omitted some diagnostic entries to fit the transport limit.",
+              "description": "The response omitted diagnostic or composition entries to fit the transport limit.",
               "type": "boolean"
             },
             "incremental_diagnostics": {
@@ -17544,7 +18447,7 @@
       "name": "get_pipeline_run_connected",
       "operation": "getPipelineRunConnected",
       "successStatus": "200",
-      "effect": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
+      "effect": "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run",
       "acceptance": "graph excludes unauthorized retained relationships",
       "contract": {
         "method": "GET",
@@ -17998,7 +18901,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. Continue deeper inspection from a visible boundary run using this endpoint; very wide branches may still exceed the decision limit. Missing, denied or retained-away context is omitted without hidden identities or totals.",
+          "description": "Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. A visible boundary run can be inspected separately when present. The MCP size limit may leave only the selected run in a truncated result. Missing, denied or retained-away context is omitted without hidden identities or totals.",
           "properties": {
             "context_unavailable": {
               "type": "boolean"
@@ -18449,13 +19352,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -18471,7 +19371,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -21903,7 +22803,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions",
-        "description": "Lists persisted versions for a pipeline, newest first.",
+        "description": "Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -21944,6 +22844,51 @@
                 "pipeline_slug",
                 "project_slug"
               ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
               "type": "object"
             }
           },
@@ -22021,6 +22966,18 @@
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "description": "List of persisted versions for a pipeline.",
           "properties": {
+            "has_more": {
+              "description": "Whether there is a next page. Present for paged requests.",
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next page, when available.",
+              "type": "string"
+            },
+            "prev_cursor": {
+              "description": "Opaque cursor for the previous page, when available.",
+              "type": "string"
+            },
             "versions": {
               "items": {
                 "$ref": "#/$defs/PipelineVersionRef"
@@ -22037,6 +22994,13 @@
           {
             "status": "200",
             "description": "List of pipeline versions",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters or cursor",
             "mediaTypes": [
               "application/json"
             ]
@@ -23358,7 +24322,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments",
-        "description": "Lists deployed pipeline version pointers for one project environment.",
+        "description": "Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -23399,6 +24363,51 @@
                 "environment_slug",
                 "project_slug"
               ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
               "type": "object"
             }
           },
@@ -23794,6 +24803,18 @@
                 "$ref": "#/$defs/PipelineDeployment"
               },
               "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there is a next page. Present for paged requests.",
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next page, when available.",
+              "type": "string"
+            },
+            "prev_cursor": {
+              "description": "Opaque cursor for the previous page, when available.",
+              "type": "string"
             }
           },
           "required": [
@@ -23805,6 +24826,13 @@
           {
             "status": "200",
             "description": "Pipeline deployments in the environment",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters or cursor",
             "mediaTypes": [
               "application/json"
             ]
@@ -29753,6 +30781,69 @@
       }
     },
     {
+      "name": "prepare_data_source_setup",
+      "operation": "prepareDataSourceSetup",
+      "successStatus": "200",
+      "effect": "returns the first-party form link without passing credentials",
+      "acceptance": "organization create permission and an available connector with independent browser authentication",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-source-setup",
+        "description": "Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "setup_url": {
+              "description": "First-party browser URL that requires its own signed-in session.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "setup_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Setup information for the authorized organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Data source create permission is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Data source setup is unavailable on this installation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "list_environment_runtime_variables",
       "operation": "listEnvironmentRuntimeVariables",
       "successStatus": "200",
@@ -29801,13 +30892,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -29823,7 +30911,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -30085,13 +31173,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -30107,7 +31192,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -30314,13 +31399,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -30336,7 +31418,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "include_deleted": {
                   "allOf": [
@@ -30699,13 +31781,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -30721,7 +31800,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -31225,13 +32304,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -31247,7 +32323,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -31503,13 +32579,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -31525,7 +32598,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
