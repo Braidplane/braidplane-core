@@ -43,6 +43,7 @@ func TestMCPRequestBodyLimitBeforeRouting(t *testing.T) {
 			// Supply the known size without racing to write the rejected body.
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", listener.Addr().String())
 			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.Close() })
 			require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
 			if tc.chunked {
 				_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n%x\r\n", tc.path, tc.bytes)

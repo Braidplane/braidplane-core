@@ -1193,14 +1193,17 @@ WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='artifact-orders';
 		}
 		for _, token := range []string{readOnly.AccessToken, machineToken} {
 			request(t, http.MethodGet, second+strings.Replace(valid, "/hidden/", "/visible/", 1), token, "", http.StatusUnauthorized)
-			for _, file := range []string{"contracts/damaged.json", "contracts/mismatched.json"} {
-				body := request(t, http.MethodGet, first+path("artifact-orders", "v1", legacyRepo, file), token, "", http.StatusInternalServerError)
+			for _, fixture := range []struct {
+				file    string
+				content []byte
+			}{{"contracts/damaged.json", original}, {"contracts/mismatched.json", changed}} {
+				body := request(t, http.MethodGet, first+path("artifact-orders", "v1", legacyRepo, fixture.file), token, "", http.StatusInternalServerError)
 				require.NotContains(t, body, `"original"`)
-				args := artifactArgs("artifact-orders", "v1", legacyRepo, file)
+				args := artifactArgs("artifact-orders", "v1", legacyRepo, fixture.file)
 				reply := call(token, "get_odcs_artifact", args, http.StatusOK)
 				require.Contains(t, reply, "INTERNAL_SERVER_ERROR")
 				require.NotContains(t, reply, `"original"`)
-				require.NotContains(t, reply, base64.StdEncoding.EncodeToString(original))
+				require.NotContains(t, reply, base64.StdEncoding.EncodeToString(fixture.content))
 				require.NotContains(t, reply, "synthetic-private")
 			}
 		}
