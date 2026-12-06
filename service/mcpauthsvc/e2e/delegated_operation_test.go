@@ -534,6 +534,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
 	})
+	t.Run("readiness requires each bound source, environment and operation", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkReadinessCatalog(t, db, readOnly, machineToken, nativeKey, request, server, tokens)
+	})
 	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, machineToken, nativeKey, request)

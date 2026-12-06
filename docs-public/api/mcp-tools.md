@@ -50,6 +50,34 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
 
+## `get_project_readiness`
+
+Evaluates persisted project requirements across enabled project environments.
+
+OpenAPI operation `getProjectReadiness` uses `GET /organizations/{slug}/projects/{project_slug}/readiness`.
+
+REST responses
+
+- `200` Environment readiness report
+- `400` Invalid path parameter
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Project not found
+
+## `get_pipeline_readiness`
+
+Evaluates persisted pipeline requirements across enabled project environments.
+
+OpenAPI operation `getPipelineReadiness` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness`.
+
+REST responses
+
+- `200` Environment readiness report
+- `400` Invalid path parameter
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Pipeline not found
+
 ## `list_pipeline_validation_results`
 
 Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.

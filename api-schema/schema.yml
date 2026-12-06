@@ -6971,7 +6971,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          description: Unauthorized - user not authenticated
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -7014,7 +7014,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          description: Unauthorized - user not authenticated
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
