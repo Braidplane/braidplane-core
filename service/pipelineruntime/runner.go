@@ -1540,10 +1540,18 @@ func (r *Runner) Run(
 	}()
 	observationRequest := req
 	observationRequest.RunSlug = runSlugValue
-	ctx, stopObservations, releaseObservation := r.observeWorker(ctx, observationRequest, workerObservedAt, pipelinerun.WorkerObservationInterval, &journal.runRowWrites)
+	ctx, stopObserver, releaseObservation := r.observeWorker(ctx, observationRequest, workerObservedAt, pipelinerun.WorkerObservationInterval, &journal.runRowWrites)
+	observationsStopped := false
+	stopObservations := func() error {
+		observationsStopped = true
+		return stopObserver()
+	}
 	defer releaseObservation()
 	defer func() {
-		if err := stopObservations(); err != nil && runResult == nil {
+		if observationsStopped {
+			return
+		}
+		if err := stopObserver(); err != nil && runResult == nil {
 			runErr = xerror.Join(runErr, err)
 		}
 	}()
