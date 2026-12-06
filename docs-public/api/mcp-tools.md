@@ -48,6 +48,8 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
+
 ## `get_role`
 
 Returns the role identified by its slug.

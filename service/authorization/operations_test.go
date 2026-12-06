@@ -319,3 +319,11 @@ func TestEffectivePermissionRequiresMappedSelector(t *testing.T) {
 	require.Contains(t, perms(), model.RolePermission{Resource: "environments", Action: "update"})
 	require.NotContains(t, perms(), model.RolePermission{Resource: "environments", Action: "create"})
 }
+
+func TestDataSourceCredentialOperationsExcludeDelegatedScope(t *testing.T) {
+	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
+		for _, operation := range []string{"createDataSource", "testDataSourceConnection", "updateDataSourceCredentials", "rotateDataSourceProviderGrant"} {
+			require.Empty(t, DelegationScopeKey(source, operation), operation)
+		}
+	}
+}

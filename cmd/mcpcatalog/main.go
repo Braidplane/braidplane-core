@@ -347,6 +347,7 @@ Mcp-Name: get_organization
 	out.WriteString("For MCP 2025-11-25, start with `initialize` and then send `notifications/initialized`. Send `MCP-Protocol-Version: 2025-11-25` after initialization.\n\n")
 	out.WriteString("The product version is separate from the protocol revision and catalog format. Builds without embedded revision metadata report `development`.\n\n")
 	out.WriteString("The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.\n\n")
+	out.WriteString("Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.\n\n")
 	for _, tool := range catalog.Tools {
 		fmt.Fprintf(&out, "## `%s`\n\n%s\n\n", tool.Name, tool.Contract.Description)
 		fmt.Fprintf(&out, "OpenAPI operation `%s` uses `%s %s`.\n\n", tool.Operation, tool.Contract.Method, tool.Contract.Path)
