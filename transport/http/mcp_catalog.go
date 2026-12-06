@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
@@ -30,7 +31,7 @@ import (
 const (
 	MCPCatalogVersion         = "1"
 	mcpCatalogPageSize        = 8
-	mcpMaxToolDefinitionBytes = 24 * 1024
+	mcpMaxToolDefinitionBytes = 32 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
 	mcpEnvelopeAllowance      = 1024
 )
@@ -50,24 +51,27 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
-	Action           model.Action
-	Resource         model.Resource
-	Target           model.AuthorizationTarget
-	AdditionalChecks []MCPAdditionalCheck
-	Execute          func(context.Context, slug.Slug) (any, error)
+	Action              model.Action
+	Resource            model.Resource
+	Target              model.AuthorizationTarget
+	CheckWriteAdmission bool
+	AdditionalChecks    []MCPAdditionalCheck
+	Execute             func(context.Context, slug.Slug) (any, error)
 }
 
-// MCPAdditionalCheck checks another target for the same action and resource.
+// MCPAdditionalCheck checks another target. An omitted action uses the primary action.
 type MCPAdditionalCheck struct {
 	Target  model.AuthorizationTarget
 	Purpose string
+	Action  model.Action
 }
 
 type mcpCatalogEntry struct {
 	MCPToolRegistration
-	tool          *mcp.Tool
-	input, output *jsonschema.Schema
-	encodedSize   int
+	tool           *mcp.Tool
+	input, output  *jsonschema.Schema
+	encodedSize    int
+	definitionHash [sha256.Size]byte
 }
 
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
@@ -181,6 +185,7 @@ func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, er
 			return nil, xerror.Unexpected().Detailf("MCP tool %q exceeds the definition size limit", def.Name)
 		}
 		entry.encodedSize = len(encoded) + 1 // Include the separator between definitions.
+		entry.definitionHash = sha256.Sum256(encoded)
 		entries = append(entries, entry)
 	}
 	slices.SortFunc(entries, func(a, b mcpCatalogEntry) int { return strings.Compare(a.Name, b.Name) })
@@ -219,32 +224,40 @@ func (entry mcpCatalogEntry) listed(ctx context.Context) bool {
 }
 
 func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string, budget int) (*mcp.ListToolsResult, error) {
+	if len(cursor) > 96 {
+		return nil, &jsonrpc.Error{Code: -32602, Message: "Invalid MCP catalog cursor"}
+	}
+	visible := make([]*mcpCatalogEntry, 0, len(entries))
+	definitions := make([]byte, 0, len(entries)*sha256.Size)
+	for i := range entries {
+		entry := &entries[i]
+		if entry.listed(ctx) {
+			visible = append(visible, entry)
+			definitions = append(definitions, entry.definitionHash[:]...)
+		}
+	}
+	digest := sha256.Sum256(definitions)
+	cursorPrefix := MCPCatalogVersion + ":" + base64.RawURLEncoding.EncodeToString(digest[:]) + ":"
 	start := 0
 	if cursor != "" {
 		data, err := base64.RawURLEncoding.DecodeString(cursor)
-		version, last, ok := strings.Cut(string(data), ":")
-		i, found := slices.BinarySearchFunc(entries, last, func(entry mcpCatalogEntry, name string) int {
-			return strings.Compare(entry.Name, name)
-		})
-		if err != nil || len(cursor) > 96 || !ok || version != MCPCatalogVersion || !found {
+		index, ok := strings.CutPrefix(string(data), cursorPrefix)
+		position, indexErr := strconv.Atoi(index)
+		if err != nil || !ok || indexErr != nil || position < 1 || position >= len(visible) {
 			return nil, &jsonrpc.Error{Code: -32602, Message: "Invalid MCP catalog cursor"}
 		}
-		start = i + 1
+		start = position
 	}
 	result := &mcp.ListToolsResult{
 		Cacheable: mcp.Cacheable{CacheScope: "private"},
 		Tools:     make([]*mcp.Tool, 0, mcpCatalogPageSize),
 	}
-	for _, entry := range entries[start:] {
-		if !entry.listed(ctx) {
-			continue
-		}
+	for i, entry := range visible[start:] {
 		if len(result.Tools) == mcpCatalogPageSize || entry.encodedSize > budget {
 			if len(result.Tools) == 0 {
 				return nil, &jsonrpc.Error{Code: -32603, Message: "MCP catalog response exceeded the size limit"}
 			}
-			last := result.Tools[len(result.Tools)-1].Name
-			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(MCPCatalogVersion + ":" + last))
+			result.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(cursorPrefix + strconv.Itoa(start+i)))
 			break
 		}
 		result.Tools = append(result.Tools, entry.tool)
@@ -297,13 +310,21 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
 		Resource: invocation.Resource, Target: invocation.Target,
 	}
-	ctx, err = s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
+	writeAdmission := invocation.Action != model.Read || invocation.CheckWriteAdmission
+	if writeAdmission && s.admissionService == nil {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
+	}
+	ctx, err = s.authorizeRequest(ctx, policyInput, writeAdmission)
 	if err != nil {
 		return safeMCPToolError(err)
 	}
 	for _, check := range invocation.AdditionalChecks {
-		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
-		ctx, err = s.authorizeRequest(ctx, policyInput, false)
+		input := policyInput
+		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Action != model.Unknown {
+			input.Action = check.Action
+		}
+		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
 		if err != nil {
 			return safeMCPToolError(err)
 		}

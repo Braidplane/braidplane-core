@@ -85,8 +85,27 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 		validations      = deploymentEnv + "/pipeline-validation-results"
 		validation       = validations + "/local-validation"
 		spec             = `{"metadata":{"slug":"catalog","name":"Synthetic catalog spec"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+		projectArgs      = `{"path":{"project_slug":"visible"}}`
+		pipelineArgs     = `{"path":{"project_slug":"visible","pipeline_slug":"catalog"}}`
+		environmentArgs  = `{"path":{"project_slug":"visible","environment_slug":"catalog-qa"}}`
+		deploymentArgs   = `{"path":{"project_slug":"visible","environment_slug":"catalog-qa","pipeline_slug":"catalog"}}`
 	)
+	withBody := func(path, body string) string { return strings.TrimSuffix(path, "}") + `,"body":` + body + "}" }
+	withPath := func(path, field, value string) string {
+		return strings.TrimSuffix(path, "}}") + fmt.Sprintf(`,%q:%q}}`, field, value)
+	}
+	call := newMCPFixtureCall(t, server, tokens)
+	invoke := func(token, name, args string) string { return call(token, name, args, http.StatusOK) }
+	denied := func(t *testing.T, token, name, args string) {
+		t.Helper()
+		require.Contains(t, invoke(token, name, args), "AUTH_FORBIDDEN")
+	}
+	parity := func(t *testing.T, token, name, args, rest string) {
+		t.Helper()
+		require.JSONEq(t, rest, mcpStructuredResult(t, invoke(token, name, args)))
+	}
 	version := versions + "/" + strings.Repeat("a", 64)
+	versionArgs := withPath(pipelineArgs, "spec_hash", strings.Repeat("a", 64))
 	exec := func(t *testing.T, sql string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql, args...)
@@ -170,7 +189,9 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
 `)
 	for _, token := range []string{user, machine} {
-		request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
+		deployment := request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
+		parity(t, token, "get_pipeline_deployment", deploymentArgs, deployment)
+		denied(t, token, "get_pipeline", pipelineArgs)
 		request(t, http.MethodPost, comparisonPath, token, candidate, http.StatusForbidden)
 		request(t, http.MethodPost, deploymentTarget+"/deployment:preview", token, `{"spec_hash":"`+strings.Repeat("a", 64)+`"}`, http.StatusForbidden)
 	}
@@ -193,12 +214,27 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		request(t, http.MethodPost, strings.Replace(comparisonPath, "/first/", "/second/", 1), token, candidate, http.StatusUnauthorized)
 	}
 	for _, token := range []string{user, machine, native} {
-		require.Contains(t, request(t, http.MethodGet, visible+versions, token, "", http.StatusOK), strings.Repeat("a", 64))
-		require.Contains(t, request(t, http.MethodGet, visible+version, token, "", http.StatusOK), "Synthetic catalog spec")
+		retainedVersions := request(t, http.MethodGet, visible+versions, token, "", http.StatusOK)
+		require.Contains(t, retainedVersions, strings.Repeat("a", 64))
+		retainedVersion := request(t, http.MethodGet, visible+version, token, "", http.StatusOK)
+		require.Contains(t, retainedVersion, "Synthetic catalog spec")
 		deployment := request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
 		require.Contains(t, deployment, `"revision":2`)
-		require.Contains(t, request(t, http.MethodGet, deploymentTarget+"/execution-control", token, "", http.StatusOK), `"paused":false`)
+		control := request(t, http.MethodGet, deploymentTarget+"/execution-control", token, "", http.StatusOK)
+		require.Contains(t, control, `"paused":false`)
 		require.Contains(t, request(t, http.MethodGet, deploymentTarget+"/successful-run-recency", token, "", http.StatusOK), `"enabled":false`)
+		if token != native {
+			parity(t, token, "list_pipeline_versions", pipelineArgs, retainedVersions)
+			parity(t, token, "get_pipeline_version", versionArgs, retainedVersion)
+			parity(t, token, "get_pipeline_execution_control", deploymentArgs, control)
+			recency := mcpStructuredResult(t, invoke(token, "get_successful_run_recency", deploymentArgs))
+			require.Contains(t, recency, `"enabled":false`)
+			denied(t, token, "list_pipeline_deployments", environmentArgs)
+			denied(t, token, "list_pipelines", projectArgs)
+			denied(t, token, "get_successful_run_recency", strings.Replace(deploymentArgs, "catalog-qa", "catalog-staging", 1))
+			denied(t, token, "get_pipeline_operational_capabilities", "{}")
+			denied(t, token, "format_pipeline_spec", `{"body":`+string(formatRequest)+`}`)
+		}
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "catalog-qa", "catalog-staging", 1)+"/successful-run-recency", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, deploymentList, token, "", http.StatusForbidden)
 		progress := request(t, http.MethodGet, runProgress, token, "", http.StatusOK)
@@ -249,19 +285,27 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 		exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=72`)
 		for _, token := range []string{writer, machine} {
 			request(t, http.MethodPut, path, token, pause, http.StatusForbidden)
+			denied(t, token, "set_pipeline_execution_control", withBody(deploymentArgs, pause))
 		}
 		exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
 `)
 		request(t, http.MethodPut, path, user, pause, http.StatusForbidden)
+		denied(t, user, "set_pipeline_execution_control", withBody(deploymentArgs, pause))
 		for i, token := range []string{writer, machine} {
 			request(t, http.MethodPut, strings.Replace(path, "/first/", "/second/", 1), token, pause, http.StatusUnauthorized)
 			request(t, http.MethodPut, strings.Replace(path, "catalog-qa", "catalog-staging", 1), token, pause, http.StatusForbidden)
 			revision := i * 2
 			requestBody := fmt.Sprintf(`{"paused":true,"expected_revision":%d}`, revision)
-			for range 2 {
-				raw := request(t, http.MethodPut, path, token, requestBody, http.StatusOK)
+			for attempt := range 2 {
+				var raw string
+				if attempt == 0 {
+					decimalRevision := fmt.Sprintf(`{"paused":true,"expected_revision":%d.0}`, revision)
+					raw = mcpStructuredResult(t, invoke(token, "set_pipeline_execution_control", withBody(deploymentArgs, decimalRevision)))
+				} else {
+					raw = request(t, http.MethodPut, path, token, requestBody, http.StatusOK)
+				}
 				var state api.PipelineExecutionControl
 				require.NoError(t, json.Unmarshal([]byte(raw), &state))
 				require.True(t, state.Paused)
@@ -269,6 +313,7 @@ VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environme
 			}
 			resume := fmt.Sprintf(`{"paused":false,"expected_revision":%d}`, revision+1)
 			require.Contains(t, request(t, http.MethodPut, path, token, resume, http.StatusForbidden), "PIPELINE_EXECUTION_RESUME_FORBIDDEN")
+			denied(t, token, "set_pipeline_execution_control", withBody(deploymentArgs, resume))
 			require.Contains(t, request(t, http.MethodGet, path, user, "", http.StatusOK), `"paused":true`)
 			require.Contains(t, request(t, http.MethodPut, path, native, resume, http.StatusOK), `"paused":false`)
 		}
@@ -314,10 +359,12 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 		pipelineDetail := request(t, http.MethodGet, visible+pipeline, token, "", http.StatusOK)
 		require.Contains(t, pipelineDetail, `"has_pending_spec":false`)
 		require.NotContains(t, pipelineDetail, "Other member draft")
+		parity(t, token, "get_pipeline", pipelineArgs, pipelineDetail)
 	}
 	require.Contains(t, request(t, http.MethodGet, visible+pipeline, native, "", http.StatusOK), `"has_pending_spec":true`)
 	request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
 	request(t, http.MethodGet, draft, machine, "", http.StatusForbidden)
+	denied(t, machine, "get_pipeline_draft", pipelineArgs)
 	draftSpec := strings.Replace(spec, "Synthetic catalog spec", "Delegated member draft", 1)
 	draftBody := `{"spec":` + strings.Replace(draftSpec, `"slug":"catalog",`, "", 1) + `}`
 	request(t, http.MethodPut, draft, user, draftBody, http.StatusForbidden)
@@ -333,6 +380,7 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 		require.NotContains(t, detail, "synthetic-provider-diagnostic")
 		require.NotContains(t, detail, "synthetic-secret")
 	}
+	parity(t, user, "get_pipeline_draft", pipelineArgs, request(t, http.MethodGet, draft, user, "", http.StatusOK))
 	request(t, http.MethodDelete, draft, machine, "", http.StatusForbidden)
 	request(t, http.MethodDelete, draft, user, "", http.StatusForbidden)
 	request(t, http.MethodDelete, draft, writer, "", http.StatusNoContent)
@@ -376,6 +424,10 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 			require.NotContains(t, detail, "synthetic-request-id")
 			require.NotContains(t, compiledDetail, "private-plan-")
 			require.NotContains(t, compiledDetail, "fetch-orders")
+			parity(t, token, "list_pipelines", projectArgs, list)
+			parity(t, token, "list_pipeline_deployments", environmentArgs, deployments)
+			parity(t, token, "get_pipeline_compiled_plan", withPath(pipelineArgs, "digest", compiledDigest), compiledDetail)
+			denied(t, token, "get_pipeline_compiled_plan", withPath(strings.Replace(pipelineArgs, "visible", "hidden", 1), "digest", compiledDigest))
 			request(t, http.MethodGet, hidden+compiled, token, "", http.StatusForbidden)
 		} else {
 			require.Contains(t, detail, "private-run-source")
@@ -401,8 +453,14 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organization','organizations',10);
 `)
 	for _, token := range []string{user, machine, native} {
-		require.Contains(t, request(t, http.MethodGet, capabilities, token, "", http.StatusOK), "successful_run_recency")
-		require.Contains(t, request(t, http.MethodPost, format, token, string(formatRequest), http.StatusOK), "Synthetic catalog spec")
+		operational := request(t, http.MethodGet, capabilities, token, "", http.StatusOK)
+		require.Contains(t, operational, "successful_run_recency")
+		formatted := request(t, http.MethodPost, format, token, string(formatRequest), http.StatusOK)
+		require.Contains(t, formatted, "Synthetic catalog spec")
+		if token != native {
+			parity(t, token, "get_pipeline_operational_capabilities", "{}", operational)
+			parity(t, token, "format_pipeline_spec", `{"body":`+string(formatRequest)+`}`, formatted)
+		}
 	}
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, foreign+version, token, "", http.StatusUnauthorized)

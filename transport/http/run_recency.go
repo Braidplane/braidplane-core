@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"time"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
@@ -19,11 +20,15 @@ func (s *server) GetPipelineOperationalCapabilities(c fiber.Ctx, orgParam api.Sl
 	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
+	return c.JSON(pipelineOperationalCapabilities())
+}
+
+func pipelineOperationalCapabilities() api.PipelineOperationalCapabilities {
 	types := make([]api.NotificationType, 0)
 	for _, kind := range model.ProducerBackedNotificationTypes() {
 		types = append(types, api.NotificationType(kind.String()))
 	}
-	return c.JSON(api.PipelineOperationalCapabilities{SuccessfulRunRecency: true, NotificationTypes: types})
+	return api.PipelineOperationalCapabilities{SuccessfulRunRecency: true, NotificationTypes: types}
 }
 
 func (s *server) GetSuccessfulRunRecency(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, envParam api.EnvironmentSlugParam, pipelineParam api.PipelineSlugParam) error {
@@ -34,11 +39,19 @@ func (s *server) GetSuccessfulRunRecency(c fiber.Ctx, orgParam api.SlugParam, pr
 	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	result, err := s.runRecencyService.Inspect(c.Context(), runrecencysvc.Scope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}, time.Now())
+	result, err := s.getSuccessfulRunRecency(c.Context(), org, project, environment, pipeline)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(toAPIRecency(result))
+	return c.JSON(result)
+}
+
+func (s *server) getSuccessfulRunRecency(ctx context.Context, org, project, environment, pipeline slug.Slug) (api.SuccessfulRunRecency, error) {
+	result, err := s.runRecencyService.Inspect(ctx, runrecencysvc.Scope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}, time.Now())
+	if err != nil {
+		return api.SuccessfulRunRecency{}, err
+	}
+	return toAPIRecency(result), nil
 }
 
 func (s *server) UpdateSuccessfulRunRecency(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, envParam api.EnvironmentSlugParam, pipelineParam api.PipelineSlugParam) error {

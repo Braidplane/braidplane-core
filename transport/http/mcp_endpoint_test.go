@@ -270,9 +270,13 @@ func TestMCPCatalogPagesAndPublicReference(t *testing.T) {
 	}
 	i := slices.IndexFunc(definitions, func(tool MCPToolRegistration) bool { return tool.Name == "get_project" })
 	require.GreaterOrEqual(t, i, 0)
+	optionalAvailable := true
 	for n := range mcpCatalogPageSize {
 		owned := definitions[i]
 		owned.Name = fmt.Sprintf("distribution_project_%d", n)
+		if n == 0 {
+			owned.Available = func() bool { return optionalAvailable }
+		}
 		definitions = append(definitions, owned)
 	}
 	entries, err := compileMCPCatalog(definitions)
@@ -300,6 +304,27 @@ func TestMCPCatalogPagesAndPublicReference(t *testing.T) {
 	require.Len(t, second.Tools, 1)
 	require.Equal(t, "get_project", second.Tools[0].Name)
 	require.Empty(t, second.NextCursor)
+	t.Run("changed installation availability", func(t *testing.T) {
+		optionalAvailable = false
+		t.Cleanup(func() { optionalAvailable = true })
+		_, err := listMCPTools(ctx, entries, first.NextCursor, mcpMaxResultBytes)
+		require.ErrorContains(t, err, "Invalid MCP catalog cursor")
+		fresh, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+		require.NoError(t, err)
+		require.Len(t, fresh.Tools, mcpCatalogPageSize)
+		require.Empty(t, fresh.NextCursor)
+	})
+	t.Run("changed grant scope", func(t *testing.T) {
+		newScope := authorization.WithDelegatedPrincipal(t.Context(), principal,
+			[]string{authorization.DelegationScopeKey(principal.Source(), "listProjects")},
+			func(context.Context, postgres.DBTX) error { return nil })
+		_, err := listMCPTools(newScope, entries, first.NextCursor, mcpMaxResultBytes)
+		require.ErrorContains(t, err, "Invalid MCP catalog cursor")
+		fresh, err := listMCPTools(newScope, entries, "", mcpMaxResultBytes)
+		require.NoError(t, err)
+		require.Len(t, fresh.Tools, 1)
+		require.Equal(t, "list_projects", fresh.Tools[0].Name)
+	})
 	_, err = listMCPTools(ctx, entries, "forged", mcpMaxResultBytes)
 	require.ErrorContains(t, err, "Invalid MCP catalog cursor")
 	raw, err := json.Marshal(public)
