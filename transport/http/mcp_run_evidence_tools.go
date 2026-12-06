@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -30,13 +32,86 @@ func (s *server) prepareMCPGetPipelineRun(raw json.RawMessage) (MCPInvocation, e
 }
 
 func (s *server) prepareMCPGetPipelineRunCompletion(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPRunEvidence(s, raw, s.getRunCompletion)
+	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (*api.PipelineRunCompletion, error) {
+		result, err := s.getRunCompletion(ctx, access, org, project, environment, run)
+		if err != nil {
+			return nil, err
+		}
+		return result, boundMCPRunCompletion(result)
+	})
 }
 
 func (s *server) prepareMCPGetPipelineRunConnected(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPRunEvidence(s, raw, s.getRunConnected)
+	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (api.PipelineRunConnected, error) {
+		result, err := s.getRunConnected(ctx, access, org, project, environment, run)
+		if err != nil {
+			return api.PipelineRunConnected{}, err
+		}
+		err = boundMCPConnectedRuns(&result)
+		return result, err
+	})
 }
 
 func (s *server) prepareMCPListPipelineRunTriggerRetryAttempts(raw json.RawMessage) (MCPInvocation, error) {
 	return prepareMCPRunEvidence(s, raw, s.listRunTriggerRetryAttempts)
+}
+
+func boundMCPRunCompletion(result *api.PipelineRunCompletion) error {
+	count := len(result.Children)
+	if err := boundMCPRunEvidenceItems(result, &result.Children); err != nil {
+		return err
+	}
+	if len(result.Children) < count {
+		result.Truncated = new(true)
+	}
+	return nil
+}
+
+func boundMCPConnectedRuns(result *api.PipelineRunConnected) error {
+	nodes := result.Nodes
+	if err := boundMCPRunEvidenceItems(result, &result.Nodes); err != nil {
+		return err
+	}
+	if len(result.Nodes) == len(nodes) {
+		return nil
+	}
+	result.Truncated = true
+	if len(result.Nodes) != 0 {
+		return nil
+	}
+	// Keep the selected run even when its own decisions exceed the graph budget.
+	result.Nodes = nodes[:1]
+	completion := &result.Nodes[0].Completion
+	completion.Truncated = new(true)
+	return boundMCPRunEvidenceItems(result, &completion.Children)
+}
+
+func boundMCPRunEvidenceItems[Item any](result any, items *[]Item) error {
+	encoded, err := json.Marshal(result)
+	if err != nil || len(encoded) <= mcpMaxToolResultBytes {
+		return err
+	}
+	all := *items
+	*items = all[:0]
+	encoded, err = json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	remaining := mcpMaxToolResultBytes - len(encoded)
+	for index, item := range all {
+		encoded, err := json.Marshal(item)
+		if err != nil {
+			return err
+		}
+		size := len(encoded)
+		if index > 0 {
+			size++ // The JSON array separates items with a comma.
+		}
+		if size > remaining {
+			break
+		}
+		remaining -= size
+		*items = all[:index+1]
+	}
+	return nil
 }

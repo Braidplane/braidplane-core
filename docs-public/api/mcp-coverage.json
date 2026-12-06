@@ -2972,7 +2972,7 @@
     {
       "id": "getPipelineRunCompletion",
       "status": "tool",
-      "effects": "reads completion and retry outcomes for a retained run",
+      "effects": "reads completion and retry outcomes for a retained run within the MCP response limit",
       "sensitiveChannel": "independently authorized retained relationships",
       "acceptance": "exact attempt and stored trigger scopes",
       "tool": "get_pipeline_run_completion",
@@ -3005,7 +3005,7 @@
     {
       "id": "getPipelineRunConnected",
       "status": "tool",
-      "effects": "reads the authorized connected run graph",
+      "effects": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
       "sensitiveChannel": "independently authorized retained relationships",
       "acceptance": "graph excludes unauthorized retained relationships",
       "tool": "get_pipeline_run_connected",
@@ -11353,7 +11353,7 @@
       "name": "get_pipeline_run_completion",
       "operation": "getPipelineRunCompletion",
       "successStatus": "200",
-      "effect": "reads completion and retry outcomes for a retained run",
+      "effect": "reads completion and retry outcomes for a retained run within the MCP response limit",
       "acceptance": "exact attempt and stored trigger scopes",
       "contract": {
         "method": "GET",
@@ -11832,7 +11832,7 @@
       "name": "get_pipeline_run_connected",
       "operation": "getPipelineRunConnected",
       "successStatus": "200",
-      "effect": "reads the authorized connected run graph",
+      "effect": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
       "acceptance": "graph excludes unauthorized retained relationships",
       "contract": {
         "method": "GET",
