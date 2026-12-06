@@ -47,7 +47,7 @@ createAPIKey,credential_boundary,Core authority management,product state change,
 createAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createDataSource,workflow_stage,Data source setup,creates a source from its configuration and credentials,prepare_data_source_setup opens the Core form,Verify organization create permission and deny direct delegated credential submission
-createDataSourceRef,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+createDataSourceRef,tool,,,,
 createEnvironment,tool,,,,
 createMember,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createMemberInvitation,credential_boundary,Invitation management,offers organization membership and queues email,Core member management and recipient email,Verify a delegated credential cannot create an offer or queue its delivery
@@ -71,8 +71,8 @@ deleteAPIKey,pending_policy,,product state change,,Map delegated principals and 
 deleteAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteDataSourceBinding,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
-deleteDataSourceRef,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+deleteDataSourceBinding,tool,,,,
+deleteDataSourceRef,tool,,,,
 deleteEnvironment,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteEnvironmentRuntimeVariable,tool,,,,
 deleteEnvironmentSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
@@ -81,7 +81,7 @@ deletePersonalAccessToken,pending_policy,,product state change,first-party secre
 deletePipelineDraft,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 deletePipelineTrigger,tool,,deletes the selected trigger and revokes its webhook credentials,,
 deleteProject,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+deleteQuery,tool,,,,
 deleteRevokedAPIKey,credential_boundary,API key security,deletes an already revoked API key record,authenticated Core session,Verify a delegated credential cannot delete the retained key record
 deleteRevokedPersonalAccessToken,credential_boundary,Account security,deletes an already revoked personal access token record,authenticated Core session,Verify a delegated credential cannot delete the retained token record
 deleteRole,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -101,9 +101,9 @@ getAlertDestination,pending_adapter,,read,,Verify exact target and REST parity b
 getAlertPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 getDataSource,tool,,read,,Verifies the exact target and REST field parity. Large cached schemas remain available via the page tool.
-getDataSourceBinding,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getDataSourceBinding,tool,,,,
 getDataSourceProofConfiguration,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getDataSourceRef,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getDataSourceRef,tool,,,,
 getDriftImpactReport,tool,,read,,
 getEffectivePermissions,tool,,,self-only current effective permissions,
 getEnvironment,tool,,,,
@@ -165,10 +165,10 @@ listAlertDestinations,pending_adapter,,read,,Verify exact target and REST parity
 listAlertPolicies,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAlertPolicySourceMetadata,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listConnectorDescriptors,tool,,,,
-listDataSourceBindings,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listDataSourceBindings,tool,,,,
 listDataSourceBranches,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 listDataSourceProviderRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-listDataSourceRefs,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listDataSourceRefs,tool,,,,
 listDataSources,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listDriftImpactReports,tool,,read,,
 listEnvironmentRuntimeVariables,tool,,,,
@@ -237,7 +237,7 @@ resendVerificationEmail,workflow_stage,Core account setup,product state change,f
 resetPassword,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 resolveNotification,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 restoreDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-restoreQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+restoreQuery,tool,,,,
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 revalidatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 revokeDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
@@ -265,7 +265,7 @@ updateAlertDestination,pending_policy,,product state change,,Map delegated princ
 updateAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updateDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
-updateDataSourceRef,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,
 updateMember,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateODCSContract,tool,,,,
@@ -279,7 +279,7 @@ updateQuery,pending_adapter,,product state change,,Verify exact target and REST 
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateSuccessfulRunRecency,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updateUserPassword,credential_boundary,Account security,changes the password and invalidates prior sessions,authenticated Core session and current password,Verify a delegated credential cannot change the password
-upsertDataSourceBinding,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+upsertDataSourceBinding,tool,,,,
 upsertEnvironmentRuntimeVariable,tool,,,,
 upsertEnvironmentSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 upsertRuntimeVariableDefinition,tool,,,,

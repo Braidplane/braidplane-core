@@ -383,6 +383,7 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 		if check.Action != model.Unknown {
 			input.Action = check.Action
 		}
+		input.ProjectDataSourceBindings = input.ProjectDataSourceBindings && check.Target.Kind != "datasources"
 		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission && !check.SkipWriteAdmission)
 		if err != nil {
 			return nil, err

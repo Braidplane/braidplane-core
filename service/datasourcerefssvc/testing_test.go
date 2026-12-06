@@ -238,6 +238,12 @@ func (r *fakeDataSourceRefsRepository) ListProtectedBindingEnvironmentsForDataSo
 	return append([]model.ProjectEnvironmentProtection(nil), r.protectedBindingEnvs...), nil
 }
 
+func (r *fakeDataSourceRefsRepository) LockProtectedBindingEnvironmentsForDataSourceRef(
+	ctx context.Context, tx postgres.DBTX, org, project, pipeline, ref slug.Slug,
+) ([]model.ProjectEnvironmentProtection, error) {
+	return r.ListProtectedBindingEnvironmentsForDataSourceRef(ctx, tx, org, project, pipeline, ref)
+}
+
 func (r *fakeDataSourceRefsRepository) ProjectEnvironmentEnabled(
 	context.Context,
 	postgres.DBTX,

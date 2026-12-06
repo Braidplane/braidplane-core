@@ -71,6 +71,7 @@ func TestRuntimeCleanupPages(t *testing.T) {
 				case project + "/data-source-refs":
 					if tc.mode == "refs-denied" {
 						w.WriteHeader(http.StatusForbidden)
+						writeJSON(w, `{"error":{"code":"AUTH_FORBIDDEN","message":"Permission denied"}}`)
 						return
 					}
 					writeJSON(w, `{"data_source_refs":[{"slug":"db","pipeline_slug":"daily"},{"slug":"old","pipeline_slug":"daily"}]}`)

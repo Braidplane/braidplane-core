@@ -1104,6 +1104,46 @@ REST responses
 - `403` Not authorized to read the selected query
 - `404` Query or organization not found
 
+## `archive_query`
+
+Soft-deletes a query. Normal query list, get, update, and execute paths treat deleted queries as not found.
+
+OpenAPI operation `deleteQuery` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
+
+REST responses
+
+- `204` Query deleted successfully
+- `400` Bad request
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the saved query
+- `404` Query not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `restore_query`
+
+Restores a previously soft-deleted query and preserves its execution history.
+
+OpenAPI operation `restoreQuery` uses `POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore`.
+
+REST responses
+
+- `204` Query restored successfully
+- `400` Bad request
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the saved query
+- `404` Query not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `get_effective_permissions`
 
 Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
@@ -1126,6 +1166,141 @@ REST responses
 
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
+
+## `create_data_source_ref`
+
+Creates a pipeline-scoped logical data source reference used by portable pipeline specs.
+
+OpenAPI operation `createDataSourceRef` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs`.
+
+REST responses
+
+- `201` Data source ref created
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, or pipeline not found
+- `409` Data source ref slug already exists for the pipeline
+
+## `delete_data_source_binding`
+
+Removes the concrete data source binding for one pipeline-scoped logical ref in one project environment.
+
+OpenAPI operation `deleteDataSourceBinding` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `204` Environment data source binding deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, environment, ref, or binding not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `delete_data_source_ref`
+
+Deletes a pipeline-scoped logical data source reference and its environment bindings.
+
+OpenAPI operation `deleteDataSourceRef` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `204` Data source ref deleted
+- `400` Invalid delete request or protected environment binding prevents cascade
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, or data source ref not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `get_data_source_binding`
+
+Returns the concrete data source bound to one pipeline-scoped logical ref in one project environment.
+
+OpenAPI operation `getDataSourceBinding` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Environment data source binding details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, environment, ref, or binding not found
+
+## `get_data_source_ref`
+
+Returns one pipeline-scoped logical data source reference.
+
+OpenAPI operation `getDataSourceRef` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Data source ref details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, or data source ref not found
+
+## `list_data_source_bindings`
+
+Lists data source bindings for one enabled project environment.
+
+OpenAPI operation `listDataSourceBindings` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/data-source-bindings`.
+
+REST responses
+
+- `200` List of environment data source bindings
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, or environment not found
+
+## `list_data_source_refs`
+
+Lists pipeline-scoped logical data source references aggregated across project pipelines.
+
+OpenAPI operation `listDataSourceRefs` uses `GET /organizations/{slug}/projects/{project_slug}/data-source-refs`.
+
+REST responses
+
+- `200` List of data source refs
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization or project not found
+
+## `update_data_source_ref`
+
+Fully replaces mutable metadata for a pipeline-scoped logical data source reference.
+
+OpenAPI operation `updateDataSourceRef` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Data source ref updated
+- `400` Invalid request or missing or incorrect protected-environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, or data source ref not found
+
+## `upsert_data_source_binding`
+
+Binds one pipeline-scoped logical data source ref to one organization-owned concrete data source in a project environment.
+
+OpenAPI operation `upsertDataSourceBinding` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Environment data source binding upserted
+- `400` Invalid request or missing or incorrect protected-environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, environment, ref, or concrete data source not found
+- `422` Concrete data source is inactive or otherwise unavailable
 
 ## `list_data_sources`
 
