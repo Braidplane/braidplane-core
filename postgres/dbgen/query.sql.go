@@ -1202,7 +1202,7 @@ const bindDelegatedPipelineConnector = `-- name: BindDelegatedPipelineConnector 
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
         github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
-SELECT req.id, q.job_id, run.id, source.id, $1::text,
+SELECT req.id, origin.job_id, run.id, source.id, $1::text,
     source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
     $2::bigint, $3::bigint, $4::timestamptz,
     $5::text, $6::text
@@ -1210,9 +1210,8 @@ FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
-JOIN queued_delegated_authorizations q ON q.job_id = $7::bigint
-JOIN delegated_pipeline_connector_attempts attempt ON attempt.job_id = q.job_id
-JOIN pipeline_runs run ON run.id = attempt.run_id
+JOIN live_pipeline_connector_origins origin ON origin.job_id = $7::bigint
+JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
 WHERE req.id = $8::uuid AND req.state = 'pending'
     AND ((req.kind IN ('delegated_pipeline_connector', 'delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
@@ -1244,13 +1243,14 @@ WHERE req.id = $8::uuid AND req.state = 'pending'
                     AND oauth.access_token_expires_at > clock_timestamp()
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
-    AND q.organization_id = req.organization_id::text AND q.project_id = run.project_id::text
+    AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
+    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update'), false) = $9::boolean
     AND run.status = 'running'
-    AND source.slug = $9 AND source.type = $10
-    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $11
-    AND source.connection_test_revision = $12::bigint
+    AND source.slug = $10 AND source.type = $11
+    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $12
+    AND source.connection_test_revision = $13::bigint
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = $1::text
-    AND credential.slug = $13 AND credential.updated_at = $14::timestamptz
+    AND credential.slug = $14 AND credential.updated_at = $15::timestamptz
     AND credential.status = 'active' AND credential.revoked_at IS NULL
 `
 
@@ -1263,6 +1263,7 @@ type BindDelegatedPipelineConnectorParams struct {
 	BigqueryAccountID    pgtype.Text
 	JobID                int64
 	RequestID            pgtype.UUID
+	StandingSchedule     bool
 	SourceSlug           slug.Slug
 	SourceType           string
 	ReadOnly             bool
@@ -1281,6 +1282,7 @@ func (q *Queries) BindDelegatedPipelineConnector(ctx context.Context, arg BindDe
 		arg.BigqueryAccountID,
 		arg.JobID,
 		arg.RequestID,
+		arg.StandingSchedule,
 		arg.SourceSlug,
 		arg.SourceType,
 		arg.ReadOnly,
@@ -18643,46 +18645,22 @@ func (q *Queries) HasOwnedStandingScheduleRetry(ctx context.Context, arg HasOwne
 
 const hasOwnedStandingScheduleRun = `-- name: HasOwnedStandingScheduleRun :one
 SELECT EXISTS (
-    SELECT 1
-    FROM pipeline_runs run
-    JOIN river_job job ON job.id = run.worker_job_id
-    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
-    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
-    JOIN organizations o ON o.id = pe.organization_id
-    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
-    JOIN pipeline_schedule_fires fire ON (fire.project_environment_id, fire.fire_slug) =
-        (run.project_environment_id, run.run_slug)
-        AND fire.pipeline_slug = run.pipeline_slug
-    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
-        (fire.pipeline_trigger_id, fire.project_environment_id)
-    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
-        (trigger.id, fire.trigger_revision)
-    WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
-        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
-        AND trigger.slug = $4 AND trigger.trigger_type = 'schedule'
-        AND fire.trigger_revision = $5 AND fire.status IN ('claimed', 'running')
-        AND run.run_slug = $6 AND run.pipeline_slug = $7
-        AND run.source_type = 'schedule' AND run.source_attempt_number = 1 AND run.source_root_run_slug = run.run_slug
-        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = fire.trigger_revision
-        AND run.source_schedule_scheduled_fire_at = fire.scheduled_fire_at AND run.status IN ('queued', 'running')
-        AND job.id = $8::bigint AND job.kind = 'pipeline_schedule_fire_execution'
-        AND job.queue = 'pipeline_schedule' AND job.state = 'running'
-        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
-            'environment_slug', e.slug, 'trigger_slug', trigger.slug, 'trigger_revision', fire.trigger_revision)
-        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
-        AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
-            THEN (job.args->>'scheduled_fire_at')::timestamptz = fire.scheduled_fire_at ELSE false END
+    SELECT 1 FROM standing_schedule_run_owners owner
+    WHERE owner.organization_slug = $1 AND owner.project_slug = $2
+        AND owner.environment_slug = $3 AND owner.trigger_slug = $4
+        AND owner.trigger_revision = $5 AND owner.pipeline_slug = $6
+        AND owner.run_slug = $7 AND owner.job_id = $8::bigint
 )
 `
 
 type HasOwnedStandingScheduleRunParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	TriggerSlug     slug.Slug
+	OrgSlug         string
+	ProjectSlug     string
+	EnvironmentSlug string
+	TriggerSlug     string
 	TriggerRevision int64
-	RunSlug         string
 	PipelineSlug    string
+	RunSlug         string
 	JobID           int64
 }
 
@@ -18693,8 +18671,8 @@ func (q *Queries) HasOwnedStandingScheduleRun(ctx context.Context, arg HasOwnedS
 		arg.EnvironmentSlug,
 		arg.TriggerSlug,
 		arg.TriggerRevision,
-		arg.RunSlug,
 		arg.PipelineSlug,
+		arg.RunSlug,
 		arg.JobID,
 	)
 	var exists bool

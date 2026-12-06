@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 	"time"
 
@@ -10,9 +12,12 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
@@ -57,6 +62,10 @@ VALUES (81200, 81200, 'pipe', '{}', 'pipeline.yml', 'main', 'fixture'), (81201, 
 INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_hash) VALUES (81200,81200,'pipe','fixture-version');
 INSERT INTO pipeline_deployments (project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type)
 VALUES (81200,81200,'pipe',81200,'system');
+INSERT INTO pipeline_compiled_plans (project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
+VALUES (81200,'pipe','standing-plan','fixture-version',1,'{}'::bytea);
+INSERT INTO pipeline_deployment_resolutions (project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
+VALUES (81200,81200,'pipe','standing-plan','standing-resolution','{"targets":[{"data_source":"standing-source"}]}'::bytea);
 INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','update'),('pipelines','execute') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permissions
 WHERE (resource,action) IN (('pipeline_triggers','update'),('pipelines','execute'));
@@ -176,9 +185,11 @@ RETURNING id`, now.Format(time.RFC3339Nano)).Scan(&jobID))
 INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
     api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
     source_type, source_root_run_slug, source_schedule_trigger_slug, source_schedule_trigger_revision,
-    source_schedule_scheduled_fire_at, worker_job_id)
+    source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id, deployment_id, deployment_resolution_digest)
 VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', $1, 'env', 'queued', 0, '', '{}',
-    'schedule', $1, 'machine-schedule', 2, $2, $3)`, fireClaim.FireSlug, now, jobID)
+    'schedule', $1, 'machine-schedule', 2, $2, $2, $3,
+    (SELECT id FROM pipeline_deployments WHERE project_environment_id=81200 AND pipeline_slug='pipe'), 'standing-resolution')`,
+		fireClaim.FireSlug, now, jobID)
 	principal, err := authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
 	require.NoError(t, err)
 	require.Equal(t, machinePrincipal, principal)
@@ -241,6 +252,68 @@ VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', 'retry-run', 'env'
 	require.NoError(t, err)
 	require.Equal(t, machinePrincipal, principal)
 
+	publication := authorization.WithStandingSchedulePublication(ctx, machineTarget, fireClaim.FireSlug, jobID)
+	require.True(t, authorization.HasQueuedPublication(publication))
+	ownedJobID, replay, standing := authorization.QueuedConnectorJob(publication)
+	require.Equal(t, jobID, ownedJobID)
+	require.False(t, replay)
+	require.True(t, standing)
+	txManager := testutil.FakeTransactionManager{Tx: tx}
+	published := false
+	publish := func(context.Context, postgres.DBTX) error {
+		published = true
+		return nil
+	}
+	require.NoError(t, authorization.RunQueuedPublication(publication, txManager, publish))
+	require.True(t, published)
+
+	exec(`
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload)
+VALUES (81200,81200,'standing-http-key','static_secret','http','active','synthetic'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+VALUES (81200,81200,81200,'standing-source','Standing source','http','{}',true);
+`)
+	requestID, requestClaim := uuid.New(), uuid.New()
+	execArgs(`
+INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,kind,request_ciphertext,deadline_at,expires_at)
+VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+interval '10 minutes',now()+interval '1 hour')`,
+		requestID.String(), requestClaim.String())
+	digest := sha256.Sum256([]byte("{}"))
+	connector := executionrequests.PipelineConnectorTarget{
+		JobID: jobID, StandingSchedule: true, Source: "standing-source", Credential: "standing-http-key",
+		Type: model.DataSourceTypeHTTP, ConfigDigest: hex.EncodeToString(digest[:]), ConnectionRevision: 1,
+	}
+	require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE id=81200").Scan(&connector.CredentialRevision))
+	requests := executionrequests.Repository{}
+	bound, err := requests.BindDelegatedPipelineConnector(ctx, tx, requestID, connector)
+	require.NoError(t, err)
+	require.False(t, bound, "pre-admission run and fire cannot call providers")
+	execArgs("UPDATE pipeline_runs SET status='running' WHERE project_environment_id=81200 AND run_slug=$1", fireClaim.FireSlug)
+	execArgs("UPDATE pipeline_schedule_fires SET status='running' WHERE project_environment_id=81200 AND fire_slug=$1", fireClaim.FireSlug)
+	nativeConnector := connector
+	nativeConnector.StandingSchedule = false
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, nativeConnector)
+	require.NoError(t, err)
+	require.False(t, bound, "token-bound dispatch cannot claim a standing run")
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, connector)
+	require.NoError(t, err)
+	require.True(t, bound)
+	execArgs("UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1", requestID.String())
+	readProviderFacts := func() executionrequests.PipelineConnectorAuthorization {
+		t.Helper()
+		facts, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, requestClaim, connector, "standing", "standing")
+		require.NoError(t, err)
+		return facts
+	}
+	facts := readProviderFacts()
+	require.Equal(t, machineScope, facts.StandingScope)
+	require.Equal(t, machinePrincipal.PrincipalID, facts.Pipeline.PrincipalID)
+	require.Equal(t, "pipeline_triggers:81201", facts.StandingUpdate.TargetID)
+	require.False(t, facts.StandingCreate.Valid)
+	refused, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, requestClaim, connector, userScope, machineScope)
+	require.NoError(t, err)
+	require.False(t, refused.Pipeline.Valid)
+
 	// The still-active registration cannot use a permission that has been removed.
 	exec(`DELETE FROM role_permissions rp USING permissions p
 WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pipelines','execute')`)
@@ -250,8 +323,21 @@ WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pip
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	published = false
+	require.ErrorIs(t, authorization.RunQueuedPublication(publication, txManager, publish), authorization.ErrQueuedAuthorityLost)
+	require.False(t, published)
+	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, readProviderFacts().Pipeline)
+	require.NoError(t, err)
+	require.False(t, allowed)
 	exec(`INSERT INTO role_permissions (role_id,permission_id)
 SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute')`)
+	exec(`DELETE FROM role_permissions rp USING permissions p
+WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pipeline_triggers','update')`)
+	allowed, err = authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelineTriggers, readProviderFacts().StandingUpdate)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	exec(`INSERT INTO role_permissions (role_id,permission_id)
+SELECT 81200,id FROM permissions WHERE (resource,action)=('pipeline_triggers','update')`)
 
 	// Revocation and purge both keep the marker that bars native fallback.
 	exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE member_id=81200")
@@ -269,6 +355,7 @@ SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute')
 	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
 	require.NoError(t, err)
 	require.Empty(t, machine.ApiKeySlug)
+	require.False(t, readProviderFacts().Pipeline.Valid)
 	execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
 	exec("UPDATE pipeline_triggers SET enabled=false, revision=3 WHERE id=81201")
 	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
