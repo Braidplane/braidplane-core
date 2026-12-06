@@ -268,7 +268,7 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 	require.Equal(t, "on_time", event.Metadata["schedule_misfire_result"])
 	require.NotContains(t, fmt.Sprint(event.Metadata), "cus_123")
 
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, "succeeded", completion.status)
 	require.NotNil(t, completion.runSlug)
 	require.Equal(t, run.RunSlug, *completion.runSlug)
@@ -307,7 +307,7 @@ AND args->>'organization_slug'=$2 AND (args->>'scheduled_fire_at')::timestamptz=
 		require.NoError(t, err)
 		require.Equal(t, "canceled", refused.Metadata.Status)
 		require.Nil(t, refused.Metadata.Source.SourceEventSlug)
-		completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, nextFire)
+		completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, nextFire)
 		require.Equal(t, "failed", completion.status)
 		require.Nil(t, completion.sourceEventSlug)
 	})
@@ -452,7 +452,7 @@ func TestService_DispatchDueScheduleUsesUpdatedEnabledTriggerRevision(t *testing
 	require.True(t, run.Source.Schedule.ScheduledFireAt.Equal(now))
 	require.True(t, run.Source.Schedule.ActualFireAt.Equal(now))
 
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 2, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 2, now)
 	require.Equal(t, "succeeded", completion.status)
 	require.NotNil(t, completion.runSlug)
 	require.Equal(t, run.RunSlug, *completion.runSlug)
@@ -576,7 +576,7 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 	require.Nil(t, failedRun.Source.RetryOfRunSlug)
 	require.NotNil(t, failedRun.Source.SourceEventSlug)
 
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, "failed", completion.status)
 	require.NotNil(t, completion.runSlug)
 	require.Equal(t, failedRun.RunSlug, *completion.runSlug)
@@ -835,7 +835,7 @@ func TestService_ExecuteClaimedScheduleFireSkipsFireAfterEnvironmentSoftDelete(t
 
 	err = scheduleSvc.ExecuteClaimedScheduleFire(ctx, executionArgs)
 	require.NoError(t, err)
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, "claimed", completion.status)
 	require.Nil(t, completion.runSlug)
 	require.Nil(t, completion.sourceEventSlug)
@@ -843,7 +843,7 @@ func TestService_ExecuteClaimedScheduleFireSkipsFireAfterEnvironmentSoftDelete(t
 
 	err = scheduleSvc.ExecuteClaimedScheduleFire(ctx, executionArgs)
 	require.NoError(t, err)
-	afterRetry := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	afterRetry := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, completion.status, afterRetry.status)
 	require.Equal(t, completion.runSlug, afterRetry.runSlug)
 	require.Equal(t, completion.sourceEventSlug, afterRetry.sourceEventSlug)
@@ -1089,6 +1089,7 @@ type triggerRetryAttemptRow struct {
 }
 
 func requireScheduleFireCompletion(
+	ctx context.Context,
 	t *testing.T,
 	pool *pgxpool.Pool,
 	orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug,
@@ -1097,7 +1098,7 @@ func requireScheduleFireCompletion(
 ) scheduleFireCompletionRow {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	var row scheduleFireCompletionRow
