@@ -1,0 +1,88 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+)
+
+func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			response, err := s.getDataSource(ctx, org, target.Slug)
+			if err != nil {
+				return nil, err
+			}
+			encoded, err := json.Marshal(response)
+			if err != nil {
+				return nil, err
+			}
+			mappingFailed := response.SchemaDiagnostic != nil && response.SchemaDiagnostic.Code == "SCHEMA_RESPONSE_MAPPING_FAILED"
+			if !mappingFailed && len(encoded) <= mcpMaxToolResultBytes {
+				return json.RawMessage(encoded), nil
+			}
+			kind := model.DataSourceType(response.Type)
+			if response.ConnectorId != nil {
+				kind = model.DataSourceType(*response.ConnectorId)
+			}
+			response.Schema, err = emptySchemaResponseForDataSourceType(kind)
+			if !mappingFailed {
+				response.SchemaIncluded = new(false)
+			}
+			return response, err
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListDataSources(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Query struct {
+			api.ListDataSourcesParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Query.ListDataSourcesParams.Limit = (*api.LimitParam)(args.Query.Limit)
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.listDataSources(ctx, org, args.Query.ListDataSourcesParams)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPCachedDataSourceSchema(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.cachedDataSourceSchema(ctx, org, target.Slug)
+		},
+	}, nil
+}
+
+func mcpDataSourceTarget(raw json.RawMessage) (model.AuthorizationTarget, error) {
+	var args struct {
+		Path struct {
+			Source api.DataSourceSlugParam `json:"ds_slug"`
+		} `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return model.AuthorizationTarget{}, err
+	}
+	source, err := slug.New(args.Path.Source)
+	return model.AuthorizationTarget{Kind: "datasources", Slug: source}, err
+}
