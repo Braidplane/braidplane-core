@@ -11128,6 +11128,51 @@ func (q *Queries) EnsurePipelineExecutionControl(ctx context.Context, arg Ensure
 	return err
 }
 
+const excludeRefusedStandingRetryObligations = `-- name: ExcludeRefusedStandingRetryObligations :exec
+WITH refused AS (
+    SELECT o.id AS organization_id, attempt.project_environment_id, attempt.root_run_slug
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_trigger_delegations d
+        ON (d.pipeline_trigger_id, d.trigger_revision) = (attempt.pipeline_trigger_id, attempt.trigger_revision)
+    JOIN project_environments pe ON pe.id = attempt.project_environment_id
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) = (pe.id, attempt.run_slug)
+        AND run.source_type = 'schedule' AND run.source_root_run_slug = attempt.root_run_slug
+        AND run.status = 'canceled'
+    WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+        AND attempt.attempt_slug = $4 AND attempt.source_type = 'schedule'
+), locked AS MATERIALIZED (
+    SELECT refused.organization_id, refused.project_environment_id, refused.root_run_slug, pg_advisory_xact_lock(hashtextextended(
+        project_environment_id::text || ':' || root_run_slug, 0))
+    FROM refused
+)
+UPDATE pipeline_run_terminal_obligations o
+SET excluded = true, exclusion_reason = 'standing_schedule_retry_refused'
+FROM locked
+WHERE (o.organization_id, o.project_environment_id, o.root_run_slug) =
+    (locked.organization_id, locked.project_environment_id, locked.root_run_slug)
+    AND o.source_type = 'schedule' AND NOT o.excluded AND o.resolved_at IS NULL
+`
+
+type ExcludeRefusedStandingRetryObligationsParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	AttemptSlug     string
+}
+
+func (q *Queries) ExcludeRefusedStandingRetryObligations(ctx context.Context, arg ExcludeRefusedStandingRetryObligationsParams) error {
+	_, err := q.db.Exec(ctx, excludeRefusedStandingRetryObligations,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.AttemptSlug,
+	)
+	return err
+}
+
 const expireExecutionRequests = `-- name: ExpireExecutionRequests :one
 WITH expired_files AS (
     DELETE FROM retained_file_streams

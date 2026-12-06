@@ -57,10 +57,44 @@ func (s *Service) refuseStandingRetry(ctx context.Context, attempt TriggerRetryA
 		if err := s.executor.CancelRefusedScheduleRun(ctx, target.Org, target.Project, target.Environment, attempt.RunSlug, workerJobID, cause); err != nil {
 			return err
 		}
-		summary := cause.Message()
-		return s.repo.CompleteTriggerRetryAttempt(ctx, tx, target.Org, target.Project, target.Environment, attempt.AttemptSlug,
-			model.PipelineTriggerRetryAttemptStatusFailed, nil, &summary)
+		return s.finishRefusedStandingRetry(ctx, tx, attempt, cause.Message())
 	})
+}
+
+// Reconcile only the retained terminal run. Recovery does not call an executor or
+// schedule another retry, and uses no authority from the finalizer's River job.
+func (s *Service) finalizeStandingFire(ctx context.Context, fire ClaimedScheduleFire) error {
+	run, err := s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String())
+	if err != nil {
+		return err
+	}
+	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if run.Metadata.Status == "canceled" {
+			return s.completeExecutedFireTx(ctx, tx, fire, run, authorization.ErrQueuedAuthorityLost)
+		}
+		return s.completeExecutedFireTx(ctx, tx, fire, run, nil)
+	})
+}
+
+func (s *Service) finalizeStandingRetry(ctx context.Context, attempt TriggerRetryAttempt) error {
+	run, err := s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String())
+	if err != nil {
+		return err
+	}
+	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if run.Metadata.Status == "canceled" {
+			return s.finishRefusedStandingRetry(ctx, tx, attempt, authorization.ErrQueuedAuthorityLost.Message())
+		}
+		return s.completeRetryAttemptTx(ctx, tx, attempt, run, nil)
+	})
+}
+
+func (s *Service) finishRefusedStandingRetry(ctx context.Context, tx postgres.DBTX, attempt TriggerRetryAttempt, summary string) error {
+	if err := s.repo.ExcludeRefusedStandingRetryObligations(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.AttemptSlug); err != nil {
+		return err
+	}
+	return s.repo.CompleteTriggerRetryAttempt(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.AttemptSlug,
+		model.PipelineTriggerRetryAttemptStatusFailed, nil, &summary)
 }
 
 func standingRefusal(ctx context.Context, tx postgres.DBTX, target authorization.StandingTriggerTarget) (*xerror.Error, error) {

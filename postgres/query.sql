@@ -15300,3 +15300,30 @@ LEFT JOIN active_mcp_oauth_machine_clients m
     AND d.operation_scope_key = ANY(m.operation_scope_keys)
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
     AND trigger.slug = sqlc.arg('trigger_slug') AND d.trigger_revision = sqlc.arg('trigger_revision');
+
+-- name: ExcludeRefusedStandingRetryObligations :exec
+WITH refused AS (
+    SELECT o.id AS organization_id, attempt.project_environment_id, attempt.root_run_slug
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_trigger_delegations d
+        ON (d.pipeline_trigger_id, d.trigger_revision) = (attempt.pipeline_trigger_id, attempt.trigger_revision)
+    JOIN project_environments pe ON pe.id = attempt.project_environment_id
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) = (pe.id, attempt.run_slug)
+        AND run.source_type = 'schedule' AND run.source_root_run_slug = attempt.root_run_slug
+        AND run.status = 'canceled'
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+        AND attempt.attempt_slug = sqlc.arg('attempt_slug') AND attempt.source_type = 'schedule'
+), locked AS MATERIALIZED (
+    SELECT refused.*, pg_advisory_xact_lock(hashtextextended(
+        project_environment_id::text || ':' || root_run_slug, 0))
+    FROM refused
+)
+UPDATE pipeline_run_terminal_obligations o
+SET excluded = true, exclusion_reason = 'standing_schedule_retry_refused'
+FROM locked
+WHERE (o.organization_id, o.project_environment_id, o.root_run_slug) =
+    (locked.organization_id, locked.project_environment_id, locked.root_run_slug)
+    AND o.source_type = 'schedule' AND NOT o.excluded AND o.resolved_at IS NULL;

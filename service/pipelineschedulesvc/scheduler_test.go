@@ -1642,6 +1642,7 @@ type recordingScheduleRepository struct {
 	runningRetryAttempts       []slug.Slug
 	markRetryAttemptRunningErr error
 	completedRetryAttempts     []completedRetryAttemptCall
+	excludedRetryObligations   []slug.Slug
 }
 
 type retryAttemptRecordCall struct {
@@ -2017,6 +2018,11 @@ type fakeScheduleRow struct{}
 
 func (fakeScheduleRow) Scan(...any) error {
 	return xerror.Unexpected().Detail("fake schedule tx query row should not be called")
+}
+
+func (r *recordingScheduleRepository) ExcludeRefusedStandingRetryObligations(_ context.Context, _ postgres.DBTX, _, _, _, attempt slug.Slug) error {
+	r.excludedRetryObligations = append(r.excludedRetryObligations, attempt)
+	return nil
 }
 
 func (r *recordingScheduleRepository) ReconcileLogicalRunFinalizationsForSystem(context.Context, postgres.DBTX) error {

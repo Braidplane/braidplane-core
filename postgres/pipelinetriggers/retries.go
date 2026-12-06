@@ -563,3 +563,15 @@ func (r *repository) ListPendingRunFinalizationsForSystem(ctx context.Context, t
 	}
 	return result, nil
 }
+
+// ExcludeRefusedStandingRetryObligations ends a refused retry chain without
+// creating a terminal outcome that could start downstream runs.
+func (r *repository) ExcludeRefusedStandingRetryObligations(ctx context.Context, tx postgres.DBTX, org, project, environment, attempt slug.Slug) error {
+	err := dbgen.New(tx).ExcludeRefusedStandingRetryObligations(ctx, dbgen.ExcludeRefusedStandingRetryObligationsParams{
+		OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, AttemptSlug: attempt.String(),
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
+}

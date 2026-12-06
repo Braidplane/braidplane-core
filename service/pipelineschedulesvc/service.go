@@ -61,6 +61,7 @@ type DispatchResult struct {
 // Repository defines the persistence operations required by schedule dispatch.
 type Repository interface {
 	ReconcileLogicalRunFinalizationsForSystem(context.Context, postgres.DBTX) error
+	ExcludeRefusedStandingRetryObligations(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
 	ListPendingRunFinalizationsForSystem(context.Context, postgres.DBTX) ([]pipelinetriggers.PendingRunFinalization, error)
 	ListDelayedScheduleFiresForSystem(context.Context, postgres.DBTX, time.Time) ([]pipelinetriggers.DelayedScheduleFire, error)
 	ListDueScheduleTriggersForSystem(
@@ -333,10 +334,13 @@ func (s *Service) ExecuteClaimedScheduleFire(
 		return err
 	}
 
-	if args.FinalizeOnly && (!fire.Resuming || fire.Trigger.StandingDelegated) {
+	if args.FinalizeOnly && !fire.Resuming {
 		return nil
 	}
 	if fire.Trigger.StandingDelegated {
+		if fire.Resuming {
+			return s.finalizeStandingFire(ctx, fire)
+		}
 		return s.refuseStandingFire(ctx, fire, args.WorkerJobID)
 	}
 	if !fire.Resuming {
@@ -428,10 +432,13 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 		return err
 	}
 
-	if args.FinalizeOnly && (attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning || attempt.StandingDelegated) {
+	if args.FinalizeOnly && attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
 		return nil
 	}
 	if attempt.StandingDelegated {
+		if attempt.Status == model.PipelineTriggerRetryAttemptStatusRunning {
+			return s.finalizeStandingRetry(ctx, attempt)
+		}
 		return s.refuseStandingRetry(ctx, attempt, args.WorkerJobID)
 	}
 	if attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
