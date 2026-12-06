@@ -433,7 +433,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
 	})
 	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

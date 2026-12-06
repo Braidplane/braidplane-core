@@ -65,7 +65,9 @@ func mcpStructuredResult(t *testing.T, raw string) string {
 	return string(reply.Result.Structured)
 }
 
-func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService) func(string, string, string, int) string {
+type mcpFixtureCall func(token, name, args string, status int) string
+
+func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService) mcpFixtureCall {
 	t.Helper()
 	return newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
 }

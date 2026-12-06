@@ -48,17 +48,20 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
-	Action           model.Action
-	Resource         model.Resource
-	Target           model.AuthorizationTarget
-	AdditionalChecks []MCPAdditionalCheck
-	Execute          func(context.Context, slug.Slug) (any, error)
+	Action                    model.Action
+	Resource                  model.Resource
+	Target                    model.AuthorizationTarget
+	ProjectDataSourceBindings bool
+	AdditionalChecks          []MCPAdditionalCheck
+	Execute                   func(context.Context, slug.Slug) (any, error)
 }
 
-// MCPAdditionalCheck checks another target for the same action and resource.
+// MCPAdditionalCheck checks another target for the same resource. An omitted
+// action inherits the primary action.
 type MCPAdditionalCheck struct {
 	Target  model.AuthorizationTarget
 	Purpose string
+	Action  model.Action
 }
 
 type mcpCatalogEntry struct {
@@ -262,14 +265,20 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		Operation: entry.PolicyOperation, Source: principal.Source(), OrgSlug: &principal.Organization,
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
 		Resource: invocation.Resource, Target: invocation.Target,
+		ProjectDataSourceBindings: invocation.ProjectDataSourceBindings,
 	}
 	ctx, err = s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
 	if err != nil {
 		return safeMCPToolError(err)
 	}
 	for _, check := range invocation.AdditionalChecks {
-		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
-		ctx, err = s.authorizeRequest(ctx, policyInput, false)
+		input := policyInput
+		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Action != model.Unknown {
+			input.Action = check.Action
+		}
+		input.ProjectDataSourceBindings = input.ProjectDataSourceBindings && check.Target.Kind != "datasources"
+		ctx, err = s.authorizeRequest(ctx, input, invocation.Action != model.Read)
 		if err != nil {
 			return safeMCPToolError(err)
 		}

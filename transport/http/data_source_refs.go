@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/gofiber/fiber/v3"
@@ -66,25 +67,28 @@ func (s *server) ListDataSourceRefs(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
-	response, err := s.dataSourceRefsService.ListDataSourceRefs(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		listRequestFromDataSourceRefParams(params),
-	)
+	response, err := s.listDataSourceRefs(c.Context(), orgSlug, projectSlug, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listDataSourceRefs(ctx context.Context, org, project slug.Slug, params api.ListDataSourceRefsParams) (api.DataSourceRefListResponse, error) {
+	response, err := s.dataSourceRefsService.ListDataSourceRefs(ctx, org, project, listRequestFromDataSourceRefParams(params))
+	if err != nil {
+		return api.DataSourceRefListResponse{}, err
 	}
 	items := make([]api.DataSourceRef, len(response.Items))
 	for i := range response.Items {
 		items[i] = dataSourceRefToAPI(&response.Items[i])
 	}
-	return c.JSON(api.DataSourceRefListResponse{
+	return api.DataSourceRefListResponse{
 		DataSourceRefs: items,
 		HasMore:        response.HasMore,
 		NextCursor:     response.NextCursor,
 		PrevCursor:     response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) GetDataSourceRef(
@@ -128,10 +132,7 @@ func (s *server) UpdateDataSourceRef(
 	}
 	update, err := updateDataSourceRefFromAPI(req)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid data source ref request: %v", err))
-	}
-	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &update.ProtectedEnvironmentConfirmation); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+		return err
 	}
 	ref, err := s.dataSourceRefsService.UpdateDataSourceRef(
 		c.Context(),
@@ -182,26 +183,28 @@ func (s *server) ListDataSourceBindings(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
-	response, err := s.dataSourceRefsService.ListEnvironmentBindings(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		listRequestFromDataSourceBindingParams(params),
-	)
+	response, err := s.listDataSourceBindings(c.Context(), orgSlug, projectSlug, environmentSlug, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listDataSourceBindings(ctx context.Context, org, project, env slug.Slug, params api.ListDataSourceBindingsParams) (api.DataSourceBindingListResponse, error) {
+	response, err := s.dataSourceRefsService.ListEnvironmentBindings(ctx, org, project, env, listRequestFromDataSourceBindingParams(params))
+	if err != nil {
+		return api.DataSourceBindingListResponse{}, err
 	}
 	items := make([]api.DataSourceBinding, len(response.Items))
 	for i := range response.Items {
 		items[i] = dataSourceBindingToAPI(&response.Items[i])
 	}
-	return c.JSON(api.DataSourceBindingListResponse{
+	return api.DataSourceBindingListResponse{
 		DataSourceBindings: items,
 		HasMore:            response.HasMore,
 		NextCursor:         response.NextCursor,
 		PrevCursor:         response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) GetDataSourceBinding(
@@ -338,17 +341,21 @@ func newDataSourceRefFromAPI(req api.NewDataSourceRef) (model.NewDataSourceRef, 
 func updateDataSourceRefFromAPI(req api.UpdateDataSourceRef) (model.UpdateDataSourceRef, error) {
 	dsType, err := dataSourceRefTypeFromAPI(req.DataSourceType, req.ConnectorId)
 	if err != nil {
-		return model.UpdateDataSourceRef{}, err
+		return model.UpdateDataSourceRef{}, apierror.ValidationFailed(fmt.Sprintf("Invalid data source ref request: %v", err))
 	}
 	requiredCapabilities, err := dataSourceRefCapabilitiesFromAPI(req.RequiredCapabilities)
 	if err != nil {
-		return model.UpdateDataSourceRef{}, err
+		return model.UpdateDataSourceRef{}, apierror.ValidationFailed(fmt.Sprintf("Invalid data source ref request: %v", err))
 	}
-	return model.UpdateDataSourceRef{
+	update := model.UpdateDataSourceRef{
 		Name:                 req.Name,
 		DataSourceType:       dsType,
 		RequiredCapabilities: requiredCapabilities,
-	}, nil
+	}
+	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &update.ProtectedEnvironmentConfirmation); err != nil {
+		return model.UpdateDataSourceRef{}, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+	}
+	return update, nil
 }
 
 func dataSourceRefCapabilitiesFromAPI(values []api.DataSourceRefCapability) ([]model.DataSourceRefCapability, error) {

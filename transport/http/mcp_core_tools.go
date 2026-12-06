@@ -44,6 +44,15 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"create_data_source_ref", "createDataSourceRef", "201", "creates a logical reference in one pipeline", "pipeline scope and audited creation", nil},
+	{"delete_data_source_binding", "deleteDataSourceBinding", "204", "removes a binding in one project environment", "binding scope and protected confirmation", nil},
+	{"delete_data_source_ref", "deleteDataSourceRef", "204", "removes a logical reference and any unprotected bindings", "reference scope and protected cascade denial", nil},
+	{"get_data_source_binding", "getDataSourceBinding", "200", "reads one binding and its concrete source identity", "exact binding scope and metadata parity", nil},
+	{"get_data_source_ref", "getDataSourceRef", "200", "reads one logical reference", "exact reference scope and tenant isolation", nil},
+	{"list_data_source_bindings", "listDataSourceBindings", "200", "lists bindings for one enabled project environment", "project environment scope and page parity", nil},
+	{"list_data_source_refs", "listDataSourceRefs", "200", "lists references across one project's pipelines", "project scope and page parity", nil},
+	{"update_data_source_ref", "updateDataSourceRef", "200", "replaces logical reference metadata while preserving binding compatibility", "reference scope and protected confirmation", nil},
+	{"upsert_data_source_binding", "upsertDataSourceBinding", "200", "binds an organization-owned source to a logical pipeline reference in one environment", "binding write and concrete source read scope with protected confirmation", nil},
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
@@ -70,10 +79,21 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
+	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
+	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"createDataSourceRef":           {s.prepareMCPCreateDataSourceRef, bindingsWritable},
+		"deleteDataSourceBinding":       {s.prepareMCPDeleteDataSourceBinding, bindingsWritable},
+		"deleteDataSourceRef":           {s.prepareMCPDeleteDataSourceRef, bindingsWritable},
+		"getDataSourceBinding":          {s.prepareMCPGetDataSourceBinding, bindingsAvailable},
+		"getDataSourceRef":              {s.prepareMCPGetDataSourceRef, bindingsAvailable},
+		"listDataSourceBindings":        {s.prepareMCPListDataSourceBindings, bindingsAvailable},
+		"listDataSourceRefs":            {s.prepareMCPListDataSourceRefs, bindingsAvailable},
+		"updateDataSourceRef":           {s.prepareMCPUpdateDataSourceRef, bindingsWritable},
+		"upsertDataSourceBinding":       {s.prepareMCPUpsertDataSourceBinding, bindingsWritable},
 		"getProject":                    {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getDataSource":                 {s.prepareMCPGetDataSource, dataSourcesAvailable},
 		"introspectDataSourceSchema":    {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},

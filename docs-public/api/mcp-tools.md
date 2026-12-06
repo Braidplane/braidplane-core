@@ -48,6 +48,123 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `create_data_source_ref`
+
+Creates a pipeline-scoped logical data source reference used by portable pipeline specs.
+
+OpenAPI operation `createDataSourceRef` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs`.
+
+REST responses
+
+- `201` Data source ref created
+- `404` Organization, project, or pipeline not found
+- `409` Data source ref slug already exists for the pipeline
+
+## `delete_data_source_binding`
+
+Removes the concrete data source binding for one pipeline-scoped logical ref in one project environment.
+
+OpenAPI operation `deleteDataSourceBinding` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `204` Environment data source binding deleted
+- `400` Invalid delete request or protected environment confirmation
+- `404` Organization, project, pipeline, environment, ref, or binding not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `delete_data_source_ref`
+
+Deletes a pipeline-scoped logical data source reference and its environment bindings.
+
+OpenAPI operation `deleteDataSourceRef` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `204` Data source ref deleted
+- `400` Invalid delete request or protected environment binding prevents cascade
+- `404` Organization, project, pipeline, or data source ref not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `get_data_source_binding`
+
+Returns the concrete data source bound to one pipeline-scoped logical ref in one project environment.
+
+OpenAPI operation `getDataSourceBinding` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Environment data source binding details
+- `404` Organization, project, pipeline, environment, ref, or binding not found
+
+## `get_data_source_ref`
+
+Returns one pipeline-scoped logical data source reference.
+
+OpenAPI operation `getDataSourceRef` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Data source ref details
+- `404` Organization, project, pipeline, or data source ref not found
+
+## `list_data_source_bindings`
+
+Lists data source bindings for one enabled project environment.
+
+OpenAPI operation `listDataSourceBindings` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/data-source-bindings`.
+
+REST responses
+
+- `200` List of environment data source bindings
+- `404` Organization, project, or environment not found
+
+## `list_data_source_refs`
+
+Lists pipeline-scoped logical data source references aggregated across project pipelines.
+
+OpenAPI operation `listDataSourceRefs` uses `GET /organizations/{slug}/projects/{project_slug}/data-source-refs`.
+
+REST responses
+
+- `200` List of data source refs
+- `404` Organization or project not found
+
+## `update_data_source_ref`
+
+Fully replaces mutable metadata for a pipeline-scoped logical data source reference.
+
+OpenAPI operation `updateDataSourceRef` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Data source ref updated
+- `400` Update would make existing environment bindings incompatible
+- `404` Organization, project, pipeline, or data source ref not found
+
+## `upsert_data_source_binding`
+
+Binds one pipeline-scoped logical data source ref to one organization-owned concrete data source in a project environment.
+
+OpenAPI operation `upsertDataSourceBinding` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Environment data source binding upserted
+- `400` Concrete data source is incompatible with the logical ref contract
+- `404` Organization, project, pipeline, environment, ref, or concrete data source not found
+- `422` Concrete data source is inactive or otherwise unavailable
+
 ## `compare_deployment_candidate`
 
 Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.

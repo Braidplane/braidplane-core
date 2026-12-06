@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call mcpFixtureCall) {
 	t.Helper()
 	const (
 		org           = "/organizations/first"
@@ -28,7 +28,23 @@ func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, 
 		sharedSource  = "/data-sources/binding-base"
 		projectReady  = project + "/readiness"
 		pipelineReady = pipeline + "/readiness"
+		projectArgs   = `{"path":{"project_slug":"visible"}}`
+		envArgs       = `{"path":{"project_slug":"visible","environment_slug":"catalog-qa"}}`
+		pipelineArgs  = `{"path":{"project_slug":"visible","pipeline_slug":"catalog"}}`
+		refArgs       = `{"path":{"project_slug":"visible","pipeline_slug":"catalog","data_source_ref_slug":"warehouse"}}`
+		bindingArgs   = `{"path":{"project_slug":"visible","pipeline_slug":"catalog","environment_slug":"catalog-qa","data_source_ref_slug":"warehouse"}}`
 	)
+	withBody := func(path, body string) string { return strings.TrimSuffix(path, "}") + `,"body":` + body + "}" }
+	invoke := func(token, tool, args string) string { return call(token, tool, args, http.StatusOK) }
+	denied := func(token, tool, args string) {
+		t.Helper()
+		require.Contains(t, invoke(token, tool, args), "AUTH_FORBIDDEN")
+	}
+	matches := func(token, tool, args, path string) {
+		t.Helper()
+		rest := request(t, http.MethodGet, org+path, token, "", http.StatusOK)
+		require.JSONEq(t, rest, mcpStructuredResult(t, invoke(token, tool, args)))
+	}
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -70,6 +86,11 @@ VALUES (10,19,NULL,112,'resource','data_source_refs',101),(10,NULL,15,112,'resou
 		}
 	}
 	for _, token := range []string{user, machine} {
+		matches(token, "get_data_source_ref", refArgs, ref)
+		matches(token, "get_data_source_binding", bindingArgs, binding)
+		denied(token, "list_data_source_refs", projectArgs)
+		denied(token, "list_data_source_bindings", envArgs)
+		denied(token, "get_data_source_binding", strings.Replace(bindingArgs, "visible", "hidden", 1))
 		request(t, http.MethodGet, org+pipelineReady, token, "", http.StatusForbidden)
 	}
 	exec(`
@@ -113,6 +134,8 @@ VALUES (10,19,NULL,127,'resource','queries',104),(10,NULL,15,127,'resource','que
 		request(t, http.MethodGet, "/organizations/second"+binding, token, "", http.StatusUnauthorized)
 		request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusForbidden)
 		request(t, http.MethodPost, org+createRef, token, newRef, http.StatusForbidden)
+		denied(token, "upsert_data_source_binding", withBody(bindingArgs, bindingBody))
+		denied(token, "create_data_source_ref", withBody(pipelineArgs, newRef))
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -120,6 +143,7 @@ VALUES (10,19,NULL,112,'project','projects',11),(10,NULL,15,112,'project','proje
 `)
 	for _, token := range []string{writer, machine} {
 		request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusForbidden)
+		denied(token, "upsert_data_source_binding", withBody(bindingArgs, bindingBody))
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -134,8 +158,20 @@ VALUES (10,19,NULL,112,'resource','datasources',108),(10,NULL,15,112,'resource',
 		require.NotContains(t, listed, "Foreign bound source")
 		request(t, http.MethodGet, org+sharedSource, token, "", http.StatusForbidden)
 	}
+	for _, token := range []string{user, machine} {
+		matches(token, "list_data_source_refs", projectArgs, references)
+		matches(token, "list_data_source_bindings", envArgs, bindings)
+	}
 	request(t, http.MethodPut, org+binding, user, bindingBody, http.StatusForbidden)
+	denied(user, "upsert_data_source_binding", withBody(bindingArgs, bindingBody))
 	request(t, http.MethodPut, org+binding, writer, `{"data_source_slug":"binding-target"}`, http.StatusBadRequest)
+	require.Contains(t, invoke(writer, "upsert_data_source_binding", withBody(bindingArgs, `{"data_source_slug":"binding-target"}`)), "CONFIRMATION_REQUIRED")
+	require.Contains(t, invoke(writer, "delete_data_source_ref", refArgs), `"isError":true`)
+	require.Contains(t, invoke(machine, "delete_data_source_binding", bindingArgs), "CONFIRMATION_REQUIRED")
+	updatedMCP := mcpStructuredResult(t, invoke(writer, "upsert_data_source_binding", withBody(bindingArgs, bindingBody)))
+	require.Contains(t, updatedMCP, "Replacement source")
+	require.NotContains(t, updatedMCP, "next.example.test")
+	require.JSONEq(t, request(t, http.MethodGet, org+binding, writer, "", http.StatusOK), updatedMCP)
 	for _, token := range []string{writer, machine} {
 		updated := request(t, http.MethodPut, org+binding, token, bindingBody, http.StatusOK)
 		require.Contains(t, updated, "Replacement source")
@@ -145,12 +181,22 @@ VALUES (10,19,NULL,112,'resource','datasources',108),(10,NULL,15,112,'resource',
 	request(t, http.MethodPost, org+createRef, user, newRef, http.StatusForbidden)
 	request(t, http.MethodPost, "/organizations/second"+createRef, machine, newRef, http.StatusUnauthorized)
 	request(t, http.MethodPost, org+createRef, machine, newRef, http.StatusCreated)
+	createdMCP := mcpStructuredResult(t, invoke(machine, "create_data_source_ref", withBody(pipelineArgs, strings.Replace(newRef, "new-ref", "mcp-ref", 1))))
+	require.JSONEq(t, request(t, http.MethodGet, org+createRef+"/mcp-ref", machine, "", http.StatusOK), createdMCP)
 	request(t, http.MethodPut, org+ref, user, updateRef, http.StatusForbidden)
+	denied(user, "update_data_source_ref", withBody(refArgs, updateRef))
 	request(t, http.MethodPut, org+ref, writer, strings.Replace(updateRef, `,"protected_environment_confirmation":"catalog-qa"`, "", 1), http.StatusBadRequest)
 	require.Contains(t, request(t, http.MethodPut, org+ref, writer, updateRef, http.StatusOK), "Updated reference")
+	updateMCP := mcpStructuredResult(t, invoke(writer, "update_data_source_ref", withBody(refArgs, strings.Replace(updateRef, "Updated reference", "MCP updated reference", 1))))
+	require.Contains(t, updateMCP, "MCP updated reference")
+	require.JSONEq(t, request(t, http.MethodGet, org+ref, writer, "", http.StatusOK), updateMCP)
 	request(t, http.MethodDelete, org+ref, writer, "", http.StatusBadRequest)
 	request(t, http.MethodDelete, org+binding, machine, "", http.StatusBadRequest)
+	const confirmation = `,"query":{"protected_environment_confirmation":"catalog-qa"}}`
+	require.JSONEq(t, "{}", mcpStructuredResult(t, invoke(machine, "delete_data_source_binding", strings.TrimSuffix(bindingArgs, "}")+confirmation)))
+	request(t, http.MethodPut, org+binding, machine, bindingBody, http.StatusOK)
 	request(t, http.MethodDelete, org+binding+"?protected_environment_confirmation=catalog-qa", machine, "", http.StatusNoContent)
 	request(t, http.MethodDelete, org+ref, writer, "", http.StatusNoContent)
+	require.JSONEq(t, "{}", mcpStructuredResult(t, invoke(writer, "delete_data_source_ref", strings.Replace(refArgs, "warehouse", "mcp-ref", 1))))
 	request(t, http.MethodGet, org+ref, user, "", http.StatusForbidden)
 }
