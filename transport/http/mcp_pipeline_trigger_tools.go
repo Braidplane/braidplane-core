@@ -67,6 +67,19 @@ func (policy mcpTriggerRetryPolicy) api() api.PipelineTriggerRetryPolicy {
 	return out
 }
 
+func disabledTriggerToolSchema(raw json.RawMessage) (json.RawMessage, error) {
+	var schema map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, err
+	}
+	// The underlying REST definition also serves callers who can activate triggers.
+	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"properties":{
+		"enabled":{"const":false},
+		"completion":{"properties":{"execution_grant_enabled":{"const":false}}}
+	}}}}]`)
+	return json.Marshal(schema)
+}
+
 func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
 	type body struct {
 		api.UpdatePipelineTrigger

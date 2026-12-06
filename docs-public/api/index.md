@@ -98,14 +98,41 @@ response for these routes.
 
 ## Pagination
 
-Pagination varies by endpoint. Check its query parameters and response schema
-in OpenAPI before listing. For endpoints that use `cursor`, start without one;
-when the response has `has_more: true`, pass its `next_cursor` for the next page.
-Some endpoints use a different token: Google Workspace file discovery returns
-`next_page_token`, which is passed back as `page_token`. Other lists, such as
-pipeline versions and data-source branches, do not expose pagination parameters.
-Use only the filters, sorting options, and continuation fields documented for
-the selected endpoint.
+For collections that accept `limit`, `cursor`, and `direction`, the default
+page size is 20 and the allowed range is 1–100. Keep the same organization,
+project, environment, filters, and sort as you move between pages. Use the
+cursors exactly as returned, including URL encoding when you put one in a query.
+The corresponding MCP product tools use the same fields under `query`.
+
+| To open | Send |
+| --- | --- |
+| First page | Omit `cursor` and `direction`. |
+| Next page | Set `cursor` to `next_cursor` and `direction=next`. |
+| Previous page | Set `cursor` to `prev_cursor` and `direction=prev`. |
+| Last window of results | Send `direction=prev` and omit `cursor`. |
+
+Availability follows the cursor fields. Missing or null means that direction
+has no link. `has_more` describes the next direction even after navigating
+backward. Empty pages carry no cursors. Both directions return the same display
+order. A collection with tied sort values uses a second key to order them.
+The last window can overlap a page reached by moving forward from the start.
+
+Malformed cursors return HTTP 400. Version, deployment, role grant, and filtered trigger
+cursors also return HTTP 400 when reused for a different scope or filter.
+A cursor marks a position in a live list. If the boundary row moves or disappears,
+the server reads from the recorded position and may return an empty page. Start
+from the first page when a cursor fails or a changing list needs to be refreshed.
+
+Pipeline versions, deployments, and role grants retain the full legacy result
+when all page parameters are omitted. Send `limit=20` to request the first bounded page.
+The CLI accepts the same options as `--limit`, `--cursor`, and `--direction`
+for paged list commands. In the console, **Previous** and **Next** follow the
+available cursors and preserve the current filters.
+
+Some endpoints provide a fixed recent window or a complete settings catalog.
+Use the continuation fields in the relevant OpenAPI operation. Google Workspace
+discovery uses `page_token` with the returned `next_page_token`. MCP protocol
+pagination, such as `tools/list`, follows the MCP specification.
 
 ## Errors
 

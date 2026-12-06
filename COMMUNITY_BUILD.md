@@ -199,6 +199,101 @@ Browser and connector E2E fixtures have separate requirements; see
 [frontend E2E](frontend/e2e/README.md). Starting the application alone does not
 qualify those journeys.
 
+## Run a pipeline fixture from a folder
+
+Use this source-checkout command on a disposable local instance you own.
+It uses Docker Compose 2.24.4 or newer, Git, and the OpenSSH client tools.
+Start the API and worker with the existing local connector settings:
+
+```sh
+ALLOW_PRIVATE_DATA_SOURCE_HOSTS=true ALLOW_PLAINTEXT_CONNECTORS=true task dev
+```
+
+In another shell, run the checked-in synthetic example. If you changed
+`COMPOSE_PROJECT_NAME` or `SERVER_PORT`, export the same values in this shell.
+
+```sh
+task pipeline-fixture -- examples/pipelines/local-fixture
+```
+
+By default the command creates a synthetic organization and development project.
+It imports the authored pipeline from its loopback Git repository, applies the
+declared bindings, deploys to `dev`, and waits for the run. The output shows the
+Core `version`, `fixture_ref`, `run_id` and terminal status. An unchanged rerun
+reports `snapshot=reused` and `deployment=reused` and starts a fresh run.
+
+### Declare the fixture
+
+Keep `fixture.json` in the folder. Set `pipeline` to the relative path of a
+Core pipeline YAML or JSON file. The runner accepts the step types and graph
+Core supports for manual execution. List any extra files by relative path in `files`. The command
+archives these files and the original pipeline without changing the folder.
+
+- `bindings` maps each pipeline `data_source_ref` to a saved Core data-source
+  slug in the target organization. Use an empty object for a pipeline with
+  zero data-source references. Bind Git sinks to a separate saved data source.
+- `git_reads` maps inline Git read step slugs to declared files. Bind those
+  steps to `@git` and use literal paths without template markers. The runner
+  points each read at its file in the retained
+  snapshot. Core determines the file formats and options the read supports.
+- `transform_sql` maps SQL transform step slugs to declared SQL files.
+- `run_input` supplies non-secret Core run input. For compiled pipelines, the
+  optional `compile` and `resolution_inputs` fields accept Core's compilation
+  selectors and deployment resolution inputs.
+
+To use existing connections, saved operations, runtime variables or contracts,
+prepare them in a developer-owned local organization and a dedicated fixture
+project with `dev` enabled. Use a separate project for each fixture folder. Set `BRAIDPLANE_PAT` to your local personal access
+token and select the organization and project:
+
+```sh
+task pipeline-fixture -- --organization local-org --project fixture-project /path/to/fixture
+```
+
+Core enforces permissions, connector destination policy and deployment
+requirements. The Git snapshot pins the declared files and selectors.
+Existing connected systems and Core resources follow their own lifecycles.
+
+### CSV to MySQL example
+
+The [checked-in example](examples/pipelines/local-fixture/fixture.json) reads a
+CSV from `@git`, loads a SQL transform from a file, and upserts the result by
+`sku`. The `@mysql` binding starts the disposable MySQL test service. The
+example uses `mysql_queries` to name a saved operation and its declared SQL
+file. Give a changed MySQL operation a new slug to preserve earlier runs.
+
+Read the two synthetic products using the `compose_project` value from the run:
+
+```sh
+docker exec -e MYSQL_PWD=braidplanepass COMPOSE_PROJECT-mysql-connector-test \
+  mysql -u braidplane braidplane -e "SELECT sku, name FROM products WHERE sku IN ('ALPHA', 'BETA') ORDER BY sku"
+```
+
+The example produces `ALPHA, ALPHA` and `BETA, BETA`. Rows whose keys are
+absent from a new version remain in MySQL.
+
+### Select an earlier snapshot
+
+Change the files and rerun the same command. Keep the pipeline slug and folder
+path stable. Pass a full Core version hash to select the snapshot from which
+that version was imported. Supply the same organization and project flags if
+you used them for the original run:
+
+```sh
+task pipeline-fixture -- --version FULL_SPEC_HASH examples/pipelines/local-fixture
+```
+
+Core can reuse the same version hash for snapshots with identical pipeline
+specs. Use `--ref REF` with the printed `fixture_ref` to select the exact
+snapshot, including its bindings and run input. Keep the scratch Compose
+project, its volumes, and `.worktree/pipeline-fixtures` with the local
+application state.
+
+The command owns this scratch project's pipeline deployment. A failure names
+its stage, such as `import` or `run`. Fix an import error in your folder and
+rerun. If submission or waiting fails, look up the reported run ID in Core.
+If the run exists, wait for a terminal status before starting another run.
+
 ## CI and artifacts
 
 The [CI trust boundary](doc/CI_TRUST_BOUNDARY.md) describes validation isolation,
