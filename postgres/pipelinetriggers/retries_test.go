@@ -338,7 +338,7 @@ func TestRetryAttemptCompletionStatus(t *testing.T) {
 		{
 			name:   "Skipped",
 			status: model.PipelineTriggerRetryAttemptStatusSkipped,
-			want:   false,
+			want:   true,
 		},
 		{
 			name:   "Exhausted",
