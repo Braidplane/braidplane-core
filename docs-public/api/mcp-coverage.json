@@ -6719,6 +6719,27 @@
             "description": "Member removed"
           },
           {
+            "status": "400",
+            "description": "Invalid member selector or attempted removal of the last administrator",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or credential is bound to another organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The caller lacks permission or write consent",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "404",
             "description": "Member not found",
             "mediaTypes": [

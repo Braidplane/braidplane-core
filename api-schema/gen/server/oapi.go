@@ -47989,6 +47989,33 @@ func (response RemoveMember204Response) VisitRemoveMemberResponse(ctx fiber.Ctx)
 	return nil
 }
 
+type RemoveMember400JSONResponse ErrorResponse
+
+func (response RemoveMember400JSONResponse) VisitRemoveMemberResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type RemoveMember401JSONResponse ErrorResponse
+
+func (response RemoveMember401JSONResponse) VisitRemoveMemberResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RemoveMember403JSONResponse ErrorResponse
+
+func (response RemoveMember403JSONResponse) VisitRemoveMemberResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type RemoveMember404JSONResponse ErrorResponse
 
 func (response RemoveMember404JSONResponse) VisitRemoveMemberResponse(ctx fiber.Ctx) error {

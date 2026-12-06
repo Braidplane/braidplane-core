@@ -57,6 +57,9 @@ OpenAPI operation `removeMember` uses `DELETE /organizations/{slug}/members/{use
 REST responses
 
 - `204` Member removed
+- `400` Invalid member selector or attempted removal of the last administrator
+- `401` Authentication required or credential is bound to another organization
+- `403` The caller lacks permission or write consent
 - `404` Member not found
 
 **MCP structured result**

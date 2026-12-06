@@ -10,21 +10,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
-func prepareMCPMemberList[Query, Result any](raw json.RawMessage, list func(context.Context, slug.Slug, Query) (Result, error)) (MCPInvocation, error) {
-	var args struct {
-		Query Query `json:"query"`
-	}
-	if err := json.Unmarshal(raw, &args); err != nil {
-		return MCPInvocation{}, err
-	}
-	return MCPInvocation{
-		Action: model.Read, Resource: model.ResourceMembers,
-		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return list(ctx, org, args.Query)
-		},
-	}, nil
-}
-
 func (s *server) prepareMCPRemoveMember(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
 		Path struct {
