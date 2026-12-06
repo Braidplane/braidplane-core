@@ -3410,7 +3410,6 @@
       "id": "getRole",
       "status": "tool",
       "effects": "reads a role and its assigned permissions",
-      "sensitiveChannel": "exact role and permission details",
       "acceptance": "exact role scope",
       "tool": "get_role",
       "policy": {
@@ -4898,7 +4897,6 @@
       "id": "listRolePermissionCatalog",
       "status": "tool",
       "effects": "lists permissions assignable to organization roles",
-      "sensitiveChannel": "organization-scoped role permission catalog",
       "acceptance": "organization role scope",
       "tool": "list_role_permission_catalog",
       "policy": {
