@@ -69,10 +69,11 @@ type MCPInvocation struct {
 // MCPAdditionalCheck checks another target under the same operation. Omitted
 // actions and resources use the primary action and resource.
 type MCPAdditionalCheck struct {
-	Target   model.AuthorizationTarget
-	Purpose  string
-	Action   model.Action
-	Resource model.Resource
+	Target             model.AuthorizationTarget
+	Purpose            string
+	Resource           model.Resource
+	SkipWriteAdmission bool
+	Action             model.Action
 }
 
 type mcpCatalogEntry struct {
@@ -297,8 +298,12 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
 	}
-	if req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 {
+	budget := mcpBudgetForTool(entry.Name)
+	if len(raw) > budget.request || req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
+	}
+	if err := validateRawMCPODCSBody(entry.PolicyOperation, raw); err != nil {
+		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
 	arguments, err := mcpToolArguments(entry.input, raw)
 	if err != nil {
@@ -342,17 +347,24 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if err != nil {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
-	if len(output) > mcpMaxToolResultBytes {
+	if len(output) > budget.result {
 		message := "Tool result exceeds the MCP size limit"
-		if entry.PolicyOperation == "introspectDataSourceSchema" {
-			message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+		switch entry.Name {
+		case mcpInspectODCSRevisionTool:
+			message = "Use get_odcs_revision for canonical JSON or the authorized REST inspection for complete coverage"
+		case mcpListODCSRevisionsTool:
+			message = "Retry with a smaller limit to read revision metadata"
+		default:
+			if entry.PolicyOperation == "introspectDataSourceSchema" {
+				message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+			}
 		}
 		return mcpToolError("MCP_RESULT_TOO_LARGE", message)
 	}
 	if !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
-	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
+	return mcpStructuredResult(output, req.ID, budget.response)
 }
 
 func (s *server) executeMCPInvocation(ctx context.Context, policyInput authorization.Input, invocation MCPInvocation, writeAdmission bool) (any, error) {
@@ -378,7 +390,7 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 			input.Action = check.Action
 		}
 		input.ProjectDataSourceBindings = input.ProjectDataSourceBindings && check.Target.Kind != "datasources"
-		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
+		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission && !check.SkipWriteAdmission)
 		if err != nil {
 			if invocation.auditDenied != nil {
 				invocation.auditDenied(ctxBeforeAuthorization, input)

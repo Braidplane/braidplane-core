@@ -8468,7 +8468,8 @@
             ],
             "type": "object"
           }
-        ]
+        ],
+        "type": "object"
       },
       "ODCSRevisionImpact": {
         "properties": {

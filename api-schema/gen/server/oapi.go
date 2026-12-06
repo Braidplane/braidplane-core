@@ -30842,7 +30842,7 @@ type ServerInterface interface {
 	// CreateODCSRevision createODCSRevision
 	// (POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions)
 	CreateODCSRevision(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam) error
-	// GetODCSRevision getODCSRevision
+	// GetODCSRevision Read an immutable ODCS revision
 	// (GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug})
 	GetODCSRevision(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam) error
 	// GetODCSArtifact getODCSArtifact
@@ -56256,7 +56256,7 @@ type StrictServerInterface interface {
 	// CreateODCSRevision createODCSRevision
 	// (POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions)
 	CreateODCSRevision(ctx context.Context, request CreateODCSRevisionRequestObject) (CreateODCSRevisionResponseObject, error)
-	// GetODCSRevision getODCSRevision
+	// GetODCSRevision Read an immutable ODCS revision
 	// (GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug})
 	GetODCSRevision(ctx context.Context, request GetODCSRevisionRequestObject) (GetODCSRevisionResponseObject, error)
 	// GetODCSArtifact getODCSArtifact

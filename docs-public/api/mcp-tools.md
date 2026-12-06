@@ -11,7 +11,7 @@ A tool call can return HTTP 200 with a JSON-RPC result whose `isError` field is 
 MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.
 Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.
 Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.
-Send one JSON-RPC message per POST. The complete JSON body can be up to 65,536 bytes. Larger requests return HTTP 413.
+Send one JSON-RPC message per POST. The standard request limit is 65,536 bytes. The `create_odcs_revision` tool allows a 2 MiB request body for a document up to 1 MiB. Requests over the applicable limit return HTTP 413.
 
 For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values. Use an organization-bound grant with permission to read that organization. Let your HTTP client set the body length.
 
@@ -1629,6 +1629,149 @@ REST responses
 
 - `200` List of environment secret metadata
 - `404` Organization or environment not found
+
+## `list_odcs_contracts`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSContracts` uses `GET /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSContract` uses `POST /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `getODCSContract` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `update_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `updateODCSContract` uses `PUT /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `list_odcs_revisions`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSRevisions` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_revision`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSRevision` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_revision`
+
+Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
+
+OpenAPI operation `getODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `inspect_odcs_revision`
+
+Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+
+OpenAPI operation `inspectODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection`.
+
+REST responses
+
+- `200` Static inspection; coverage completeness and projection eligibility are separate from runtime evidence
+- `400` Invalid selection or document no longer admissible
+- `401` Authentication required
+- `403` Permission denied
+- `404` Revision not found in this organization and project
+
+## `get_odcs_artifact`
+
+Read one immutable original Git artifact for an exact revision and provenance key. Original bytes are base64 encoded and may include authored comments.
+
+OpenAPI operation `getODCSArtifact` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/artifact`.
+
+REST responses
+
+- `200` Immutable provenance and original bytes
+- `400` Invalid provenance key or path parameter
+- `401` Authentication required
+- `403` Forbidden
+- `404` Artifact not found for this revision and provenance key
+
+## `preview_odcs_revision_impact`
+
+Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
+
+OpenAPI operation `previewODCSRevisionImpact` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact`.
+
+REST responses
+
+- `200` Revision changes and affected pipeline ports
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
 
 ## `list_environments`
 

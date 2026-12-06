@@ -10,7 +10,9 @@ import (
 )
 
 const (
-	MCPMaxRequestBytes      = 64 * 1024
+	MCPMaxRequestBytes = 64 * 1024
+	// MCPMaxEnvelopeBytes includes the larger, reviewed document arguments.
+	MCPMaxEnvelopeBytes     = 2 * 1024 * 1024
 	MCPIssuerPath           = "/oauth/mcp"
 	MCPResourcePath         = "/api/mcp"
 	MCPAuthorizePath        = MCPIssuerPath + "/authorize"
@@ -43,8 +45,8 @@ func LimitMCPRequestBody(app *fiber.App) {
 			if cfg.MaxRequestBodySize <= 0 {
 				cfg.MaxRequestBodySize = server.MaxRequestBodySize
 			}
-			if cfg.MaxRequestBodySize <= 0 || cfg.MaxRequestBodySize > MCPMaxRequestBytes {
-				cfg.MaxRequestBodySize = MCPMaxRequestBytes
+			if cfg.MaxRequestBodySize <= 0 || cfg.MaxRequestBodySize > MCPMaxEnvelopeBytes {
+				cfg.MaxRequestBodySize = MCPMaxEnvelopeBytes
 			}
 		}
 		return cfg
