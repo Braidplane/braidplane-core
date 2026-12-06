@@ -2499,7 +2499,6 @@
       "id": "getMemberInvitation",
       "status": "tool",
       "effects": "reads the effective status of one invitation",
-      "sensitiveChannel": "invitation status without token material",
       "acceptance": "exact invitation scope and read-only expiration",
       "tool": "get_member_invitation",
       "policy": {
