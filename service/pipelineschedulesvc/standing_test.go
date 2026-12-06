@@ -2,6 +2,7 @@ package pipelineschedulesvc
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,14 +46,21 @@ func TestStandingScheduleClosesRevokedFireWithoutNativeExecution(t *testing.T) {
 			TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, ScheduledFireAt: at,
 		},
 	}
-	repo := &recordingScheduleRepository{claimedFires: []ClaimedScheduleFire{fire}}
+	repo := &recordingScheduleRepository{claimedFires: []ClaimedScheduleFire{fire, fire}}
 	executor := &recordingPipelineExecutor{}
-	svc := New(testutil.FakeTransactionManager{Tx: &missingStandingGrant{}}, repo, executor, &recordingScheduleFireProducer{}, nil)
+	db := &missingStandingGrant{}
+	svc := New(testutil.FakeTransactionManager{Tx: db}, repo, executor, &recordingScheduleFireProducer{}, nil)
 
-	require.NoError(t, svc.ExecuteClaimedScheduleFire(t.Context(), jobs.PipelineScheduleFireExecutionArgs{
+	args := jobs.PipelineScheduleFireExecutionArgs{
 		OrganizationSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
 		TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, ScheduledFireAt: at, WorkerJobID: 1,
-	}))
+	}
+	require.ErrorIs(t, svc.ExecuteClaimedScheduleFire(t.Context(), args), authorization.ErrQueuedDelegationDenied)
+	require.Empty(t, executor.standingCanceled)
+	require.Empty(t, repo.completions)
+
+	db.ownsScheduleRun = true
+	require.NoError(t, svc.ExecuteClaimedScheduleFire(t.Context(), args))
 	require.Equal(t, []slug.Slug{fire.FireSlug}, executor.standingCanceled)
 	require.Empty(t, executor.unadmittedFailures)
 	require.Empty(t, executor.calls)
@@ -71,14 +79,21 @@ func TestStandingScheduleClosesRevokedRetryWithoutNativeExecution(t *testing.T) 
 		PipelineSlug: "sync-users", AttemptSlug: "attempt-standing", RunSlug: "run-standing",
 		Status: model.PipelineTriggerRetryAttemptStatusQueued, StandingDelegated: true,
 	}
-	repo := &recordingScheduleRepository{loadedRetryAttempts: []TriggerRetryAttempt{attempt}}
+	repo := &recordingScheduleRepository{loadedRetryAttempts: []TriggerRetryAttempt{attempt, attempt}}
 	executor := &recordingPipelineExecutor{}
-	svc := New(testutil.FakeTransactionManager{Tx: &missingStandingGrant{}}, repo, executor, &recordingScheduleFireProducer{}, nil)
-
-	require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), jobs.PipelineTriggerRetryExecutionArgs{
+	db := &missingStandingGrant{}
+	svc := New(testutil.FakeTransactionManager{Tx: db}, repo, executor, &recordingScheduleFireProducer{}, nil)
+	args := jobs.PipelineTriggerRetryExecutionArgs{
 		OrganizationSlug: attempt.OrgSlug, ProjectSlug: attempt.ProjectSlug, EnvironmentSlug: attempt.EnvironmentSlug,
 		RetryAttemptSlug: attempt.AttemptSlug, WorkerJobID: 1,
-	}))
+	}
+	require.ErrorIs(t, svc.ExecuteTriggerRetryAttempt(t.Context(), args), authorization.ErrQueuedDelegationDenied)
+	require.Empty(t, executor.standingCanceled)
+	require.Empty(t, repo.completedRetryAttempts)
+	require.Empty(t, repo.excludedRetryObligations)
+
+	db.ownsScheduleRun = true
+	require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), args))
 	require.Equal(t, []slug.Slug{attempt.RunSlug}, executor.standingCanceled)
 	require.Empty(t, executor.versionCalls)
 	require.Equal(t, []slug.Slug{attempt.AttemptSlug}, repo.excludedRetryObligations)
@@ -140,10 +155,21 @@ func TestStandingScheduleRecoversTerminalFireAndRetryWithoutDispatch(t *testing.
 
 type missingStandingGrant struct {
 	fakeScheduleDBTX
+	ownsScheduleRun bool
 }
 
-func (*missingStandingGrant) QueryRow(context.Context, string, ...any) pgx.Row {
+func (db *missingStandingGrant) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+	if strings.Contains(query, "HasOwnedStandingSchedule") {
+		return scheduleRunOwnershipRow(db.ownsScheduleRun)
+	}
 	return missingStandingGrantRow{}
+}
+
+type scheduleRunOwnershipRow bool
+
+func (r scheduleRunOwnershipRow) Scan(dest ...any) error {
+	*dest[0].(*bool) = bool(r)
+	return nil
 }
 
 type missingStandingGrantRow struct{}
