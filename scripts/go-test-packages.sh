@@ -21,9 +21,15 @@ case "$mode" in
       awk '$0 ~ /\/e2e($|\/)/ { print }' | LC_ALL=C sort |
       awk -v shard="$index" -v count="$count" '
         {
-          target = (NR - 1) % count
+          reserved = (count == 5)
+          if (reserved && $0 == "github.com/Braidplane/braidplane-core/service/mcpauthsvc/e2e") {
+            if (shard == 4) print
+            next
+          }
+          partitions = reserved ? count - 1 : count
+          target = (ordinary++ % partitions)
           # Keep the native crash rehearsal off the shard with backend and query integration.
-          if (count == 4 && $0 == "github.com/Braidplane/braidplane-core/service/pipelinesvc/e2e") {
+          if ((count == 4 || reserved) && $0 == "github.com/Braidplane/braidplane-core/service/pipelinesvc/e2e") {
             target = 3
           }
           if (target == shard) print
