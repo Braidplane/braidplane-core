@@ -48,17 +48,20 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
-	Action           model.Action
-	Resource         model.Resource
-	Target           model.AuthorizationTarget
-	AdditionalChecks []MCPAdditionalCheck
-	Execute          func(context.Context, slug.Slug) (any, error)
+	Action              model.Action
+	Resource            model.Resource
+	Target              model.AuthorizationTarget
+	CheckWriteAdmission bool
+	AdditionalChecks    []MCPAdditionalCheck
+	Execute             func(context.Context, slug.Slug) (any, error)
 }
 
-// MCPAdditionalCheck checks another target for the same action and resource.
+// MCPAdditionalCheck checks another target. Omitted resource uses the primary resource.
 type MCPAdditionalCheck struct {
-	Target  model.AuthorizationTarget
-	Purpose string
+	Target             model.AuthorizationTarget
+	Purpose            string
+	Resource           model.Resource
+	SkipWriteAdmission bool
 }
 
 type mcpCatalogEntry struct {
@@ -234,6 +237,9 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
+	if err := validateRawMCPODCSBody(entry.PolicyOperation, raw); err != nil {
+		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
+	}
 	arguments, err := mcpToolArguments(entry.input, raw)
 	if err != nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
@@ -263,13 +269,21 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
 		Resource: invocation.Resource, Target: invocation.Target,
 	}
-	ctx, err = s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
+	writeAdmission := invocation.Action != model.Read || invocation.CheckWriteAdmission
+	if writeAdmission && s.admissionService == nil {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
+	}
+	ctx, err = s.authorizeRequest(ctx, policyInput, writeAdmission)
 	if err != nil {
 		return safeMCPToolError(err)
 	}
 	for _, check := range invocation.AdditionalChecks {
-		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
-		ctx, err = s.authorizeRequest(ctx, policyInput, false)
+		input := policyInput
+		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Resource != model.Resource(0) {
+			input.Resource = check.Resource
+		}
+		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission && !check.SkipWriteAdmission)
 		if err != nil {
 			return safeMCPToolError(err)
 		}

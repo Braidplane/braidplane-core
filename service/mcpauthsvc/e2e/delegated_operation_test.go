@@ -681,17 +681,25 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.NoError(t, err)
 		}
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		reads := []struct{ suffix, field string }{
-			{"/read-orders", `"odcs_id":"read-orders"`},
-			{"/read-orders/revisions", `"revisions"`},
-			{"/read-orders/revisions/v1", `"document"`},
-			{"/read-orders/revisions/v1/inspection?schema_object_id=order", `"document_valid":true`},
+		call := newMCPFixtureCall(t, server, tokens)
+		reads := []struct {
+			tool, suffix, field, revision string
+			query                         map[string]string
+		}{
+			{"get_odcs_contract", "/read-orders", `"odcs_id":"read-orders"`, "", nil},
+			{"list_odcs_revisions", "/read-orders/revisions", `"revisions"`, "", nil},
+			{"get_odcs_revision", "/read-orders/revisions/v1", `"document"`, "v1", nil},
+			{"inspect_odcs_revision", "/read-orders/revisions/v1/inspection?schema_object_id=order", `"document_valid":true`, "v1", map[string]string{"schema_object_id": "order"}},
 		}
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
 			list := request(t, http.MethodGet, visible, token, "", http.StatusOK)
 			require.Contains(t, list, "read-orders")
 			require.Contains(t, list, "read-sibling")
 			request(t, http.MethodGet, hidden, token, "", http.StatusForbidden)
+			if token != nativeKey {
+				require.JSONEq(t, list, mcpStructuredResult(t, call(token, "list_odcs_contracts", mcpODCSArguments(t, "visible", "", "", "", nil), http.StatusOK)))
+				require.Contains(t, call(token, "list_odcs_contracts", mcpODCSArguments(t, "hidden", "", "", "", nil), http.StatusOK), "AUTH_FORBIDDEN")
+			}
 		}
 		exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (1965,10,'ODCS reader','odcs-reader');
@@ -720,6 +728,13 @@ WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='read-orders';
 			for _, read := range reads {
 				request(t, http.MethodGet, foreign+read.suffix, token, "", http.StatusUnauthorized)
 				request(t, http.MethodGet, hidden+strings.Replace(read.suffix, "read-orders", "read-sibling", 1), token, "", http.StatusForbidden)
+				for _, project := range []struct{ slug, base string }{{"visible", visible}, {"hidden", hidden}} {
+					args := mcpODCSArguments(t, project.slug, "read-orders", read.revision, "", read.query)
+					expected := request(t, http.MethodGet, project.base+read.suffix, token, "", http.StatusOK)
+					require.JSONEq(t, expected, mcpStructuredResult(t, call(token, read.tool, args, http.StatusOK)))
+				}
+				args := mcpODCSArguments(t, "hidden", "read-sibling", read.revision, "", read.query)
+				require.Contains(t, call(token, read.tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 			}
 			request(t, http.MethodPost, visible+"/read-orders/impact", token, `{}`, http.StatusForbidden)
 		}
@@ -732,6 +747,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		request(t, http.MethodGet, visible, refreshed.AccessToken, "", http.StatusForbidden)
 		for _, read := range reads {
 			request(t, http.MethodGet, visible+read.suffix, refreshed.AccessToken, "", http.StatusForbidden)
+			args := mcpODCSArguments(t, "visible", "read-orders", read.revision, "", read.query)
+			require.Contains(t, call(refreshed.AccessToken, read.tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 		}
 
 		// Insert synthetic corruption without disabling the revision immutability trigger.
@@ -753,6 +770,11 @@ WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
 				require.NotContains(t, body, `"document"`)
 				require.NotContains(t, body, `"amount"`)
 			}
+			for _, tool := range []string{"get_odcs_revision", "inspect_odcs_revision"} {
+				body := call(token, tool, mcpODCSArguments(t, "visible", "read-orders", "damaged", "", nil), http.StatusOK)
+				require.Contains(t, body, "INTERNAL_SERVER_ERROR")
+				require.NotContains(t, body, "amount")
+			}
 		}
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=1965`)
 		for _, token := range []string{readOnly.AccessToken, machineToken} {
@@ -769,6 +791,10 @@ WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
 			document      = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"artifact-orders","version":"1","schema":[{"name":"Orders","id":"order","properties":[{"name":"amount","logicalType":"integer"}]}]}`
 		)
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		call := newMCPFixtureCall(t, server, tokens)
+		artifactArgs := func(contract, revision, repo, file string) string {
+			return mcpODCSArguments(t, "hidden", contract, revision, "", map[string]string{"source_repo": repo, "commit": commit, "path": file})
+		}
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -807,6 +833,10 @@ WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
 		require.NoError(t, err)
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
 			request(t, http.MethodGet, first+valid, token, "", http.StatusForbidden)
+			if token != nativeKey {
+				args := artifactArgs("artifact-orders", "v1", legacyRepo, "contracts/orders.json")
+				require.Contains(t, call(token, "get_odcs_artifact", args, http.StatusOK), "AUTH_FORBIDDEN")
+			}
 		}
 		exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (1966,10,'ODCS artifact reader','odcs-artifact-reader');
@@ -828,12 +858,24 @@ WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='artifact-orders';
 			request(t, http.MethodGet, first+path("artifact-orders", "v1", artifact.SourceRepo, "contracts/orders.json"), token, "", http.StatusOK)
 			request(t, http.MethodGet, first+path("artifact-orders", "v2", legacyRepo, "contracts/orders.json"), token, "", http.StatusNotFound)
 			request(t, http.MethodGet, first+path("artifact-sibling", "v1", legacyRepo, "contracts/orders.json"), token, "", http.StatusForbidden)
+			if token != nativeKey {
+				args := artifactArgs("artifact-orders", "v1", artifact.SourceRepo, "contracts/orders.json")
+				require.JSONEq(t, body, mcpStructuredResult(t, call(token, "get_odcs_artifact", args, http.StatusOK)))
+				args = artifactArgs("artifact-orders", "v2", artifact.SourceRepo, "contracts/orders.json")
+				require.Contains(t, call(token, "get_odcs_artifact", args, http.StatusOK), "NOT_FOUND")
+				args = artifactArgs("artifact-sibling", "v1", artifact.SourceRepo, "contracts/orders.json")
+				require.Contains(t, call(token, "get_odcs_artifact", args, http.StatusOK), "AUTH_FORBIDDEN")
+			}
 		}
 		for _, token := range []string{readOnly.AccessToken, machineToken} {
 			request(t, http.MethodGet, second+strings.Replace(valid, "/hidden/", "/visible/", 1), token, "", http.StatusUnauthorized)
 			for _, file := range []string{"contracts/damaged.json", "contracts/mismatched.json"} {
 				body := request(t, http.MethodGet, first+path("artifact-orders", "v1", legacyRepo, file), token, "", http.StatusInternalServerError)
 				require.NotContains(t, body, `"original"`)
+				args := artifactArgs("artifact-orders", "v1", legacyRepo, file)
+				reply := call(token, "get_odcs_artifact", args, http.StatusOK)
+				require.Contains(t, reply, "INTERNAL_SERVER_ERROR")
+				require.NotContains(t, reply, "synthetic-private")
 			}
 		}
 		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
@@ -880,8 +922,14 @@ WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='impact-orders';
 		exec(`INSERT INTO pipeline_drafts (id,organization_id,project_id,pipeline_slug,member_id,spec_jsonb) VALUES (81,10,11,'impact-candidate',87,$1)`,
 			strings.Replace(candidate, "candidate-input", "private-draft-input", 1))
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		call := newMCPFixtureCall(t, server, tokens)
+		previewMCP := func(token, payload string) string {
+			t.Helper()
+			return call(token, "preview_odcs_revision_impact", mcpODCSArguments(t, "visible", "impact-orders", "", payload, nil), http.StatusOK)
+		}
 		for _, token := range []string{readOnly.AccessToken, machineToken} {
 			request(t, http.MethodPost, first+impactPath, token, requestBody, http.StatusForbidden)
+			require.Contains(t, previewMCP(token, requestBody), "AUTH_FORBIDDEN")
 		}
 		require.Contains(t, request(t, http.MethodPost, first+impactPath, nativeKey, requestBody, http.StatusOK), "private-draft-input")
 		exec(`
@@ -893,14 +941,22 @@ VALUES (10,19,NULL,81,'project','projects',11),(10,NULL,15,81,'project','project
 			require.Contains(t, preview, "candidate-input")
 			require.NotContains(t, preview, "private-draft-input")
 			require.NotContains(t, preview, "foreign-input")
+			admissionChecks := 0
+			admission.afterWriteCheck = func(context.Context) error { admissionChecks++; return nil }
+			reply := previewMCP(token, requestBody)
+			admission.afterWriteCheck = nil
+			require.Equal(t, 1, admissionChecks)
+			require.JSONEq(t, preview, mcpStructuredResult(t, reply))
 			request(t, http.MethodPost, second+impactPath, token, requestBody, http.StatusUnauthorized)
 			// With both pipeline targets authorized, the request reaches retained plan lookup.
 			missingPlan := fmt.Sprintf(`{"from_revision_slug":"v1","to_revision_slug":"v2",
 "from_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"},"to_plan":{"pipeline_slug":"impact-candidate","digest":"sha256:%[1]s"}}`, strings.Repeat("a", 64))
 			result := request(t, http.MethodPost, first+impactPath, token, missingPlan, http.StatusBadRequest)
 			require.Contains(t, result, "ODCS_IMPACT_SELECTION_UNAVAILABLE")
+			require.Contains(t, previewMCP(token, missingPlan), "VALIDATION_FAILED")
 			missingPlanTarget := strings.Replace(missingPlan, `"to_plan":{"pipeline_slug":"impact-candidate"`, `"to_plan":{"pipeline_slug":"missing"`, 1)
 			request(t, http.MethodPost, first+impactPath, token, missingPlanTarget, http.StatusForbidden)
+			require.Contains(t, previewMCP(token, missingPlanTarget), "AUTH_FORBIDDEN")
 		}
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=14 AND target_kind='contracts'
 AND target_id=(SELECT id FROM odcs_contracts WHERE organization_id=10 AND project_id=11 AND slug='impact-orders')`)
@@ -941,10 +997,18 @@ VALUES ('odcs-write-user-project',10,19,NULL,1964,'project','projects',11),
 			require.NoError(t, err)
 		})
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		call := newMCPFixtureCall(t, server, tokens)
+		writeMCP := func(token, tool, project, contract, body string) string {
+			t.Helper()
+			return call(token, tool, mcpODCSArguments(t, project, contract, "", body, nil), http.StatusOK)
+		}
 		request(t, http.MethodPost, visible, readOnly, create, http.StatusForbidden)
 		request(t, http.MethodPut, visible+"/orders", readOnly, rename, http.StatusForbidden)
 		request(t, http.MethodPost, visible+"/orders/revisions", readOnly, revision("orders", "readonly"), http.StatusForbidden)
 		request(t, http.MethodPost, visible, accountToken, create, http.StatusUnauthorized)
+		require.Contains(t, writeMCP(readOnly, "create_odcs_contract", "visible", "", create), "AUTH_FORBIDDEN")
+		require.Contains(t, writeMCP(readOnly, "update_odcs_contract", "visible", "orders", rename), "AUTH_FORBIDDEN")
+		require.Contains(t, writeMCP(readOnly, "create_odcs_revision", "visible", "orders", revision("orders", "readonly")), "AUTH_FORBIDDEN")
 		for _, subject := range []struct{ identity, token string }{{"user-orders", userToken}, {"machine-orders", machineToken}} {
 			for _, scope := range []struct {
 				path   string
@@ -965,6 +1029,23 @@ VALUES ('odcs-write-user-project',10,19,NULL,1964,'project','projects',11),
 			stored, err := contracts.GetRevision(t.Context(), "first", "visible", slug.Slug(subject.identity), "v1")
 			require.NoError(t, err)
 			require.Equal(t, "v1", stored.DocumentVersion)
+
+			identity := "mcp-" + subject.identity
+			path = visible + "/" + identity
+			body = fmt.Sprintf(`{"slug":"%[1]s","name":"MCP contract","odcs_id":"%[1]s"}`, identity)
+			require.Contains(t, writeMCP(subject.token, "create_odcs_contract", "hidden", "", body), "AUTH_FORBIDDEN")
+			created := mcpStructuredResult(t, writeMCP(subject.token, "create_odcs_contract", "visible", "", body))
+			require.JSONEq(t, request(t, http.MethodGet, path, subject.token, "", http.StatusOK), created)
+			updated := mcpStructuredResult(t, writeMCP(subject.token, "update_odcs_contract", "visible", identity, rename))
+			require.JSONEq(t, request(t, http.MethodGet, path, subject.token, "", http.StatusOK), updated)
+			payload := revision(identity, "v1")
+			conflictingKeys := strings.Replace(payload, `"version":"v1"`, `"version":"ignored","version":"v1"`, 1)
+			require.Contains(t, writeMCP(subject.token, "create_odcs_revision", "visible", identity, conflictingKeys), "VALIDATION_FAILED")
+			created = mcpStructuredResult(t, writeMCP(subject.token, "create_odcs_revision", "visible", identity, payload))
+			require.JSONEq(t, request(t, http.MethodGet, path+"/revisions/v1", subject.token, "", http.StatusOK), created)
+			require.Contains(t, writeMCP(subject.token, "create_odcs_revision", "visible", identity, payload), "CONFLICT")
+			mcpStructuredResult(t, writeMCP(subject.token, "update_odcs_contract", "visible", identity, archive))
+			require.Contains(t, writeMCP(subject.token, "create_odcs_revision", "visible", identity, revision(identity, "v2")), "CONFLICT")
 		}
 
 		_, err = db.Exec(t.Context(), `
@@ -983,6 +1064,19 @@ WHERE rp.role_id=1964 AND rp.permission_id=p.id AND (p.resource,p.action)=('proj
 		require.Contains(t, request(t, http.MethodPut, hidden+"/orders", userToken, archive, http.StatusForbidden), "AUTHORIZATION_REVOKED")
 		admission.afterWriteCheck = nil
 		stored, err := contracts.GetContract(t.Context(), "first", "hidden", "orders")
+		require.NoError(t, err)
+		require.Equal(t, "active", stored.Status)
+		_, err = db.Exec(t.Context(), `INSERT INTO role_permissions (role_id,permission_id)
+SELECT 1964,id FROM permissions WHERE (resource,action)=('projects','update')`)
+		require.NoError(t, err)
+		admission.afterWriteCheck = func(ctx context.Context) error {
+			_, err := db.Exec(ctx, `DELETE FROM role_permissions rp USING permissions p
+WHERE rp.role_id=1964 AND rp.permission_id=p.id AND (p.resource,p.action)=('projects','update')`)
+			return err
+		}
+		require.Contains(t, writeMCP(userToken, "update_odcs_contract", "hidden", "orders", archive), "AUTH_FORBIDDEN")
+		admission.afterWriteCheck = nil
+		stored, err = contracts.GetContract(t.Context(), "first", "hidden", "orders")
 		require.NoError(t, err)
 		require.Equal(t, "active", stored.Status)
 	})

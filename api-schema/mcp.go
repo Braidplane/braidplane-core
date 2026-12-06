@@ -134,6 +134,8 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 			}
 		case "format":
 			switch value {
+			case "byte":
+				out["contentEncoding"] = "base64"
 			case "date-time", "email", "uuid", "uri", "int32", "int64", "float", "double":
 				out[key] = value
 			default:
@@ -147,10 +149,15 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 			}
 		case "type", "description", "title", "default", "enum", "required", "minimum", "maximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties":
 			out[key] = value
-		case "nullable", "x-enum-varnames":
+		case "nullable", "x-enum-varnames", "x-go-type", "x-go-type-skip-optional-pointer", "x-omitempty":
 		default:
 			return nil, xerror.Unexpected().Detailf("unsupported Core schema keyword %q", key)
 		}
+	}
+	if src["format"] == "byte" {
+		const base64Pattern = "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+		branches, _ := out["allOf"].([]any)
+		out["allOf"] = append(branches, map[string]any{"pattern": base64Pattern})
 	}
 	// Core rejects null for an untyped 3.0 schema unless a composition admits it.
 	if src["type"] == nil && src["$ref"] == nil && src["allOf"] == nil && src["oneOf"] == nil && src["anyOf"] == nil {

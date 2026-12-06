@@ -11379,6 +11379,7 @@ components:
           format: date-time
 
     ODCSRevision:
+      type: object
       allOf:
         - $ref: "#/components/schemas/ODCSRevisionMetadata"
         - type: object

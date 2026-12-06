@@ -48,6 +48,149 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `list_odcs_contracts`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSContracts` uses `GET /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSContract` uses `POST /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `getODCSContract` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `update_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `updateODCSContract` uses `PUT /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `list_odcs_revisions`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSRevisions` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_revision`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSRevision` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_revision`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `getODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `inspect_odcs_revision`
+
+Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+
+OpenAPI operation `inspectODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection`.
+
+REST responses
+
+- `200` Static inspection; coverage completeness and projection eligibility are separate from runtime evidence
+- `400` Invalid selection or document no longer admissible
+- `401` Authentication required
+- `403` Permission denied
+- `404` Revision not found in this organization and project
+
+## `get_odcs_artifact`
+
+Read one immutable original Git artifact for an exact revision and provenance key. Original bytes are base64 encoded and may include authored comments.
+
+OpenAPI operation `getODCSArtifact` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/artifact`.
+
+REST responses
+
+- `200` Immutable provenance and original bytes
+- `400` Invalid provenance key or path parameter
+- `401` Authentication required
+- `403` Forbidden
+- `404` Artifact not found for this revision and provenance key
+
+## `preview_odcs_revision_impact`
+
+Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+
+OpenAPI operation `previewODCSRevisionImpact` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact`.
+
+REST responses
+
+- `200` Revision changes and affected pipeline ports
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
 ## `compare_deployment_candidate`
 
 Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.

@@ -1102,9 +1102,10 @@
     },
     {
       "id": "createODCSContract",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "creates an ODCS contract catalog identity",
+      "acceptance": "project write scope and strict body validation",
+      "tool": "create_odcs_contract",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts",
@@ -1126,9 +1127,11 @@
     },
     {
       "id": "createODCSRevision",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "records an immutable ODCS revision",
+      "sensitiveChannel": "admitted contract document",
+      "acceptance": "contract write scope and immutable version conflicts",
+      "tool": "create_odcs_revision",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions",
@@ -2530,9 +2533,11 @@
     },
     {
       "id": "getODCSArtifact",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads a verified original Git artifact and its provenance",
+      "sensitiveChannel": "verified original bytes and public or opaque repository locator",
+      "acceptance": "exact contract and revision scope with original digest verification",
+      "tool": "get_odcs_artifact",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/artifact",
@@ -2554,9 +2559,10 @@
     },
     {
       "id": "getODCSContract",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads metadata for one recorded ODCS contract",
+      "acceptance": "exact contract scope and tenant isolation",
+      "tool": "get_odcs_contract",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}",
@@ -2578,9 +2584,11 @@
     },
     {
       "id": "getODCSRevision",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads an admitted stored ODCS revision",
+      "sensitiveChannel": "admitted contract document",
+      "acceptance": "exact contract scope and corrupted revision rejection",
+      "tool": "get_odcs_revision",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}",
@@ -3560,9 +3568,11 @@
     },
     {
       "id": "inspectODCSRevision",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "inspects a stored revision and projects the selected schema object",
+      "sensitiveChannel": "admitted document and projection",
+      "acceptance": "exact contract scope and projection parity",
+      "tool": "inspect_odcs_revision",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection",
@@ -4287,9 +4297,10 @@
     },
     {
       "id": "listODCSContracts",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists recorded ODCS contracts in one project",
+      "acceptance": "project catalog scope and page parity",
+      "tool": "list_odcs_contracts",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts",
@@ -4311,9 +4322,10 @@
     },
     {
       "id": "listODCSRevisions",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists recorded revision metadata for one contract",
+      "acceptance": "exact contract scope and page parity",
+      "tool": "list_odcs_revisions",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions",
@@ -4977,9 +4989,11 @@
     },
     {
       "id": "previewODCSRevisionImpact",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "compares retained revisions and their persisted pipeline consumers",
+      "sensitiveChannel": "persisted consumers only for delegated calls",
+      "acceptance": "contract, project consumer inventory and selected pipeline read scope",
+      "tool": "preview_odcs_revision_impact",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact",
@@ -6160,9 +6174,10 @@
     },
     {
       "id": "updateODCSContract",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "updates a contract's display name and catalog status",
+      "acceptance": "contract write scope and transactional reauthorization",
+      "tool": "update_odcs_contract",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}",
@@ -6608,6 +6623,2700 @@
     }
   ],
   "tools": [
+    {
+      "name": "list_odcs_contracts",
+      "operation": "listODCSContracts",
+      "successStatus": "200",
+      "effect": "lists recorded ODCS contracts in one project",
+      "acceptance": "project catalog scope and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts",
+        "description": "Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ODCSContract": {
+              "additionalProperties": false,
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "odcs_id": {
+                  "type": "string"
+                },
+                "slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "active",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "odcs_id",
+                "status",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "contracts": {
+              "items": {
+                "$ref": "#/$defs/ODCSContract"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "contracts",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Success",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_odcs_contract",
+      "operation": "createODCSContract",
+      "successStatus": "201",
+      "effect": "creates an ODCS contract catalog identity",
+      "acceptance": "project write scope and strict body validation",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts",
+        "description": "Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.",
+        "inputSchema": {
+          "$defs": {
+            "NewODCSContract": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "odcs_id": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "slug": {
+                  "description": "Optional resource identifier. Generated from name when omitted; ODCS semantic identity is still required.",
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "odcs_id"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewODCSContract"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "created_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "odcs_id": {
+              "type": "string"
+            },
+            "slug": {
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "active",
+                "archived"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "odcs_id",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Success",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Duplicate identity, revision, digest, or archived contract",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_odcs_contract",
+      "operation": "getODCSContract",
+      "successStatus": "200",
+      "effect": "reads metadata for one recorded ODCS contract",
+      "acceptance": "exact contract scope and tenant isolation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}",
+        "description": "Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "created_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "odcs_id": {
+              "type": "string"
+            },
+            "slug": {
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "active",
+                "archived"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "odcs_id",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Success",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_odcs_contract",
+      "operation": "updateODCSContract",
+      "successStatus": "200",
+      "effect": "updates a contract's display name and catalog status",
+      "acceptance": "contract write scope and transactional reauthorization",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}",
+        "description": "Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateODCSContract": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "active",
+                    "archived"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "status"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateODCSContract"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "created_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "odcs_id": {
+              "type": "string"
+            },
+            "slug": {
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "active",
+                "archived"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "odcs_id",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Success",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Duplicate identity, revision, digest, or archived contract",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_odcs_revisions",
+      "operation": "listODCSRevisions",
+      "successStatus": "200",
+      "effect": "lists recorded revision metadata for one contract",
+      "acceptance": "exact contract scope and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions",
+        "description": "Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ODCSRevisionMetadata": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "declared_status": {
+                  "type": "string"
+                },
+                "digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "document_version": {
+                  "type": "string"
+                },
+                "odcs_version": {
+                  "enum": [
+                    "v3.2.0"
+                  ],
+                  "type": "string"
+                },
+                "schema_objects": {
+                  "description": "Index of explicitly identified schema objects. ID-less objects remain in the document and cannot be selected by an executable reference.",
+                  "items": {
+                    "$ref": "#/$defs/ODCSSchemaObject"
+                  },
+                  "type": "array"
+                },
+                "slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "recorded"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "digest",
+                "odcs_version",
+                "document_version",
+                "declared_status",
+                "status",
+                "schema_objects",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "ODCSSchemaObject": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revisions": {
+              "items": {
+                "$ref": "#/$defs/ODCSRevisionMetadata"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "revisions",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Success",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_odcs_revision",
+      "operation": "createODCSRevision",
+      "successStatus": "201",
+      "effect": "records an immutable ODCS revision",
+      "acceptance": "contract write scope and immutable version conflicts",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions",
+        "description": "Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.",
+        "inputSchema": {
+          "$defs": {
+            "NewODCSRevision": {
+              "additionalProperties": false,
+              "properties": {
+                "document": {
+                  "additionalProperties": true,
+                  "description": "Inert ODCS v3.2.0 document, validated on admission and preserved as canonical JSON under catalog resource and content restrictions. Recording does not establish execution eligibility.",
+                  "type": "object"
+                },
+                "slug": {
+                  "description": "Optional resource identifier. Generated from revision- plus the document version when omitted; collisions receive a random suffix.",
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "document"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewODCSRevision"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ODCSRevisionMetadata": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "declared_status": {
+                  "type": "string"
+                },
+                "digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "document_version": {
+                  "type": "string"
+                },
+                "odcs_version": {
+                  "enum": [
+                    "v3.2.0"
+                  ],
+                  "type": "string"
+                },
+                "schema_objects": {
+                  "description": "Index of explicitly identified schema objects. ID-less objects remain in the document and cannot be selected by an executable reference.",
+                  "items": {
+                    "$ref": "#/$defs/ODCSSchemaObject"
+                  },
+                  "type": "array"
+                },
+                "slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "recorded"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "digest",
+                "odcs_version",
+                "document_version",
+                "declared_status",
+                "status",
+                "schema_objects",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "ODCSSchemaObject": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "allOf": [
+            {
+              "$ref": "#/$defs/ODCSRevisionMetadata"
+            },
+            {
+              "properties": {
+                "document": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "document"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Success",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Duplicate identity, revision, digest, or archived contract",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_odcs_revision",
+      "operation": "getODCSRevision",
+      "successStatus": "200",
+      "effect": "reads an admitted stored ODCS revision",
+      "acceptance": "exact contract scope and corrupted revision rejection",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}",
+        "description": "Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "revision_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug",
+                "revision_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ODCSRevisionMetadata": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "declared_status": {
+                  "type": "string"
+                },
+                "digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "document_version": {
+                  "type": "string"
+                },
+                "odcs_version": {
+                  "enum": [
+                    "v3.2.0"
+                  ],
+                  "type": "string"
+                },
+                "schema_objects": {
+                  "description": "Index of explicitly identified schema objects. ID-less objects remain in the document and cannot be selected by an executable reference.",
+                  "items": {
+                    "$ref": "#/$defs/ODCSSchemaObject"
+                  },
+                  "type": "array"
+                },
+                "slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "recorded"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "digest",
+                "odcs_version",
+                "document_version",
+                "declared_status",
+                "status",
+                "schema_objects",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "ODCSSchemaObject": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "allOf": [
+            {
+              "$ref": "#/$defs/ODCSRevisionMetadata"
+            },
+            {
+              "properties": {
+                "document": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "document"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Success",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "inspect_odcs_revision",
+      "operation": "inspectODCSRevision",
+      "successStatus": "200",
+      "effect": "inspects a stored revision and projects the selected schema object",
+      "acceptance": "exact contract scope and projection parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection",
+        "description": "Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "revision_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug",
+                "revision_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "schema_object_id": {
+                  "maxLength": 1024,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ODCSDeclarationCoverage": {
+              "additionalProperties": false,
+              "properties": {
+                "applicability": {
+                  "enum": [
+                    "document",
+                    "selected_port",
+                    "not_selected"
+                  ],
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Safe positional declaration identity within the exact revision digest; opaque keys are not echoed.",
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "runtime_scope": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "enforced",
+                    "descriptive",
+                    "unsupported",
+                    "unresolved"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "state",
+                "reason",
+                "applicability"
+              ],
+              "type": "object"
+            },
+            "ODCSInspectionDiagnostic": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "path",
+                "message"
+              ],
+              "type": "object"
+            },
+            "ODCSRevision": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ODCSRevisionMetadata"
+                },
+                {
+                  "properties": {
+                    "document": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "document"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "type": "object"
+            },
+            "ODCSRevisionMetadata": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "declared_status": {
+                  "type": "string"
+                },
+                "digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "document_version": {
+                  "type": "string"
+                },
+                "odcs_version": {
+                  "enum": [
+                    "v3.2.0"
+                  ],
+                  "type": "string"
+                },
+                "schema_objects": {
+                  "description": "Index of explicitly identified schema objects. ID-less objects remain in the document and cannot be selected by an executable reference.",
+                  "items": {
+                    "$ref": "#/$defs/ODCSSchemaObject"
+                  },
+                  "type": "array"
+                },
+                "slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "recorded"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "digest",
+                "odcs_version",
+                "document_version",
+                "declared_status",
+                "status",
+                "schema_objects",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "ODCSSchemaObject": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "PipelineSchemaContract": {
+              "description": "Optional structural contract for runtime validation and diagnostics.",
+              "properties": {
+                "fields": {
+                  "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineSchemaContractField"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "name": {
+                  "description": "Optional source-level contract label; an empty value represents an unnamed contract.",
+                  "examples": [
+                    "users_rows"
+                  ],
+                  "type": "string"
+                },
+                "representation": {
+                  "description": "Output payload representation expected at this boundary.",
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv",
+                    "file",
+                    "multipart_form"
+                  ],
+                  "examples": [
+                    "rows"
+                  ],
+                  "type": "string"
+                },
+                "root_shape": {
+                  "description": "Expected root container shape for JSON payloads.",
+                  "enum": [
+                    "array",
+                    "object"
+                  ],
+                  "examples": [
+                    "array"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "PipelineSchemaContractField": {
+              "properties": {
+                "description": {
+                  "examples": [
+                    "User email address"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "examples": [
+                    "email"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "nullable": {
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "precision": {
+                  "description": "Required for decimal fields; maximum coefficient digits at the declared scale.",
+                  "maximum": 38,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "required": {
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "scale": {
+                  "description": "Required for decimal fields; fractional digits, at most precision. Decimal contract validation rejects inexact values; SQL casts quantize half-even explicitly.",
+                  "maximum": 38,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": {
+                  "description": "Logical field type used by pipeline contracts.",
+                  "enum": [
+                    "string",
+                    "number",
+                    "integer",
+                    "decimal",
+                    "boolean",
+                    "object",
+                    "array",
+                    "datetime"
+                  ],
+                  "examples": [
+                    "string"
+                  ],
+                  "type": "string"
+                },
+                "validations": {
+                  "$ref": "#/$defs/PipelineSchemaContractFieldValidations"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "required"
+              ],
+              "type": "object"
+            },
+            "PipelineSchemaContractFieldValidations": {
+              "additionalProperties": false,
+              "description": "Optional field-level contract validations enforced as contract failures.",
+              "properties": {
+                "enum": {
+                  "description": "Accepted literal values for string, number, integer, or boolean fields.",
+                  "examples": [
+                    [
+                      "active",
+                      "paused"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/PipelineSchemaContractValidationLiteral"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "format": {
+                  "description": "Known string format constraint.",
+                  "enum": [
+                    "email",
+                    "uuid",
+                    "url"
+                  ],
+                  "examples": [
+                    "email"
+                  ],
+                  "type": "string"
+                },
+                "max": {
+                  "$ref": "#/$defs/PipelineSchemaContractValidationBound"
+                },
+                "max_length": {
+                  "description": "Maximum string or array length.",
+                  "examples": [
+                    255
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "min": {
+                  "$ref": "#/$defs/PipelineSchemaContractValidationBound"
+                },
+                "min_length": {
+                  "description": "Minimum string or array length.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "unique": {
+                  "description": "Requires field values to be unique within row-like payloads when runtime data is available.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "PipelineSchemaContractValidationBound": {
+              "description": "Numeric or RFC3339 datetime bound used by min/max validations.",
+              "examples": [
+                "2026-01-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "format": "double",
+                  "not": {
+                    "type": "integer"
+                  },
+                  "type": "number"
+                },
+                {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              ]
+            },
+            "PipelineSchemaContractValidationLiteral": {
+              "description": "Literal value used by contract field enum validations.",
+              "examples": [
+                "active"
+              ],
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "format": "double",
+                  "not": {
+                    "type": "integer"
+                  },
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "compiler_id": {
+              "type": "string"
+            },
+            "coverage": {
+              "items": {
+                "$ref": "#/$defs/ODCSDeclarationCoverage"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "coverage_complete": {
+              "type": "boolean"
+            },
+            "diagnostics": {
+              "items": {
+                "$ref": "#/$defs/ODCSInspectionDiagnostic"
+              },
+              "type": "array"
+            },
+            "document_valid": {
+              "type": "boolean"
+            },
+            "projection_available": {
+              "description": "A complete selected structural mapping exists; does not mean the complete agreement is enforced or any execution passed.",
+              "type": "boolean"
+            },
+            "revision": {
+              "$ref": "#/$defs/ODCSRevision"
+            },
+            "schema_object_id": {
+              "type": "string"
+            },
+            "shape": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineSchemaContract"
+                }
+              ],
+              "description": "Supported flat executable shape for this exact revision digest and selected object. Absent when projection is unavailable. Representation and root shape must be selected explicitly on the pipeline reference. This is structural evidence, not full agreement enforcement or destination delivery."
+            }
+          },
+          "required": [
+            "revision",
+            "compiler_id",
+            "schema_object_id",
+            "document_valid",
+            "coverage_complete",
+            "projection_available",
+            "coverage",
+            "diagnostics"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Static inspection; coverage completeness and projection eligibility are separate from runtime evidence",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid selection or document no longer admissible",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Revision not found in this organization and project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_odcs_artifact",
+      "operation": "getODCSArtifact",
+      "successStatus": "200",
+      "effect": "reads a verified original Git artifact and its provenance",
+      "acceptance": "exact contract and revision scope with original digest verification",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/artifact",
+        "description": "Read one immutable original Git artifact for an exact revision and provenance key. Original bytes are base64 encoded and may include authored comments.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "revision_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug",
+                "revision_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "commit": {
+                  "pattern": "^[0-9a-f]{40}$",
+                  "type": "string"
+                },
+                "path": {
+                  "description": "At most 1024 UTF-8 bytes; NUL is rejected.",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "source_repo": {
+                  "description": "Repository identity or opaque artifact locator from the response. At most 1024 UTF-8 bytes; NUL is rejected.",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "commit",
+                "path",
+                "source_repo"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "query"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "artifact_digest": {
+              "type": "string"
+            },
+            "commit": {
+              "type": "string"
+            },
+            "contract_slug": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string"
+            },
+            "format": {
+              "enum": [
+                "json",
+                "yaml"
+              ],
+              "type": "string"
+            },
+            "original": {
+              "allOf": [
+                {
+                  "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+                }
+              ],
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "revision_slug": {
+              "type": "string"
+            },
+            "source_repo": {
+              "description": "Public repository identity or an opaque artifact locator when historical provenance cannot be displayed safely.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contract_slug",
+            "revision_slug",
+            "path",
+            "format",
+            "digest",
+            "artifact_digest",
+            "original",
+            "source_repo",
+            "commit"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Immutable provenance and original bytes",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid provenance key or path parameter",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Artifact not found for this revision and provenance key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "preview_odcs_revision_impact",
+      "operation": "previewODCSRevisionImpact",
+      "successStatus": "200",
+      "effect": "compares retained revisions and their persisted pipeline consumers",
+      "acceptance": "contract, project consumer inventory and selected pipeline read scope",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact",
+        "description": "Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.",
+        "inputSchema": {
+          "$defs": {
+            "ODCSImpactPlanSelection": {
+              "additionalProperties": false,
+              "properties": {
+                "digest": {
+                  "pattern": "^sha256:[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "projection_input": {
+                  "description": "Exact zero-based projection input from retained plan inspection. Required when the requested object has multiple mappings; omission never chooses the first match.",
+                  "maximum": 63,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "ODCSRevisionImpactRequest": {
+              "additionalProperties": false,
+              "description": "Compare immutable catalog revisions. Supply both exact retained plan selections to compare rich executable projections, including mapping and resolution changes. Never selects a plan by authored hash or resolves current bindings.",
+              "not": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "from_plan"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "to_plan"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                ]
+              },
+              "properties": {
+                "from_plan": {
+                  "$ref": "#/$defs/ODCSImpactPlanSelection"
+                },
+                "from_revision_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "to_plan": {
+                  "$ref": "#/$defs/ODCSImpactPlanSelection"
+                },
+                "to_revision_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "from_revision_slug",
+                "to_revision_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ODCSRevisionImpactRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "contract_slug": {
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DriftImpactChange": {
+              "properties": {
+                "after": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "before": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "reason_code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                }
+              },
+              "required": [
+                "kind",
+                "path",
+                "before",
+                "after",
+                "severity",
+                "reason_code"
+              ],
+              "type": "object"
+            },
+            "DriftImpactImpact": {
+              "properties": {
+                "edge_slug": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "pipeline",
+                    "step",
+                    "edge",
+                    "sink",
+                    "run",
+                    "unknown_consumer"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "step_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "kind",
+                "severity",
+                "message"
+              ],
+              "type": "object"
+            },
+            "DriftImpactReportPreview": {
+              "description": "Validation-only drift or impact preview that is not persisted.",
+              "properties": {
+                "changes": {
+                  "items": {
+                    "$ref": "#/$defs/DriftImpactChange"
+                  },
+                  "type": "array"
+                },
+                "impacts": {
+                  "items": {
+                    "$ref": "#/$defs/DriftImpactImpact"
+                  },
+                  "type": "array"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "summary",
+                "changes",
+                "impacts"
+              ],
+              "type": "object"
+            },
+            "DriftImpactReportSeverity": {
+              "enum": [
+                "safe",
+                "warning",
+                "breaking"
+              ],
+              "type": "string"
+            },
+            "DriftImpactValue": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ODCSConsumerImpact": {
+              "properties": {
+                "comparison": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "other_revision"
+                  ],
+                  "type": "string"
+                },
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ODCSImpactDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "environment_slug": {
+                  "type": "string"
+                },
+                "impact": {
+                  "$ref": "#/$defs/DriftImpactReportPreview"
+                },
+                "origin": {
+                  "enum": [
+                    "deployed",
+                    "candidate",
+                    "draft"
+                  ],
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "type": "string"
+                },
+                "port": {
+                  "description": "Exact attachment identity, including input, output and input:\u003cname\u003e for independent named requirements.",
+                  "type": "string"
+                },
+                "project_slug": {
+                  "type": "string"
+                },
+                "revision_slug": {
+                  "type": "string"
+                },
+                "schema_object_id": {
+                  "type": "string"
+                },
+                "spec_hash": {
+                  "type": "string"
+                },
+                "step_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "pipeline_slug",
+                "origin",
+                "spec_hash",
+                "step_slug",
+                "port",
+                "revision_slug",
+                "schema_object_id",
+                "comparison",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "ODCSImpactChange": {
+              "properties": {
+                "after": {
+                  "type": "string"
+                },
+                "after_property_id": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": "string"
+                },
+                "before_property_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "reason_code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                }
+              },
+              "required": [
+                "kind",
+                "path",
+                "before",
+                "after",
+                "severity",
+                "reason_code"
+              ],
+              "type": "object"
+            },
+            "ODCSImpactDiagnostic": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "property_id": {
+                  "type": "string"
+                },
+                "revision_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "revision_slug",
+                "code",
+                "path",
+                "message"
+              ],
+              "type": "object"
+            },
+            "ODCSImpactPlanSelection": {
+              "additionalProperties": false,
+              "properties": {
+                "digest": {
+                  "pattern": "^sha256:[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "projection_input": {
+                  "description": "Exact zero-based projection input from retained plan inspection. Required when the requested object has multiple mappings; omission never chooses the first match.",
+                  "maximum": 63,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "ODCSObjectImpact": {
+              "properties": {
+                "changes": {
+                  "items": {
+                    "$ref": "#/$defs/ODCSImpactChange"
+                  },
+                  "type": "array"
+                },
+                "comparison": {
+                  "enum": [
+                    "supported",
+                    "unsupported"
+                  ],
+                  "type": "string"
+                },
+                "comparison_scope": {
+                  "description": "A selected projection compares only the exact retained executable selection. It does not establish runtime conformance or delivery.",
+                  "enum": [
+                    "flat_revision",
+                    "selected_projection"
+                  ],
+                  "type": "string"
+                },
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ODCSImpactDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "schema_object_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_object_id",
+                "comparison",
+                "changes",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "consumers": {
+              "items": {
+                "$ref": "#/$defs/ODCSConsumerImpact"
+              },
+              "type": "array"
+            },
+            "contract_slug": {
+              "type": "string"
+            },
+            "external_consumers": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            },
+            "from_digest": {
+              "type": "string"
+            },
+            "from_plan": {
+              "$ref": "#/$defs/ODCSImpactPlanSelection"
+            },
+            "from_revision_slug": {
+              "type": "string"
+            },
+            "objects": {
+              "items": {
+                "$ref": "#/$defs/ODCSObjectImpact"
+              },
+              "type": "array"
+            },
+            "project_slug": {
+              "type": "string"
+            },
+            "to_digest": {
+              "type": "string"
+            },
+            "to_plan": {
+              "$ref": "#/$defs/ODCSImpactPlanSelection"
+            },
+            "to_revision_slug": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "contract_slug",
+            "from_revision_slug",
+            "to_revision_slug",
+            "from_digest",
+            "to_digest",
+            "external_consumers",
+            "objects",
+            "consumers"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Revision changes and affected pipeline ports",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "compare_deployment_candidate",
       "operation": "comparePipelineDeployment",

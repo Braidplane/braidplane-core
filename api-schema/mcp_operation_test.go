@@ -27,6 +27,20 @@ func TestMCPOperationSchemaExamples(t *testing.T) {
 	require.ErrorContains(t, err, "unknown public OpenAPI operation")
 }
 
+func TestMCPArtifactSchemaValidatesBase64(t *testing.T) {
+	contract, err := MCPOperationSchema("getODCSArtifact", "200")
+	require.NoError(t, err)
+	output := compileExport(t, contract.OutputSchema)
+	value := map[string]any{
+		"contract_slug": "orders", "revision_slug": "v1", "path": "orders.json",
+		"format": "json", "digest": "fixture-digest", "artifact_digest": "fixture-original-digest",
+		"source_repo": "https://git.example.test/orders", "commit": "fixture-commit", "original": "e30=",
+	}
+	require.NoError(t, output.Validate(value))
+	value["original"] = "raw bytes, not base64"
+	require.Error(t, output.Validate(value))
+}
+
 func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	doc := mcpDocument{}
 	doc.Components.Parameters = map[string]mcpParameter{

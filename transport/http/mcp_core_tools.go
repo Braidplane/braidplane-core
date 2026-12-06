@@ -44,6 +44,16 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_odcs_contracts", "listODCSContracts", "200", "lists recorded ODCS contracts in one project", "project catalog scope and page parity", nil},
+	{"create_odcs_contract", "createODCSContract", "201", "creates an ODCS contract catalog identity", "project write scope and strict body validation", nil},
+	{"get_odcs_contract", "getODCSContract", "200", "reads metadata for one recorded ODCS contract", "exact contract scope and tenant isolation", nil},
+	{"update_odcs_contract", "updateODCSContract", "200", "updates a contract's display name and catalog status", "contract write scope and transactional reauthorization", nil},
+	{"list_odcs_revisions", "listODCSRevisions", "200", "lists recorded revision metadata for one contract", "exact contract scope and page parity", nil},
+	{"create_odcs_revision", "createODCSRevision", "201", "records an immutable ODCS revision", "contract write scope and immutable version conflicts", nil},
+	{"get_odcs_revision", "getODCSRevision", "200", "reads an admitted stored ODCS revision", "exact contract scope and corrupted revision rejection", nil},
+	{"inspect_odcs_revision", "inspectODCSRevision", "200", "inspects a stored revision and projects the selected schema object", "exact contract scope and projection parity", nil},
+	{"get_odcs_artifact", "getODCSArtifact", "200", "reads a verified original Git artifact and its provenance", "exact contract and revision scope with original digest verification", nil},
+	{"preview_odcs_revision_impact", "previewODCSRevisionImpact", "200", "compares retained revisions and their persisted pipeline consumers", "contract, project consumer inventory and selected pipeline read scope", nil},
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"get_organization", "getOrganization", "200", "reads the organization bound to this grant", "bound tenant discovery and REST parity", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
@@ -65,10 +75,22 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	odcsAvailable := func() bool { return s.odcsContractsService != nil }
+	odcsWriteAdmissionAvailable := func() bool { return odcsAvailable() && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listODCSContracts":         {s.prepareMCPListODCSContracts, odcsAvailable},
+		"createODCSContract":        {s.prepareMCPCreateODCSContract, odcsWriteAdmissionAvailable},
+		"getODCSContract":           {s.prepareMCPGetODCSContract, odcsAvailable},
+		"updateODCSContract":        {s.prepareMCPUpdateODCSContract, odcsWriteAdmissionAvailable},
+		"listODCSRevisions":         {s.prepareMCPListODCSRevisions, odcsAvailable},
+		"createODCSRevision":        {s.prepareMCPCreateODCSRevision, odcsWriteAdmissionAvailable},
+		"getODCSRevision":           {s.prepareMCPGetODCSRevision, odcsAvailable},
+		"inspectODCSRevision":       {s.prepareMCPInspectODCSRevision, odcsAvailable},
+		"getODCSArtifact":           {s.prepareMCPGetODCSArtifact, func() bool { return s.odcsArtifactImporter != nil }},
+		"previewODCSRevisionImpact": {s.prepareMCPPreviewODCSRevisionImpact, odcsWriteAdmissionAvailable},
 		"getProject":                {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getOrganization":           {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment": {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
