@@ -204,7 +204,7 @@ func (_d ServiceWithLogging) GetUserPermissionsInOrg(ctx context.Context, orgSlu
 }
 
 // ListRoleGrants implements Service.
-func (_d ServiceWithLogging) ListRoleGrants(ctx context.Context, orgSlug slug.Slug) (ra1 []model.RoleGrant, err error) {
+func (_d ServiceWithLogging) ListRoleGrants(ctx context.Context, orgSlug slug.Slug, req model.RoleGrantListRequest) (p1 model.ListResponse[model.RoleGrant], err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -228,7 +228,7 @@ func (_d ServiceWithLogging) ListRoleGrants(ctx context.Context, orgSlug slug.Sl
 			Err:         err,
 		})
 	}()
-	ra1, err = _d._base.ListRoleGrants(_ctx, orgSlug)
+	p1, err = _d._base.ListRoleGrants(_ctx, orgSlug, req)
 	return
 }
 

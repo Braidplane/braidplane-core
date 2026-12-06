@@ -16,13 +16,13 @@ import (
 )
 
 type fakeCreationService struct {
-	list   func(context.Context, slug.Slug, slug.Slug, slug.Slug, int) (*pipelinesvc.CreationProposalPage, error)
+	list   func(context.Context, slug.Slug, slug.Slug, model.ListRequest) (*pipelinesvc.CreationProposalPage, error)
 	create func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, *pipelinespec.Pipeline) (*pipelinesvc.CreationProposal, error)
 	get    func(context.Context, slug.Slug, slug.Slug, slug.Slug) (*pipelinesvc.CreationProposal, error)
 }
 
-func (f fakeCreationService) List(ctx context.Context, org, project, _, after slug.Slug, limit int) (*pipelinesvc.CreationProposalPage, error) {
-	return f.list(ctx, org, project, after, limit)
+func (f fakeCreationService) List(ctx context.Context, org, project, _ slug.Slug, req model.ListRequest) (*pipelinesvc.CreationProposalPage, error) {
+	return f.list(ctx, org, project, req)
 }
 
 func (f fakeCreationService) Create(ctx context.Context, o, p, m slug.Slug, a model.EventActor, spec *pipelinespec.Pipeline) (*pipelinesvc.CreationProposal, error) {
@@ -43,13 +43,13 @@ func TestPipelineCreationListReadPermissionAndPagination(t *testing.T) {
 					require.Equal(t, model.Read, input.Action)
 					return allowed, nil
 				}},
-				pipelineCreationsService: fakeCreationService{list: func(_ context.Context, org, project, after slug.Slug, limit int) (*pipelinesvc.CreationProposalPage, error) {
+				pipelineCreationsService: fakeCreationService{list: func(_ context.Context, org, project slug.Slug, req model.ListRequest) (*pipelinesvc.CreationProposalPage, error) {
 					called = true
 					require.Equal(t, slug.Slug("acme"), org)
 					require.Equal(t, slug.Slug("project"), project)
-					require.Equal(t, slug.Slug("creation-before"), after)
-					require.Equal(t, 1, limit)
-					return &pipelinesvc.CreationProposalPage{HasMore: true, Items: []*pipelinesvc.CreationProposal{{Slug: "creation-first", ProjectSlug: project, PipelineSlug: "first", Status: "publish_queued", Spec: &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: "first"}}}}}, nil
+					require.Equal(t, "creation-before", req.Cursor)
+					require.Equal(t, 1, req.Limit)
+					return &pipelinesvc.CreationProposalPage{HasMore: true, NextCursor: new("creation-first"), Items: []*pipelinesvc.CreationProposal{{Slug: "creation-first", ProjectSlug: project, PipelineSlug: "first", Status: "publish_queued", Spec: &pipelinespec.Pipeline{Metadata: pipelinespec.Metadata{Slug: "first"}}}}}, nil
 				}},
 			})
 			response := authenticatedRequest(t, app, store, "alice", jsonRequest(t, http.MethodGet, "/organizations/acme/projects/project/pipeline-creations?limit=1&cursor=creation-before", nil))

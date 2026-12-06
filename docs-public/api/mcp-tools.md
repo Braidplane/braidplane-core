@@ -48,6 +48,8 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
+
 ## `list_drift_impact_reports`
 
 Lists persisted schema drift and contract impact reports for one project.
@@ -143,7 +145,7 @@ REST responses
 
 ## `list_pipeline_creation_proposals`
 
-Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 
 OpenAPI operation `listPipelineCreationProposals` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
 
@@ -164,6 +166,62 @@ REST responses
 - `200` Safe saved proposal metadata
 - `403` Pipeline read permission required
 - `404` Creation proposal not found in this project
+
+## `get_pipeline_run`
+
+Retrieve run metadata and diagnostics timeline for a persisted environment-scoped pipeline run
+
+OpenAPI operation `getPipelineRun` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}`.
+
+REST responses
+
+- `200` Pipeline run details
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden - the run could not be resolved in the requested scope or the caller lacks access
+- `404` Pipeline run not found
+
+## `get_pipeline_run_completion`
+
+Returns persisted logical-root evidence and immutable completion dispatch selections. Each causal endpoint is independently authorized; inaccessible links are omitted without identifiers or counts. Current trigger configuration is separate from this historical evidence. Reading never dispatches or reselects a deployment.
+
+OpenAPI operation `getPipelineRunCompletion` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/completion`.
+
+REST responses
+
+- `200` Authoritative logical-root and causal evidence
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Run not found
+
+## `get_pipeline_run_connected`
+
+Returns persisted logical-root evidence and immutable completion dispatch selections. Each causal endpoint is independently authorized; inaccessible links are omitted without identifiers or counts. Current trigger configuration is separate from this historical evidence. Reading never dispatches or reselects a deployment.
+
+OpenAPI operation `getPipelineRunConnected` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/connected`.
+
+REST responses
+
+- `200` Authoritative logical-root and causal evidence
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Run not found
+
+## `list_pipeline_run_trigger_retry_attempts`
+
+Returns durable trigger retry decisions and execution handoff diagnostics for the run retry group.
+
+OpenAPI operation `listPipelineRunTriggerRetryAttempts` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/trigger-retry-attempts`.
+
+REST responses
+
+- `200` Trigger retry attempts for the run retry group
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Pipeline run not found
 
 ## `list_pipelines`
 
@@ -203,13 +261,14 @@ REST responses
 
 ## `list_pipeline_versions`
 
-Lists persisted versions for a pipeline, newest first.
+Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineVersions` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions`.
 
 REST responses
 
 - `200` List of pipeline versions
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Pipeline not found
 
@@ -228,13 +287,14 @@ REST responses
 
 ## `list_pipeline_deployments`
 
-Lists deployed pipeline version pointers for one project environment.
+Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineDeployments` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments`.
 
 REST responses
 
 - `200` Pipeline deployments in the environment
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Environment not found
 

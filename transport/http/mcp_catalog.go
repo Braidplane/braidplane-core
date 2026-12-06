@@ -79,6 +79,8 @@ type mcpCatalogEntry struct {
 	definitionHash [sha256.Size]byte
 }
 
+type mcpPolicyInputKey struct{}
+
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
 	definitions, err := s.coreMCPTools()
 	if err != nil {
@@ -354,6 +356,7 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 			return nil, err
 		}
 	}
+	ctx = context.WithValue(ctx, mcpPolicyInputKey{}, policyInput)
 	return invocation.Execute(ctx, *policyInput.OrgSlug)
 }
 

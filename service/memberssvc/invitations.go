@@ -85,7 +85,7 @@ func (s *service) ListMemberInvitations(
 
 	return model.ListResponse[model.MemberInvitation]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -286,7 +286,7 @@ func (s *service) ListMyMemberInvitations(
 
 	return model.ListResponse[model.MemberInvitation]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

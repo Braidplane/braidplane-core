@@ -85,6 +85,21 @@ func TestMCPClassificationRequiresDelegatedToolPolicy(t *testing.T) {
 	}
 }
 
+func TestMCPClassificationRejectsCredentialBoundaryForDelegatedPolicy(t *testing.T) {
+	rows := [][]string{{"newAction", "credential_boundary", "Core security", "write", "", "Verify scope"}}
+	for _, principal := range []string{"session", "delegated user", "delegated machine"} {
+		t.Run(principal, func(t *testing.T) {
+			policy := map[string]binding{"newAction": {Method: "POST", Principals: []string{principal}}}
+			_, err := classify(policy, rows, nil)
+			if principal == "session" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "credential boundary has delegated policy")
+		})
+	}
+}
+
 func TestMCPCatalogRejectsMalformedInputs(t *testing.T) {
 	require.Equal(t, "/projects/{slug}:deploy/plan:latest", openAPIPath(`/projects/:slug\:deploy/plan\:latest`))
 	_, err := readRows("coverage.csv", strings.NewReader("one,two,three,four,five\na,b,c,d,e\n"), coverageCSVHeader)

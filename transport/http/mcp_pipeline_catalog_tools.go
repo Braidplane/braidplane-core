@@ -17,6 +17,7 @@ type mcpPipelinePath struct {
 	Project     slug.Slug `json:"project_slug"`
 	Environment slug.Slug `json:"environment_slug"`
 	Pipeline    slug.Slug `json:"pipeline_slug"`
+	Run         slug.Slug `json:"run_slug"`
 	Creation    slug.Slug `json:"creation_slug"`
 	Report      slug.Slug `json:"report_slug"`
 	SpecHash    string    `json:"spec_hash"`
@@ -37,7 +38,7 @@ func parseMCPPipelineArgs[Body, Query any](raw json.RawMessage) (mcpPipelineArgs
 	if _, err := slug.New(args.Path.Project.String()); err != nil {
 		return args, err
 	}
-	for _, value := range []slug.Slug{args.Path.Environment, args.Path.Pipeline, args.Path.Creation, args.Path.Report} {
+	for _, value := range []slug.Slug{args.Path.Environment, args.Path.Pipeline, args.Path.Creation, args.Path.Run, args.Path.Report} {
 		if value != "" {
 			if _, err := slug.New(value.String()); err != nil {
 				return args, err
@@ -133,13 +134,18 @@ func (s *server) prepareMCPGetPipelineCreationProposal(raw json.RawMessage) (MCP
 }
 
 func (s *server) prepareMCPListPipelineVersions(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	type query struct {
+		api.ListPipelineVersionsParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPPipelineArgs[struct{}, query](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListPipelineVersionsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	path := args.Path
 	return path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
-		return s.listPipelineVersions(ctx, org, path.Project, path.Pipeline)
+		return s.listPipelineVersions(ctx, org, path.Project, path.Pipeline, args.Query.ListPipelineVersionsParams)
 	}), nil
 }
 
@@ -155,13 +161,18 @@ func (s *server) prepareMCPGetPipelineVersion(raw json.RawMessage) (MCPInvocatio
 }
 
 func (s *server) prepareMCPListPipelineDeployments(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	type query struct {
+		api.ListPipelineDeploymentsParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPPipelineArgs[struct{}, query](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
+	args.Query.ListPipelineDeploymentsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	path := args.Path
 	return path.read("project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
-		return s.listPipelineDeployments(ctx, org, path.Project, path.Environment)
+		return s.listPipelineDeployments(ctx, org, path.Project, path.Environment, args.Query.ListPipelineDeploymentsParams)
 	}), nil
 }
 
