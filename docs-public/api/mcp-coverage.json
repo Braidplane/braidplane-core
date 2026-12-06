@@ -470,9 +470,11 @@
     },
     {
       "id": "acceptMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation acceptance",
+      "effects": "accepts an offered organization membership",
+      "sensitiveChannel": "verified recipient and emailed invitation token",
+      "acceptance": "Verify a delegated credential cannot accept an invitation or gain membership",
       "policy": {
         "method": "POST",
         "path": "/member-invitations/accept",
@@ -492,9 +494,11 @@
     },
     {
       "id": "acceptMyMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation acceptance",
+      "effects": "accepts an offered organization membership",
+      "sensitiveChannel": "verified recipient and their pending invitations",
+      "acceptance": "Verify a delegated credential cannot accept an invitation or gain membership",
       "policy": {
         "method": "POST",
         "path": "/member-invitations/{slug}/{invitation_slug}/accept",
@@ -1061,9 +1065,11 @@
     },
     {
       "id": "createMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation management",
+      "effects": "offers organization membership and queues email",
+      "sensitiveChannel": "Core member management and recipient email",
+      "acceptance": "Verify a delegated credential cannot create an offer or queue its delivery",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations",
@@ -1791,9 +1797,11 @@
     },
     {
       "id": "deleteRevokedAPIKey",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "API key security",
+      "effects": "deletes an already revoked API key record",
+      "sensitiveChannel": "authenticated Core session",
+      "acceptance": "Verify a delegated credential cannot delete the retained key record",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}/delete",
@@ -1811,10 +1819,11 @@
     },
     {
       "id": "deleteRevokedPersonalAccessToken",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account security",
+      "effects": "deletes an already revoked personal access token record",
+      "sensitiveChannel": "authenticated Core session",
+      "acceptance": "Verify a delegated credential cannot delete the retained token record",
       "policy": {
         "method": "POST",
         "path": "/users/profile/personal-access-tokens/{pat_slug}/delete",
@@ -5339,9 +5348,11 @@
     },
     {
       "id": "requestAccountDeletion",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account deletion",
+      "effects": "requests permanent removal of the signed-in account",
+      "sensitiveChannel": "authenticated Core session and explicit confirmation",
+      "acceptance": "Verify a delegated credential cannot request account deletion",
       "policy": {
         "method": "POST",
         "path": "/users/profile/deletion",
@@ -5376,9 +5387,11 @@
     },
     {
       "id": "resendMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation management",
+      "effects": "rotates the pending invitation token and queues email",
+      "sensitiveChannel": "Core member management and recipient email",
+      "acceptance": "Verify a delegated credential cannot rotate the token or queue another invitation",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations/{invitation_slug}/resend",
@@ -6454,9 +6467,11 @@
     },
     {
       "id": "updateUserPassword",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account security",
+      "effects": "changes the password and invalidates prior sessions",
+      "sensitiveChannel": "authenticated Core session and current password",
+      "acceptance": "Verify a delegated credential cannot change the password",
       "policy": {
         "method": "PUT",
         "path": "/users/profile/password",
