@@ -17,8 +17,10 @@ const (
 
 // PipelineScheduleFilters captures schedule list filters preserved through HTMX links.
 type PipelineScheduleFilters struct {
-	PipelineSlug string
-	Enabled      string
+	PipelineSlug  string
+	Enabled       string
+	ListCursor    string
+	ListDirection string
 }
 
 // PipelineScheduleSelectedDetail carries the right-panel schedule configuration and fire history.
@@ -128,28 +130,12 @@ func scheduleFilterChipLabel(filters PipelineScheduleFilters) string {
 	return strings.Join(parts, " / ")
 }
 
-// FilterPipelineScheduleTriggers applies SSR-only schedule filters to trigger definitions.
-func FilterPipelineScheduleTriggers(triggers []api.PipelineTrigger, filters PipelineScheduleFilters) []api.PipelineTrigger {
-	pipelineSlug := strings.TrimSpace(filters.PipelineSlug)
-	enabledFilter := strings.TrimSpace(filters.Enabled)
-	if pipelineSlug == "" && enabledFilter == "" {
-		return triggers
+func scheduleListPageHref(org, project, environment string, filters PipelineScheduleFilters, cursor *string, direction string) string {
+	if cursor == nil {
+		return ""
 	}
-
-	result := make([]api.PipelineTrigger, 0, len(triggers))
-	for _, trigger := range triggers {
-		if pipelineSlug != "" && trigger.PipelineSlug != pipelineSlug {
-			continue
-		}
-		if enabledFilter == scheduleStateEnabled && !trigger.Enabled {
-			continue
-		}
-		if enabledFilter == scheduleStatePaused && trigger.Enabled {
-			continue
-		}
-		result = append(result, trigger)
-	}
-	return result
+	href := buildEnvironmentProjectSchedulesListHref(org, project, environment, filters)
+	return listPageHref(href, "list_cursor", "list_direction", *cursor, direction)
 }
 
 func buildEnvironmentProjectSchedulesListHref(
@@ -196,6 +182,10 @@ func scheduleFilterQueryValues(environmentSlug, triggerSlug string, filters Pipe
 	}
 	if strings.TrimSpace(filters.Enabled) != "" {
 		values.Set("enabled", strings.TrimSpace(filters.Enabled))
+	}
+	if filters.ListCursor != "" {
+		values.Set("list_cursor", filters.ListCursor)
+		values.Set("list_direction", filters.ListDirection)
 	}
 	return values
 }

@@ -469,7 +469,7 @@ func (_d PipelineStoreWithLogging) List(ctx context.Context, orgSlug slug.Slug, 
 }
 
 // ListDeployments implements PipelineStore.
-func (_d PipelineStoreWithLogging) ListDeployments(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug) (ppa1 []*pipelinesrepo.PipelineDeployment, err error) {
+func (_d PipelineStoreWithLogging) ListDeployments(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug, req model.ListRequest) (ppa1 []*pipelinesrepo.PipelineDeployment, err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -493,12 +493,12 @@ func (_d PipelineStoreWithLogging) ListDeployments(ctx context.Context, orgSlug 
 			Err:         err,
 		})
 	}()
-	ppa1, err = _d._base.ListDeployments(_ctx, orgSlug, projectSlug, environmentSlug)
+	ppa1, err = _d._base.ListDeployments(_ctx, orgSlug, projectSlug, environmentSlug, req)
 	return
 }
 
 // ListVersions implements PipelineStore.
-func (_d PipelineStoreWithLogging) ListVersions(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug) (ppa1 []*pipelinesrepo.PipelineVersion, err error) {
+func (_d PipelineStoreWithLogging) ListVersions(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug, req model.ListRequest) (ppa1 []*pipelinesrepo.PipelineVersion, err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -522,7 +522,7 @@ func (_d PipelineStoreWithLogging) ListVersions(ctx context.Context, orgSlug slu
 			Err:         err,
 		})
 	}()
-	ppa1, err = _d._base.ListVersions(_ctx, orgSlug, projectSlug, pipelineSlug)
+	ppa1, err = _d._base.ListVersions(_ctx, orgSlug, projectSlug, pipelineSlug, req)
 	return
 }
 

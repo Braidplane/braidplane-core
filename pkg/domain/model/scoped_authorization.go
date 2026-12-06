@@ -42,6 +42,12 @@ type NewRoleGrant struct {
 	Target      AuthorizationTarget
 }
 
+type RoleGrantListRequest struct {
+	SubjectKind string
+	SubjectSlug slug.Slug
+	Page        *ListRequest
+}
+
 type RoleGrant struct {
 	Slug slug.Slug
 	NewRoleGrant

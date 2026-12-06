@@ -1,0 +1,33 @@
+package views
+
+templ PageNavigation(label, previous, next, target string) {
+	@pageNavigationWithHistory(label, previous, next, target, true)
+}
+
+templ pageNavigationWithHistory(label, previous, next, target string, pushURL bool) {
+	if previous != "" || next != "" {
+		<nav class="mt-4 flex flex-wrap items-center justify-end gap-2" aria-label={ label }>
+			@pageNavigationControl("Previous", previous, target, pushURL)
+			@pageNavigationControl("Next", next, target, pushURL)
+		</nav>
+	}
+}
+
+templ pageNavigationControl(label, href, target string, pushURL bool) {
+	if href == "" {
+		<button class="btn btn-sm btn-outline" type="button" disabled>{ label }</button>
+	} else if target == "" {
+		<a class="btn btn-sm btn-outline" href={ templ.URL(href) }>{ label }</a>
+	} else {
+		<a
+			class="btn btn-sm btn-outline"
+			href={ templ.URL(href) }
+			hx-get={ href }
+			hx-target={ target }
+			hx-select={ target }
+			hx-swap="outerHTML show:none focus-scroll:false"
+			hx-push-url={ boolString(pushURL) }
+			data-preserve-scroll
+		>{ label }</a>
+	}
+}

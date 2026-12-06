@@ -252,7 +252,7 @@ func (s *Service) ListDeliveries(ctx context.Context, orgSlug, projectSlug, envi
 	nextCursor, prevCursor := model.BuildBoundaryCursors(items, normalized, hasMore, func(item DeliveryDiagnostic, _ string) (string, string) {
 		return item.ReceivedAt.Format(time.RFC3339Nano), item.DeliveryID
 	})
-	return model.ListResponse[DeliveryDiagnostic]{Items: items, HasMore: hasMore, NextCursor: nextCursor, PrevCursor: prevCursor}, nil
+	return model.ListResponse[DeliveryDiagnostic]{Items: items, HasMore: nextCursor != nil, NextCursor: nextCursor, PrevCursor: prevCursor}, nil
 }
 
 func (s *Service) GetDelivery(ctx context.Context, orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug, deliveryID string) (DeliveryDiagnostic, error) {
