@@ -40,8 +40,23 @@ func validateRawMCPODCSBody(operation string, raw json.RawMessage) error {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return err
 		}
-		// Check the original document before schema binding collapses duplicate JSON keys.
-		return odcs.CheckRequestJSON(args.Body)
+		// Check the original body before schema binding normalizes whitespace and JSON keys.
+		if len(args.Body) > maxODCSCatalogRequestBytes {
+			return odcs.ErrDocument.WithPublicDetail("catalog request exceeds size limit")
+		}
+		if err := odcs.CheckRequestJSON(args.Body); err != nil {
+			return err
+		}
+		if operation == "createODCSRevision" {
+			var revision api.NewODCSRevision
+			if err := json.Unmarshal(args.Body, &revision); err != nil {
+				return err
+			}
+			if len(revision.Document) > odcs.MaxDocumentBytes {
+				return odcs.ErrDocument.WithPublicDetail("document exceeds 1 MiB")
+			}
+		}
+		return nil
 	default:
 		return nil
 	}

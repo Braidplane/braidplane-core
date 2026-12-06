@@ -1131,6 +1131,18 @@ VALUES ('odcs-write-user-project',10,19,NULL,1964,'project','projects',11),
 			padding := odcs.MaxDocumentBytes - len(fmt.Sprintf(documentTemplate, fixture.version, ""))
 			document := fmt.Sprintf(documentTemplate, fixture.version, strings.Repeat("x", padding))
 			require.Len(t, document, odcs.MaxDocumentBytes)
+			oversized := fmt.Sprintf(`{"slug":%q,"document":{ %s}`, fixture.version, document[1:])
+			request(t, http.MethodPost, visible+"/orders/revisions", fixture.token, oversized, http.StatusBadRequest)
+			oversizedArgs := `{"path":{"project_slug":"visible","contract_slug":"orders"},"body":` + oversized + `}`
+			rejected := fixture.call(fixture.token, "create_odcs_revision", oversizedArgs, http.StatusOK)
+			require.Contains(t, rejected, `"isError":true`)
+			require.Contains(t, rejected, "VALIDATION_FAILED")
+			oversizedBody := fmt.Sprintf(`{"slug":%q,%s"document":%s}`, fixture.version, strings.Repeat(" ", 4096), document)
+			request(t, http.MethodPost, visible+"/orders/revisions", fixture.token, oversizedBody, http.StatusBadRequest)
+			oversizedArgs = `{"path":{"project_slug":"visible","contract_slug":"orders"},"body":` + oversizedBody + `}`
+			rejected = fixture.call(fixture.token, "create_odcs_revision", oversizedArgs, http.StatusOK)
+			require.Contains(t, rejected, `"isError":true`)
+			require.Contains(t, rejected, "VALIDATION_FAILED")
 			body := fmt.Sprintf(`{"slug":%q,"document":%s}`, fixture.version, document)
 			args := mcpODCSArguments(t, "visible", "orders", "", body, nil)
 			created := mcpStructuredResult(t, fixture.call(fixture.token, "create_odcs_revision", args, http.StatusOK))

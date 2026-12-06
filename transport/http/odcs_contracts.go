@@ -34,8 +34,10 @@ func bindODCSBody(c fiber.Ctx, target any) error {
 	return decodeODCSBody(c.Body(), target)
 }
 
+const maxODCSCatalogRequestBytes = odcs.MaxDocumentBytes + 4096
+
 func decodeODCSBody(body []byte, target any) error {
-	if len(body) > odcs.MaxDocumentBytes+4096 {
+	if len(body) > maxODCSCatalogRequestBytes {
 		return apierror.ValidationFailed("Catalog request exceeds size limit")
 	}
 	if err := odcs.CheckRequestJSON(body); err != nil {
