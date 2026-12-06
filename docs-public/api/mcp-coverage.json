@@ -7348,16 +7348,6 @@
                   ],
                   "description": "Sort order"
                 },
-                "request_id": {
-                  "allOf": [
-                    {
-                      "maxLength": 255,
-                      "minLength": 1,
-                      "type": "string"
-                    }
-                  ],
-                  "description": "Filter by the request correlation identifier recorded with the event"
-                },
                 "sort_by": {
                   "allOf": [
                     {
