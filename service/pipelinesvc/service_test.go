@@ -641,6 +641,7 @@ func (s *directoryPipelineStore) ReconcileFromGit(
 func (s *directoryPipelineStore) ListVersions(
 	ctx context.Context,
 	orgSlug, projectSlug, pipelineSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*pipelinesrepo.PipelineVersion, error) {
 	if _, err := s.Get(ctx, orgSlug, projectSlug, pipelineSlug); err != nil {
 		return nil, err
@@ -755,6 +756,7 @@ func (s *directoryPipelineStore) ListDeployments(
 	slug.Slug,
 	slug.Slug,
 	slug.Slug,
+	model.ListRequest,
 ) ([]*pipelinesrepo.PipelineDeployment, error) {
 	return nil, nil
 }

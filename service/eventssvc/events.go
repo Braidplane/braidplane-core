@@ -171,7 +171,7 @@ func (s *service) ListEvents(
 
 	return model.ListResponse[*model.Event]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

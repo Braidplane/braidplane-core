@@ -445,10 +445,8 @@ func newRuntimeVariableClient(
 }
 
 type listDataSourceRefsCommand struct {
+	pageFlags
 	apiPipelineFlags
-
-	Limit  int32  `help:"Maximum number of data-source refs to return." name:"limit"`
-	Cursor string `help:"Pagination cursor from a previous list response." name:"cursor"`
 }
 
 func (c *listDataSourceRefsCommand) Run(output *cliOutput, runtime *cliRuntime) error {
@@ -457,7 +455,8 @@ func (c *listDataSourceRefsCommand) Run(output *cliOutput, runtime *cliRuntime) 
 		return err
 	}
 
-	params, err := listDataSourceRefsParams(c.Limit, c.Cursor)
+	params := &api.ListDataSourceRefsParams{}
+	err = applyPageFlags(c.pageFlags, &params.Limit, &params.Cursor, &params.Direction)
 	if err != nil {
 		return err
 	}
@@ -574,11 +573,10 @@ func (c *deleteDataSourceRefCommand) Run(_ *cliOutput, runtime *cliRuntime) erro
 }
 
 type listDataSourceBindingsCommand struct {
+	pageFlags
 	apiPipelineFlags
 
 	Environment string `help:"Project environment slug." name:"environment" env:"BRAIDPLANE_ENVIRONMENT"`
-	Limit       int32  `help:"Maximum number of bindings to return." name:"limit"`
-	Cursor      string `help:"Pagination cursor from a previous list response." name:"cursor"`
 }
 
 func (c *listDataSourceBindingsCommand) Run(output *cliOutput, runtime *cliRuntime) error {
@@ -587,7 +585,8 @@ func (c *listDataSourceBindingsCommand) Run(output *cliOutput, runtime *cliRunti
 		return err
 	}
 
-	params, err := listDataSourceBindingsParams(c.Limit, c.Cursor)
+	params := &api.ListDataSourceBindingsParams{}
+	err = applyPageFlags(c.pageFlags, &params.Limit, &params.Cursor, &params.Direction)
 	if err != nil {
 		return err
 	}
@@ -720,22 +719,6 @@ func listRuntimeVariablesParams(limit int32, cursor, direction string) (*api.Lis
 		}
 		value := api.ListEnvironmentRuntimeVariablesParamsDirection(direction)
 		params.Direction = &value
-	}
-	return params, nil
-}
-
-func listDataSourceRefsParams(limit int32, cursor string) (*api.ListDataSourceRefsParams, error) {
-	params := &api.ListDataSourceRefsParams{}
-	if err := applyLimitCursor(limit, cursor, &params.Limit, &params.Cursor); err != nil {
-		return nil, err
-	}
-	return params, nil
-}
-
-func listDataSourceBindingsParams(limit int32, cursor string) (*api.ListDataSourceBindingsParams, error) {
-	params := &api.ListDataSourceBindingsParams{}
-	if err := applyLimitCursor(limit, cursor, &params.Limit, &params.Cursor); err != nil {
-		return nil, err
 	}
 	return params, nil
 }

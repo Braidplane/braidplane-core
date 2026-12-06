@@ -7455,6 +7455,42 @@ func (e ListAPIKeysParamsDirection) Valid() bool {
 	}
 }
 
+// Defines values for ListRoleGrantsParamsDirection.
+const (
+	ListRoleGrantsParamsDirectionNext ListRoleGrantsParamsDirection = "next"
+	ListRoleGrantsParamsDirectionPrev ListRoleGrantsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListRoleGrantsParamsDirection enum.
+func (e ListRoleGrantsParamsDirection) Valid() bool {
+	switch e {
+	case ListRoleGrantsParamsDirectionNext:
+		return true
+	case ListRoleGrantsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListRoleGrantsParamsSubjectKind.
+const (
+	ListRoleGrantsParamsSubjectKindApiKey ListRoleGrantsParamsSubjectKind = "api_key"
+	ListRoleGrantsParamsSubjectKindMember ListRoleGrantsParamsSubjectKind = "member"
+)
+
+// Valid indicates whether the value is a known member of the ListRoleGrantsParamsSubjectKind enum.
+func (e ListRoleGrantsParamsSubjectKind) Valid() bool {
+	switch e {
+	case ListRoleGrantsParamsSubjectKindApiKey:
+		return true
+	case ListRoleGrantsParamsSubjectKindMember:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListDataSourcesParamsSortBy.
 const (
 	ListDataSourcesParamsSortByDataSourceCreatedAt ListDataSourcesParamsSortBy = "data_source_created_at"
@@ -8148,6 +8184,24 @@ func (e ListODCSRevisionsParamsDirection) Valid() bool {
 	}
 }
 
+// Defines values for ListDataSourceRefsParamsDirection.
+const (
+	ListDataSourceRefsParamsDirectionNext ListDataSourceRefsParamsDirection = "next"
+	ListDataSourceRefsParamsDirectionPrev ListDataSourceRefsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListDataSourceRefsParamsDirection enum.
+func (e ListDataSourceRefsParamsDirection) Valid() bool {
+	switch e {
+	case ListDataSourceRefsParamsDirectionNext:
+		return true
+	case ListDataSourceRefsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListProjectEnvironmentsParamsSortBy.
 const (
 	ListProjectEnvironmentsParamsSortByEnvironmentCreatedAt ListProjectEnvironmentsParamsSortBy = "environment_created_at"
@@ -8199,6 +8253,60 @@ func (e ListProjectEnvironmentsParamsDirection) Valid() bool {
 	case ListProjectEnvironmentsParamsDirectionNext:
 		return true
 	case ListProjectEnvironmentsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataSourceBindingsParamsDirection.
+const (
+	ListDataSourceBindingsParamsDirectionNext ListDataSourceBindingsParamsDirection = "next"
+	ListDataSourceBindingsParamsDirectionPrev ListDataSourceBindingsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListDataSourceBindingsParamsDirection enum.
+func (e ListDataSourceBindingsParamsDirection) Valid() bool {
+	switch e {
+	case ListDataSourceBindingsParamsDirectionNext:
+		return true
+	case ListDataSourceBindingsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListPipelineDeploymentsParamsDirection.
+const (
+	ListPipelineDeploymentsParamsDirectionNext ListPipelineDeploymentsParamsDirection = "next"
+	ListPipelineDeploymentsParamsDirectionPrev ListPipelineDeploymentsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineDeploymentsParamsDirection enum.
+func (e ListPipelineDeploymentsParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineDeploymentsParamsDirectionNext:
+		return true
+	case ListPipelineDeploymentsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListPipelineTriggersParamsDirection.
+const (
+	ListPipelineTriggersParamsDirectionNext ListPipelineTriggersParamsDirection = "next"
+	ListPipelineTriggersParamsDirectionPrev ListPipelineTriggersParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineTriggersParamsDirection enum.
+func (e ListPipelineTriggersParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineTriggersParamsDirectionNext:
+		return true
+	case ListPipelineTriggersParamsDirectionPrev:
 		return true
 	default:
 		return false
@@ -8337,6 +8445,24 @@ func (e ListPipelineRunsParamsStatus) Valid() bool {
 	}
 }
 
+// Defines values for ListPipelineCreationProposalsParamsDirection.
+const (
+	ListPipelineCreationProposalsParamsDirectionNext ListPipelineCreationProposalsParamsDirection = "next"
+	ListPipelineCreationProposalsParamsDirectionPrev ListPipelineCreationProposalsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineCreationProposalsParamsDirection enum.
+func (e ListPipelineCreationProposalsParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineCreationProposalsParamsDirectionNext:
+		return true
+	case ListPipelineCreationProposalsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListPipelinesParamsDirection.
 const (
 	ListPipelinesParamsDirectionNext ListPipelinesParamsDirection = "next"
@@ -8349,6 +8475,24 @@ func (e ListPipelinesParamsDirection) Valid() bool {
 	case ListPipelinesParamsDirectionNext:
 		return true
 	case ListPipelinesParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListPipelineVersionsParamsDirection.
+const (
+	ListPipelineVersionsParamsDirectionNext ListPipelineVersionsParamsDirection = "next"
+	ListPipelineVersionsParamsDirectionPrev ListPipelineVersionsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineVersionsParamsDirection enum.
+func (e ListPipelineVersionsParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineVersionsParamsDirectionNext:
+		return true
+	case ListPipelineVersionsParamsDirectionPrev:
 		return true
 	default:
 		return false
@@ -9213,6 +9357,15 @@ type BootstrapPipelineCheckpointsRequest struct {
 	SourceSeeds map[string]json.RawMessage `json:"source_seeds"`
 }
 
+// CachedDataSourceSchemaPage defines model for CachedDataSourceSchemaPage.
+type CachedDataSourceSchemaPage struct {
+	// NextCursor Pass this cursor to retrieve the next fragment. Its absence indicates the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// SchemaFragment A fragment of the UTF-8 cached schema JSON. A fragment may start or end inside a JSON value.
+	SchemaFragment string `json:"schema_fragment"`
+}
+
 // CollectionInfo Schema information for a MongoDB collection
 type CollectionInfo struct {
 	// Fields List of fields in the collection (inferred from samples)
@@ -9771,6 +9924,9 @@ type DataSource struct {
 	// SchemaDiagnostic Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.
 	SchemaDiagnostic *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
 
+	// SchemaIncluded False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
+	SchemaIncluded *bool `json:"schema_included,omitempty"`
+
 	// SchemaStatus Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.
 	//
 	// Example: ready
@@ -10051,6 +10207,15 @@ type DataSourceSchemaImportResponse struct {
 //
 // Example: ready
 type DataSourceSchemaStatus string
+
+// DataSourceSetup defines model for DataSourceSetup.
+type DataSourceSetup struct {
+	// Connectors Installation connector definitions for native callers rendering the setup form.
+	Connectors *[]ConnectorDescriptor `json:"connectors,omitempty"`
+
+	// SetupUrl First-party browser URL that requires its own signed-in session.
+	SetupUrl string `json:"setup_url"`
+}
 
 // DataSourceType Type of the data source
 //
@@ -12513,7 +12678,7 @@ type NewPipelineTrigger struct {
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
 	//
-	// Example: true
+	// Example: false
 	Enabled bool `json:"enabled"`
 
 	// Name Human-readable display name
@@ -13987,13 +14152,10 @@ type PipelineCreationProposalStatus string
 
 // PipelineCreationProposalListResponse defines model for PipelineCreationProposalListResponse.
 type PipelineCreationProposalListResponse struct {
-	HasMore bool `json:"has_more"`
-
-	// NextCursor URL-friendly identifier
-	//
-	// Example: acme-corp
-	NextCursor        *Slug                      `json:"next_cursor,omitempty"`
+	HasMore           bool                       `json:"has_more"`
+	NextCursor        *string                    `json:"next_cursor,omitempty"`
 	PipelineCreations []PipelineCreationProposal `json:"pipeline_creations"`
+	PrevCursor        *string                    `json:"prev_cursor,omitempty"`
 }
 
 // PipelineDataSourceRefSyncItem One pipeline logical data-source ref sync result.
@@ -14104,6 +14266,15 @@ type PipelineDeploymentComparison struct {
 // PipelineDeploymentListResponse List of pipeline deployments by environment.
 type PipelineDeploymentListResponse struct {
 	Deployments []PipelineDeployment `json:"deployments"`
+
+	// HasMore Whether there is a next page. Present for paged requests.
+	HasMore *bool `json:"has_more,omitempty"`
+
+	// NextCursor Opaque cursor for the next page, when available.
+	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// PrevCursor Opaque cursor for the previous page, when available.
+	PrevCursor *string `json:"prev_cursor,omitempty"`
 }
 
 // PipelineDeploymentPreview defines model for PipelineDeploymentPreview.
@@ -15320,7 +15491,7 @@ type PipelineRunCompositionInspection struct {
 // PipelineRunCompositionInspectionStatus defines model for PipelineRunCompositionInspection.Status.
 type PipelineRunCompositionInspectionStatus string
 
-// PipelineRunConnected Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. Continue deeper inspection from a visible boundary run using this endpoint; very wide branches may still exceed the decision limit. Missing, denied or retained-away context is omitted without hidden identities or totals.
+// PipelineRunConnected Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. A visible boundary run can be inspected separately when present. The MCP size limit may leave only the selected run in a truncated result. Missing, denied or retained-away context is omitted without hidden identities or totals.
 type PipelineRunConnected struct {
 	ContextUnavailable bool                   `json:"context_unavailable"`
 	Nodes              []PipelineConnectedRun `json:"nodes"`
@@ -15768,6 +15939,9 @@ type PipelineRunRecord struct {
 
 	// Composition Safe projection of the exact stored deployment selected by this run. Contains no operation bodies, document fields, runtime values or credentials. Historical reads preserve the exact recorded selection.
 	Composition *PipelineRunCompositionInspection `json:"composition,omitempty"`
+
+	// DiagnosticsTruncated The response omitted diagnostic or composition entries to fit the transport limit.
+	DiagnosticsTruncated *bool `json:"diagnostics_truncated,omitempty"`
 
 	// IncrementalDiagnostics Sanitized detailed incremental diagnostics for run detail surfaces.
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
@@ -16920,7 +17094,7 @@ type PipelineTriggerCompletionWithoutCompletionConfig struct {
 // PipelineTriggerCompletionWithoutCompletionConfigType defines model for PipelineTriggerCompletionWithoutCompletionConfig.Type.
 type PipelineTriggerCompletionWithoutCompletionConfigType string
 
-// PipelineTriggerIssuanceResponse Newly created trigger plus optional one-time webhook secret issuance.
+// PipelineTriggerIssuanceResponse Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
 type PipelineTriggerIssuanceResponse struct {
 	// PipelineTrigger Environment-scoped pipeline trigger definition. Runtime input and webhook secret values are omitted from read APIs.
 	PipelineTrigger PipelineTrigger `json:"pipeline_trigger"`
@@ -17290,7 +17464,15 @@ type PipelineVersion struct {
 
 // PipelineVersionListResponse List of persisted versions for a pipeline.
 type PipelineVersionListResponse struct {
-	Versions []PipelineVersionRef `json:"versions"`
+	// HasMore Whether there is a next page. Present for paged requests.
+	HasMore *bool `json:"has_more,omitempty"`
+
+	// NextCursor Opaque cursor for the next page, when available.
+	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// PrevCursor Opaque cursor for the previous page, when available.
+	PrevCursor *string              `json:"prev_cursor,omitempty"`
+	Versions   []PipelineVersionRef `json:"versions"`
 }
 
 // PipelineVersionRef Persisted immutable version metadata for a pipeline.
@@ -18368,7 +18550,7 @@ type QueryExecutionSummary struct {
 
 // QueryListResponse Paginated list of queries
 type QueryListResponse struct {
-	// HasMore Whether there are more results
+	// HasMore Whether a next page is available in the requested sort order
 	//
 	// Example: false
 	HasMore bool `json:"has_more"`
@@ -18624,7 +18806,10 @@ type RoleGrantSubjectKind string
 
 // RoleGrantList defines model for RoleGrantList.
 type RoleGrantList struct {
-	Grants []RoleGrant `json:"grants"`
+	Grants     []RoleGrant `json:"grants"`
+	HasMore    *bool       `json:"has_more,omitempty"`
+	NextCursor *string     `json:"next_cursor,omitempty"`
+	PrevCursor *string     `json:"prev_cursor,omitempty"`
 }
 
 // RoleListResponse Paginated list of roles
@@ -19936,7 +20121,7 @@ type UpdatePipelineTrigger struct {
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
 	//
-	// Example: true
+	// Example: false
 	Enabled bool `json:"enabled"`
 
 	// Name Human-readable display name
@@ -20342,7 +20527,7 @@ type AlertPolicySlugParam = Slug
 // ContractSlugParam defines model for ContractSlugParam.
 type ContractSlugParam = string
 
-// CursorParam Example: 2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc
+// CursorParam defines model for CursorParam.
 type CursorParam = string
 
 // DataSourceRefSlugParam URL-friendly identifier
@@ -20676,7 +20861,7 @@ type ListMyMemberInvitationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20685,7 +20870,7 @@ type ListMyMemberInvitationsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListMyMemberInvitationsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListMyMemberInvitationsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -20703,7 +20888,7 @@ type ListOrganizationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20712,7 +20897,7 @@ type ListOrganizationsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListOrganizationsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListOrganizationsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -20745,7 +20930,7 @@ type ListAlertDestinationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort alert destinations by
@@ -20754,7 +20939,7 @@ type ListAlertDestinationsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListAlertDestinationsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListAlertDestinationsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -20772,7 +20957,7 @@ type ListAlertPoliciesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort alert policies by
@@ -20781,7 +20966,7 @@ type ListAlertPoliciesParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListAlertPoliciesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListAlertPoliciesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -20817,7 +21002,7 @@ type ListAPIKeysParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20826,7 +21011,7 @@ type ListAPIKeysParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListAPIKeysParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListAPIKeysParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -20838,6 +21023,26 @@ type ListAPIKeysParamsOrder string
 
 // ListAPIKeysParamsDirection defines parameters for ListAPIKeys.
 type ListAPIKeysParamsDirection string
+
+// ListRoleGrantsParams defines parameters for ListRoleGrants.
+type ListRoleGrantsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
+	Direction   *ListRoleGrantsParamsDirection   `form:"direction,omitempty" json:"direction,omitempty"`
+	SubjectKind *ListRoleGrantsParamsSubjectKind `form:"subject_kind,omitempty" json:"subject_kind,omitempty"`
+	SubjectSlug *Slug                            `form:"subject_slug,omitempty" json:"subject_slug,omitempty"`
+}
+
+// ListRoleGrantsParamsDirection defines parameters for ListRoleGrants.
+type ListRoleGrantsParamsDirection string
+
+// ListRoleGrantsParamsSubjectKind defines parameters for ListRoleGrants.
+type ListRoleGrantsParamsSubjectKind string
 
 // GetEffectivePermissionsParams defines parameters for GetEffectivePermissions.
 type GetEffectivePermissionsParams struct {
@@ -20859,7 +21064,7 @@ type ListDataSourcesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20868,7 +21073,7 @@ type ListDataSourcesParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListDataSourcesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListDataSourcesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -20906,7 +21111,7 @@ type ListQueriesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20915,7 +21120,7 @@ type ListQueriesParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListQueriesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListQueriesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 
 	// IncludeDeleted Include soft-deleted queries in the result set. Requires query restore permission.
@@ -20936,7 +21141,7 @@ type ListQueryExecutionsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20945,7 +21150,7 @@ type ListQueryExecutionsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListQueryExecutionsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListQueryExecutionsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -20958,12 +21163,18 @@ type ListQueryExecutionsParamsOrder string
 // ListQueryExecutionsParamsDirection defines parameters for ListQueryExecutions.
 type ListQueryExecutionsParamsDirection string
 
+// GetCachedDataSourceSchemaPageParams defines parameters for GetCachedDataSourceSchemaPage.
+type GetCachedDataSourceSchemaPageParams struct {
+	// Cursor The next_cursor from the previous page. Omit to start reading the schema.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListEnvironmentsParams defines parameters for ListEnvironments.
 type ListEnvironmentsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -20975,7 +21186,7 @@ type ListEnvironmentsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListEnvironmentsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListEnvironmentsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21002,13 +21213,13 @@ type ListEnvironmentRuntimeVariablesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListEnvironmentRuntimeVariablesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListEnvironmentRuntimeVariablesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21029,13 +21240,13 @@ type ListEnvironmentSecretsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListEnvironmentSecretsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListEnvironmentSecretsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21056,7 +21267,7 @@ type ListEventsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21065,7 +21276,7 @@ type ListEventsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListEventsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListEventsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 
 	// ActorType Filter by actor type
@@ -21113,7 +21324,7 @@ type ListMemberInvitationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21125,7 +21336,7 @@ type ListMemberInvitationsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListMemberInvitationsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListMemberInvitationsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21143,7 +21354,7 @@ type ListMembersParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21152,7 +21363,7 @@ type ListMembersParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListMembersParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListMembersParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21170,7 +21381,7 @@ type ListNotificationsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21179,7 +21390,7 @@ type ListNotificationsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListNotificationsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListNotificationsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 
 	// LifecycleState Filter by notification lifecycle state. Omit to list active unresolved notifications.
@@ -21215,7 +21426,7 @@ type ListNotificationDeliveryAttemptsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort alert delivery attempts by
@@ -21224,7 +21435,7 @@ type ListNotificationDeliveryAttemptsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListNotificationDeliveryAttemptsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListNotificationDeliveryAttemptsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21242,7 +21453,7 @@ type ListProjectsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21251,7 +21462,7 @@ type ListProjectsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListProjectsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListProjectsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21275,13 +21486,13 @@ type ListODCSContractsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListODCSContractsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListODCSContractsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21316,13 +21527,13 @@ type ListODCSRevisionsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListODCSRevisionsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListODCSRevisionsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21349,9 +21560,15 @@ type ListDataSourceRefsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
+	Direction *ListDataSourceRefsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
+
+// ListDataSourceRefsParamsDirection defines parameters for ListDataSourceRefs.
+type ListDataSourceRefsParamsDirection string
 
 // ListDriftImpactReportsParams defines parameters for ListDriftImpactReports.
 type ListDriftImpactReportsParams struct {
@@ -21367,7 +21584,7 @@ type ListProjectEnvironmentsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21376,7 +21593,7 @@ type ListProjectEnvironmentsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListProjectEnvironmentsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListProjectEnvironmentsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21400,28 +21617,61 @@ type ListDataSourceBindingsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
+	Direction *ListDataSourceBindingsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
+
+// ListDataSourceBindingsParamsDirection defines parameters for ListDataSourceBindings.
+type ListDataSourceBindingsParamsDirection string
+
+// ListPipelineDeploymentsParams defines parameters for ListPipelineDeployments.
+type ListPipelineDeploymentsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
+	Direction *ListPipelineDeploymentsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// ListPipelineDeploymentsParamsDirection defines parameters for ListPipelineDeployments.
+type ListPipelineDeploymentsParamsDirection string
 
 // ListPipelineTriggersParams defines parameters for ListPipelineTriggers.
 type ListPipelineTriggersParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
+	Direction *ListPipelineTriggersParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+
+	// PipelineSlug Limit results to triggers for this pipeline.
+	PipelineSlug *Slug `form:"pipeline_slug,omitempty" json:"pipeline_slug,omitempty"`
+
+	// Enabled Include only triggers with this enabled state.
+	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty"`
 }
+
+// ListPipelineTriggersParamsDirection defines parameters for ListPipelineTriggers.
+type ListPipelineTriggersParamsDirection string
 
 // ListPipelineWebhookDeliveriesParams defines parameters for ListPipelineWebhookDeliveries.
 type ListPipelineWebhookDeliveriesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListPipelineWebhookDeliveriesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21433,10 +21683,10 @@ type ListPipelineScheduleFiresParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListPipelineScheduleFiresParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21457,10 +21707,10 @@ type ListProofReceiptsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListProofReceiptsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21472,7 +21722,7 @@ type ListPipelineRunsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21481,7 +21731,7 @@ type ListPipelineRunsParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListPipelineRunsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListPipelineRunsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 
 	// Status Filter by run status
@@ -21518,19 +21768,27 @@ type GetPipelineRunProgressParams struct {
 // ListPipelineCreationProposalsParams defines parameters for ListPipelineCreationProposals.
 type ListPipelineCreationProposalsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
-	Limit  *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *Slug       `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
+	Direction *ListPipelineCreationProposalsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
+
+// ListPipelineCreationProposalsParamsDirection defines parameters for ListPipelineCreationProposals.
+type ListPipelineCreationProposalsParamsDirection string
 
 // ListPipelinesParams defines parameters for ListPipelines.
 type ListPipelinesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListPipelinesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -21553,6 +21811,21 @@ type DeleteDataSourceBindingParams struct {
 	ProtectedEnvironmentConfirmation *ProtectedEnvironmentConfirmationParam `form:"protected_environment_confirmation,omitempty" json:"protected_environment_confirmation,omitempty"`
 }
 
+// ListPipelineVersionsParams defines parameters for ListPipelineVersions.
+type ListPipelineVersionsParams struct {
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
+	Direction *ListPipelineVersionsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// ListPipelineVersionsParamsDirection defines parameters for ListPipelineVersions.
+type ListPipelineVersionsParamsDirection string
+
 // CompilePipelineVersionParams defines parameters for CompilePipelineVersion.
 type CompilePipelineVersionParams struct {
 	// EnvironmentSlug Environment whose bindings select saved-operation definitions for this explicit compilation. Required when the retained version references saved operations. Captured operation content remains portable; deployment resolves its own targets.
@@ -21570,7 +21843,7 @@ type ListRolesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21579,7 +21852,7 @@ type ListRolesParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListRolesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListRolesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 
 	// IncludeDeleted Include archived roles in the result set. Requires role restore permission.
@@ -21615,7 +21888,7 @@ type ListSecurityAuditEventsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21708,7 +21981,7 @@ type ListPersonalAccessTokensParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// SortBy Field to sort by
@@ -21717,7 +21990,7 @@ type ListPersonalAccessTokensParams struct {
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListPersonalAccessTokensParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Direction Page direction (next for forward navigation, prev for backward navigation)
+	// Direction Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
 	Direction *ListPersonalAccessTokensParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -30268,7 +30541,7 @@ type ServerInterface interface {
 	RotateAPIKey(c fiber.Ctx, slug SlugParam, apiKeySlug APIKeySlugParam) error
 	// ListRoleGrants List additional role grants in the organization
 	// (GET /organizations/{slug}/authorization/grants)
-	ListRoleGrants(c fiber.Ctx, slug SlugParam) error
+	ListRoleGrants(c fiber.Ctx, slug SlugParam, params ListRoleGrantsParams) error
 	// CreateRoleGrant Grant a role to a member or API key at a specified scope
 	// (POST /organizations/{slug}/authorization/grants)
 	CreateRoleGrant(c fiber.Ctx, slug SlugParam) error
@@ -30284,6 +30557,9 @@ type ServerInterface interface {
 	// ListConnectorDescriptors List connector descriptors
 	// (GET /organizations/{slug}/connector-descriptors)
 	ListConnectorDescriptors(c fiber.Ctx, slug SlugParam) error
+	// PrepareDataSourceSetup Prepare data source setup
+	// (GET /organizations/{slug}/data-source-setup)
+	PrepareDataSourceSetup(c fiber.Ctx, slug SlugParam) error
 	// ListDataSources List data sources
 	// (GET /organizations/{slug}/data-sources)
 	ListDataSources(c fiber.Ctx, slug SlugParam, params ListDataSourcesParams) error
@@ -30389,6 +30665,9 @@ type ServerInterface interface {
 	// RefreshDataSourceSchema Refresh data source schema
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/schema)
 	RefreshDataSourceSchema(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// GetCachedDataSourceSchemaPage Read a page of the cached data source schema
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/schema/page)
+	GetCachedDataSourceSchemaPage(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, params GetCachedDataSourceSchemaPageParams) error
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -30592,7 +30871,7 @@ type ServerInterface interface {
 	ListDataSourceBindings(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params ListDataSourceBindingsParams) error
 	// ListPipelineDeployments List pipeline deployments
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments)
-	ListPipelineDeployments(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam) error
+	ListPipelineDeployments(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params ListPipelineDeploymentsParams) error
 	// ListPipelineTriggers List pipeline triggers
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers)
 	ListPipelineTriggers(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params ListPipelineTriggersParams) error
@@ -30781,7 +31060,7 @@ type ServerInterface interface {
 	GetPipelineReadiness(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam) error
 	// ListPipelineVersions List pipeline versions
 	// (GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions)
-	ListPipelineVersions(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam) error
+	ListPipelineVersions(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params ListPipelineVersionsParams) error
 	// GetPipelineVersion Get a pipeline version
 	// (GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash})
 	GetPipelineVersion(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash PipelineVersionIdParam) error
@@ -32739,8 +33018,52 @@ func (siw *ServerInterfaceWrapper) ListRoleGrants(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRoleGrantsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", query, &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter direction: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "subject_kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "subject_kind", query, &params.SubjectKind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter subject_kind: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "subject_slug" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "subject_slug", query, &params.SubjectSlug, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter subject_slug: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.ListRoleGrants(c, slug)
+		return siw.Handler.ListRoleGrants(c, slug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -32952,6 +33275,35 @@ func (siw *ServerInterfaceWrapper) ListConnectorDescriptors(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListConnectorDescriptors(c, slug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareDataSourceSetup operation middleware
+func (siw *ServerInterfaceWrapper) PrepareDataSourceSetup(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareDataSourceSetup(c, slug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -34519,6 +34871,59 @@ func (siw *ServerInterfaceWrapper) RefreshDataSourceSchema(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.RefreshDataSourceSchema(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetCachedDataSourceSchemaPage operation middleware
+func (siw *ServerInterfaceWrapper) GetCachedDataSourceSchemaPage(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCachedDataSourceSchemaPageParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetCachedDataSourceSchemaPage(c, slug, dsSlug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -37437,6 +37842,13 @@ func (siw *ServerInterfaceWrapper) ListDataSourceRefs(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
 	}
 
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", query, &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter direction: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListDataSourceRefs(c, slug, projectSlug, params)
 	}
@@ -37818,6 +38230,13 @@ func (siw *ServerInterfaceWrapper) ListDataSourceBindings(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
 	}
 
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", query, &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter direction: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListDataSourceBindings(c, slug, projectSlug, environmentSlug, params)
 	}
@@ -37863,8 +38282,38 @@ func (siw *ServerInterfaceWrapper) ListPipelineDeployments(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPipelineDeploymentsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", query, &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter direction: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.ListPipelineDeployments(c, slug, projectSlug, environmentSlug)
+		return siw.Handler.ListPipelineDeployments(c, slug, projectSlug, environmentSlug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -37929,6 +38378,27 @@ func (siw *ServerInterfaceWrapper) ListPipelineTriggers(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", query, &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter direction: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "pipeline_slug" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "pipeline_slug", query, &params.PipelineSlug, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_slug: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "enabled" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "enabled", query, &params.Enabled, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter enabled: %w", err).Error())
 	}
 
 	handler := func(c fiber.Ctx) error {
@@ -40284,6 +40754,13 @@ func (siw *ServerInterfaceWrapper) ListPipelineCreationProposals(c fiber.Ctx) er
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
 	}
 
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", query, &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter direction: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListPipelineCreationProposals(c, slug, projectSlug, params)
 	}
@@ -41294,8 +41771,38 @@ func (siw *ServerInterfaceWrapper) ListPipelineVersions(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_slug: %w", err).Error())
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPipelineVersionsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", query, &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter direction: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.ListPipelineVersions(c, slug, projectSlug, pipelineSlug)
+		return siw.Handler.ListPipelineVersions(c, slug, projectSlug, pipelineSlug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -43210,6 +43717,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/organizations/:slug/connector-descriptors", wrapper.ListConnectorDescriptors)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-source-setup", wrapper.PrepareDataSourceSetup)
+
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources", wrapper.ListDataSources)
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources", wrapper.CreateDataSource)
@@ -43279,6 +43788,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/schema", wrapper.IntrospectDataSourceSchema)
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/schema", wrapper.RefreshDataSourceSchema)
+
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/schema/page", wrapper.GetCachedDataSourceSchemaPage)
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding", wrapper.GetSnowflakeOnboarding)
 
@@ -44320,6 +44831,24 @@ func (response ListAlertDeliveryAttempts400JSONResponse) VisitListAlertDeliveryA
 	return ctx.JSON(&response)
 }
 
+type ListAlertDeliveryAttempts401JSONResponse ErrorResponse
+
+func (response ListAlertDeliveryAttempts401JSONResponse) VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListAlertDeliveryAttempts403JSONResponse ErrorResponse
+
+func (response ListAlertDeliveryAttempts403JSONResponse) VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ListAlertDestinationsRequestObject struct {
 	Slug   SlugParam `json:"slug"`
 	Params ListAlertDestinationsParams
@@ -45013,7 +45542,8 @@ func (response RotateAPIKey404JSONResponse) VisitRotateAPIKeyResponse(ctx fiber.
 }
 
 type ListRoleGrantsRequestObject struct {
-	Slug SlugParam `json:"slug"`
+	Slug   SlugParam `json:"slug"`
+	Params ListRoleGrantsParams
 }
 
 type ListRoleGrantsResponseObject interface {
@@ -45025,6 +45555,15 @@ type ListRoleGrants200JSONResponse RoleGrantList
 func (response ListRoleGrants200JSONResponse) VisitListRoleGrantsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListRoleGrants400JSONResponse ErrorResponse
+
+func (response ListRoleGrants400JSONResponse) VisitListRoleGrantsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
 
 	return ctx.JSON(&response)
 }
@@ -45213,6 +45752,50 @@ type ListConnectorDescriptors403JSONResponse ErrorResponse
 func (response ListConnectorDescriptors403JSONResponse) VisitListConnectorDescriptorsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetupRequestObject struct {
+	Slug SlugParam `json:"slug"`
+}
+
+type PrepareDataSourceSetupResponseObject interface {
+	VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error
+}
+
+type PrepareDataSourceSetup200JSONResponse DataSourceSetup
+
+func (response PrepareDataSourceSetup200JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetup401JSONResponse ErrorResponse
+
+func (response PrepareDataSourceSetup401JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetup403JSONResponse ErrorResponse
+
+func (response PrepareDataSourceSetup403JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetup503JSONResponse ErrorResponse
+
+func (response PrepareDataSourceSetup503JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
@@ -46287,6 +46870,15 @@ func (response ListQueries400JSONResponse) VisitListQueriesResponse(ctx fiber.Ct
 	return ctx.JSON(&response)
 }
 
+type ListQueries403JSONResponse ErrorResponse
+
+func (response ListQueries403JSONResponse) VisitListQueriesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ListQueries404JSONResponse ErrorResponse
 
 func (response ListQueries404JSONResponse) VisitListQueriesResponse(ctx fiber.Ctx) error {
@@ -46402,6 +46994,15 @@ type GetQuery400JSONResponse ErrorResponse
 func (response GetQuery400JSONResponse) VisitGetQueryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type GetQuery403JSONResponse ErrorResponse
+
+func (response GetQuery403JSONResponse) VisitGetQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -46783,6 +47384,61 @@ func (response RefreshDataSourceSchema400JSONResponse) VisitRefreshDataSourceSch
 type RefreshDataSourceSchema404JSONResponse ErrorResponse
 
 func (response RefreshDataSourceSchema404JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPageRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+	Params GetCachedDataSourceSchemaPageParams
+}
+
+type GetCachedDataSourceSchemaPageResponseObject interface {
+	VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error
+}
+
+type GetCachedDataSourceSchemaPage200JSONResponse CachedDataSourceSchemaPage
+
+func (response GetCachedDataSourceSchemaPage200JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage400JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage400JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage401JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage401JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage403JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage403JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage404JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage404JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
 
@@ -47864,6 +48520,24 @@ func (response GetMemberInvitation200JSONResponse) VisitGetMemberInvitationRespo
 	return ctx.JSON(&response)
 }
 
+type GetMemberInvitation401JSONResponse ErrorResponse
+
+func (response GetMemberInvitation401JSONResponse) VisitGetMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetMemberInvitation403JSONResponse ErrorResponse
+
+func (response GetMemberInvitation403JSONResponse) VisitGetMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetMemberInvitation404JSONResponse ErrorResponse
 
 func (response GetMemberInvitation404JSONResponse) VisitGetMemberInvitationResponse(ctx fiber.Ctx) error {
@@ -47914,6 +48588,33 @@ type RevokeMemberInvitation200JSONResponse MemberInvitation
 func (response RevokeMemberInvitation200JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation400JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation400JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation401JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation401JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation403JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation403JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -47987,6 +48688,33 @@ type RemoveMember204Response struct {
 func (response RemoveMember204Response) VisitRemoveMemberResponse(ctx fiber.Ctx) error {
 	ctx.Status(204)
 	return nil
+}
+
+type RemoveMember400JSONResponse ErrorResponse
+
+func (response RemoveMember400JSONResponse) VisitRemoveMemberResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type RemoveMember401JSONResponse ErrorResponse
+
+func (response RemoveMember401JSONResponse) VisitRemoveMemberResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RemoveMember403JSONResponse ErrorResponse
+
+func (response RemoveMember403JSONResponse) VisitRemoveMemberResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
 }
 
 type RemoveMember404JSONResponse ErrorResponse
@@ -48357,6 +49085,24 @@ func (response ListNotifications400JSONResponse) VisitListNotificationsResponse(
 	return ctx.JSON(&response)
 }
 
+type ListNotifications401JSONResponse ErrorResponse
+
+func (response ListNotifications401JSONResponse) VisitListNotificationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListNotifications403JSONResponse ErrorResponse
+
+func (response ListNotifications403JSONResponse) VisitListNotificationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetNotificationRequestObject struct {
 	Slug             SlugParam             `json:"slug"`
 	NotificationSlug NotificationSlugParam `json:"notification_slug"`
@@ -48489,6 +49235,24 @@ type ListNotificationDeliveryAttempts400JSONResponse ErrorResponse
 func (response ListNotificationDeliveryAttempts400JSONResponse) VisitListNotificationDeliveryAttemptsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type ListNotificationDeliveryAttempts401JSONResponse ErrorResponse
+
+func (response ListNotificationDeliveryAttempts401JSONResponse) VisitListNotificationDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListNotificationDeliveryAttempts403JSONResponse ErrorResponse
+
+func (response ListNotificationDeliveryAttempts403JSONResponse) VisitListNotificationDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -49686,6 +50450,7 @@ type ListPipelineDeploymentsRequestObject struct {
 	Slug            SlugParam            `json:"slug"`
 	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
 	EnvironmentSlug EnvironmentSlugParam `json:"environment_slug"`
+	Params          ListPipelineDeploymentsParams
 }
 
 type ListPipelineDeploymentsResponseObject interface {
@@ -49697,6 +50462,15 @@ type ListPipelineDeployments200JSONResponse PipelineDeploymentListResponse
 func (response ListPipelineDeployments200JSONResponse) VisitListPipelineDeploymentsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListPipelineDeployments400JSONResponse ErrorResponse
+
+func (response ListPipelineDeployments400JSONResponse) VisitListPipelineDeploymentsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
 
 	return ctx.JSON(&response)
 }
@@ -49735,6 +50509,15 @@ type ListPipelineTriggers200JSONResponse PipelineTriggerListResponse
 func (response ListPipelineTriggers200JSONResponse) VisitListPipelineTriggersResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListPipelineTriggers400JSONResponse ErrorResponse
+
+func (response ListPipelineTriggers400JSONResponse) VisitListPipelineTriggersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
 
 	return ctx.JSON(&response)
 }
@@ -49873,6 +50656,15 @@ type DeletePipelineTrigger404JSONResponse ErrorResponse
 func (response DeletePipelineTrigger404JSONResponse) VisitDeletePipelineTriggerResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type DeletePipelineTrigger409JSONResponse ErrorResponse
+
+func (response DeletePipelineTrigger409JSONResponse) VisitDeletePipelineTriggerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }
@@ -52913,6 +53705,7 @@ type ListPipelineVersionsRequestObject struct {
 	Slug         SlugParam         `json:"slug"`
 	ProjectSlug  ProjectSlugParam  `json:"project_slug"`
 	PipelineSlug PipelineSlugParam `json:"pipeline_slug"`
+	Params       ListPipelineVersionsParams
 }
 
 type ListPipelineVersionsResponseObject interface {
@@ -52924,6 +53717,15 @@ type ListPipelineVersions200JSONResponse PipelineVersionListResponse
 func (response ListPipelineVersions200JSONResponse) VisitListPipelineVersionsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListPipelineVersions400JSONResponse ErrorResponse
+
+func (response ListPipelineVersions400JSONResponse) VisitListPipelineVersionsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
 
 	return ctx.JSON(&response)
 }
@@ -54802,6 +55604,9 @@ type StrictServerInterface interface {
 	// ListConnectorDescriptors List connector descriptors
 	// (GET /organizations/{slug}/connector-descriptors)
 	ListConnectorDescriptors(ctx context.Context, request ListConnectorDescriptorsRequestObject) (ListConnectorDescriptorsResponseObject, error)
+	// PrepareDataSourceSetup Prepare data source setup
+	// (GET /organizations/{slug}/data-source-setup)
+	PrepareDataSourceSetup(ctx context.Context, request PrepareDataSourceSetupRequestObject) (PrepareDataSourceSetupResponseObject, error)
 	// ListDataSources List data sources
 	// (GET /organizations/{slug}/data-sources)
 	ListDataSources(ctx context.Context, request ListDataSourcesRequestObject) (ListDataSourcesResponseObject, error)
@@ -54907,6 +55712,9 @@ type StrictServerInterface interface {
 	// RefreshDataSourceSchema Refresh data source schema
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/schema)
 	RefreshDataSourceSchema(ctx context.Context, request RefreshDataSourceSchemaRequestObject) (RefreshDataSourceSchemaResponseObject, error)
+	// GetCachedDataSourceSchemaPage Read a page of the cached data source schema
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/schema/page)
+	GetCachedDataSourceSchemaPage(ctx context.Context, request GetCachedDataSourceSchemaPageRequestObject) (GetCachedDataSourceSchemaPageResponseObject, error)
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(ctx context.Context, request GetSnowflakeOnboardingRequestObject) (GetSnowflakeOnboardingResponseObject, error)
@@ -56889,10 +57697,11 @@ func (sh *strictHandler) RotateAPIKey(ctx fiber.Ctx, slug SlugParam, apiKeySlug 
 }
 
 // ListRoleGrants operation middleware
-func (sh *strictHandler) ListRoleGrants(ctx fiber.Ctx, slug SlugParam) error {
+func (sh *strictHandler) ListRoleGrants(ctx fiber.Ctx, slug SlugParam, params ListRoleGrantsParams) error {
 	var request ListRoleGrantsRequestObject
 
 	request.Slug = slug
+	request.Params = params
 
 	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
 		return sh.ssi.ListRoleGrants(ctx.Context(), request.(ListRoleGrantsRequestObject))
@@ -57058,6 +57867,33 @@ func (sh *strictHandler) ListConnectorDescriptors(ctx fiber.Ctx, slug SlugParam)
 		return err
 	} else if validResponse, ok := response.(ListConnectorDescriptorsResponseObject); ok {
 		if err := validResponse.VisitListConnectorDescriptorsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareDataSourceSetup operation middleware
+func (sh *strictHandler) PrepareDataSourceSetup(ctx fiber.Ctx, slug SlugParam) error {
+	var request PrepareDataSourceSetupRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareDataSourceSetup(ctx.Context(), request.(PrepareDataSourceSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareDataSourceSetup")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareDataSourceSetupResponseObject); ok {
+		if err := validResponse.VisitPrepareDataSourceSetupResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
@@ -58192,6 +59028,35 @@ func (sh *strictHandler) RefreshDataSourceSchema(ctx fiber.Ctx, slug SlugParam, 
 		return err
 	} else if validResponse, ok := response.(RefreshDataSourceSchemaResponseObject); ok {
 		if err := validResponse.VisitRefreshDataSourceSchemaResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetCachedDataSourceSchemaPage operation middleware
+func (sh *strictHandler) GetCachedDataSourceSchemaPage(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, params GetCachedDataSourceSchemaPageParams) error {
+	var request GetCachedDataSourceSchemaPageRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCachedDataSourceSchemaPage(ctx.Context(), request.(GetCachedDataSourceSchemaPageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCachedDataSourceSchemaPage")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetCachedDataSourceSchemaPageResponseObject); ok {
+		if err := validResponse.VisitGetCachedDataSourceSchemaPageResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
@@ -60365,12 +61230,13 @@ func (sh *strictHandler) ListDataSourceBindings(ctx fiber.Ctx, slug SlugParam, p
 }
 
 // ListPipelineDeployments operation middleware
-func (sh *strictHandler) ListPipelineDeployments(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam) error {
+func (sh *strictHandler) ListPipelineDeployments(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params ListPipelineDeploymentsParams) error {
 	var request ListPipelineDeploymentsRequestObject
 
 	request.Slug = slug
 	request.ProjectSlug = projectSlug
 	request.EnvironmentSlug = environmentSlug
+	request.Params = params
 
 	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
 		return sh.ssi.ListPipelineDeployments(ctx.Context(), request.(ListPipelineDeploymentsRequestObject))
@@ -62575,12 +63441,13 @@ func (sh *strictHandler) GetPipelineReadiness(ctx fiber.Ctx, slug SlugParam, pro
 }
 
 // ListPipelineVersions operation middleware
-func (sh *strictHandler) ListPipelineVersions(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam) error {
+func (sh *strictHandler) ListPipelineVersions(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params ListPipelineVersionsParams) error {
 	var request ListPipelineVersionsRequestObject
 
 	request.Slug = slug
 	request.ProjectSlug = projectSlug
 	request.PipelineSlug = pipelineSlug
+	request.Params = params
 
 	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
 		return sh.ssi.ListPipelineVersions(ctx.Context(), request.(ListPipelineVersionsRequestObject))

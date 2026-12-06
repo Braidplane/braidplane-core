@@ -85,7 +85,7 @@ func (s *service) ListMemberInvitations(
 
 	return model.ListResponse[model.MemberInvitation]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -286,7 +286,7 @@ func (s *service) ListMyMemberInvitations(
 
 	return model.ListResponse[model.MemberInvitation]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -498,7 +498,7 @@ func (s *service) RevokeMemberInvitation(
 	orgSlug, invitationSlug slug.Slug,
 	actor model.EventActor,
 ) (*model.MemberInvitation, error) {
-	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitation, error) {
+	invitation, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*model.MemberInvitation, error) {
 		now := s.clock.Now().UTC()
 		invitation, err := s.memberInvitationsRepo.Find(ctx, tx, orgSlug, invitationSlug)
 		if err != nil {
@@ -542,6 +542,10 @@ func (s *service) RevokeMemberInvitation(
 		}
 		return ret, nil
 	})
+	if invitation != nil && authorization.DelegatedSource(ctx) != "" {
+		projectDelegatedInvitation(invitation, s.clock.Now().UTC())
+	}
+	return invitation, err
 }
 
 // AcceptMemberInvitation accepts a pending invitation for the authenticated verified user.
