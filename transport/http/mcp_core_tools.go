@@ -139,6 +139,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_query_execution", "getQueryExecution", "200", "reads a retained execution using delegated result redaction", "exact execution scope and result parity", nil},
 	{"get_query_execution_summary", "getQueryExecutionSummary", "200", "reads the latest successful saved-query execution identity", "organization scope and identity parity", nil},
 	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
+	{"archive_query", "deleteQuery", "204", "archives a saved query using Core soft deletion", "exact query scope, write consent and actor attribution", nil},
+	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{"list_data_sources", "listDataSources", "200", "lists organization data source metadata with delegated redaction", "organization scope and page parity", nil},
@@ -174,6 +176,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	queriesAvailable := func() bool { return s.queriesService != nil }
+	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
 	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
 	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
@@ -213,6 +216,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getQueryExecution":                   {s.prepareMCPGetQueryExecution, queriesAvailable},
 		"getQueryExecutionSummary":            {s.prepareMCPQueryExecutionSummary, queriesAvailable},
 		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
+		"deleteQuery":                         {s.prepareMCPArchiveQuery, queryWritesAvailable},
+		"restoreQuery":                        {s.prepareMCPRestoreQuery, queryWritesAvailable},
 		"listQueryExecutions":                 {s.prepareMCPListQueryExecutions, queriesAvailable},
 		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 
