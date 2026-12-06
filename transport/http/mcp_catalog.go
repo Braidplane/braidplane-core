@@ -32,7 +32,7 @@ import (
 const (
 	MCPCatalogVersion         = "1"
 	mcpCatalogPageSize        = 8
-	mcpMaxToolDefinitionBytes = 32 * 1024
+	mcpMaxToolDefinitionBytes = 48 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
 	mcpEnvelopeAllowance      = 1024
 )
@@ -336,7 +336,10 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(value)
-	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
+	if len(output) > mcpMaxToolResultBytes {
+		return mcpToolError("MCP_RESULT_TOO_LARGE", "Tool result exceeds the MCP size limit")
+	}
+	if err != nil || !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
 	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)

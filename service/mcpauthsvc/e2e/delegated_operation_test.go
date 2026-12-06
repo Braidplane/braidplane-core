@@ -434,7 +434,14 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 	})
 	t.Run("invitation reads use effective expiration without writing", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request)
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request, func(token, name, args string, status int) string {
+			if token == machineToken {
+				return legacy(token, name, args, status)
+			}
+			return modern(token, name, args, status)
+		})
 	})
 	t.Run("member removal revokes the exact membership and its grant", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
@@ -741,7 +748,7 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 		}
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=123`)
 		t.Run("saved query definitions use source and query scopes", func(t *testing.T) {
-			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
 		})
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {

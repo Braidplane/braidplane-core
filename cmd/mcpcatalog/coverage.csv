@@ -112,7 +112,7 @@ getEnvironmentSecret,tool,,,metadata only; existing Core secret entry,
 getGoogleWorkspaceFile,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-getMemberInvitation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getMemberInvitation,tool,,read,,
 getNotification,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSArtifact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSContract,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -145,7 +145,7 @@ getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider au
 getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getQuery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getQuery,tool,,,authorized saved statement,
 getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getRole,tool,,read,,
@@ -207,7 +207,7 @@ listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listQueries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listQueries,tool,,,authorized saved statements,
 listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRolePermissionCatalog,tool,,read,,
