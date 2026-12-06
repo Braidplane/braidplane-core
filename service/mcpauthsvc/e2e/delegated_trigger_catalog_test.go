@@ -30,7 +30,7 @@ func newWebhookCatalog(t *testing.T, txm postgres.TransactionManager, producer p
 	return svc
 }
 
-func checkTriggerCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
+func checkTriggerCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
 	const (
 		org            = "/organizations/first"
@@ -213,4 +213,52 @@ VALUES (10,19,NULL,122,'resource','pipelines',74),(10,NULL,15,122,'resource','pi
 		require.NotContains(t, list, "Foreign webhook")
 		parity(token, "list_pipeline_triggers", listArgs, list)
 	}
+
+	const deleteTool = "delete_pipeline_trigger"
+	const schedule = triggers + "/synthetic-schedule"
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (3676,10,'Exact trigger deleter','trigger-deleter');
+INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 3676,id FROM permissions WHERE (resource,action)=('pipeline_triggers','delete');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,3676,'resource','pipeline_triggers',121),(10,NULL,15,3676,'resource','pipeline_triggers',124);
+WITH credential AS (
+    INSERT INTO credentials (organization_id,slug,kind,credential_type,status,encrypted_payload)
+    VALUES (10,'trigger-deletion-key','static_secret','pipeline_webhook','active',convert_to('synthetic encrypted bytes','UTF8')) RETURNING id
+)
+INSERT INTO pipeline_webhook_secret_versions (organization_id,project_id,pipeline_trigger_id,credential_id,key_version)
+SELECT 10,11,121,id,1 FROM credential;
+`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=3676;
+DELETE FROM events WHERE organization_id=10 AND action='delete' AND metadata->>'trigger_slug' IN ('synthetic-webhook','synthetic-schedule');
+DELETE FROM credentials WHERE organization_id=10 AND slug='trigger-deletion-key';`)
+		require.NoError(t, err)
+	})
+	denied(user, deleteTool, webhookArgs)
+	denied(writer, deleteTool, fireArgs)
+	denied(machine, deleteTool, webhookArgs)
+	request(t, http.MethodDelete, org+webhook, user, "", http.StatusForbidden)
+	request(t, http.MethodDelete, org+schedule, writer, "", http.StatusForbidden)
+	request(t, http.MethodDelete, foreign+webhook, writer, "", http.StatusUnauthorized)
+	var keyActive bool
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT status='active' AND encrypted_payload IS NOT NULL FROM credentials WHERE organization_id=10 AND slug='trigger-deletion-key'`).Scan(&keyActive))
+	require.True(t, keyActive)
+	require.JSONEq(t, `{}`, mcpStructuredResult(t, call(writer, deleteTool, webhookArgs, http.StatusOK)))
+	request(t, http.MethodDelete, org+schedule, machine, "", http.StatusNoContent)
+	var retainedTriggers, linkedHistory, auditedDeletes int
+	var keyRevoked bool
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT
+  (SELECT count(*) FROM pipeline_triggers WHERE id IN (122,123)),
+  (SELECT count(*) FROM pipeline_webhook_deliveries WHERE pipeline_trigger_id=121) +
+  (SELECT count(*) FROM pipeline_schedule_fires WHERE pipeline_trigger_id=124) +
+  (SELECT count(*) FROM pipeline_triggers WHERE id IN (121,124)),
+  (SELECT status='revoked' AND encrypted_payload IS NULL AND revoked_at IS NOT NULL FROM credentials WHERE organization_id=10 AND slug='trigger-deletion-key'),
+  (SELECT count(*) FROM events WHERE organization_id=10 AND action='delete'
+    AND ((actor_type='user' AND actor_slug='member' AND event_class='security_audit' AND metadata->>'trigger_slug'='synthetic-webhook')
+      OR (actor_type='api_key' AND actor_slug='worker' AND metadata->>'trigger_slug'='synthetic-schedule')))`).Scan(&retainedTriggers, &linkedHistory, &keyRevoked, &auditedDeletes))
+	require.Equal(t, 2, retainedTriggers)
+	require.Zero(t, linkedHistory)
+	require.True(t, keyRevoked)
+	require.Equal(t, 2, auditedDeletes)
 }

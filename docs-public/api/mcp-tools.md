@@ -74,6 +74,25 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
 
+## `delete_pipeline_trigger`
+
+Deletes one environment-scoped pipeline trigger definition.
+
+OpenAPI operation `deletePipelineTrigger` uses `DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+REST responses
+
+- `204` Pipeline trigger deleted
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `list_pipeline_schedule_fires`
 
 Lists persisted schedule-fire diagnostics for one environment-scoped pipeline trigger.

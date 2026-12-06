@@ -6,6 +6,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -43,6 +44,21 @@ func (s *server) prepareMCPGetPipelineTrigger(raw json.RawMessage) (MCPInvocatio
 	return prepareMCPTriggerRead(s, raw, "pipeline_triggers", func(ctx context.Context, access relatedReadAccess, org slug.Slug, args mcpPipelineArgs[struct{}, struct{}]) (api.PipelineTrigger, error) {
 		return s.getPipelineTrigger(ctx, access, org, args.Path.Project, args.Path.Environment, args.Path.Trigger)
 	})
+}
+
+func (s *server) prepareMCPDeletePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Delete, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.pipelineTriggersService.DeletePipelineTrigger(ctx, org, path.Project, path.Environment, path.Trigger, reqctx.AuditActor(ctx))
+		},
+	}, nil
 }
 
 func (s *server) prepareMCPListPipelineScheduleFires(raw json.RawMessage) (MCPInvocation, error) {
