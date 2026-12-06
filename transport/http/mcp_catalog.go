@@ -82,6 +82,14 @@ type mcpCatalogEntry struct {
 
 type mcpPolicyInputKey struct{}
 
+func mcpAuthorizedInput(ctx context.Context) (authorization.Input, error) {
+	input, ok := ctx.Value(mcpPolicyInputKey{}).(authorization.Input)
+	if !ok || input.OrgSlug == nil {
+		return authorization.Input{}, xerror.Unexpected().Detail("MCP adapter is missing its authorized operation")
+	}
+	return input, nil
+}
+
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
 	definitions, err := s.coreMCPTools()
 	if err != nil {

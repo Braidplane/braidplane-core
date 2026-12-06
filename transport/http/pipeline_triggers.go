@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/gofiber/fiber/v3"
@@ -87,37 +88,36 @@ func (s *server) ListPipelineTriggers(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelineTriggers); err != nil {
 		return err
 	}
-	req, err := listRequestFromPipelineTriggerParams(params)
+	response, err := s.listPipelineTriggers(c.Context(), s.restRelatedReadAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, params)
 	if err != nil {
 		return err
 	}
-	response, err := s.pipelineTriggersService.ListPipelineTriggers(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		req,
-	)
+	return c.JSON(response)
+}
+
+func (s *server) listPipelineTriggers(ctx context.Context, access relatedReadAccess, org, project, env slug.Slug, params api.ListPipelineTriggersParams) (api.PipelineTriggerListResponse, error) {
+	req, err := listRequestFromPipelineTriggerParams(params)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineTriggerListResponse{}, err
 	}
-	for _, trigger := range response.Items {
-		if trigger.Type == model.PipelineTriggerTypeCompletion {
-			if err := s.canReadCompletionEndpoints(c, orgSlug, projectSlug, &trigger); err != nil {
-				return err
-			}
-		}
+	response, err := s.pipelineTriggersService.ListPipelineTriggers(ctx, org, project, env, req)
+	if err != nil {
+		return api.PipelineTriggerListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.PipelineTrigger, len(response.Items))
 	for i := range response.Items {
-		items[i] = pipelineTriggerToAPI(&response.Items[i])
+		trigger := &response.Items[i]
+		if err := readCompletionEndpoints(ctx, access, project, trigger); err != nil {
+			return api.PipelineTriggerListResponse{}, err
+		}
+		items[i] = pipelineTriggerToAPI(trigger)
 	}
-	return c.JSON(api.PipelineTriggerListResponse{
+	return api.PipelineTriggerListResponse{
 		PipelineTriggers: items,
 		HasMore:          response.HasMore,
 		NextCursor:       response.NextCursor,
 		PrevCursor:       response.PrevCursor,
-	})
+	}, nil
 }
 
 // GetPipelineTrigger returns one environment-scoped pipeline trigger definition.
@@ -140,16 +140,22 @@ func (s *server) GetPipelineTrigger(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelineTriggers); err != nil {
 		return err
 	}
-	trigger, err := s.pipelineTriggersService.GetPipelineTrigger(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug)
+	result, err := s.getPipelineTrigger(c.Context(), s.restRelatedReadAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, triggerSlug)
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
-	if trigger.Type == model.PipelineTriggerTypeCompletion {
-		if err := s.canReadCompletionEndpoints(c, orgSlug, projectSlug, trigger); err != nil {
-			return err
-		}
+	return c.JSON(result)
+}
+
+func (s *server) getPipelineTrigger(ctx context.Context, access relatedReadAccess, org, project, env, triggerSlug slug.Slug) (api.PipelineTrigger, error) {
+	trigger, err := s.pipelineTriggersService.GetPipelineTrigger(ctx, org, project, env, triggerSlug)
+	if err != nil {
+		return api.PipelineTrigger{}, mapServiceErrorContext(ctx, err)
 	}
-	return c.JSON(pipelineTriggerToAPI(trigger))
+	if err := readCompletionEndpoints(ctx, access, project, trigger); err != nil {
+		return api.PipelineTrigger{}, err
+	}
+	return pipelineTriggerToAPI(trigger), nil
 }
 
 // ListPipelineScheduleFires returns persisted diagnostics for one schedule trigger.
@@ -179,17 +185,22 @@ func (s *server) ListPipelineScheduleFires(
 	if err := s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelineTriggers, target, false, purpose); err != nil {
 		return err
 	}
-	response, err := s.pipelineTriggersService.ListPipelineScheduleFires(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		triggerSlug,
-		listRequestFromPipelineScheduleFireParams(params),
-	)
+	result, err := s.listPipelineScheduleFires(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(result)
+}
+
+func (s *server) listPipelineScheduleFires(ctx context.Context, org, project, env, trigger slug.Slug, params api.ListPipelineScheduleFiresParams) (api.PipelineScheduleFireListResponse, error) {
+	response, err := s.pipelineTriggersService.ListPipelineScheduleFires(
+		ctx, org, project, env, trigger,
+		listRequestFromPipelineScheduleFireParams(params),
+	)
+	if err != nil {
+		return api.PipelineScheduleFireListResponse{}, err
+	}
+	delegated := authorization.DelegatedSource(ctx) != ""
 	items := make([]api.PipelineScheduleFire, len(response.Items))
 	for i := range response.Items {
 		items[i] = pipelineScheduleFireToAPI(&response.Items[i])
@@ -211,13 +222,13 @@ func (s *server) ListPipelineScheduleFires(
 		}
 		preflights = &upcoming
 	}
-	return c.JSON(api.PipelineScheduleFireListResponse{
+	return api.PipelineScheduleFireListResponse{
 		ScheduleFires:      items,
 		UpcomingPreflights: preflights,
 		HasMore:            response.HasMore,
 		NextCursor:         response.NextCursor,
 		PrevCursor:         response.PrevCursor,
-	})
+	}, nil
 }
 
 // UpdatePipelineTrigger fully replaces mutable trigger definition fields.
@@ -764,12 +775,16 @@ func pipelineTriggerCompletionConfigToAPI(value *model.PipelineTriggerCompletion
 	return config
 }
 
-func (s *server) canReadCompletionEndpoints(c fiber.Ctx, org, project slug.Slug, trigger *model.PipelineTrigger) error {
+func readCompletionEndpoints(ctx context.Context, access relatedReadAccess, project slug.Slug, trigger *model.PipelineTrigger) error {
+	if trigger.Type != model.PipelineTriggerTypeCompletion {
+		return nil
+	}
 	if trigger.CompletionConfig == nil {
 		return apierror.Forbidden("pipelines", "read")
 	}
 	for _, pipeline := range []slug.Slug{trigger.CompletionConfig.UpstreamPipelineSlug, trigger.PipelineSlug} {
-		if err := s.canPipeline(c, org, project, "", pipeline, model.Read); err != nil {
+		target := model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: project, Slug: pipeline}
+		if err := access.check(ctx, model.ResourcePipelines, target, "", ""); err != nil {
 			return err
 		}
 	}

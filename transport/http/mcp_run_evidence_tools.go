@@ -6,28 +6,26 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
-	"github.com/Braidplane/braidplane-core/pkg/xerror"
-	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
-func prepareMCPRunEvidence[Result any](s *server, raw json.RawMessage, read func(context.Context, runEvidenceAccess, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (Result, error)) (MCPInvocation, error) {
+func prepareMCPRunEvidence[Result any](s *server, raw json.RawMessage, read func(context.Context, relatedReadAccess, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (Result, error)) (MCPInvocation, error) {
 	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
 	path := args.Path
 	return path.read("runs", path.Run, func(ctx context.Context, org slug.Slug) (any, error) {
-		input, ok := ctx.Value(mcpPolicyInputKey{}).(authorization.Input)
-		if !ok {
-			return nil, xerror.Unexpected().Detail("MCP run evidence is missing its authorized operation")
+		input, err := mcpAuthorizedInput(ctx)
+		if err != nil {
+			return nil, err
 		}
-		access := runEvidenceAccess{server: s, input: input}
+		access := relatedReadAccess{server: s, input: input}
 		return read(ctx, access, org, path.Project, path.Environment, path.Run)
 	}), nil
 }
 
 func (s *server) prepareMCPGetPipelineRun(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (api.PipelineRunRecord, error) {
+	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access relatedReadAccess, org, project, environment, run slug.Slug) (api.PipelineRunRecord, error) {
 		result, err := s.getRunDetail(ctx, access, org, project, environment, run)
 		if err != nil {
 			return api.PipelineRunRecord{}, err
@@ -38,7 +36,7 @@ func (s *server) prepareMCPGetPipelineRun(raw json.RawMessage) (MCPInvocation, e
 }
 
 func (s *server) prepareMCPGetPipelineRunCompletion(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (*api.PipelineRunCompletion, error) {
+	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access relatedReadAccess, org, project, environment, run slug.Slug) (*api.PipelineRunCompletion, error) {
 		result, err := s.getRunCompletion(ctx, access, org, project, environment, run)
 		if err != nil {
 			return nil, err
@@ -48,7 +46,7 @@ func (s *server) prepareMCPGetPipelineRunCompletion(raw json.RawMessage) (MCPInv
 }
 
 func (s *server) prepareMCPGetPipelineRunConnected(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (api.PipelineRunConnected, error) {
+	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access relatedReadAccess, org, project, environment, run slug.Slug) (api.PipelineRunConnected, error) {
 		result, err := s.getRunConnected(ctx, access, org, project, environment, run)
 		if err != nil {
 			return api.PipelineRunConnected{}, err
