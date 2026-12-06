@@ -31021,7 +31021,7 @@ type ClientInterface interface {
 
 	// ListDataSources List data sources
 	//
-	// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+	// Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources (the `ListDataSources` operationId).
 	ListDataSources(ctx context.Context, slug SlugParam, params *ListDataSourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34508,7 +34508,7 @@ func (c *Client) ListConnectorDescriptors(ctx context.Context, slug SlugParam, r
 
 // ListDataSources List data sources
 //
-// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+// Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Corresponds with GET /organizations/{slug}/data-sources (the `ListDataSources` operationId).
 func (c *Client) ListDataSources(ctx context.Context, slug SlugParam, params *ListDataSourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56504,7 +56504,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListDataSourcesWithResponse List data sources
 	//
-	// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+	// Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75054,7 +75054,7 @@ func (c *ClientWithResponses) ListConnectorDescriptorsWithResponse(ctx context.C
 
 // ListDataSourcesWithResponse List data sources
 //
-// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+// Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Returns a wrapper object for the known response body format(s).
 //

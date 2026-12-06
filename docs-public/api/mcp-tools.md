@@ -809,7 +809,7 @@ REST responses
 
 ## `list_data_sources`
 
-Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
 
 OpenAPI operation `listDataSources` uses `GET /organizations/{slug}/data-sources`.
 
