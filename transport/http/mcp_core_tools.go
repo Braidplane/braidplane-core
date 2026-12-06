@@ -45,9 +45,6 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 			contract.Description += " Returns the saved query and data source slugs."
 		}
-		if tool.Operation == "exportSecurityAuditEvents" {
-			contract.Description += " The MCP tool returns the complete CSV in `csv` when it fits the 96 KiB encoded result limit. Narrow the date range or use the authorized REST CSV export for larger results."
-		}
 		if tool.Operation == "createPipelineTrigger" || tool.Operation == "updatePipelineTrigger" {
 			contract.InputSchema, err = delegatedTriggerToolSchema(contract.InputSchema)
 			if err != nil {
@@ -61,7 +58,12 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 
 func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, error) {
 	if tool.Operation == "exportSecurityAuditEvents" {
-		return apischema.MCPTextOperationSchema(tool.Operation, tool.SuccessStatus, "text/csv", "csv", tool.Omissions...)
+		contract, err := apischema.MCPTextOperationSchema(tool.Operation, tool.SuccessStatus, "text/csv", "csv", tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.Description += " The MCP tool returns the complete CSV in `csv` when it fits the 96 KiB encoded result limit. Narrow the date range or use the authorized REST CSV export for larger results."
+		return contract, nil
 	}
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)

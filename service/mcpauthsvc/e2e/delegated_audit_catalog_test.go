@@ -112,28 +112,26 @@ VALUES (10,19,NULL,182,'organization','organizations',10),(10,NULL,15,182,'organ
 			request(t, http.MethodGet, strings.Replace(path, "/first/", "/second/", 1), token, "", http.StatusUnauthorized)
 		}
 	}
-	t.Run("export across pages within the MCP result limit", func(t *testing.T) {
-		exec(`
+	exec(`
 INSERT INTO events (organization_id,slug,actor_type,entity_type,entity_slug,action,event_class,occurred_at)
 SELECT 10,'fixture-audit-export-' || n,'system','project','fixture-audit-export','update','security_audit',
        TIMESTAMPTZ '2000-01-01 00:00:00Z' + n * INTERVAL '1 second'
 FROM generate_series(1, 1200) AS n;`)
-		const filter = `{"query":{"entity_slug":"fixture-audit-export","occurred_before":"2000-01-01T00:02:01Z"}}`
-		want := request(t, http.MethodGet, export+"?entity_slug=fixture-audit-export&occurred_before=2000-01-01T00:02:01Z", user, "", http.StatusOK)
-		rows, err := csv.NewReader(strings.NewReader(want)).ReadAll()
-		require.NoError(t, err)
-		require.Len(t, rows, 121)
-		require.Equal(t, "fixture-audit-export-1", rows[1][2])
-		require.Equal(t, "fixture-audit-export-120", rows[120][2])
-		for _, token := range []string{user, machine} {
-			wire, err := json.Marshal(map[string]string{"csv": want})
-			require.NoError(t, err)
-			require.JSONEq(t, string(wire), mcpStructuredResult(t, call(token, exportTool, filter)))
-			tooLarge := call(token, exportTool, `{"query":{"entity_slug":"fixture-audit-export"}}`)
-			requireMCPErrorCode(t, tooLarge, "MCP_RESULT_TOO_LARGE")
-			require.NotContains(t, tooLarge, "fixture-audit-export")
-		}
-	})
+	const filter = `{"query":{"entity_slug":"fixture-audit-export","occurred_before":"2000-01-01T00:02:01Z"}}`
+	want := request(t, http.MethodGet, export+"?entity_slug=fixture-audit-export&occurred_before=2000-01-01T00:02:01Z", user, "", http.StatusOK)
+	rows, err := csv.NewReader(strings.NewReader(want)).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, rows, 121)
+	require.Equal(t, "fixture-audit-export-1", rows[1][2])
+	require.Equal(t, "fixture-audit-export-120", rows[120][2])
+	wire, err := json.Marshal(map[string]string{"csv": want})
+	require.NoError(t, err)
+	for _, token := range []string{user, machine} {
+		require.JSONEq(t, string(wire), mcpStructuredResult(t, call(token, exportTool, filter)))
+		tooLarge := call(token, exportTool, `{"query":{"entity_slug":"fixture-audit-export"}}`)
+		requireMCPErrorCode(t, tooLarge, "MCP_RESULT_TOO_LARGE")
+		require.NotContains(t, tooLarge, "fixture-audit-export")
+	}
 	for _, path := range []string{audit, export} {
 		result := request(t, http.MethodGet, path+"?request_id=fixture-private-request", native, "", http.StatusOK)
 		require.Contains(t, result, "fixture-private-audit-metadata")
