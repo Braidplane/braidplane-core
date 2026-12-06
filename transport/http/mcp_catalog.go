@@ -383,9 +383,6 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 		if check.Action != model.Unknown {
 			input.Action = check.Action
 		}
-		if check.Resource != model.Resource(0) {
-			input.Resource = check.Resource
-		}
 		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission && !check.SkipWriteAdmission)
 		if err != nil {
 			return nil, err
