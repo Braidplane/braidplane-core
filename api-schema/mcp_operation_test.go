@@ -130,6 +130,18 @@ func TestMCPOperationSchemaExamples(t *testing.T) {
 	require.ErrorContains(t, err, "unknown public OpenAPI operation")
 }
 
+func TestMCPQueryParameterOmissionLeavesRESTSourceIntact(t *testing.T) {
+	rest, err := MCPOperationSchema("listSecurityAuditEvents", "200")
+	require.NoError(t, err)
+	require.Contains(t, string(rest.InputSchema), `"request_id"`)
+	projected, err := MCPOperationSchema("listSecurityAuditEvents", "200", MCPFieldOmission{QueryParameter: "request_id"})
+	require.NoError(t, err)
+	require.NotContains(t, string(projected.InputSchema), `"request_id"`)
+	require.Contains(t, string(projected.InputSchema), `"entity_slug"`)
+	_, err = MCPOperationSchema("listSecurityAuditEvents", "200", MCPFieldOmission{QueryParameter: "fixture-absent"})
+	require.ErrorContains(t, err, "cannot omit optional MCP query parameter")
+}
+
 func TestMCPCachedSchemaRetainsDiscriminatedResult(t *testing.T) {
 	contract, err := MCPOperationSchema("introspectDataSourceSchema", "200")
 	require.NoError(t, err)

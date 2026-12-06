@@ -133,6 +133,32 @@ REST responses
 - `403` Forbidden
 - `404` Report not found
 
+## `list_events`
+
+List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
+
+OpenAPI operation `listEvents` uses `GET /organizations/{slug}/events`.
+
+REST responses
+
+- `200` Paginated list of durable event records
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+
+## `list_security_audit_events`
+
+List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
+
+OpenAPI operation `listSecurityAuditEvents` uses `GET /organizations/{slug}/security-audit-events`.
+
+REST responses
+
+- `200` Paginated list of retained security audit events
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+
 ## `revoke_member_invitation`
 
 Revokes a pending invitation so its acceptance link can no longer grant membership.

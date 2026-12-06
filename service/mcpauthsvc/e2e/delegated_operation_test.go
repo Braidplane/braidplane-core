@@ -462,7 +462,7 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 	})
 	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		checkAuditCatalog(t, db, readOnly, machineToken, nativeKey, request)
+		checkAuditCatalog(t, db, readOnly, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
 		const discovery = "/authorization/permissions"

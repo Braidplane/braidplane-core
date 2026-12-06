@@ -4078,9 +4078,10 @@
     },
     {
       "id": "listEvents",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists durable organization events",
+      "acceptance": "organization scope and event field redaction",
+      "tool": "list_events",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/events",
@@ -5031,9 +5032,10 @@
     },
     {
       "id": "listSecurityAuditEvents",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists retained security audit events",
+      "acceptance": "strict audit class and redaction",
+      "tool": "list_security_audit_events",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/security-audit-events",
@@ -8926,6 +8928,1030 @@
           {
             "status": "404",
             "description": "Report not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_events",
+      "operation": "listEvents",
+      "successStatus": "200",
+      "effect": "lists durable organization events",
+      "acceptance": "organization scope and event field redaction",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/events",
+        "description": "List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.",
+        "inputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Filter by event action"
+                },
+                "actor_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by actor slug"
+                },
+                "actor_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventActorType"
+                    }
+                  ],
+                  "description": "Filter by actor type"
+                },
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "entity_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by affected entity slug"
+                },
+                "entity_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Filter by affected entity type"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "event_occurred_at",
+                      "enum": [
+                        "event_occurred_at"
+                      ],
+                      "examples": [
+                        "event_occurred_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventClass": {
+              "enum": [
+                "unknown",
+                "activity",
+                "security_audit"
+              ],
+              "examples": [
+                "activity"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "EventRecord": {
+              "description": "Durable event record for organization activity or security-audit history.",
+              "properties": {
+                "action": {
+                  "$ref": "#/$defs/EventAction"
+                },
+                "actor_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "actor_type": {
+                  "$ref": "#/$defs/EventActorType"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "entity_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "entity_type": {
+                  "$ref": "#/$defs/EventEntityType"
+                },
+                "event_class": {
+                  "$ref": "#/$defs/EventClass"
+                },
+                "metadata": {
+                  "additionalProperties": true,
+                  "description": "Sanitized event metadata safe for display.",
+                  "type": "object"
+                },
+                "occurred_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "request_id": {
+                  "anyOf": [
+                    {
+                      "description": "Request correlation identifier when the event originated from a correlated request.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "schema_version": {
+                  "description": "Version of the stable event record contract.",
+                  "format": "int32",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "schema_version",
+                "event_class",
+                "slug",
+                "actor_type",
+                "actor_slug",
+                "entity_type",
+                "entity_slug",
+                "action",
+                "request_id",
+                "occurred_at",
+                "metadata",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of durable event records",
+          "properties": {
+            "event_log_retention_days": {
+              "anyOf": [
+                {
+                  "description": "Current online event-history retention boundary. Present on security-audit list responses.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "events": {
+              "items": {
+                "$ref": "#/$defs/EventRecord"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-03-16T18:40:00Z_event-abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-03-16T18:20:00Z_event-xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "events",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Paginated list of durable event records",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_security_audit_events",
+      "operation": "listSecurityAuditEvents",
+      "successStatus": "200",
+      "effect": "lists retained security audit events",
+      "acceptance": "strict audit class and redaction",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/security-audit-events",
+        "description": "List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.",
+        "inputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Filter by event action"
+                },
+                "actor_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by actor slug"
+                },
+                "actor_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventActorType"
+                    }
+                  ],
+                  "description": "Filter by actor type"
+                },
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Page direction"
+                },
+                "entity_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Filter by affected entity slug"
+                },
+                "entity_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Filter by affected entity type"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "occurred_before": {
+                  "allOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Include events occurring strictly before this timestamp"
+                },
+                "occurred_from": {
+                  "allOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Include events occurring at or after this timestamp"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "event_occurred_at",
+                      "enum": [
+                        "event_occurred_at"
+                      ],
+                      "examples": [
+                        "event_occurred_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "EventClass": {
+              "enum": [
+                "unknown",
+                "activity",
+                "security_audit"
+              ],
+              "examples": [
+                "activity"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "EventRecord": {
+              "description": "Durable event record for organization activity or security-audit history.",
+              "properties": {
+                "action": {
+                  "$ref": "#/$defs/EventAction"
+                },
+                "actor_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "actor_type": {
+                  "$ref": "#/$defs/EventActorType"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "entity_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "entity_type": {
+                  "$ref": "#/$defs/EventEntityType"
+                },
+                "event_class": {
+                  "$ref": "#/$defs/EventClass"
+                },
+                "metadata": {
+                  "additionalProperties": true,
+                  "description": "Sanitized event metadata safe for display.",
+                  "type": "object"
+                },
+                "occurred_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "request_id": {
+                  "anyOf": [
+                    {
+                      "description": "Request correlation identifier when the event originated from a correlated request.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "schema_version": {
+                  "description": "Version of the stable event record contract.",
+                  "format": "int32",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "schema_version",
+                "event_class",
+                "slug",
+                "actor_type",
+                "actor_slug",
+                "entity_type",
+                "entity_slug",
+                "action",
+                "request_id",
+                "occurred_at",
+                "metadata",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of durable event records",
+          "properties": {
+            "event_log_retention_days": {
+              "anyOf": [
+                {
+                  "description": "Current online event-history retention boundary. Present on security-audit list responses.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "events": {
+              "items": {
+                "$ref": "#/$defs/EventRecord"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-03-16T18:40:00Z_event-abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-03-16T18:20:00Z_event-xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "events",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Paginated list of retained security audit events",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
             "mediaTypes": [
               "application/json"
             ]
