@@ -48,6 +48,43 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `get_organization_retention_policy`
+
+Returns the effective organization-owned runtime retention policy.
+
+OpenAPI operation `getOrganizationRetentionPolicy` uses `GET /organizations/{slug}/retention`.
+
+REST responses
+
+- `200` Effective retention policy
+- `403` Forbidden
+- `404` Organization not found
+
+## `list_organization_retention_runs`
+
+Returns sanitized product-level outcomes for system-managed organization retention maintenance.
+
+OpenAPI operation `listOrganizationRetentionRuns` uses `GET /organizations/{slug}/retention/runs`.
+
+REST responses
+
+- `200` Retention maintenance schedule and recent runs
+- `403` Forbidden
+- `404` Organization not found
+
+## `update_organization_retention_policy`
+
+Replaces the organization-owned runtime retention policy.
+
+OpenAPI operation `updateOrganizationRetentionPolicy` uses `PUT /organizations/{slug}/retention`.
+
+REST responses
+
+- `200` Updated effective retention policy
+- `400` Invalid retention policy
+- `403` Forbidden
+- `404` Organization not found
+
 ## `list_pipeline_creation_proposals`
 
 Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
