@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/gofiber/fiber/v3"
@@ -24,12 +25,17 @@ func (s *server) ListMembers(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceMembers); err != nil {
 		return err
 	}
-
-	listReq := toMembersListRequest(params)
-
-	ms, err := s.membersService.ListMembers(c.Context(), orgSlug, listReq)
+	result, err := s.listMembers(c.Context(), orgSlug, params)
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listMembers(ctx context.Context, org slug.Slug, params api.ListMembersParams) (api.MemberListResponse, error) {
+	ms, err := s.membersService.ListMembers(ctx, org, toMembersListRequest(params))
+	if err != nil {
+		return api.MemberListResponse{}, err
 	}
 
 	apiMembers := make([]api.Member, 0, len(ms.Items))
@@ -37,12 +43,12 @@ func (s *server) ListMembers(
 		apiMembers = append(apiMembers, memberToHTTP(m))
 	}
 
-	return c.JSON(api.MemberListResponse{
+	return api.MemberListResponse{
 		Members:    apiMembers,
 		HasMore:    ms.HasMore,
 		NextCursor: ms.NextCursor,
 		PrevCursor: ms.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) CreateMember(c fiber.Ctx, slugParam api.SlugParam) error {

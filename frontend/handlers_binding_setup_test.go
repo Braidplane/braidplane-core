@@ -119,6 +119,7 @@ func TestPipelineBindingSetupSelectedVersionAndFailures(t *testing.T) {
 				case prefix + "/environments/prod/data-source-bindings":
 					if scenario == "binding expired" {
 						w.WriteHeader(http.StatusUnauthorized)
+						writeJSON(w, `{"error":{"code":"AUTH_UNAUTHORIZED","message":"Authentication required"}}`)
 						return
 					}
 					if scenario == "load failure" {
@@ -147,6 +148,7 @@ func TestPipelineBindingSetupSelectedVersionAndFailures(t *testing.T) {
 					mutations++
 					if scenario == "save expired" {
 						w.WriteHeader(http.StatusUnauthorized)
+						writeJSON(w, `{"error":{"code":"AUTH_UNAUTHORIZED","message":"Authentication required"}}`)
 						return
 					}
 					if strings.HasSuffix(scenario, "error") || scenario == "save no read" {

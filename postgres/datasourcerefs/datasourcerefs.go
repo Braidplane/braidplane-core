@@ -388,6 +388,33 @@ func (r *repository) ListProtectedBindingEnvironmentsForDataSourceRef(
 	return protections, nil
 }
 
+func (r *repository) LockProtectedBindingEnvironmentsForDataSourceRef(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
+) ([]model.ProjectEnvironmentProtection, error) {
+	rows, err := dbgen.New(tx).LockProtectedBindingEnvironmentsForDataSourceRef(
+		ctx,
+		dbgen.LockProtectedBindingEnvironmentsForDataSourceRefParams{
+			OrgSlug:           orgSlug,
+			ProjectSlug:       projectSlug,
+			PipelineSlug:      pipelineSlug,
+			DataSourceRefSlug: dataSourceRefSlug,
+		},
+	)
+	if err != nil {
+		return nil, xerror.Unexpected().With(err)
+	}
+	protections := make([]model.ProjectEnvironmentProtection, 0, len(rows))
+	for _, row := range rows {
+		protections = append(protections, model.ProjectEnvironmentProtection{
+			EnvironmentSlug: slug.Slug(row.EnvironmentSlug),
+			Protected:       row.Protected,
+		})
+	}
+	return protections, nil
+}
+
 func (r *repository) UpsertEnvironmentBinding(
 	ctx context.Context,
 	tx postgres.DBTX,

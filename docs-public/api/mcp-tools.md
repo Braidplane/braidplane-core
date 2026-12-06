@@ -173,6 +173,49 @@ REST responses
 - `403` Invitation access or delegated consent denied
 - `404` Invitation not found
 
+## `list_members`
+
+Lists active organization members. Pending invitations are listed separately through the member invitation endpoints.
+
+OpenAPI operation `listMembers` uses `GET /organizations/{slug}/members`.
+
+REST responses
+
+- `200` List of members
+- `401` Authentication required or organization access unavailable
+- `403` Organization membership read permission required
+
+**MCP structured result**
+
+```json
+{
+  "has_more": false,
+  "members": [
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "email": "john.doe@example.com",
+      "role": "admin",
+      "updated_at": "2025-10-04T10:30:00Z",
+      "user_slug": "johndoe"
+    }
+  ],
+  "next_cursor": null,
+  "prev_cursor": null
+}
+```
+
+## `list_member_invitations`
+
+Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
+
+OpenAPI operation `listMemberInvitations` uses `GET /organizations/{slug}/member-invitations`.
+
+REST responses
+
+- `200` List of member invitations
+- `401` Authentication required or organization access unavailable
+- `403` Organization membership read permission required
+
 ## `get_member_invitation`
 
 Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
@@ -270,6 +313,26 @@ REST responses
 
 - `200` Safe attempt details scoped to this project
 - `404` Attempt not found in this project
+
+## `abandon_project_repository_setup`
+
+Archives the exact incomplete attempt without deleting its repository or connection.
+Requires organization update, project update and explicit resource preservation consent.
+A running attempt or an attached pipeline backend cannot be abandoned.
+Previous consent cannot authorize a new attempt. The returned attempt remains readable by its slug.
+
+
+OpenAPI operation `abandonProjectRepositorySetup` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup/abandon`.
+
+REST responses
+
+- `200` Archived attempt with retained resource provenance
+- `400` Missing explicit preservation consent
+- `401` Authentication required or organization access unavailable
+- `403` Required permission missing
+- `404` Attempt not found in this project
+- `409` Attempt is running, attached or no longer current
+- `429` Repository setup operation limit reached
 
 ## `list_pipeline_creation_proposals`
 
@@ -963,6 +1026,46 @@ REST responses
 - `200` Environment secret metadata
 - `404` Organization, environment, or environment secret not found
 
+## `get_organization_retention_policy`
+
+Returns the effective organization-owned runtime retention policy.
+
+OpenAPI operation `getOrganizationRetentionPolicy` uses `GET /organizations/{slug}/retention`.
+
+REST responses
+
+- `200` Effective retention policy
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Organization not found
+
+## `list_organization_retention_runs`
+
+Returns sanitized product-level outcomes for system-managed organization retention maintenance.
+
+OpenAPI operation `listOrganizationRetentionRuns` uses `GET /organizations/{slug}/retention/runs`.
+
+REST responses
+
+- `200` Retention maintenance schedule and recent runs
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Organization not found
+
+## `update_organization_retention_policy`
+
+Replaces the organization-owned runtime retention policy.
+
+OpenAPI operation `updateOrganizationRetentionPolicy` uses `PUT /organizations/{slug}/retention`.
+
+REST responses
+
+- `200` Updated effective retention policy
+- `400` Invalid retention policy
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Organization not found
+
 ## `get_organization`
 
 Returns the organization identified by its slug.
@@ -1144,6 +1247,36 @@ REST responses
 {}
 ```
 
+## `get_proof_observation_policy`
+
+Requires an authenticated user with environment read permission. Unavailable unless live observations are enabled.
+
+OpenAPI operation `getProofObservationPolicy` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Required observation access audit could not be recorded
+
+## `get_proof_observation`
+
+Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.
+
+OpenAPI operation `getProofObservation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Required observation access audit could not be recorded
+
 ## `create_query`
 
 Save a query definition for the selected data source. This operation does not execute the query. Returns the saved query and data source slugs.
@@ -1303,6 +1436,141 @@ REST responses
 
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
+
+## `create_data_source_ref`
+
+Creates a pipeline-scoped logical data source reference used by portable pipeline specs.
+
+OpenAPI operation `createDataSourceRef` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs`.
+
+REST responses
+
+- `201` Data source ref created
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, or pipeline not found
+- `409` Data source ref slug already exists for the pipeline
+
+## `delete_data_source_binding`
+
+Removes the concrete data source binding for one pipeline-scoped logical ref in one project environment.
+
+OpenAPI operation `deleteDataSourceBinding` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `204` Environment data source binding deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, environment, ref, or binding not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `delete_data_source_ref`
+
+Deletes a pipeline-scoped logical data source reference and its environment bindings.
+
+OpenAPI operation `deleteDataSourceRef` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `204` Data source ref deleted
+- `400` Invalid delete request or protected environment binding prevents cascade
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, or data source ref not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `get_data_source_binding`
+
+Returns the concrete data source bound to one pipeline-scoped logical ref in one project environment.
+
+OpenAPI operation `getDataSourceBinding` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Environment data source binding details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, environment, ref, or binding not found
+
+## `get_data_source_ref`
+
+Returns one pipeline-scoped logical data source reference.
+
+OpenAPI operation `getDataSourceRef` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Data source ref details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, or data source ref not found
+
+## `list_data_source_bindings`
+
+Lists data source bindings for one enabled project environment.
+
+OpenAPI operation `listDataSourceBindings` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/data-source-bindings`.
+
+REST responses
+
+- `200` List of environment data source bindings
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, or environment not found
+
+## `list_data_source_refs`
+
+Lists pipeline-scoped logical data source references aggregated across project pipelines.
+
+OpenAPI operation `listDataSourceRefs` uses `GET /organizations/{slug}/projects/{project_slug}/data-source-refs`.
+
+REST responses
+
+- `200` List of data source refs
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization or project not found
+
+## `update_data_source_ref`
+
+Fully replaces mutable metadata for a pipeline-scoped logical data source reference.
+
+OpenAPI operation `updateDataSourceRef` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Data source ref updated
+- `400` Invalid request or missing or incorrect protected-environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, or data source ref not found
+
+## `upsert_data_source_binding`
+
+Binds one pipeline-scoped logical data source ref to one organization-owned concrete data source in a project environment.
+
+OpenAPI operation `upsertDataSourceBinding` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}`.
+
+REST responses
+
+- `200` Environment data source binding upserted
+- `400` Invalid request or missing or incorrect protected-environment confirmation
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization, project, pipeline, environment, ref, or concrete data source not found
+- `422` Concrete data source is inactive or otherwise unavailable
 
 ## `list_data_sources`
 

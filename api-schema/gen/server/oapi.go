@@ -48577,6 +48577,24 @@ func (response ListMemberInvitations200JSONResponse) VisitListMemberInvitationsR
 	return ctx.JSON(&response)
 }
 
+type ListMemberInvitations401JSONResponse ErrorResponse
+
+func (response ListMemberInvitations401JSONResponse) VisitListMemberInvitationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListMemberInvitations403JSONResponse ErrorResponse
+
+func (response ListMemberInvitations403JSONResponse) VisitListMemberInvitationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type CreateMemberInvitationRequestObject struct {
 	Slug SlugParam `json:"slug"`
 	Body *CreateMemberInvitationJSONRequestBody
@@ -48744,6 +48762,24 @@ type ListMembers200JSONResponse MemberListResponse
 func (response ListMembers200JSONResponse) VisitListMembersResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListMembers401JSONResponse ErrorResponse
+
+func (response ListMembers401JSONResponse) VisitListMembersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListMembers403JSONResponse ErrorResponse
+
+func (response ListMembers403JSONResponse) VisitListMembersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -50280,6 +50316,24 @@ func (response ListDataSourceRefs200JSONResponse) VisitListDataSourceRefsRespons
 	return ctx.JSON(&response)
 }
 
+type ListDataSourceRefs401JSONResponse ErrorResponse
+
+func (response ListDataSourceRefs401JSONResponse) VisitListDataSourceRefsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListDataSourceRefs403JSONResponse ErrorResponse
+
+func (response ListDataSourceRefs403JSONResponse) VisitListDataSourceRefsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ListDataSourceRefs404JSONResponse ErrorResponse
 
 func (response ListDataSourceRefs404JSONResponse) VisitListDataSourceRefsResponse(ctx fiber.Ctx) error {
@@ -50499,6 +50553,24 @@ type ListDataSourceBindings200JSONResponse DataSourceBindingListResponse
 func (response ListDataSourceBindings200JSONResponse) VisitListDataSourceBindingsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListDataSourceBindings401JSONResponse ErrorResponse
+
+func (response ListDataSourceBindings401JSONResponse) VisitListDataSourceBindingsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListDataSourceBindings403JSONResponse ErrorResponse
+
+func (response ListDataSourceBindings403JSONResponse) VisitListDataSourceBindingsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -52197,6 +52269,15 @@ func (response GetProofObservation404JSONResponse) VisitGetProofObservationRespo
 	return ctx.JSON(&response)
 }
 
+type GetProofObservation503JSONResponse ErrorResponse
+
+func (response GetProofObservation503JSONResponse) VisitGetProofObservationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type CancelProofObservationRequestObject struct {
 	Slug            SlugParam                 `json:"slug"`
 	ProjectSlug     ProjectSlugParam          `json:"project_slug"`
@@ -53240,6 +53321,24 @@ func (response CreateDataSourceRef201JSONResponse) VisitCreateDataSourceRefRespo
 	return ctx.JSON(&response)
 }
 
+type CreateDataSourceRef401JSONResponse ErrorResponse
+
+func (response CreateDataSourceRef401JSONResponse) VisitCreateDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type CreateDataSourceRef403JSONResponse ErrorResponse
+
+func (response CreateDataSourceRef403JSONResponse) VisitCreateDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type CreateDataSourceRef404JSONResponse ErrorResponse
 
 func (response CreateDataSourceRef404JSONResponse) VisitCreateDataSourceRefResponse(ctx fiber.Ctx) error {
@@ -53286,6 +53385,24 @@ func (response DeleteDataSourceRef400JSONResponse) VisitDeleteDataSourceRefRespo
 	return ctx.JSON(&response)
 }
 
+type DeleteDataSourceRef401JSONResponse ErrorResponse
+
+func (response DeleteDataSourceRef401JSONResponse) VisitDeleteDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteDataSourceRef403JSONResponse ErrorResponse
+
+func (response DeleteDataSourceRef403JSONResponse) VisitDeleteDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteDataSourceRef404JSONResponse ErrorResponse
 
 func (response DeleteDataSourceRef404JSONResponse) VisitDeleteDataSourceRefResponse(ctx fiber.Ctx) error {
@@ -53311,6 +53428,24 @@ type GetDataSourceRef200JSONResponse DataSourceRef
 func (response GetDataSourceRef200JSONResponse) VisitGetDataSourceRefResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetDataSourceRef401JSONResponse ErrorResponse
+
+func (response GetDataSourceRef401JSONResponse) VisitGetDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetDataSourceRef403JSONResponse ErrorResponse
+
+func (response GetDataSourceRef403JSONResponse) VisitGetDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -53350,6 +53485,24 @@ type UpdateDataSourceRef400JSONResponse ErrorResponse
 func (response UpdateDataSourceRef400JSONResponse) VisitUpdateDataSourceRefResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateDataSourceRef401JSONResponse ErrorResponse
+
+func (response UpdateDataSourceRef401JSONResponse) VisitUpdateDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateDataSourceRef403JSONResponse ErrorResponse
+
+func (response UpdateDataSourceRef403JSONResponse) VisitUpdateDataSourceRefResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -53642,6 +53795,24 @@ func (response DeleteDataSourceBinding400JSONResponse) VisitDeleteDataSourceBind
 	return ctx.JSON(&response)
 }
 
+type DeleteDataSourceBinding401JSONResponse ErrorResponse
+
+func (response DeleteDataSourceBinding401JSONResponse) VisitDeleteDataSourceBindingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteDataSourceBinding403JSONResponse ErrorResponse
+
+func (response DeleteDataSourceBinding403JSONResponse) VisitDeleteDataSourceBindingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteDataSourceBinding404JSONResponse ErrorResponse
 
 func (response DeleteDataSourceBinding404JSONResponse) VisitDeleteDataSourceBindingResponse(ctx fiber.Ctx) error {
@@ -53668,6 +53839,24 @@ type GetDataSourceBinding200JSONResponse DataSourceBinding
 func (response GetDataSourceBinding200JSONResponse) VisitGetDataSourceBindingResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetDataSourceBinding401JSONResponse ErrorResponse
+
+func (response GetDataSourceBinding401JSONResponse) VisitGetDataSourceBindingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetDataSourceBinding403JSONResponse ErrorResponse
+
+func (response GetDataSourceBinding403JSONResponse) VisitGetDataSourceBindingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -53708,6 +53897,24 @@ type UpsertDataSourceBinding400JSONResponse ErrorResponse
 func (response UpsertDataSourceBinding400JSONResponse) VisitUpsertDataSourceBindingResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type UpsertDataSourceBinding401JSONResponse ErrorResponse
+
+func (response UpsertDataSourceBinding401JSONResponse) VisitUpsertDataSourceBindingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type UpsertDataSourceBinding403JSONResponse ErrorResponse
+
+func (response UpsertDataSourceBinding403JSONResponse) VisitUpsertDataSourceBindingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -54175,6 +54382,15 @@ func (response AbandonProjectRepositorySetup400JSONResponse) VisitAbandonProject
 	return ctx.JSON(&response)
 }
 
+type AbandonProjectRepositorySetup401JSONResponse ErrorResponse
+
+func (response AbandonProjectRepositorySetup401JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type AbandonProjectRepositorySetup403JSONResponse ErrorResponse
 
 func (response AbandonProjectRepositorySetup403JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
@@ -54198,6 +54414,15 @@ type AbandonProjectRepositorySetup409JSONResponse ErrorResponse
 func (response AbandonProjectRepositorySetup409JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type AbandonProjectRepositorySetup429JSONResponse ErrorResponse
+
+func (response AbandonProjectRepositorySetup429JSONResponse) VisitAbandonProjectRepositorySetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }
@@ -54494,6 +54719,15 @@ func (response GetOrganizationRetentionPolicy200JSONResponse) VisitGetOrganizati
 	return ctx.JSON(&response)
 }
 
+type GetOrganizationRetentionPolicy401JSONResponse ErrorResponse
+
+func (response GetOrganizationRetentionPolicy401JSONResponse) VisitGetOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type GetOrganizationRetentionPolicy403JSONResponse ErrorResponse
 
 func (response GetOrganizationRetentionPolicy403JSONResponse) VisitGetOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
@@ -54539,6 +54773,15 @@ func (response UpdateOrganizationRetentionPolicy400JSONResponse) VisitUpdateOrga
 	return ctx.JSON(&response)
 }
 
+type UpdateOrganizationRetentionPolicy401JSONResponse ErrorResponse
+
+func (response UpdateOrganizationRetentionPolicy401JSONResponse) VisitUpdateOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateOrganizationRetentionPolicy403JSONResponse ErrorResponse
 
 func (response UpdateOrganizationRetentionPolicy403JSONResponse) VisitUpdateOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
@@ -54570,6 +54813,15 @@ type ListOrganizationRetentionRuns200JSONResponse OrganizationRetentionRunList
 func (response ListOrganizationRetentionRuns200JSONResponse) VisitListOrganizationRetentionRunsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListOrganizationRetentionRuns401JSONResponse ErrorResponse
+
+func (response ListOrganizationRetentionRuns401JSONResponse) VisitListOrganizationRetentionRunsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }

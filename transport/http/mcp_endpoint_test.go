@@ -21,6 +21,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
@@ -247,6 +248,51 @@ func TestMCPStreamableHTTP(t *testing.T) {
 			require.Equal(t, tc.queries, projects.calls-n)
 		})
 	}
+	t.Run("REST and MCP share the authorized organization budget", func(t *testing.T) {
+		limiter := httpsecurity.NewMemoryAbuseLimiter()
+		limited := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
+		limited.Use(newBackendSecurityMiddleware(backendSecurityConfig{
+			abuseLimiter: limiter, expensiveTenantMax: 1, expensiveWindow: time.Minute,
+		}))
+		limited.Post("/fixture", func(c fiber.Ctx) error {
+			return chargeAuthorizedOrganizationAbuseControl(c, "first", "pipeline.reconcile", false)
+		})
+		tools := mcp.NewServer(&mcp.Implementation{Name: "authorized-abuse-fixture", Version: "1"}, nil)
+		tools.AddTool(&mcp.Tool{Name: "fixture_charge", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, "first", "pipeline.reconcile"); err != nil {
+				return safeMCPToolError(err), nil
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "charged"}}}, nil
+		})
+		mcpConfig := cfg
+		mcpConfig.limiter = limiter
+		limited.Use(httpsecurity.MCPResourcePath, NewMCPOrganizationAbuseMiddleware(nil, limiter, 1, time.Minute))
+		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(mcpConfig, tools))
+		callMCP := func(want string) {
+			t.Helper()
+			payload := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"fixture_charge","arguments":{},` + mcpFixtureMeta + `}}`
+			req := httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, httpsecurity.MCPResourcePath, strings.NewReader(payload))
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer fixture")
+			req.Header.Set(mcpVersionHeader, mcpModern)
+			req.Header.Set("Mcp-Method", "tools/call")
+			req.Header.Set("Mcp-Name", "fixture_charge")
+			res, err := limited.Test(req)
+			require.NoError(t, err)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+			require.Equal(t, fiber.StatusOK, res.StatusCode, "%s", body)
+			require.Contains(t, string(body), want)
+		}
+		callMCP("charged")
+		rest, err := limited.Test(httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, "/fixture", nil))
+		require.NoError(t, err)
+		require.NoError(t, rest.Body.Close())
+		require.Equal(t, fiber.StatusTooManyRequests, rest.StatusCode)
+		callMCP(apierror.CodeRateLimited)
+	})
 	t.Run("request budget reports when to retry", func(t *testing.T) {
 		cfg.limiter = httpsecurity.NewMemoryAbuseLimiter()
 		cfg.requestLimit = 1
