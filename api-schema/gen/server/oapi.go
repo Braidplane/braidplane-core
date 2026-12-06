@@ -18714,6 +18714,9 @@ type ReadinessVariable struct {
 // ReadinessVariableSource defines model for ReadinessVariable.Source.
 type ReadinessVariableSource string
 
+// RecentAlertDeliveryAttemptListResponse Bounded recent alert delivery diagnostics for the requested notifications
+type RecentAlertDeliveryAttemptListResponse = AlertDeliveryAttemptListResponse
+
 // RecoverPipelineRunRequest defines model for RecoverPipelineRunRequest.
 type RecoverPipelineRunRequest struct {
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
@@ -44816,7 +44819,7 @@ type ListAlertDeliveryAttemptsResponseObject interface {
 	VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error
 }
 
-type ListAlertDeliveryAttempts200JSONResponse AlertDeliveryAttemptListResponse
+type ListAlertDeliveryAttempts200JSONResponse RecentAlertDeliveryAttemptListResponse
 
 func (response ListAlertDeliveryAttempts200JSONResponse) VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")

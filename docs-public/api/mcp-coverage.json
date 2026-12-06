@@ -14452,7 +14452,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/alert-delivery-attempts",
-        "description": "List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.",
+        "description": "List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -14709,7 +14709,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Paginated list of alert delivery attempt diagnostics",
+          "description": "Bounded recent alert delivery diagnostics for the requested notifications",
           "properties": {
             "alert_delivery_attempts": {
               "items": {
@@ -14718,36 +14718,10 @@
               "type": "array"
             },
             "has_more": {
-              "examples": [
+              "enum": [
                 false
               ],
               "type": "boolean"
-            },
-            "next_cursor": {
-              "anyOf": [
-                {
-                  "examples": [
-                    "2026-03-16T18:40:00Z_alert-delivery-abc123"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "prev_cursor": {
-              "anyOf": [
-                {
-                  "examples": [
-                    "2026-03-16T18:20:00Z_alert-delivery-xyz789"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
             }
           },
           "required": [

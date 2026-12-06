@@ -9348,7 +9348,7 @@ paths:
   /organizations/{slug}/alert-delivery-attempts:
     get:
       summary: List alert delivery attempts
-      description: List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+      description: List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
       tags:
         - notifications
       operationId: listAlertDeliveryAttempts
@@ -9362,7 +9362,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AlertDeliveryAttemptListResponse'
+                $ref: '#/components/schemas/RecentAlertDeliveryAttemptListResponse'
         '400':
           description: Bad request
           content:
@@ -25048,6 +25048,23 @@ components:
           type: string
           nullable: true
           example: "2026-03-16T18:20:00Z_alert-delivery-xyz789"
+      required:
+        - alert_delivery_attempts
+        - has_more
+
+    RecentAlertDeliveryAttemptListResponse:
+      type: object
+      description: Bounded recent alert delivery diagnostics for the requested notifications
+      x-go-type: AlertDeliveryAttemptListResponse
+      additionalProperties: false
+      properties:
+        alert_delivery_attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertDeliveryAttempt'
+        has_more:
+          type: boolean
+          enum: [false]
       required:
         - alert_delivery_attempts
         - has_more

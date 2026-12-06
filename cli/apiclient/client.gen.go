@@ -13192,6 +13192,9 @@ type ReadinessVariable struct {
 // ReadinessVariableSource defines model for ReadinessVariable.Source.
 type ReadinessVariableSource string
 
+// RecentAlertDeliveryAttemptListResponse defines model for RecentAlertDeliveryAttemptListResponse.
+type RecentAlertDeliveryAttemptListResponse = AlertDeliveryAttemptListResponse
+
 // RecoverPipelineRunRequest defines model for RecoverPipelineRunRequest.
 type RecoverPipelineRunRequest struct {
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
@@ -42469,7 +42472,7 @@ type ListAlertDeliveryAttemptsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *AlertDeliveryAttemptListResponse
+	JSON200 *RecentAlertDeliveryAttemptListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
@@ -42479,7 +42482,7 @@ type ListAlertDeliveryAttemptsResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListAlertDeliveryAttemptsResponse) GetJSON200() *AlertDeliveryAttemptListResponse {
+func (r ListAlertDeliveryAttemptsResponse) GetJSON200() *RecentAlertDeliveryAttemptListResponse {
 	return r.JSON200
 }
 
@@ -57514,7 +57517,7 @@ func ParseListAlertDeliveryAttemptsResponse(rsp *http.Response) (*ListAlertDeliv
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest AlertDeliveryAttemptListResponse
+		var dest RecentAlertDeliveryAttemptListResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

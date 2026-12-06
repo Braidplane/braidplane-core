@@ -320,7 +320,7 @@ REST responses
 
 ## `list_alert_delivery_attempts`
 
-List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 
 OpenAPI operation `listAlertDeliveryAttempts` uses `GET /organizations/{slug}/alert-delivery-attempts`.
 

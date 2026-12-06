@@ -18715,6 +18715,9 @@ type ReadinessVariable struct {
 // ReadinessVariableSource defines model for ReadinessVariable.Source.
 type ReadinessVariableSource string
 
+// RecentAlertDeliveryAttemptListResponse Bounded recent alert delivery diagnostics for the requested notifications
+type RecentAlertDeliveryAttemptListResponse = AlertDeliveryAttemptListResponse
+
 // RecoverPipelineRunRequest defines model for RecoverPipelineRunRequest.
 type RecoverPipelineRunRequest struct {
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
@@ -30776,7 +30779,7 @@ type ClientInterface interface {
 
 	// ListAlertDeliveryAttempts List alert delivery attempts
 	//
-	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 	//
 	// Corresponds with GET /organizations/{slug}/alert-delivery-attempts (the `ListAlertDeliveryAttempts` operationId).
 	ListAlertDeliveryAttempts(ctx context.Context, slug SlugParam, params *ListAlertDeliveryAttemptsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33940,7 +33943,7 @@ func (c *Client) UpdateOrganization(ctx context.Context, slug SlugParam, body Up
 
 // ListAlertDeliveryAttempts List alert delivery attempts
 //
-// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 //
 // Corresponds with GET /organizations/{slug}/alert-delivery-attempts (the `ListAlertDeliveryAttempts` operationId).
 func (c *Client) ListAlertDeliveryAttempts(ctx context.Context, slug SlugParam, params *ListAlertDeliveryAttemptsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56279,7 +56282,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListAlertDeliveryAttemptsWithResponse List alert delivery attempts
 	//
-	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+	// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -60210,7 +60213,7 @@ type ListAlertDeliveryAttemptsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *AlertDeliveryAttemptListResponse
+	JSON200 *RecentAlertDeliveryAttemptListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
@@ -60220,7 +60223,7 @@ type ListAlertDeliveryAttemptsResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListAlertDeliveryAttemptsResponse) GetJSON200() *AlertDeliveryAttemptListResponse {
+func (r ListAlertDeliveryAttemptsResponse) GetJSON200() *RecentAlertDeliveryAttemptListResponse {
 	return r.JSON200
 }
 
@@ -75150,7 +75153,7 @@ func (c *ClientWithResponses) UpdateOrganizationWithResponse(ctx context.Context
 
 // ListAlertDeliveryAttemptsWithResponse List alert delivery attempts
 //
-// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+// List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80625,7 +80628,7 @@ func ParseListAlertDeliveryAttemptsResponse(rsp *http.Response) (*ListAlertDeliv
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest AlertDeliveryAttemptListResponse
+		var dest RecentAlertDeliveryAttemptListResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
