@@ -43,6 +43,14 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	return tools, nil
 }
 
+var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
+	{Component: "PipelineCreationProposal", Property: "proposal_url"},
+	{Component: "PipelineCreationProposal", Property: "proposal_provider"},
+	{Component: "PipelineCreationProposal", Property: "proposal_state"},
+	{Component: "PipelineCreationProposal", Property: "branch_name"},
+	{Component: "PipelineCreationProposal", Property: "branch_head_sha"},
+}
+
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_notifications", "listNotifications", "200", "lists authorized notification records", "organization scope and page parity", nil},
 	{"get_notification", "getNotification", "200", "reads one notification record", "exact notification scope", nil},
@@ -50,6 +58,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_delivery_attempts", "listAlertDeliveryAttempts", "200", "lists recent delivery status for selected notifications", "organization scope, per-notification limits and provider diagnostic redaction", nil},
 	{"acknowledge_notification", "acknowledgeNotification", "200", "marks a notification acknowledged", "write consent, notification scope and actor attribution", nil},
 	{"resolve_notification", "resolveNotification", "200", "resolves a notification", "write consent, notification scope and actor attribution", nil},
+	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
+	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{"list_pipelines", "listPipelines", "200", "lists persisted pipelines in the selected project", "project catalog scope and page parity", nil},
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
 	{"get_pipeline_draft", "getPipelineDraft", "200", "reads the delegated member's draft for one pipeline", "draft owner scope and redacted provider diagnostics", nil},
@@ -102,6 +112,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	notificationsAvailable := func() bool { return s.notificationsService != nil }
 	notificationsWritable := func() bool { return notificationsAvailable() && s.admissionService != nil }
+	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
@@ -115,6 +126,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listAlertDeliveryAttempts":          {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
 		"acknowledgeNotification":            {s.prepareMCPAcknowledgeNotification, notificationsWritable},
 		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
+		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
+		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
 		"getPipeline":                        {s.prepareMCPGetPipeline, pipelinesAvailable},
 		"getPipelineDraft":                   {s.prepareMCPGetPipelineDraft, pipelinesAvailable},
