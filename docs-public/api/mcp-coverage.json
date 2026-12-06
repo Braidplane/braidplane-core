@@ -1139,7 +1139,6 @@
       "id": "createODCSRevision",
       "status": "tool",
       "effects": "records an immutable ODCS revision",
-      "sensitiveChannel": "admitted contract document",
       "acceptance": "contract write scope and immutable version conflicts",
       "tool": "create_odcs_revision",
       "policy": {
@@ -2603,7 +2602,6 @@
       "id": "getODCSArtifact",
       "status": "tool",
       "effects": "reads a verified original Git artifact and its provenance",
-      "sensitiveChannel": "verified original bytes and public or opaque repository locator",
       "acceptance": "exact contract and revision scope with original digest verification",
       "tool": "get_odcs_artifact",
       "policy": {
@@ -2654,7 +2652,6 @@
       "id": "getODCSRevision",
       "status": "tool",
       "effects": "reads an admitted stored ODCS revision",
-      "sensitiveChannel": "admitted contract document",
       "acceptance": "exact contract scope and corrupted revision rejection",
       "tool": "get_odcs_revision",
       "policy": {
@@ -3676,7 +3673,6 @@
       "id": "inspectODCSRevision",
       "status": "tool",
       "effects": "inspects a stored revision and projects the selected schema object",
-      "sensitiveChannel": "admitted document and projection",
       "acceptance": "exact contract scope and projection parity",
       "tool": "inspect_odcs_revision",
       "policy": {
@@ -5154,7 +5150,6 @@
       "id": "previewODCSRevisionImpact",
       "status": "tool",
       "effects": "compares retained revisions and their persisted pipeline consumers",
-      "sensitiveChannel": "persisted consumers only for delegated calls",
       "acceptance": "contract, project consumer inventory and selected pipeline read scope",
       "tool": "preview_odcs_revision_impact",
       "policy": {
@@ -6358,7 +6353,7 @@
       "id": "updateODCSContract",
       "status": "tool",
       "effects": "updates a contract's display name and catalog status",
-      "acceptance": "contract write scope and transactional reauthorization",
+      "acceptance": "contract write scope and locking shared with revision creation",
       "tool": "update_odcs_contract",
       "policy": {
         "method": "PUT",
@@ -49411,7 +49406,7 @@
       "operation": "updateODCSContract",
       "successStatus": "200",
       "effect": "updates a contract's display name and catalog status",
-      "acceptance": "contract write scope and transactional reauthorization",
+      "acceptance": "contract write scope and locking shared with revision creation",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}",

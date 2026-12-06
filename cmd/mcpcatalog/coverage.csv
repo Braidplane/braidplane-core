@@ -53,7 +53,7 @@ createMember,credential_boundary,Core authority management,product state change,
 createMemberInvitation,credential_boundary,Invitation management,offers organization membership and queues email,Core member management and recipient email,Verify a delegated credential cannot create an offer or queue its delivery
 createNotificationConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createODCSContract,tool,,,,
-createODCSRevision,tool,,,admitted contract document,
+createODCSRevision,tool,,,,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
@@ -114,9 +114,9 @@ getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer
 getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 getMemberInvitation,tool,,read,,
 getNotification,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getODCSArtifact,tool,,,verified original bytes and public or opaque repository locator,
+getODCSArtifact,tool,,,,
 getODCSContract,tool,,,,
-getODCSRevision,tool,,,admitted contract document,
+getODCSRevision,tool,,,,
 getOrganization,tool,,,,
 getOrganizationGitHubAppConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 getOrganizationGitLabConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
@@ -156,7 +156,7 @@ handleGoogleCallback,workflow_stage,Provider authorization,read,OAuth issuer or 
 handleProviderConnectorCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 importODCSArtifacts,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-inspectODCSRevision,tool,,,admitted document and projection,
+inspectODCSRevision,tool,,,,
 getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages
 introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
@@ -217,7 +217,7 @@ listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-previewODCSRevisionImpact,tool,,,persisted consumers only for delegated calls,
+previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
 publishPipelineDraft,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
 purgeQuery,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
