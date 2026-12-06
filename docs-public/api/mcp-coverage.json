@@ -964,10 +964,11 @@
     },
     {
       "id": "createDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source setup",
+      "effects": "creates a source from its configuration and credentials",
+      "sensitiveChannel": "Core data-source form",
+      "acceptance": "Verify organization create permission and deny direct delegated credential submission",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources",
@@ -5640,10 +5641,11 @@
     },
     {
       "id": "rotateDataSourceProviderGrant",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Provider grant rotation",
+      "effects": "starts replacement provider consent",
+      "sensitiveChannel": "Core and the provider consent page",
+      "acceptance": "Verify exact source update permission and keep the active grant until replacement consent completes",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/rotate",
@@ -5972,10 +5974,11 @@
     },
     {
       "id": "testDataSourceConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source setup",
+      "effects": "tests draft connection settings without creating a source",
+      "sensitiveChannel": "Core data-source form",
+      "acceptance": "Verify a draft test keeps credentials in the authorized setup path and creates no source",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/test-connection",
@@ -6111,10 +6114,11 @@
     },
     {
       "id": "updateDataSourceCredentials",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source credential replacement",
+      "effects": "stores replacement credentials for the selected source",
+      "sensitiveChannel": "Core credential form",
+      "acceptance": "Verify exact source update permission and deny direct delegated credential submission",
       "policy": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/credentials",
