@@ -58,6 +58,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
 	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
+	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
+	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
 		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
@@ -154,6 +156,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},
 		"updateProject":                      {s.prepareMCPUpdateProject, projectWritesAvailable},
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
+		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
+		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganization":                    {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment":          {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
 		"listPipelineRuns":                   {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
