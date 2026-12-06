@@ -44,6 +44,9 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, error) {
+	if tool.Operation == "listProofConfigurations" {
+		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
+	}
 	if tool.Operation == "listNotificationConnections" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, "connections")
 	}
@@ -57,6 +60,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_alert_policy", "getAlertPolicy", "200", "reads one alert policy", "exact policy scope", nil},
 	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
 	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
+	{"get_data_source_proof_configuration", "getDataSourceProofConfiguration", "200", "reads saved Proof settings and available targets", "source scope and separate organization pipeline authority", nil},
+	{"list_proof_configurations", "listProofConfigurations", "200", "lists saved Proof configurations in the organization", "organization scope for source and pipeline authority", nil},
 	{"list_notifications", "listNotifications", "200", "lists authorized notification records", "organization scope and page parity", nil},
 	{"get_notification", "getNotification", "200", "reads one notification record", "exact notification scope", nil},
 	{"list_notification_delivery_attempts", "listNotificationDeliveryAttempts", "200", "lists delivery status for one notification", "exact notification scope and provider diagnostic redaction", nil},
@@ -118,6 +123,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
+	proofConfigurationAvailable := func() bool { return s.proofConfigurationService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
@@ -128,6 +134,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getAlertPolicy":                     {s.prepareMCPGetAlertPolicy, notificationsAvailable},
 		"listAlertPolicySourceMetadata":      {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},
 		"listNotificationConnections":        {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
+		"getDataSourceProofConfiguration":    {s.prepareMCPGetProofConfiguration, proofConfigurationAvailable},
+		"listProofConfigurations":            {s.prepareMCPListProofConfigurations, proofConfigurationAvailable},
 		"listNotifications":                  {s.prepareMCPListNotifications, notificationsAvailable},
 		"getNotification":                    {s.prepareMCPGetNotification, notificationsAvailable},
 		"listNotificationDeliveryAttempts":   {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},

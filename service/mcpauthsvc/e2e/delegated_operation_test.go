@@ -567,6 +567,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		const cachedSchema = sourceList + "/http-cache/schema"
 		const proofDetail = repository + "/proof"
 		const proofList = "/proof-configurations"
+		const proofArgs = `{"path":{"ds_slug":"repository"}}`
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql, args...)
@@ -597,6 +598,7 @@ SELECT 16,id FROM permissions WHERE (resource,action)=('datasources','read');
 `)
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		subjects := []string{readOnly.AccessToken, machineToken}
+		proofCall := newMCPFixtureCall(t, server, tokens)
 		for _, token := range subjects {
 			request(t, http.MethodGet, first+warehouse, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
@@ -643,6 +645,8 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
+			require.Contains(t, proofCall(token, "get_data_source_proof_configuration", proofArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, proofCall(token, "list_proof_configurations", "{}", http.StatusOK), "AUTH_FORBIDDEN")
 		}
 		exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES (123,10,'Proof pipeline reader','proof-pipeline-reader');
@@ -656,6 +660,8 @@ VALUES (10,19,NULL,16,'resource','datasources',42),(10,NULL,15,16,'resource','da
 `)
 		for _, token := range subjects {
 			detail := request(t, http.MethodGet, first+proofDetail, token, "", http.StatusOK)
+			require.JSONEq(t, detail, mcpStructuredResult(t, proofCall(token, "get_data_source_proof_configuration", proofArgs, http.StatusOK)))
+			require.Contains(t, proofCall(token, "list_proof_configurations", "{}", http.StatusOK), "AUTH_FORBIDDEN")
 			require.Contains(t, detail, "Local repository")
 			require.NotContains(t, detail, "legacy-fixture-")
 			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
@@ -668,6 +674,7 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 `)
 		for _, token := range subjects {
 			list := request(t, http.MethodGet, first+proofList, token, "", http.StatusOK)
+			require.JSONEq(t, `{"configurations":`+list+`}`, mcpStructuredResult(t, proofCall(token, "list_proof_configurations", "{}", http.StatusOK)))
 			require.Contains(t, list, "Local repository")
 			require.NotContains(t, list, "Foreign repository")
 		}

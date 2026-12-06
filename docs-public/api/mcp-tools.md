@@ -118,6 +118,36 @@ REST responses
 - `404` Organization or connection is not accessible
 - `503` Credential storage is unavailable
 
+## `get_data_source_proof_configuration`
+
+Get a data source's Proof settings and available assessment targets
+
+OpenAPI operation `getDataSourceProofConfiguration` uses `GET /organizations/{slug}/data-sources/{ds_slug}/proof`.
+
+REST responses
+
+- `200` Current settings and actionable eligibility status
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `default` Request failed
+
+## `list_proof_configurations`
+
+List data-source-owned Proof configurations
+
+OpenAPI operation `listProofConfigurations` uses `GET /organizations/{slug}/proof-configurations`.
+
+REST responses
+
+- `200` Managed Git sources and their assessment settings
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `default` Request failed
+
 ## `list_notifications`
 
 List tenant-scoped generic notification records for operator review. Resolved notifications are excluded unless a resolved lifecycle filter is requested.

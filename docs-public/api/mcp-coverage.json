@@ -2257,9 +2257,10 @@
     },
     {
       "id": "getDataSourceProofConfiguration",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads saved Proof settings and available targets",
+      "acceptance": "source scope and separate organization pipeline authority",
+      "tool": "get_data_source_proof_configuration",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
@@ -4781,9 +4782,10 @@
     },
     {
       "id": "listProofConfigurations",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists saved Proof configurations in the organization",
+      "acceptance": "organization scope for source and pipeline authority",
+      "tool": "list_proof_configurations",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/proof-configurations",
@@ -8630,6 +8632,424 @@
           {
             "status": "503",
             "description": "Credential storage is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_data_source_proof_configuration",
+      "operation": "getDataSourceProofConfiguration",
+      "successStatus": "200",
+      "effect": "reads saved Proof settings and available targets",
+      "acceptance": "source scope and separate organization pipeline authority",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
+        "description": "Get a data source's Proof settings and available assessment targets",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProofAssessmentTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "compare_deployed": {
+                  "description": "Compare the exact change head with the deployed version for this target. Defaults to false.",
+                  "type": "boolean"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target_ref": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "environment_slug",
+                "target_ref",
+                "pipeline_path"
+              ],
+              "type": "object"
+            },
+            "ProofTargetContext": {
+              "properties": {
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_directory": {
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target_ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "environment_slug",
+                "target_ref",
+                "pipeline_directory"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "available_targets": {
+              "items": {
+                "$ref": "#/$defs/ProofTargetContext"
+              },
+              "type": "array"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "publish_checks": {
+              "type": "boolean"
+            },
+            "repository_id": {
+              "type": "string"
+            },
+            "status": {
+              "description": "Actionable explanation of eligibility or missing setup.",
+              "type": "string"
+            },
+            "targets": {
+              "items": {
+                "$ref": "#/$defs/ProofAssessmentTarget"
+              },
+              "type": "array"
+            },
+            "webhook_setup_required": {
+              "description": "Enabled GitLab configuration needs webhook setup retried.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "data_source_slug",
+            "name",
+            "provider",
+            "repository_id",
+            "enabled",
+            "publish_checks",
+            "webhook_setup_required",
+            "status",
+            "targets",
+            "available_targets"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Current settings and actionable eligibility status",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or stale repository/target configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required organization or data-source permissions missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, source, or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_proof_configurations",
+      "operation": "listProofConfigurations",
+      "successStatus": "200",
+      "effect": "lists saved Proof configurations in the organization",
+      "acceptance": "organization scope for source and pipeline authority",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/proof-configurations",
+        "description": "List data-source-owned Proof configurations",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceProofConfiguration": {
+              "properties": {
+                "available_targets": {
+                  "items": {
+                    "$ref": "#/$defs/ProofTargetContext"
+                  },
+                  "type": "array"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "publish_checks": {
+                  "type": "boolean"
+                },
+                "repository_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "description": "Actionable explanation of eligibility or missing setup.",
+                  "type": "string"
+                },
+                "targets": {
+                  "items": {
+                    "$ref": "#/$defs/ProofAssessmentTarget"
+                  },
+                  "type": "array"
+                },
+                "webhook_setup_required": {
+                  "description": "Enabled GitLab configuration needs webhook setup retried.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "data_source_slug",
+                "name",
+                "provider",
+                "repository_id",
+                "enabled",
+                "publish_checks",
+                "webhook_setup_required",
+                "status",
+                "targets",
+                "available_targets"
+              ],
+              "type": "object"
+            },
+            "ProofAssessmentTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "compare_deployed": {
+                  "description": "Compare the exact change head with the deployed version for this target. Defaults to false.",
+                  "type": "boolean"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target_ref": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "environment_slug",
+                "target_ref",
+                "pipeline_path"
+              ],
+              "type": "object"
+            },
+            "ProofTargetContext": {
+              "properties": {
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_directory": {
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target_ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "environment_slug",
+                "target_ref",
+                "pipeline_directory"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "configurations": {
+              "items": {
+                "$ref": "#/$defs/DataSourceProofConfiguration"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "configurations"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Managed Git sources and their assessment settings",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or stale repository/target configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required organization or data-source permissions missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, source, or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
             "mediaTypes": [
               "application/json"
             ]

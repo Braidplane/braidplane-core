@@ -102,7 +102,7 @@ getAlertPolicy,tool,,,exact alert policy,
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 getDataSource,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDataSourceBinding,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getDataSourceProofConfiguration,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getDataSourceProofConfiguration,tool,,,,
 getDataSourceRef,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDriftImpactReport,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getEffectivePermissions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -205,7 +205,7 @@ listPipelineWebhookDeliveries,pending_adapter,,read,,Verify exact target and RES
 listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
-listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listProofConfigurations,tool,,,,
 listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listQueries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -20,16 +22,24 @@ func (s *server) ListProofConfigurations(c fiber.Ctx, orgParam api.SlugParam) er
 	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	configurations, err := s.proofConfigurationService.List(c.Context(), org)
+	response, err := s.listProofConfigurations(c.Context(), org)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	c.Set("Cache-Control", "no-store")
+	return c.JSON(response)
+}
+
+func (s *server) listProofConfigurations(ctx context.Context, org slug.Slug) ([]api.DataSourceProofConfiguration, error) {
+	configurations, err := s.proofConfigurationService.List(ctx, org)
+	if err != nil {
+		return nil, err
 	}
 	response := make([]api.DataSourceProofConfiguration, 0, len(configurations))
 	for _, configuration := range configurations {
 		response = append(response, proofConfigurationResponse(configuration))
 	}
-	c.Set("Cache-Control", "no-store")
-	return c.JSON(response)
+	return response, nil
 }
 
 func (s *server) GetDataSourceProofConfiguration(c fiber.Ctx, orgParam api.SlugParam, dsParam api.DataSourceSlugParam) error {
@@ -37,12 +47,20 @@ func (s *server) GetDataSourceProofConfiguration(c fiber.Ctx, orgParam api.SlugP
 	if err != nil {
 		return err
 	}
-	configuration, err := s.proofConfigurationService.Get(c.Context(), org, ds)
+	configuration, err := s.getProofConfiguration(c.Context(), org, ds)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	c.Set("Cache-Control", "no-store")
-	return c.JSON(proofConfigurationResponse(*configuration))
+	return c.JSON(configuration)
+}
+
+func (s *server) getProofConfiguration(ctx context.Context, org, source slug.Slug) (api.DataSourceProofConfiguration, error) {
+	configuration, err := s.proofConfigurationService.Get(ctx, org, source)
+	if err != nil {
+		return api.DataSourceProofConfiguration{}, err
+	}
+	return proofConfigurationResponse(*configuration), nil
 }
 
 func (s *server) SetDataSourceProofConfiguration(c fiber.Ctx, orgParam api.SlugParam, dsParam api.DataSourceSlugParam) error {
