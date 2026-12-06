@@ -1,5 +1,8 @@
 {
   "pipeline": "pipeline.yaml",
-  "csv": "input.csv",
-  "sql": "transform.sql"
+  "files": ["input.csv", "transform.sql", "upsert-products.sql"],
+  "git_reads": {"read-csv": "input.csv"},
+  "transform_sql": {"transform-label": "transform.sql"},
+  "bindings": {"fixture-input": "@git", "fixture-output": "@mysql"},
+  "mysql_queries": {"upsert-products": "upsert-products.sql"}
 }

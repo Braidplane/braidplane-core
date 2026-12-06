@@ -36,5 +36,5 @@ steps:
       input: transform-label
       data_source_ref: fixture-output
       operation_type: sql
-      operation_ref: upsert-fixture-rows
+      operation_ref: upsert-products
       idempotency_class: naturally_idempotent

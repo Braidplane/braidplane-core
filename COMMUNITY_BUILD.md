@@ -216,49 +216,83 @@ In another shell, run the checked-in synthetic example. If you changed
 task pipeline-fixture -- examples/pipelines/local-fixture
 ```
 
-The command creates a synthetic organization and development project and starts
-loopback Git and MySQL fixtures. It sets up the connections and binds the
-pipeline's two logical data-source references. It imports the snapshot, deploys
-it to `dev`, and waits for the run. The output shows the full `version`,
-`fixture_ref`, `run_id` and terminal status. An unchanged rerun reports
-`snapshot=reused` and `deployment=reused` and still starts a fresh run.
+By default the command creates a synthetic organization and development project.
+It imports the authored pipeline from its loopback Git repository, applies the
+declared bindings, deploys to `dev`, and waits for the run. The output shows the
+Core `version`, `fixture_ref`, `run_id` and terminal status. An unchanged rerun
+reports `snapshot=reused` and `deployment=reused` and starts a fresh run.
 
-Copy the [example folder](examples/pipelines/local-fixture/fixture.json) to
-experiment. Its manifest names a pipeline, CSV and transform SQL file by
-relative path. Keep the pipeline slug stable. In the generated spec, the
-command sets the inline Git read's path and branch, and loads the transform's
-SQL from the declared file. It leaves the original files untouched. The
-transform must produce `sku` and `label` for the `upsert-fixture-rows` sink.
-The sink upserts into MySQL's `fixture_rows` by `sku`. Rows whose keys are
-absent from a new version remain in the table.
+### Declare the fixture
 
-Read the example's two rows using the `compose_project` value from the run:
+Keep `fixture.json` in the folder. Set `pipeline` to the relative path of a
+Core pipeline YAML or JSON file. The runner accepts the step types and graph
+Core supports for manual execution. List any extra files by relative path in `files`. The command
+archives these files and the original pipeline without changing the folder.
+
+- `bindings` maps each pipeline `data_source_ref` to a saved Core data-source
+  slug in the target organization. Use an empty object for a pipeline with
+  zero data-source references. Bind Git sinks to a separate saved data source.
+- `git_reads` maps inline Git read step slugs to declared files. Bind those
+  steps to `@git` and use literal paths without template markers. The runner
+  points each read at its file in the retained
+  snapshot. Core determines the file formats and options the read supports.
+- `transform_sql` maps SQL transform step slugs to declared SQL files.
+- `run_input` supplies non-secret Core run input. For compiled pipelines, the
+  optional `compile` and `resolution_inputs` fields accept Core's compilation
+  selectors and deployment resolution inputs.
+
+To use existing connections, saved operations, runtime variables or contracts,
+prepare them in a developer-owned local organization and a dedicated fixture
+project with `dev` enabled. Use a separate project for each fixture folder. Set `BRAIDPLANE_PAT` to your local personal access
+token and select the organization and project:
+
+```sh
+task pipeline-fixture -- --organization local-org --project fixture-project /path/to/fixture
+```
+
+Core enforces permissions, connector destination policy and deployment
+requirements. The Git snapshot pins the declared files and selectors.
+Existing connected systems and Core resources follow their own lifecycles.
+
+### CSV to MySQL example
+
+The [checked-in example](examples/pipelines/local-fixture/fixture.json) reads a
+CSV from `@git`, loads a SQL transform from a file, and upserts the result by
+`sku`. The `@mysql` binding starts the disposable MySQL test service. The
+example uses `mysql_queries` to name a saved operation and its declared SQL
+file. Give a changed MySQL operation a new slug to preserve earlier runs.
+
+Read the two synthetic products using the `compose_project` value from the run:
 
 ```sh
 docker exec -e MYSQL_PWD=braidplanepass COMPOSE_PROJECT-mysql-connector-test \
-  mysql -u braidplane braidplane -e 'SELECT sku, label FROM fixture_rows ORDER BY sku'
+  mysql -u braidplane braidplane -e "SELECT sku, name FROM products WHERE sku IN ('ALPHA', 'BETA') ORDER BY sku"
 ```
 
-The example produces `ALPHA, ALPHA` and `BETA, BETA`.
+The example produces `ALPHA, ALPHA` and `BETA, BETA`. Rows whose keys are
+absent from a new version remain in MySQL.
 
-Change the CSV and SQL, then rerun the same command. To reproduce an earlier
-run, pass its full version hash using the same folder path:
+### Select an earlier snapshot
+
+Change the files and rerun the same command. Keep the pipeline slug and folder
+path stable. Pass a full Core version hash to select the snapshot from which
+that version was imported. Supply the same organization and project flags if
+you used them for the original run:
 
 ```sh
 task pipeline-fixture -- --version FULL_SPEC_HASH examples/pipelines/local-fixture
 ```
 
-This deploys the selected version and reads its original CSV from its write-once
-branch. Keep the scratch Compose project, its volumes, and
-`.worktree/pipeline-fixtures` together with the local application state. The
-scratch project name appears as `compose_project` in the output.
+Core can reuse the same version hash for snapshots with identical pipeline
+specs. Use `--ref REF` with the printed `fixture_ref` to select the exact
+snapshot, including its bindings and run input. Keep the scratch Compose
+project, its volumes, and `.worktree/pipeline-fixtures` with the local
+application state.
 
-The command owns this scratch project. Use the command to change its deployment.
-
-A failure names its stage, such as `import` or `run`. Fix an import error in
-your folder and rerun. If submission or waiting fails, look up the reported run
-ID in Core. If the run exists, wait for a terminal status before starting
-another run, including a different version.
+The command owns this scratch project's pipeline deployment. A failure names
+its stage, such as `import` or `run`. Fix an import error in your folder and
+rerun. If submission or waiting fails, look up the reported run ID in Core.
+If the run exists, wait for a terminal status before starting another run.
 
 ## CI and artifacts
 

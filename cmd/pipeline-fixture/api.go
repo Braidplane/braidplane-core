@@ -8,26 +8,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
-	"strings"
+	"net/url"
+	"slices"
 	"time"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
-	"github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
-	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 type coreAPI struct {
-	base     string
-	http     *http.Client
-	identity fixtureIdentity
-	csrf     string
-}
-
-type selectedVersion struct {
-	branch, commit   string
-	gitRef, mySQLRef slug.Slug
+	base        string
+	http        *http.Client
+	identity    fixtureIdentity
+	token       string
+	gitSource   string
+	mySQLSource string
+	csrf        string
 }
 
 type apiError struct {
@@ -57,6 +55,9 @@ func (client *coreAPI) request(ctx context.Context, method, path string, body, r
 	}
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if client.token != "" {
+		request.Header.Set("Authorization", "Bearer "+client.token)
 	}
 	if client.csrf != "" && method != http.MethodGet {
 		request.Header.Set("X-CSRF-Token", client.csrf)
@@ -91,6 +92,9 @@ func (client *coreAPI) request(ctx context.Context, method, path string, body, r
 }
 
 func (client *coreAPI) login(ctx context.Context) error {
+	if client.token != "" {
+		return client.request(ctx, http.MethodGet, client.projectPath(), nil, nil)
+	}
 	if err := client.request(ctx, http.MethodPost, "/api/sessions", map[string]string{
 		"email": client.identity.Email, "password": client.identity.Password,
 	}, nil); err != nil {
@@ -121,87 +125,160 @@ func (client *coreAPI) envPath() string {
 	return client.projectPath() + "/environments/" + environment
 }
 
-func (client *coreAPI) setupProject(ctx context.Context, providers *fixtureProviders) error {
-	const database = "braidplane"
-	sources := client.orgPath() + "/data-sources"
-	var sourcesList api.DataSourceListResponse
-	if err := client.request(ctx, http.MethodGet, sources, nil, &sourcesList); err != nil {
+func (client *coreAPI) setupProject(ctx context.Context, providers *fixtureProviders, snapshot *fixtureSnapshot) error {
+	var project api.Project
+	if err := client.request(ctx, http.MethodGet, client.projectPath(), nil, &project); err != nil {
 		return err
 	}
-	if sourcesList.HasMore {
-		return xerror.ValidationFailed().Detail("unexpected data sources in the synthetic organization")
+	if backend := project.PipelineBackend; backend != nil &&
+		(backend.DataSourceSlug != client.gitSource || backend.TrackedBranch != "main" || backend.PipelineDir != pipelineDir) {
+		return xerror.ValidationFailed().Detail("project already has a different pipeline backend")
 	}
+	if project.PipelineBackend == nil {
+		var existing api.PipelineListResponse
+		if err := client.request(ctx, http.MethodGet, client.projectPath()+"/pipelines", nil, &existing); err != nil {
+			return err
+		}
+		if len(existing.Pipelines) > 0 {
+			return xerror.ValidationFailed().Detail("choose a dedicated fixture project without existing pipelines")
+		}
+	}
+
+	sources := client.orgPath() + "/data-sources"
 	bySlug := make(map[string]api.DataSource)
-	for _, source := range sourcesList.DataSources {
-		bySlug[source.Slug] = source
+	for cursor := ""; ; {
+		var page api.DataSourceListResponse
+		if err := client.request(ctx, http.MethodGet, pagePath(sources, cursor), nil, &page); err != nil {
+			return err
+		}
+		for _, source := range page.DataSources {
+			bySlug[source.Slug] = source
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil || *page.NextCursor == cursor {
+			return xerror.Unexpected().Detail("data source pagination did not advance")
+		}
+		cursor = *page.NextCursor
 	}
-	if source, exists := bySlug[gitSource]; exists {
+	for ref, target := range snapshot.manifest.Bindings {
+		if target == bindGit || target == bindMySQL {
+			continue
+		}
+		source, exists := bySlug[target]
+		if target == client.gitSource {
+			return xerror.ValidationFailed().Detailf("binding %s must use @git for the scratch repository", ref)
+		}
+		if !exists || !source.IsActive {
+			return xerror.ValidationFailed().Detailf("binding %s needs an active Core data source %s", ref, target)
+		}
+		if config, err := source.Config.AsGitConfig(); err == nil && config.RepoUrl == providers.gitURL {
+			return xerror.ValidationFailed().Detailf("binding %s must use @git for the scratch repository", ref)
+		}
+	}
+	if source, exists := bySlug[client.gitSource]; exists {
 		config, err := source.Config.AsGitConfig()
-		if err != nil || config.RepoUrl != providers.gitURL || !source.IsActive || source.ReadOnly {
+		if err != nil || config.RepoUrl != providers.gitURL || source.ReadOnly ||
+			config.BasePath != nil && *config.BasePath != "" || config.DefaultBranch == nil || *config.DefaultBranch != "main" {
 			return xerror.ValidationFailed().Detail("saved Git connection differs from the owned fixture")
 		}
+		if !source.IsActive {
+			if err := client.request(ctx, http.MethodPost, sources+"/"+client.gitSource+"/test-connection", nil, nil); err != nil {
+				return err
+			}
+		}
 	} else if err := client.request(ctx, http.MethodPost, sources, map[string]any{
-		"name": "Fixture Git", "slug": gitSource, "type": "git",
+		"name": "Fixture Git", "slug": client.gitSource, "type": "git",
 		"config":      map[string]any{"repo_url": providers.gitURL, "default_branch": "main", "allow_private_hosts": true},
 		"credentials": providers.credentials,
 	}, nil); err != nil {
 		return err
 	}
-	if source, exists := bySlug[mySQLSource]; exists {
+	if snapshot.usesMySQL() {
+		if err := client.setupMySQL(ctx, providers, snapshot.mysqlSQL, bySlug); err != nil {
+			return err
+		}
+	}
+	if project.PipelineBackend != nil {
+		return nil
+	}
+	if err := client.request(ctx, http.MethodPost, sources+"/"+client.gitSource+"/test-connection", nil, nil); err != nil {
+		return err
+	}
+	return client.request(ctx, http.MethodPut, client.projectPath()+"/pipeline-backend", api.SetProjectPipelineBackendRequest{
+		DataSourceSlug: client.gitSource, Mode: "adopt_existing", TrackedBranch: "main", PipelineDir: pipelineDir,
+	}, nil)
+}
+
+func (client *coreAPI) setupMySQL(ctx context.Context, providers *fixtureProviders, declarations map[string]string, sources map[string]api.DataSource) error {
+	const database = "braidplane"
+	if err := providers.startMySQL(ctx); err != nil {
+		return xerror.Wrapf("start MySQL fixture: %w", err)
+	}
+	sourcePath := client.orgPath() + "/data-sources"
+	if source, exists := sources[client.mySQLSource]; exists {
 		config, err := source.Config.AsMySQLConfig()
 		if err != nil || config.Host != "127.0.0.1" || config.Port != providers.ports.MySQL ||
-			config.Database != database || !source.IsActive || source.ReadOnly {
+			config.Database != database || source.ReadOnly {
 			return xerror.ValidationFailed().Detail("saved MySQL connection differs from the owned fixture")
 		}
-	} else if err := client.request(ctx, http.MethodPost, sources, map[string]any{
-		"name": "Fixture MySQL", "slug": mySQLSource, "type": "mysql",
+		if !source.IsActive {
+			if err := client.request(ctx, http.MethodPost, sourcePath+"/"+client.mySQLSource+"/test-connection", nil, nil); err != nil {
+				return err
+			}
+		}
+	} else if err := client.request(ctx, http.MethodPost, sourcePath, map[string]any{
+		"name": "Fixture MySQL", "slug": client.mySQLSource, "type": "mysql",
 		"config":      map[string]any{"host": "127.0.0.1", "port": providers.ports.MySQL, "database": database, "allow_private_hosts": true},
 		"credentials": map[string]string{"username": "braidplane", "password": "braidplanepass"},
 	}, nil); err != nil {
 		return err
 	}
-
-	const sql = `INSERT INTO fixture_rows (sku, label)
-SELECT sku, label FROM input
-ON DUPLICATE KEY UPDATE label = VALUES(label)`
-	queries := sources + "/" + mySQLSource + "/queries"
-	var saved api.QueryListResponse
-	if err := client.request(ctx, http.MethodGet, queries, nil, &saved); err != nil {
-		return err
+	if len(declarations) == 0 {
+		return nil
 	}
-	switch {
-	case !saved.HasMore && len(saved.Queries) == 0:
+	queries := sourcePath + "/" + client.mySQLSource + "/queries"
+	saved := make(map[string]api.Query)
+	for cursor := ""; ; {
+		var page api.QueryListResponse
+		if err := client.request(ctx, http.MethodGet, pagePath(queries, cursor), nil, &page); err != nil {
+			return err
+		}
+		for _, query := range page.Queries {
+			saved[query.Slug] = query
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil || *page.NextCursor == cursor {
+			return xerror.Unexpected().Detail("saved query pagination did not advance")
+		}
+		cursor = *page.NextCursor
+	}
+	for name, sql := range declarations {
+		if query, exists := saved[name]; exists {
+			statement, err := query.QueryStatement.AsMySQLStatement()
+			if err != nil || statement.Sql != sql {
+				return xerror.ValidationFailed().Detailf("MySQL query %s changed; use a new slug to keep earlier fixture versions reproducible", name)
+			}
+			continue
+		}
 		if err := client.request(ctx, http.MethodPost, queries, map[string]any{
-			"name": "Upsert fixture rows", "slug": sinkQuery,
-			"query_statement": map[string]string{"type": "mysql", "sql": sql},
+			"name": name, "slug": name, "query_statement": map[string]string{"type": "mysql", "sql": sql},
 		}, nil); err != nil {
 			return err
 		}
-	case !saved.HasMore && len(saved.Queries) == 1 && saved.Queries[0].Slug == sinkQuery:
-		statement, err := saved.Queries[0].QueryStatement.AsMySQLStatement()
-		if err != nil || statement.Sql != sql {
-			return xerror.ValidationFailed().Detail("saved MySQL sink differs from the fixture upsert")
-		}
-	default:
-		return xerror.ValidationFailed().Detail("unexpected queries on the fixture MySQL connection")
 	}
+	return nil
+}
 
-	var project api.Project
-	if err := client.request(ctx, http.MethodGet, client.projectPath(), nil, &project); err != nil {
-		return err
+func pagePath(path, cursor string) string {
+	path += "?limit=100"
+	if cursor != "" {
+		path += "&cursor=" + url.QueryEscape(cursor)
 	}
-	if backend := project.PipelineBackend; backend != nil {
-		if backend.DataSourceSlug != gitSource || backend.TrackedBranch != "main" || backend.PipelineDir != pipelineDir {
-			return xerror.ValidationFailed().Detail("project backend differs from the owned fixture")
-		}
-		return nil
-	}
-	if err := client.request(ctx, http.MethodPost, sources+"/"+gitSource+"/test-connection", nil, nil); err != nil {
-		return err
-	}
-	return client.request(ctx, http.MethodPut, client.projectPath()+"/pipeline-backend", api.SetProjectPipelineBackendRequest{
-		DataSourceSlug: gitSource, Mode: "adopt_existing", TrackedBranch: "main", PipelineDir: pipelineDir,
-	}, nil)
+	return path
 }
 
 func (client *coreAPI) importSnapshot(ctx context.Context, commit string) (string, error) {
@@ -227,12 +304,12 @@ func (client *coreAPI) importSnapshot(ctx context.Context, commit string) (strin
 	if preview.Source.Commit == nil || *preview.Source.Commit != commit ||
 		preview.Source.Ref == nil || *preview.Source.Ref != "refs/heads/main" ||
 		preview.Source.Repo == nil || preview.Source.DataSourceSlug == nil ||
-		*preview.Source.DataSourceSlug != gitSource {
+		*preview.Source.DataSourceSlug != client.gitSource {
 		return "", xerror.ValidationFailed().Detail("Git reconcile preview did not resolve the owned snapshot")
 	}
 	dryRun = false
 	req.ExpectedSource = &api.PipelineReconcileExpectedSource{
-		Commit: commit, Ref: *preview.Source.Ref, Repo: *preview.Source.Repo, DataSourceSlug: gitSource,
+		Commit: commit, Ref: *preview.Source.Ref, Repo: *preview.Source.Repo, DataSourceSlug: client.gitSource,
 	}
 	report, err := readReport()
 	if err != nil {
@@ -245,81 +322,109 @@ func (client *coreAPI) importSnapshot(ctx context.Context, commit string) (strin
 	return report.Synced[0].SpecHash, nil
 }
 
-func (client *coreAPI) version(ctx context.Context, hash string) (selectedVersion, error) {
-	var version struct {
-		Spec     spec.Pipeline `json:"spec"`
-		SpecHash string        `json:"spec_hash"`
-		Commit   string        `json:"git_commit_sha"`
-	}
+func (client *coreAPI) versionCommit(ctx context.Context, hash string) (string, error) {
+	var version api.PipelineVersion
 	if err := client.request(ctx, http.MethodGet, client.pipelinePath()+"/versions/"+hash, nil, &version); err != nil {
-		return selectedVersion{}, err
+		return "", err
 	}
-	query, _, sink, err := fixtureSteps(&version.Spec)
-	if err != nil {
-		return selectedVersion{}, err
+	if version.GitCommitSha == nil || len(*version.GitCommitSha) != 40 || version.SpecHash != hash {
+		return "", xerror.ValidationFailed().Detail("version was not imported from a fixture snapshot")
 	}
-	branch, _ := query.OperationInline["branch"].(string)
-	digest, hasPrefix := strings.CutPrefix(branch, snapshotPrefix)
-	if !hasPrefix || !hexDigest.MatchString(digest) || query.OperationInline["path"] != csvPath ||
-		len(version.Commit) != 40 || version.SpecHash != hash || version.Spec.Metadata.Slug != client.identity.Pipeline {
-		return selectedVersion{}, xerror.ValidationFailed().Detail("version was not imported from a fixture snapshot")
-	}
-	return selectedVersion{branch, version.Commit, query.DataSourceSlug, sink.DataSourceSlug}, nil
+	return *version.GitCommitSha, nil
 }
 
-func (client *coreAPI) bind(ctx context.Context, selected selectedVersion) error {
-	var current api.DataSourceBindingListResponse
-	if err := client.request(ctx, http.MethodGet, client.envPath()+"/data-source-bindings", nil, &current); err != nil {
-		return err
+func (client *coreAPI) bind(ctx context.Context, bindings map[string]string) (map[string]string, error) {
+	if len(bindings) == 0 {
+		return map[string]string{}, nil
 	}
-	if current.HasMore {
-		return xerror.ValidationFailed().Detail("unexpected number of bindings in the fixture project")
-	}
-	targets := make(map[string]string)
-	for _, binding := range current.DataSourceBindings {
-		if binding.PipelineSlug == client.identity.Pipeline.String() {
-			targets[binding.DataSourceRefSlug] = binding.DataSourceSlug
+	targets := make(map[string]api.DataSourceBinding)
+	for cursor := ""; ; {
+		var page api.DataSourceBindingListResponse
+		if err := client.request(ctx, http.MethodGet, pagePath(client.envPath()+"/data-source-bindings", cursor), nil, &page); err != nil {
+			return nil, err
 		}
+		for _, binding := range page.DataSourceBindings {
+			if binding.PipelineSlug == client.identity.Pipeline.String() {
+				targets[binding.DataSourceRefSlug] = binding
+			}
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil || *page.NextCursor == cursor {
+			return nil, xerror.Unexpected().Detail("binding pagination did not advance")
+		}
+		cursor = *page.NextCursor
 	}
 	base := client.pipelinePath() + "/environments/" + environment + "/data-source-bindings/"
-	for _, binding := range []struct {
-		logical slug.Slug
-		target  string
-	}{{selected.gitRef, gitSource}, {selected.mySQLRef, mySQLSource}} {
-		if targets[binding.logical.String()] == binding.target {
-			continue
+	revisions := make(map[string]string, len(bindings))
+	for _, ref := range slices.Sorted(maps.Keys(bindings)) {
+		target := bindings[ref]
+		switch target {
+		case bindGit:
+			target = client.gitSource
+		case bindMySQL:
+			target = client.mySQLSource
 		}
-		path := base + binding.logical.String()
-		if err := client.request(ctx, http.MethodPut, path, map[string]string{
-			"data_source_slug": binding.target, "protected_environment_confirmation": environment,
-		}, nil); err != nil {
-			return err
+		binding := targets[ref]
+		if binding.DataSourceSlug != target {
+			if err := client.request(ctx, http.MethodPut, base+ref, map[string]string{
+				"data_source_slug": target, "protected_environment_confirmation": environment,
+			}, &binding); err != nil {
+				return nil, err
+			}
 		}
+		if binding.DataSourceSlug != target || binding.UpdatedAt.IsZero() {
+			return nil, xerror.Unexpected().Detailf("Core did not return the current revision for binding %s", ref)
+		}
+		revisions[ref] = binding.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
-	return nil
+	return revisions, nil
 }
 
-func (client *coreAPI) deploy(ctx context.Context, version string) (api.PipelineDeployment, bool, error) {
+func (client *coreAPI) deploy(ctx context.Context, version string, snapshot *fixtureSnapshot, previous, current deploymentReceipt) (api.PipelineDeployment, bool, error) {
 	path := client.envPath() + "/pipelines/" + client.identity.Pipeline.String()
 	var deployment api.PipelineDeployment
 	if err := client.request(ctx, http.MethodGet, path+"/deployment", nil, &deployment); !isMissing(err) && err != nil {
 		return deployment, false, err
 	}
-	if deployment.CurrentVersionSpecHash == version {
+	compiled := snapshot.manifest.Compile != nil || len(snapshot.manifest.ResolutionInputs) > 0 ||
+		snapshot.pipeline.UsesArtifactHandoff() || snapshot.pipeline.UsesContractComposition()
+	if deployment.CurrentVersionSpecHash == version && ((!compiled && deployment.CurrentResolutionDigest == nil) ||
+		(compiled && deployment.CurrentResolutionDigest != nil && previous.matches(current, deployment.Revision))) {
 		return deployment, true, nil
 	}
+	input := api.PipelineDeploymentPreviewRequest{SpecHash: version}
+	if compiled {
+		var plan api.PipelineCompiledPlan
+		compile := snapshot.manifest.Compile
+		if compile == nil {
+			compile = &api.PipelineCompilationRequest{}
+		}
+		if err := client.request(ctx, http.MethodPost, client.pipelinePath()+"/versions/"+version+
+			"/compiled-plans?environment_slug="+environment, compile, &plan); err != nil {
+			return deployment, false, err
+		}
+		if plan.SpecHash != version || plan.Digest == "" || !plan.AdmissionEnabled {
+			return deployment, false, xerror.ValidationFailed().Detail("Core did not compile an admissible fixture version")
+		}
+		input.CompiledPlanDigest = &plan.Digest
+	}
+	if snapshot.manifest.ResolutionInputs != nil {
+		input.ResolutionInputs = &snapshot.manifest.ResolutionInputs
+	}
 	var preview api.PipelineDeploymentPreview
-	if err := client.request(ctx, http.MethodPost, path+"/deployment:preview",
-		api.PipelineDeploymentPreviewRequest{SpecHash: version}, &preview); err != nil {
+	if err := client.request(ctx, http.MethodPost, path+"/deployment:preview", input, &preview); err != nil {
 		return deployment, false, err
 	}
 	if preview.CandidateSpecHash != version || preview.PreviewDigest == "" {
 		return deployment, false, xerror.ValidationFailed().Detail("deployment preview did not select the fixture version")
 	}
-	err := client.request(ctx, http.MethodPost, path+":deploy", map[string]any{
-		"spec_hash": version, "expected_current_spec_hash": preview.CurrentSpecHash,
-		"expected_revision": preview.DeploymentRevision, "preview_digest": preview.PreviewDigest,
-		"protected_environment_confirmation": environment,
+	confirmation := environment
+	err := client.request(ctx, http.MethodPost, path+":deploy", api.PipelineDeploymentRequest{
+		SpecHash: version, ExpectedCurrentSpecHash: preview.CurrentSpecHash, ExpectedRevision: &preview.DeploymentRevision,
+		PreviewDigest: &preview.PreviewDigest, ProtectedEnvironmentConfirmation: &confirmation,
+		CompiledPlanDigest: input.CompiledPlanDigest, ResolutionInputs: input.ResolutionInputs,
 	}, &deployment)
 	if err == nil && deployment.CurrentVersionSpecHash != version {
 		err = xerror.ValidationFailed().Detail("deployment did not select the fixture version")
@@ -327,7 +432,7 @@ func (client *coreAPI) deploy(ctx context.Context, version string) (api.Pipeline
 	return deployment, false, err
 }
 
-func (client *coreAPI) run(ctx context.Context, version string, output io.Writer) error {
+func (client *coreAPI) run(ctx context.Context, version string, input map[string]any, output io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	var id [10]byte
@@ -335,9 +440,12 @@ func (client *coreAPI) run(ctx context.Context, version string, output io.Writer
 	runID := "fixture-" + hex.EncodeToString(id[:])
 	path := client.envPath() + "/pipelines/" + client.identity.Pipeline.String()
 	var record api.PipelineRunRecord
-	err := client.request(ctx, http.MethodPost, path+":execute", map[string]string{
-		"run_slug": runID, "protected_environment_confirmation": environment,
-	}, &record)
+	confirmation := environment
+	request := api.ExecutePipelineRequest{RunSlug: &runID, ProtectedEnvironmentConfirmation: &confirmation}
+	if input != nil {
+		request.Input = &input
+	}
+	err := client.request(ctx, http.MethodPost, path+":execute", request, &record)
 	if err != nil {
 		return xerror.Wrapf("submit run %s: %w", runID, err)
 	}

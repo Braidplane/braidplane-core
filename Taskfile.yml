@@ -25,7 +25,7 @@ tasks:
     cmds:
       - python3 scripts/dev.py
   pipeline-fixture:
-    desc: Run a local CSV-to-MySQL pipeline fixture through Community Core
+    desc: Run a pipeline fixture through local Community Core
     cmds:
       - bash scripts/go-toolchain.sh run ./cmd/pipeline-fixture {{.CLI_ARGS}}
   build:

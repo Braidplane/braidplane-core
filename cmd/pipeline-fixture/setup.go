@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	backendconfig "github.com/Braidplane/braidplane-core/config/backend"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
@@ -32,6 +34,9 @@ type fixtureProviders struct {
 	gitURL      string
 	credentials gitconnector.Credentials
 	ports       fixturePorts
+	project     string
+	publicKey   string
+	portsPath   string
 }
 
 func loadIdentity(ctx context.Context, stateDir, base string, snapshot *fixtureSnapshot) (fixtureIdentity, error) {
@@ -39,7 +44,7 @@ func loadIdentity(ctx context.Context, stateDir, base string, snapshot *fixtureS
 	var identity fixtureIdentity
 	err := readJSON(file, &identity)
 	if err == nil {
-		if snapshot != nil && snapshot.pipeline != identity.Pipeline {
+		if snapshot != nil && snapshot.pipeline.Metadata.Slug != identity.Pipeline {
 			return identity, xerror.Wrapf("pipeline slug %s belongs to this folder", identity.Pipeline)
 		}
 		return identity, nil
@@ -86,7 +91,7 @@ func loadIdentity(ctx context.Context, stateDir, base string, snapshot *fixtureS
 		return identity, xerror.Wrapf("seed local development project: %w", err)
 	}
 	identity = fixtureIdentity{
-		Org: slug.Slug(seed.OrganizationSlug), Project: slug.Slug(seed.ProjectSlug), Pipeline: snapshot.pipeline,
+		Org: slug.Slug(seed.OrganizationSlug), Project: slug.Slug(seed.ProjectSlug), Pipeline: snapshot.pipeline.Metadata.Slug,
 		Email: seed.OwnerUserEmail, Password: seed.UserPassword,
 	}
 	return identity, saveJSON(file, identity)
@@ -112,35 +117,31 @@ func startProviders(ctx context.Context, stateDir, project string) (*fixtureProv
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}
-	ports, err := loadPorts(ctx, filepath.Join(stateDir, "ports.json"))
-	if err != nil {
+	providers := &fixtureProviders{project: project, publicKey: publicKey, portsPath: filepath.Join(stateDir, "ports.json")}
+	if err = readJSON(providers.portsPath, &providers.ports); err != nil && !xerror.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	compose := func(args ...string) error {
-		prefix := []string{"compose", "-f", "docker-compose.connectors.yml", "-f", "docker-compose.pipeline-fixture.yml", "-p", project}
-		// #nosec G204 -- Compose receives a generated project name and fixed options.
-		command := exec.CommandContext(ctx, "docker", append(prefix, args...)...)
-		command.Env = append(os.Environ(),
-			"GIT_TEST_SSH_PUBLIC_KEY="+publicKey,
-			fmt.Sprintf("PIPELINE_FIXTURE_GIT_PORT=%d", ports.Git),
-			fmt.Sprintf("PIPELINE_FIXTURE_MYSQL_PORT=%d", ports.MySQL))
-		_, err := commandOutput(command)
-		return err
+	newPort := providers.ports.Git == 0
+	if newPort {
+		providers.ports.Git, err = selectPort(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
-	if err = compose("up", "-d", "--wait", "--wait-timeout", "120", "git-connector-test", "mysql-connector-test"); err != nil {
-		return nil, xerror.Wrapf("start Git and MySQL fixtures: %w", err)
+	if err = providers.compose(ctx, "up", "-d", "--wait", "--wait-timeout", "120", "git-connector-test"); err != nil {
+		return nil, xerror.Wrapf("start Git fixture: %w", err)
 	}
-	if err = compose("exec", "-T", "-e", "MYSQL_PWD=braidplanepass", "mysql-connector-test",
-		"mysql", "-u", "braidplane", "braidplane", "-e",
-		"CREATE TABLE IF NOT EXISTS fixture_rows (sku VARCHAR(64) PRIMARY KEY, label VARCHAR(255) NOT NULL)"); err != nil {
-		return nil, xerror.Wrapf("prepare MySQL fixture table: %w", err)
+	if newPort {
+		if err = saveJSON(providers.portsPath, providers.ports); err != nil {
+			return nil, err
+		}
 	}
 
 	knownHostsPath := filepath.Join(stateDir, "known_hosts")
 	// #nosec G304 -- read the pinned keys of the command-owned Git server.
 	knownHosts, err := os.ReadFile(knownHostsPath)
 	if xerror.Is(err, os.ErrNotExist) {
-		scanned, scanErr := fake.ScanLoopbackGitHostKeys(ctx, ports.Git)
+		scanned, scanErr := fake.ScanLoopbackGitHostKeys(ctx, providers.ports.Git)
 		if scanErr != nil {
 			return nil, scanErr
 		}
@@ -150,36 +151,73 @@ func startProviders(ctx context.Context, stateDir, project string) (*fixtureProv
 	if err != nil {
 		return nil, err
 	}
-	if err = fake.EnsureLoopbackGitRepository(ctx, ports.Git, keyPath, knownHostsPath, scratchRepo); err != nil {
+	if err = fake.EnsureLoopbackGitRepository(ctx, providers.ports.Git, keyPath, knownHostsPath, scratchRepo); err != nil {
 		return nil, err
 	}
-	return &fixtureProviders{
-		gitURL: fmt.Sprintf("ssh://admin@127.0.0.1:%d/%s", ports.Git, scratchRepo),
-		credentials: gitconnector.Credentials{
-			AuthType: gitconnector.AuthTypeSSH, SSHPrivateKey: string(privateKey), SSHKnownHosts: string(knownHosts),
-		},
-		ports: ports,
-	}, nil
+	// Core can pin the public Git SSH username in compiled connector identities.
+	providers.gitURL = fmt.Sprintf("ssh://git@127.0.0.1:%d/%s", providers.ports.Git, scratchRepo)
+	providers.credentials = gitconnector.Credentials{
+		AuthType: gitconnector.AuthTypeSSH, SSHPrivateKey: string(privateKey), SSHKnownHosts: string(knownHosts),
+	}
+	return providers, nil
 }
 
-func loadPorts(ctx context.Context, file string) (fixturePorts, error) {
-	var ports fixturePorts
-	err := readJSON(file, &ports)
-	if !xerror.Is(err, os.ErrNotExist) {
-		return ports, err
+func (providers *fixtureProviders) compose(ctx context.Context, args ...string) error {
+	prefix := []string{"compose", "-f", "docker-compose.connectors.yml", "-f", "docker-compose.pipeline-fixture.yml", "-p", providers.project}
+	// #nosec G204 -- Compose receives a generated project name and fixed options.
+	command := exec.CommandContext(ctx, "docker", append(prefix, args...)...)
+	command.Env = append(os.Environ(),
+		"GIT_TEST_SSH_PUBLIC_KEY="+providers.publicKey,
+		fmt.Sprintf("PIPELINE_FIXTURE_GIT_PORT=%d", providers.ports.Git),
+		fmt.Sprintf("PIPELINE_FIXTURE_MYSQL_PORT=%d", providers.ports.MySQL))
+	_, err := commandOutput(command)
+	return err
+}
+
+func (providers *fixtureProviders) startMySQL(ctx context.Context) error {
+	newPort := providers.ports.MySQL == 0
+	if newPort {
+		port, err := selectPort(ctx)
+		if err != nil {
+			return err
+		}
+		providers.ports.MySQL = port
 	}
-	git, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err := providers.compose(ctx, "up", "-d", "--wait", "--wait-timeout", "120", "mysql-connector-test"); err != nil {
+		return err
+	}
+	if newPort {
+		if err := saveJSON(providers.portsPath, providers.ports); err != nil {
+			return err
+		}
+	}
+
+	// The Compose healthcheck can pass on MySQL's initialization socket before TCP starts.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		err := providers.compose(ctx, "exec", "-T", "-e", "MYSQL_PWD=braidplanepass", "mysql-connector-test",
+			"mysql", "--protocol=TCP", "-h", "127.0.0.1", "-u", "braidplane", "braidplane", "-e", "SELECT 1")
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-ticker.C:
+		}
+	}
+}
+
+func selectPort(ctx context.Context) (int, error) {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", "127.0.0.1:0")
 	if err != nil {
-		return ports, xerror.Unexpected().With(err)
+		return 0, xerror.Unexpected().With(err)
 	}
-	defer func() { _ = git.Close() }()
-	mysql, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", "127.0.0.1:0")
-	if err != nil {
-		return ports, xerror.Unexpected().With(err)
-	}
-	defer func() { _ = mysql.Close() }()
-	ports = fixturePorts{git.Addr().(*net.TCPAddr).Port, mysql.Addr().(*net.TCPAddr).Port}
-	return ports, saveJSON(file, ports)
+	defer func() { _ = listener.Close() }()
+	return listener.Addr().(*net.TCPAddr).Port, nil
 }
 
 func parsePort(raw string) (int, error) {
@@ -191,9 +229,11 @@ func parsePort(raw string) (int, error) {
 }
 
 func commandOutput(command *exec.Cmd) (string, error) {
-	output, err := command.CombinedOutput()
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
 	if err != nil {
-		return "", xerror.Wrapf("%s: %w: %s", filepath.Base(command.Path), err, strings.TrimSpace(string(output)))
+		return "", xerror.Wrapf("%s: %w: %s", filepath.Base(command.Path), err, strings.TrimSpace(string(output)+"\n"+stderr.String()))
 	}
 	return strings.TrimSpace(string(output)), nil
 }
@@ -223,16 +263,52 @@ func (providers *fixtureProviders) remoteRef(ctx context.Context, ref string) (s
 	return commit, nil
 }
 
-func (providers *fixtureProviders) verifyRef(ctx context.Context, branch, expected string) error {
-	ref := "refs/heads/" + branch
-	actual, err := providers.remoteRef(ctx, ref)
+func (providers *fixtureProviders) retainedSnapshot(ctx context.Context, ref, expected string) (*fixtureSnapshot, error) {
+	if ref == "" {
+		refs, err := providers.git(ctx, "/", "ls-remote", "--heads", providers.gitURL, "refs/heads/fixture-*")
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.SplitSeq(refs, "\n") {
+			commit, candidate, _ := strings.Cut(line, "\t")
+			if commit == expected && validSnapshotRef(candidate) {
+				ref = candidate
+				break
+			}
+		}
+	}
+	if !validSnapshotRef(ref) {
+		return nil, xerror.ValidationFailed().Detail("version has no retained fixture ref")
+	}
+	dir, err := os.MkdirTemp("", "braidplane-retained-fixture-*")
 	if err != nil {
-		return err
+		return nil, xerror.Unexpected().With(err)
 	}
-	if actual != expected {
-		return xerror.Wrapf("%s differs from retained snapshot commit %s", ref, expected)
+	defer func() { _ = os.RemoveAll(dir) }()
+	branch := strings.TrimPrefix(ref, "refs/heads/")
+	if _, err := providers.git(ctx, "/", "clone", "--depth=1", "--no-tags", "--branch", branch, "--", providers.gitURL, dir); err != nil {
+		return nil, err
 	}
-	return nil
+	commit, err := providers.git(ctx, dir, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if expected != "" && commit != expected {
+		return nil, xerror.ValidationFailed().Detailf("fixture ref %s does not point to the imported commit", ref)
+	}
+	snapshot, err := loadSnapshot(filepath.Join(dir, fixtureDir))
+	if err != nil {
+		return nil, err
+	}
+	if branch != snapshot.branch {
+		return nil, xerror.ValidationFailed().Detailf("fixture ref %s does not match the retained files", ref)
+	}
+	return snapshot, nil
+}
+
+func validSnapshotRef(ref string) bool {
+	digest, exists := strings.CutPrefix(ref, "refs/heads/"+snapshotPrefix)
+	return exists && hexDigest.MatchString(digest)
 }
 
 func (providers *fixtureProviders) publish(ctx context.Context, snapshot *fixtureSnapshot) (string, bool, error) {
