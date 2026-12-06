@@ -1540,7 +1540,8 @@ func (r *Runner) Run(
 	}()
 	observationRequest := req
 	observationRequest.RunSlug = runSlugValue
-	ctx, stopObservations := r.observeWorker(ctx, observationRequest, workerObservedAt, pipelinerun.WorkerObservationInterval)
+	ctx, stopObservations, releaseObservation := r.observeWorker(ctx, observationRequest, workerObservedAt, pipelinerun.WorkerObservationInterval)
+	defer releaseObservation()
 	defer func() {
 		if err := stopObservations(); err != nil && runResult == nil {
 			runErr = xerror.Join(runErr, err)
@@ -1656,14 +1657,10 @@ func (r *Runner) Run(
 
 		runResult.Timeline.Revision++
 		redactRunResultSecrets(runResult, secretRedactor)
-		persistErr := r.store.PersistRun(
-			ctx,
-			req.OrgSlug,
-			req.ProjectSlug,
-			req.EnvironmentSlug,
-			originalPipeline,
-			runResult,
-		)
+		persistErr := stopObservations()
+		if persistErr == nil {
+			persistErr = r.store.PersistRun(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, originalPipeline, runResult)
+		}
 		if persistErr != nil {
 			return nil, &UnpersistedPrevalidationError{
 				Failure: *runResult.Timeline.Failure,
@@ -2845,7 +2842,11 @@ func (r *Runner) Run(
 		redactRunResultSecrets(runResult, secretRedactor)
 		return r.store.PersistRun(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, originalPipeline, runResult)
 	}
-	persistErr := persistTerminal()
+	// The heartbeat updates the same run row as terminal publication.
+	persistErr := stopObservations()
+	if persistErr == nil {
+		persistErr = persistTerminal()
+	}
 	if xerror.Is(persistErr, pipelinerun.ErrRecoveryCheckpointChanged) {
 		// The transaction rolled back. Persist confirmed sink outcomes without promoting stale windows.
 		for i := range transitions {

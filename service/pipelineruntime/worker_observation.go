@@ -2,13 +2,14 @@ package pipelineruntime
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-func (r *Runner) observeWorker(ctx context.Context, req RunRequest, lastSuccess time.Time, interval time.Duration) (context.Context, func() error) {
+func (r *Runner) observeWorker(ctx context.Context, req RunRequest, lastSuccess time.Time, interval time.Duration) (context.Context, func() error, context.CancelFunc) {
 	executionCtx, cancelExecution := context.WithCancelCause(ctx)
 	observationCtx, cancelObservation := context.WithCancel(executionCtx)
 	done := make(chan error, 1)
@@ -43,10 +44,9 @@ func (r *Runner) observeWorker(ctx context.Context, req RunRequest, lastSuccess 
 			}
 		}
 	}()
-	return executionCtx, func() error {
+	stop := sync.OnceValue(func() error {
 		cancelObservation()
-		err := <-done
-		cancelExecution(nil)
-		return err
-	}
+		return <-done
+	})
+	return executionCtx, stop, func() { cancelExecution(nil) }
 }
