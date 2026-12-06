@@ -15,7 +15,7 @@ def fixture():
            "head_branch": "main", "head_sha": "a" * 40, "head_repository": {"full_name": "Example/core"},
            "status": "completed", "conclusion": "success", "html_url": "https://github.com/Example/core/actions/runs/123"}
     names = {"verify (lint)", "verify (test)", "docs", "browser", "bruno", "community-gate", "containers",
-             "go-e2e (0)", "go-e2e (1)", "go-e2e (2)", "go-e2e (3)",
+             "go-e2e (0)", "go-e2e (1)", "go-e2e (2)", "go-e2e (3)", "go-e2e (4)",
 }
     jobs = {"total_count": len(names), "jobs": [{"name": name, "status": "completed", "conclusion": "success",
              "labels": ["ubuntu-24.04"], "runner_group_name": "GitHub Actions"} for name in sorted(names)]}
