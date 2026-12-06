@@ -18,7 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
-func checkCreationProposalCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkCreationProposalCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/pipeline-creations"
 	result, err := json.Marshal(pipelinegit.ProposalResult{
@@ -62,7 +62,8 @@ VALUES (10,11,$1,$2,$3,$4,$5,'proposal_open',$6)
 	require.Len(t, secondPage.PipelineCreations, 1)
 	require.Equal(t, "c-own-proposal", secondPage.PipelineCreations[0].Slug)
 	require.Contains(t, second, `"has_more":false`)
-	require.Contains(t, request(t, http.MethodGet, path+"/b-own-proposal", user, "", http.StatusOK), "unpublished-first")
+	own := request(t, http.MethodGet, path+"/b-own-proposal", user, "", http.StatusOK)
+	require.Contains(t, own, "unpublished-first")
 	request(t, http.MethodGet, path+"/a-other-proposal", user, "", http.StatusNotFound)
 	request(t, http.MethodGet, strings.Replace(path, "/visible/", "/hidden/", 1), user, "", http.StatusForbidden)
 	request(t, http.MethodGet, strings.Replace(path, "/first/", "/second/", 1)+"/b-own-proposal", user, "", http.StatusUnauthorized)
@@ -71,4 +72,18 @@ VALUES (10,11,$1,$2,$3,$4,$5,'proposal_open',$6)
 	request(t, http.MethodPost, path, writer, "{}", http.StatusForbidden)
 	require.Contains(t, request(t, http.MethodGet, path+"?limit=1", native, "", http.StatusOK), "a-other-proposal")
 	require.Contains(t, request(t, http.MethodGet, path+"/a-other-proposal", native, "", http.StatusOK), "private-review")
+	const (
+		list     = "list_pipeline_creation_proposals"
+		get      = "get_pipeline_creation_proposal"
+		listArgs = `{"path":{"project_slug":"visible"},"query":{"limit":1}}`
+		getArgs  = `{"path":{"project_slug":"visible","creation_slug":"b-own-proposal"}}`
+	)
+	require.JSONEq(t, first, mcpStructuredResult(t, call(user, list, listArgs, http.StatusOK)))
+	require.JSONEq(t, first, mcpStructuredResult(t, call(user, list, strings.Replace(listArgs, `"limit":1`, `"limit":1e0`, 1), http.StatusOK)))
+	require.JSONEq(t, second, mcpStructuredResult(t, call(user, list, strings.Replace(listArgs, `"limit":1`, `"limit":1,"cursor":"b-own-proposal"`, 1), http.StatusOK)))
+	require.JSONEq(t, own, mcpStructuredResult(t, call(user, get, getArgs, http.StatusOK)))
+	require.Contains(t, call(user, get, strings.Replace(getArgs, "b-own-proposal", "a-other-proposal", 1), http.StatusOK), "NOT_FOUND")
+	require.Contains(t, call(user, list, strings.Replace(listArgs, "visible", "hidden", 1), http.StatusOK), "AUTH_FORBIDDEN")
+	require.Contains(t, call(machine, list, listArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	require.Contains(t, call(machine, get, getArgs, http.StatusOK), "AUTH_FORBIDDEN")
 }

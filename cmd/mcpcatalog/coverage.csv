@@ -124,7 +124,7 @@ getOrganizationRetentionPolicy,pending_adapter,,read,,Verify exact target and RE
 getPersonalAccessToken,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getPipeline,tool,,,authored spec and authorized member draft,
 getPipelineCompiledPlan,tool,,,retained identity only,
-getPipelineCreationProposal,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineCreationProposal,tool,,,owner-only retained proposal with provider metadata redacted,
 getPipelineDeployment,tool,,,,
 getPipelineDraft,tool,,,owned draft with delegated redaction,
 getPipelineExecutionControl,tool,,,,
@@ -193,7 +193,7 @@ listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegat
 listOrganizationRetentionRuns,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listOrganizations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listPersonalAccessTokens,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-listPipelineCreationProposals,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineCreationProposals,tool,,,owner restriction before pagination and provider metadata redaction,
 listPipelineDeployments,tool,,,,
 listPipelineRunTriggerRetryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineRuns,tool,,,,
