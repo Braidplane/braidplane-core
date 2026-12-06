@@ -142,9 +142,9 @@ getProject,tool,,,,
 getProjectReadiness,tool,,read,,
 getProjectRepositorySetup,tool,,,project-scoped status without provider authorization links,
 getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider authorization links,
-getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getProofObservation,tool,,,,
+getProofObservationPolicy,tool,,,,
+getProofReceipt,tool,,,,
 getQuery,tool,,,authorized saved statement,
 getQueryExecution,tool,,,delegated retained result,
 getQueryExecutionSummary,tool,,,retained execution identity only,
@@ -182,8 +182,8 @@ listInventoryOrganizations,pending_policy,,read,,Define and verify separate inst
 listInventoryPipelines,pending_policy,,read,,Define and verify separate instance authority
 listInventoryProjects,pending_policy,,read,,Define and verify separate instance authority
 listInventoryUsers,pending_policy,,read,,Define and verify separate instance authority
-listMemberInvitations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listMembers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listMemberInvitations,tool,,,,
+listMembers,tool,,,,
 listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listNotificationConnections,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listNotificationDeliveryAttempts,tool,,,,
@@ -207,12 +207,12 @@ listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listProofReceipts,tool,,,,
 listQueries,tool,,,authorized saved statements,
 listQueryExecutions,tool,,,delegated retained results,
-listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listRoleGrants,tool,,,,
 listRolePermissionCatalog,tool,,read,,
-listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listRoles,tool,,,,
 listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareDataSourceSetup,tool,,,,

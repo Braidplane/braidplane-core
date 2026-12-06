@@ -9,6 +9,7 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
@@ -50,38 +51,41 @@ func (s *server) ListRoles(
 		return err
 	}
 
-	listReq := toRolesListRequest(params)
-	includeDeleted := params.IncludeDeleted != nil && *params.IncludeDeleted
-	onlyDeleted := params.OnlyDeleted != nil && *params.OnlyDeleted
-	if onlyDeleted {
-		includeDeleted = true
-	}
-	if includeDeleted {
+	if rolesIncludeDeleted(params) {
 		if err := s.canOrg(c, orgSlug, model.Restore, model.ResourceRoles); err != nil {
 			return err
 		}
 	}
-
-	roles, err := s.rolesService.ListRoles(c.Context(), orgSlug, listReq, includeDeleted, onlyDeleted)
+	roles, err := s.listRoles(c.Context(), orgSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(roles)
+}
 
+func rolesIncludeDeleted(params api.ListRolesParams) bool {
+	return ptr.Value(params.IncludeDeleted) || ptr.Value(params.OnlyDeleted)
+}
+
+func (s *server) listRoles(ctx context.Context, org slug.Slug, params api.ListRolesParams) (api.RoleListResponse, error) {
+	roles, err := s.rolesService.ListRoles(ctx, org, toRolesListRequest(params), rolesIncludeDeleted(params), ptr.Value(params.OnlyDeleted))
+	if err != nil {
+		return api.RoleListResponse{}, err
+	}
 	apiRoles := make([]api.OrgRole, 0, len(roles.Items))
 	for _, role := range roles.Items {
-		perms, err := s.rolesService.ListRolePermissions(c.Context(), orgSlug, role.Slug)
+		perms, err := s.rolesService.ListRolePermissions(ctx, org, role.Slug)
 		if err != nil {
-			return mapServiceError(err)
+			return api.RoleListResponse{}, err
 		}
 		apiRoles = append(apiRoles, roleToHTTP(role, perms))
 	}
-
-	return c.JSON(api.RoleListResponse{
+	return api.RoleListResponse{
 		Roles:      apiRoles,
 		HasMore:    roles.HasMore,
 		NextCursor: roles.NextCursor,
 		PrevCursor: roles.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) CreateRole(c fiber.Ctx, slugParam api.SlugParam) error {
