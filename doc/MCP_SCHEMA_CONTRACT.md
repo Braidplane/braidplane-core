@@ -120,6 +120,7 @@ action per HTTP method and route alongside any referenced OpenAPI operation IDs.
 Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
+CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
 
