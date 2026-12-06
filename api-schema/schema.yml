@@ -3425,6 +3425,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitation'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Invitation access or delegated consent denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Invitation not found
           content:

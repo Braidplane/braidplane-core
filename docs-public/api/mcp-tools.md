@@ -50,6 +50,19 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
 
+## `get_member_invitation`
+
+Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
+
+OpenAPI operation `getMemberInvitation` uses `GET /organizations/{slug}/member-invitations/{invitation_slug}`.
+
+REST responses
+
+- `200` Invitation details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
+- `404` Invitation not found
+
 ## `remove_member`
 
 Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.

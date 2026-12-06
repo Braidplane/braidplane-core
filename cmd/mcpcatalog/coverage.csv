@@ -112,7 +112,7 @@ getEnvironmentSecret,tool,,,metadata only; existing Core secret entry,
 getGoogleWorkspaceFile,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-getMemberInvitation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getMemberInvitation,tool,,read,,
 getNotification,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSArtifact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSContract,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
