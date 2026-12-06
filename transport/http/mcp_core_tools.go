@@ -63,8 +63,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs", "exact run scope and retained evidence redaction",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
-	{"get_pipeline_run_completion", "getPipelineRunCompletion", "200", "reads completion and retry outcomes for a retained run", "exact attempt and stored trigger scopes", nil},
-	{"get_pipeline_run_connected", "getPipelineRunConnected", "200", "reads the authorized connected run graph", "graph excludes unauthorized retained relationships", nil},
+	{"get_pipeline_run_completion", "getPipelineRunCompletion", "200", "reads completion and retry outcomes for a retained run within the MCP response limit", "exact attempt and stored trigger scopes", nil},
+	{"get_pipeline_run_connected", "getPipelineRunConnected", "200", "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated", "graph excludes unauthorized retained relationships", nil},
 	{"list_pipeline_run_trigger_retry_attempts", "listPipelineRunTriggerRetryAttempts", "200", "lists durable trigger retry attempts for one run", "stored trigger revision and related run scope", nil},
 	{"list_pipelines", "listPipelines", "200", "lists persisted pipelines in the selected project", "project catalog scope and page parity", nil},
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
@@ -90,7 +90,10 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_environment_runtime_variable", "getEnvironmentRuntimeVariable", "200", "reads one non-secret runtime variable override", "resource scope and value parity", nil},
 	{"get_environment_secret_metadata", "getEnvironmentSecret", "200", "reads metadata for one secret without retrieving its value", "exact secret metadata scope and value isolation", nil},
 	{"get_organization", "getOrganization", "200", "reads the organization bound to this grant", "bound tenant discovery and REST parity", nil},
+	{"create_project", "createProject", "201", "creates a project with the installation's usual defaults", "organization scope, project admission and actor attribution", nil},
+	{"update_project", "updateProject", "200", "updates the name of the selected project", "exact project scope, write consent and actor attribution", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
+	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{"list_environment_runtime_variables", "listEnvironmentRuntimeVariables", "200", "lists non-secret overrides for one environment", "environment scope and page parity", nil},
 	{"list_environment_secret_metadata", "listEnvironmentSecrets", "200", "lists secret metadata without retrieving secret values", "environment scope and value isolation", nil},
@@ -123,6 +126,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
 	runEvidenceAvailable := func() bool { return pipelinesAvailable() && s.pipelineTriggersService != nil }
+	projectWritesAvailable := func() bool { return s.projectsService != nil && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
@@ -152,6 +156,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getSuccessfulRunRecency":            {s.prepareMCPGetSuccessfulRunRecency, func() bool { return s.runRecencyService != nil }},
 		"getPipelineOperationalCapabilities": {s.prepareMCPOperationalCapabilities, func() bool { return s.runRecencyService != nil }},
 		"formatPipelineSpec":                 {s.prepareMCPFormatPipelineSpec, func() bool { return s.admissionService != nil }},
+		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},
+		"updateProject":                      {s.prepareMCPUpdateProject, projectWritesAvailable},
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getOrganization":                    {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment":          {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
@@ -159,6 +165,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProjects":                       {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":          {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		effectivePermissionsOperation:        {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
 		"listConnectorDescriptors":           {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
 		"updateOrganization":                 {s.prepareMCPUpdateOrganization, func() bool { return s.orgService != nil && s.admissionService != nil }},
 		"createEnvironment":                  {s.prepareMCPCreateEnvironment, environmentsWritable},

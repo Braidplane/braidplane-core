@@ -1249,9 +1249,11 @@
     },
     {
       "id": "createProject",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "creates a project with the installation's usual defaults",
+      "sensitiveChannel": "project admission and actor attribution",
+      "acceptance": "organization scope, project admission and actor attribution",
+      "tool": "create_project",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects",
@@ -2327,9 +2329,11 @@
     },
     {
       "id": "getEffectivePermissions",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists the current delegated principal's usable permissions for a selected target",
+      "sensitiveChannel": "self-only current effective permissions",
+      "acceptance": "self-only policy evaluation against verified scope and current bindings",
+      "tool": "get_effective_permissions",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/authorization/permissions",
@@ -2968,7 +2972,7 @@
     {
       "id": "getPipelineRunCompletion",
       "status": "tool",
-      "effects": "reads completion and retry outcomes for a retained run",
+      "effects": "reads completion and retry outcomes for a retained run within the MCP response limit",
       "sensitiveChannel": "independently authorized retained relationships",
       "acceptance": "exact attempt and stored trigger scopes",
       "tool": "get_pipeline_run_completion",
@@ -3001,7 +3005,7 @@
     {
       "id": "getPipelineRunConnected",
       "status": "tool",
-      "effects": "reads the authorized connected run graph",
+      "effects": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
       "sensitiveChannel": "independently authorized retained relationships",
       "acceptance": "graph excludes unauthorized retained relationships",
       "tool": "get_pipeline_run_connected",
@@ -6362,9 +6366,11 @@
     },
     {
       "id": "updateProject",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "updates the name of the selected project",
+      "sensitiveChannel": "exact project metadata update",
+      "acceptance": "exact project scope, write consent and actor attribution",
+      "tool": "update_project",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}",
@@ -14118,7 +14124,7 @@
       "name": "get_pipeline_run_completion",
       "operation": "getPipelineRunCompletion",
       "successStatus": "200",
-      "effect": "reads completion and retry outcomes for a retained run",
+      "effect": "reads completion and retry outcomes for a retained run within the MCP response limit",
       "acceptance": "exact attempt and stored trigger scopes",
       "contract": {
         "method": "GET",
@@ -14597,7 +14603,7 @@
       "name": "get_pipeline_run_connected",
       "operation": "getPipelineRunConnected",
       "successStatus": "200",
-      "effect": "reads the authorized connected run graph",
+      "effect": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
       "acceptance": "graph excludes unauthorized retained relationships",
       "contract": {
         "method": "GET",
@@ -25824,6 +25830,451 @@
       }
     },
     {
+      "name": "create_project",
+      "operation": "createProject",
+      "successStatus": "201",
+      "effect": "creates a project with the installation's usual defaults",
+      "acceptance": "organization scope, project admission and actor attribution",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects",
+        "description": "Creates a new project in the organization. Project slugs are unique within the organization.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewProject": {
+              "additionalProperties": false,
+              "description": "Request to create a new project",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug (auto-generated from name if not provided)"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewProject"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "ProjectPipelineBackend": {
+              "additionalProperties": false,
+              "description": "Project-owned git backend identity for Git-authored pipelines.",
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "first_commit_sha": {
+                  "anyOf": [
+                    {
+                      "description": "Exact repository commit first validated when this backend was registered.",
+                      "maxLength": 64,
+                      "minLength": 7,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_dir": {
+                  "description": "Repository-relative directory containing canonical pipeline specs.",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "repo": {
+                  "description": "Normalized remote repository URL resolved from the configured git-compatible data source.",
+                  "examples": [
+                    "https://github.com/Braidplane/acme-pipelines.git"
+                  ],
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "description": "Writable tracked branch used for reconcile, publish, transfer, and delete routing.",
+                  "examples": [
+                    "main"
+                  ],
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data_source_slug",
+                "repo",
+                "tracked_branch",
+                "pipeline_dir",
+                "first_commit_sha"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization-scoped workspace for future apps and pipelines",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "pipeline_backend": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ProjectPipelineBackend"
+                    }
+                  ],
+                  "description": "Project-owned git backend identity, or null when unset."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "pipeline_backend",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "name": "Operations",
+          "slug": "operations"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Project created",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "created_at": "2026-05-12T10:30:00Z",
+              "name": "Operations",
+              "pipeline_backend": null,
+              "slug": "operations",
+              "updated_at": "2026-05-12T10:30:00Z"
+            }
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Project slug already exists in organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_project",
+      "operation": "updateProject",
+      "successStatus": "200",
+      "effect": "updates the name of the selected project",
+      "acceptance": "exact project scope, write consent and actor attribution",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}",
+        "description": "Updates a project identified by organization slug and project slug. Full replacement of mutable fields.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateProject": {
+              "additionalProperties": false,
+              "description": "Request to update a project",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateProject"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "ProjectPipelineBackend": {
+              "additionalProperties": false,
+              "description": "Project-owned git backend identity for Git-authored pipelines.",
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "first_commit_sha": {
+                  "anyOf": [
+                    {
+                      "description": "Exact repository commit first validated when this backend was registered.",
+                      "maxLength": 64,
+                      "minLength": 7,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_dir": {
+                  "description": "Repository-relative directory containing canonical pipeline specs.",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "repo": {
+                  "description": "Normalized remote repository URL resolved from the configured git-compatible data source.",
+                  "examples": [
+                    "https://github.com/Braidplane/acme-pipelines.git"
+                  ],
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "description": "Writable tracked branch used for reconcile, publish, transfer, and delete routing.",
+                  "examples": [
+                    "main"
+                  ],
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data_source_slug",
+                "repo",
+                "tracked_branch",
+                "pipeline_dir",
+                "first_commit_sha"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization-scoped workspace for future apps and pipelines",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "pipeline_backend": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ProjectPipelineBackend"
+                    }
+                  ],
+                  "description": "Project-owned git backend identity, or null when unset."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "pipeline_backend",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "name": "Operations workspace"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Project updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_project",
       "operation": "getProject",
       "successStatus": "200",
@@ -26017,6 +26468,133 @@
             "mediaTypes": [
               "application/json"
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_effective_permissions",
+      "operation": "getEffectivePermissions",
+      "successStatus": "200",
+      "effect": "lists the current delegated principal's usable permissions for a selected target",
+      "acceptance": "self-only policy evaluation against verified scope and current bindings",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/authorization/permissions",
+        "description": "Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "datasource_slug": {
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "type": "string"
+                },
+                "parent_slug": {
+                  "type": "string"
+                },
+                "project_datasource_bindings": {
+                  "allOf": [
+                    {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  ],
+                  "description": "Include data source permissions for project-owned references and bindings."
+                },
+                "project_slug": {
+                  "type": "string"
+                },
+                "target_kind": {
+                  "type": "string"
+                },
+                "target_slug": {
+                  "allOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Object slug, runtime key, or webhook delivery identifier, according to target_kind."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Permission": {
+              "description": "Permission granted to a role",
+              "properties": {
+                "action": {
+                  "description": "Action on the resource. Organization export is a separate grant from read access.",
+                  "enum": [
+                    "create",
+                    "delete",
+                    "restore",
+                    "purge",
+                    "read",
+                    "update",
+                    "execute",
+                    "*"
+                  ],
+                  "examples": [
+                    "read"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "Resource type (e.g., members, organizations)",
+                  "examples": [
+                    "members"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource",
+                "action"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "permissions": {
+              "items": {
+                "$ref": "#/$defs/Permission"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "permissions"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Allowed Core resource and action pairs for this target. Missing targets and denied access both return an empty list.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid selector or permission"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
           }
         ]
       }
