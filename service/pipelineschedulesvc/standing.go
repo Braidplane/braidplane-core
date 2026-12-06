@@ -110,7 +110,7 @@ func (s *Service) refuseStandingRetry(ctx context.Context, attempt TriggerRetryA
 		Trigger: attempt.TriggerSlug, Revision: attempt.TriggerRevision, Pipeline: attempt.PipelineSlug,
 	}
 	return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		_, checkErr := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
+		_, _, checkErr := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
 		if xerror.Is(checkErr, authorization.ErrQueuedDelegationDenied) {
 			return checkErr
 		}
