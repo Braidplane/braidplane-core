@@ -11,12 +11,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func checkAuditCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkAuditCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string, modern, legacy func(string, string, string, int) string) {
 	t.Helper()
 	const org = "/organizations/first"
 	const activity = org + "/events"
 	const audit = org + "/security-audit-events"
 	const export = audit + "/export"
+	const activityTool, auditTool = "list_events", "list_security_audit_events"
+	const query = `{"query":{"entity_slug":"visible"}}`
+	const requestIDQuery = `{"query":{"request_id":"fixture-private-request"}}`
+	call := func(token, name, args string) string {
+		if token == machine {
+			return legacy(token, name, args, http.StatusOK)
+		}
+		return modern(token, name, args, http.StatusOK)
+	}
 	exec := func(statement string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), statement)
@@ -42,6 +51,9 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,182,'project','projects',11),(10,NULL,15,182,'project','projects',11);
 `)
 	for _, token := range []string{user, machine} {
+		for _, name := range []string{activityTool, auditTool} {
+			require.Contains(t, call(token, name, query), "AUTH_FORBIDDEN")
+		}
 		for _, path := range []string{activity, audit, export} {
 			request(t, http.MethodGet, path, token, "", http.StatusForbidden)
 		}
@@ -57,6 +69,7 @@ VALUES (10,19,NULL,182,'organization','organizations',10),(10,NULL,15,182,'organ
 		require.Contains(t, general, `"entity_slug":"visible"`)
 		require.NotContains(t, general, "fixture-private")
 		require.NotContains(t, general, "fixture-foreign")
+		require.JSONEq(t, general, mcpStructuredResult(t, call(token, activityTool, query)))
 		log := request(t, http.MethodGet, audit+"?entity_slug=visible", token, "", http.StatusOK)
 		require.Contains(t, log, "fixture-audit")
 		require.Contains(t, log, `"metadata":{}`)
@@ -64,6 +77,13 @@ VALUES (10,19,NULL,182,'organization','organizations',10),(10,NULL,15,182,'organ
 		require.NotContains(t, log, "fixture-activity")
 		require.NotContains(t, log, "fixture-private")
 		require.NotContains(t, log, "fixture-foreign")
+		require.JSONEq(t, log, mcpStructuredResult(t, call(token, auditTool, query)))
+		require.Contains(t, call(token, auditTool, requestIDQuery), "VALIDATION_FAILED")
+		const page = `{"query":{"entity_slug":"visible","limit":1e0}}`
+		require.JSONEq(t, request(t, http.MethodGet, activity+"?entity_slug=visible&limit=1", token, "", http.StatusOK),
+			mcpStructuredResult(t, call(token, activityTool, page)))
+		require.JSONEq(t, request(t, http.MethodGet, audit+"?entity_slug=visible&limit=1", token, "", http.StatusOK),
+			mcpStructuredResult(t, call(token, auditTool, page)))
 		rows, err := csv.NewReader(strings.NewReader(request(t, http.MethodGet, export+"?entity_slug=visible", token, "", http.StatusOK))).ReadAll()
 		require.NoError(t, err)
 		require.Len(t, rows, 2)

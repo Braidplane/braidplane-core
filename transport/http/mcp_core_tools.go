@@ -44,6 +44,8 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
+	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", nil},
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"compare_runtime_variables", "compareRuntimeVariables", "200", "compares non-secret definitions and overrides across an organization", "organization scope and used-key parity", nil},
 	{"create_environment", "createEnvironment", "201", "creates an organization environment catalog entry", "organization scope and audited creation", nil},
@@ -83,10 +85,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
+	eventsAvailable := func() bool { return s.eventsService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listEvents":                       {s.prepareMCPListEvents, eventsAvailable},
+		"listSecurityAuditEvents":          {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
 		"getProject":                       {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getOrganization":                  {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment":        {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},

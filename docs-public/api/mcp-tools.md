@@ -48,6 +48,30 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `list_events`
+
+List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
+
+OpenAPI operation `listEvents` uses `GET /organizations/{slug}/events`.
+
+REST responses
+
+- `200` Paginated list of durable event records
+- `400` Bad request
+- `403` Forbidden
+
+## `list_security_audit_events`
+
+List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
+
+OpenAPI operation `listSecurityAuditEvents` uses `GET /organizations/{slug}/security-audit-events`.
+
+REST responses
+
+- `200` Paginated list of retained security audit events
+- `400` Bad request
+- `403` Forbidden
+
 ## `compare_deployment_candidate`
 
 Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.

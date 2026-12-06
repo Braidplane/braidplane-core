@@ -173,7 +173,7 @@ listDriftImpactReports,pending_adapter,,read,,Verify exact target and REST parit
 listEnvironmentRuntimeVariables,tool,,,,
 listEnvironmentSecrets,tool,,,metadata only; existing Core secret entry,
 listEnvironments,tool,,,,
-listEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listEvents,tool,,,delegated event fields only,
 listGoogleWorkspaceFiles,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 listInventoryDataSources,pending_policy,,read,,Define and verify separate instance authority
 listInventoryDeployments,pending_policy,,read,,Define and verify separate instance authority
@@ -212,7 +212,7 @@ listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity b
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRolePermissionCatalog,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listSecurityAuditEvents,tool,,,delegated audit fields only,
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 previewODCSRevisionImpact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
