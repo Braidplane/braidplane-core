@@ -63,7 +63,7 @@ REST responses
 - `401` Authenticated user required
 - `403` Observation not authorized
 - `404` Observation control or selected resource not found
-- `503` Observation budget exhausted
+- `503` Required observation access audit could not be recorded
 
 ## `get_proof_observation`
 
@@ -78,6 +78,7 @@ REST responses
 - `401` Authenticated user required
 - `403` Observation not authorized or evidence no longer usable
 - `404` Control or scoped resource not found
+- `503` Required observation access audit could not be recorded
 
 ## `revoke_member_invitation`
 

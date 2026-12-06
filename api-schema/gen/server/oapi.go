@@ -52059,6 +52059,15 @@ func (response GetProofObservation404JSONResponse) VisitGetProofObservationRespo
 	return ctx.JSON(&response)
 }
 
+type GetProofObservation503JSONResponse ErrorResponse
+
+func (response GetProofObservation503JSONResponse) VisitGetProofObservationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type CancelProofObservationRequestObject struct {
 	Slug            SlugParam                 `json:"slug"`
 	ProjectSlug     ProjectSlugParam          `json:"project_slug"`

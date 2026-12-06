@@ -6938,7 +6938,7 @@
           },
           {
             "status": "503",
-            "description": "Observation budget exhausted",
+            "description": "Required observation access audit could not be recorded",
             "mediaTypes": [
               "application/json"
             ]
@@ -7109,6 +7109,13 @@
           {
             "status": "404",
             "description": "Control or scoped resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Required observation access audit could not be recorded",
             "mediaTypes": [
               "application/json"
             ]
