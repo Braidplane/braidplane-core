@@ -126,7 +126,7 @@ func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetry
 			if err := s.repo.MarkTriggerRetryAttemptRunning(ctx, tx, target.Org, target.Project, target.Environment, attempt.AttemptSlug); err != nil {
 				return err
 			}
-			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID)
+			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, authorization.ErrQueuedAuthorityLost)
 		}
 		return s.markTriggerRetryRunning(ctx, tx, attempt, s.clock.Now().UTC())
 	})
@@ -149,7 +149,7 @@ func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetry
 			if err != nil && !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 				return err
 			}
-			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID)
+			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, runErr)
 		})
 	}
 	if run != nil {
@@ -163,7 +163,7 @@ func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetry
 		err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 			_, _, err := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
 			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-				return s.cancelStandingRetry(ctx, tx, attempt, workerJobID)
+				return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, authorization.ErrQueuedAuthorityLost)
 			}
 			if err != nil {
 				return err
@@ -191,7 +191,7 @@ func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetry
 	return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		_, _, err := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
 		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID)
+			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, authorization.ErrQueuedAuthorityLost)
 		}
 		if err != nil {
 			return err
@@ -206,8 +206,8 @@ func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetry
 	})
 }
 
-func (s *Service) cancelStandingRetry(ctx context.Context, tx postgres.DBTX, attempt TriggerRetryAttempt, workerJobID int64) error {
-	if err := s.executor.CancelRefusedScheduleRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug, workerJobID, authorization.ErrQueuedAuthorityLost); err != nil {
+func (s *Service) cancelStandingRetry(ctx context.Context, tx postgres.DBTX, attempt TriggerRetryAttempt, workerJobID int64, cause error) error {
+	if err := s.executor.CancelRefusedScheduleRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug, workerJobID, cause); err != nil {
 		return err
 	}
 	return s.finishRefusedStandingRetry(ctx, tx, attempt, authorization.ErrQueuedAuthorityLost.Message())

@@ -504,11 +504,14 @@ JOIN organizations org ON org.id=pe.organization_id WHERE org.slug=$1 AND tr.slu
 		standing := enqueue(standingSlug, standingAt)
 		failedAt := standingAt.Add(24 * time.Hour)
 		revokedRetryAt := failedAt.Add(24 * time.Hour)
-		abandonedAt := revokedRetryAt.Add(24 * time.Hour)
+		interruptedRetryAt := revokedRetryAt.Add(24 * time.Hour)
+		revokedDuringRetryAt := interruptedRetryAt.Add(24 * time.Hour)
+		abandonedAt := revokedDuringRetryAt.Add(24 * time.Hour)
 		uncertainAt := abandonedAt.Add(24 * time.Hour)
 		proofAt := uncertainAt.Add(24 * time.Hour)
 		revokedAt := proofAt.Add(24 * time.Hour)
 		ref := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: revokedAt}
+		var revokedDuringRetry slug.Slug
 		before := queryExecutor.Snapshot()
 		queryExecutor.mu.Lock()
 		queryExecutor.beforeExecute = func(ctx context.Context) error {
@@ -518,12 +521,12 @@ JOIN organizations org ON org.id=pe.organization_id WHERE org.slug=$1 AND tr.slu
 			require.Equal(t, orgSlug, target.Org)
 			require.Equal(t, model.EventActorTypeUser, actor.Type)
 			require.Equal(t, originSlug, actor.UserSlugValue())
-			for _, at := range []time.Time{failedAt, revokedRetryAt} {
+			for _, at := range []time.Time{failedAt, revokedRetryAt, interruptedRetryAt, revokedDuringRetryAt} {
 				if run == (pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: at}).FireSlug() {
 					return xerror.Unexpected().Detail("synthetic certain schedule failure")
 				}
 			}
-			if run == ref.FireSlug() {
+			if run == ref.FireSlug() || run == revokedDuringRetry {
 				_, err := pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", grantID)
 				require.NoError(t, err)
 				err = authorization.RunQueuedPublication(ctx, txm, func(context.Context, postgres.DBTX) error { return nil })
@@ -660,6 +663,53 @@ SELECT status FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1
 		require.NoError(t, err)
 		require.Equal(t, "canceled", refusedRun.Metadata.Status)
 		require.Nil(t, refusedRun.Metadata.Source.SourceEventSlug)
+		require.Equal(t, before+2, queryExecutor.Snapshot())
+		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
+		require.NoError(t, err)
+
+		interrupted, interruptedRun, interruptedRoot := claimRetry(interruptedRetryAt)
+		require.NoError(t, triggerRepo.MarkTriggerRetryAttemptRunning(ctx, pool, orgSlug, projectSlug, environmentSlug, interrupted.RetryAttemptSlug))
+		require.NoError(t, pipelineSvc.StartQueuedRun(ctx, orgSlug, projectSlug, environmentSlug, interruptedRun, interruptedRetryAt))
+		_, err = pool.Exec(ctx, `
+UPDATE pipeline_runs run SET pipeline_version_id=$3, pipeline_version_spec_hash=$4,
+    deployment_id=$5, deployment_revision=$6, deployment_resolution_digest=$7, timeline=timeline || '{"revision": 1}'::jsonb
+FROM project_environments pe JOIN organizations o ON o.id=pe.organization_id
+WHERE pe.id=run.project_environment_id AND o.slug=$1 AND run.run_slug=$2`,
+			orgSlug, interruptedRun, version.ID, version.SpecHash, deployed.ID, deployed.Revision, resolutionDigest)
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx, "UPDATE river_job SET state='discarded', finalized_at=now() WHERE id=$1", interrupted.WorkerJobID)
+		require.NoError(t, err)
+		require.NoError(t, pipelineSvc.ReconcileInterruptedRuns(ctx, interruptedRetryAt.Add(time.Minute)))
+		interruptedDetail, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, interruptedRun.String())
+		require.NoError(t, err)
+		require.Equal(t, "canceled", interruptedDetail.Metadata.Status)
+		require.Nil(t, interruptedDetail.Metadata.Source.SourceEventSlug)
+		require.NotNil(t, interruptedDetail.Timeline.Failure)
+		require.True(t, interruptedDetail.Timeline.Failure.OutcomeUncertain)
+		interruptedFinalizations, err := triggerRepo.ListPendingRunFinalizationsForSystem(ctx, pool)
+		require.NoError(t, err)
+		require.True(t, slices.ContainsFunc(interruptedFinalizations, func(item pipelinetriggers.PendingRunFinalization) bool {
+			return item.OrgSlug == orgSlug && item.RetryAttemptSlug == interrupted.RetryAttemptSlug.String()
+		}))
+		interrupted.FinalizeOnly = true
+		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, interrupted))
+		var recordedStatus string
+		var followOn bool
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT status, EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts next WHERE next.retry_of_run_slug=$2)
+FROM pipeline_trigger_retry_attempts WHERE attempt_slug=$1 AND root_run_slug=$3`,
+			interrupted.RetryAttemptSlug, interruptedRun, interruptedRoot).Scan(&recordedStatus, &followOn))
+		require.Equal(t, "failed", recordedStatus)
+		require.False(t, followOn)
+
+		midRetry, revokedDuringRetry, _ := claimRetry(revokedDuringRetryAt)
+		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, midRetry))
+		midRetryRun, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, revokedDuringRetry.String())
+		require.NoError(t, err)
+		require.Equal(t, "canceled", midRetryRun.Metadata.Status)
+		require.NotNil(t, midRetryRun.Timeline.Failure)
+		require.Equal(t, pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain, midRetryRun.Timeline.Failure.ReasonCode)
+		require.True(t, midRetryRun.Timeline.Failure.AutomaticRetryProhibited)
 		require.Equal(t, before+2, queryExecutor.Snapshot())
 		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
 		require.NoError(t, err)

@@ -22228,6 +22228,25 @@ SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
                 AND fire.pipeline_slug = pr.pipeline_slug AND fire.trigger_revision = pr.source_schedule_trigger_revision
                 AND fire.scheduled_fire_at = pr.source_schedule_scheduled_fire_at
         )
+    ) OR (job.kind = 'pipeline_trigger_retry_execution' AND job.queue = 'pipeline_retry' AND pr.source_type = 'schedule'
+        AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_retry_attempts retry
+            JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+                (retry.pipeline_trigger_id, retry.project_environment_id)
+            JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (retry.pipeline_trigger_id, retry.trigger_revision)
+            WHERE (retry.project_environment_id, retry.run_slug) = (pr.project_environment_id, pr.run_slug)
+                AND retry.source_type = 'schedule' AND retry.status IN ('queued', 'running')
+                AND (retry.pipeline_slug, retry.trigger_revision, trigger.slug) =
+                    (pr.pipeline_slug, pr.source_schedule_trigger_revision, pr.source_schedule_trigger_slug)
+                AND (retry.root_run_slug, retry.retry_of_run_slug, retry.attempt_number) =
+                    (pr.source_root_run_slug, pr.source_retry_of_run_slug, pr.source_attempt_number)
+                AND (retry.source_schedule_scheduled_fire_at, retry.source_schedule_actual_fire_at) =
+                    (pr.source_schedule_scheduled_fire_at, pr.source_schedule_actual_fire_at)
+                AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+                    'environment_slug', e.slug, 'retry_attempt_slug', retry.attempt_slug)
+                AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+        )
     ))::boolean AS delegated
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
@@ -23925,8 +23944,13 @@ WITH owners AS (
     FROM pipeline_schedule_fires fire WHERE fire.status = 'running'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, run_slug,
-        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false, false
-    FROM pipeline_trigger_retry_attempts WHERE status = 'running' AND source_type <> 'completion'
+        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false,
+        retry.source_type = 'schedule' AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_delegations standing
+            WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (retry.pipeline_trigger_id, retry.trigger_revision)
+        )
+    FROM pipeline_trigger_retry_attempts retry WHERE status = 'running' AND source_type <> 'completion'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug,
         CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
