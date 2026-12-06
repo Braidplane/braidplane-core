@@ -1,11 +1,14 @@
 package http
 
 import (
+	"context"
+
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -17,13 +20,21 @@ func (s *server) CompareRuntimeVariables(c fiber.Ctx, org api.SlugParam, params 
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceEnvironments); err != nil {
 		return err
 	}
+	response, err := s.compareRuntimeVariables(c.Context(), orgSlug, params)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) compareRuntimeVariables(ctx context.Context, org slug.Slug, params api.CompareRuntimeVariablesParams) (api.RuntimeVariableComparison, error) {
 	var keys []string
 	if params.UsedKey != nil {
 		keys = *params.UsedKey
 	}
-	comparison, err := s.environmentsService.CompareRuntimeVariables(c.Context(), orgSlug, keys)
+	comparison, err := s.environmentsService.CompareRuntimeVariables(ctx, org, keys)
 	if err != nil {
-		return mapServiceError(err)
+		return api.RuntimeVariableComparison{}, err
 	}
 	response := api.RuntimeVariableComparison{
 		Environments: make([]api.Slug, len(comparison.Environments)),
@@ -52,7 +63,7 @@ func (s *server) CompareRuntimeVariables(c fiber.Ctx, org api.SlugParam, params 
 		}
 		response.Rows[i] = mapped
 	}
-	return c.JSON(response)
+	return response, nil
 }
 
 func (s *server) UpsertRuntimeVariableDefinition(c fiber.Ctx, org api.SlugParam, key api.RuntimeVariableKeyParam) error {
@@ -73,21 +84,38 @@ func (s *server) UpsertRuntimeVariableDefinition(c fiber.Ctx, org api.SlugParam,
 	if req.Required == nil {
 		return apierror.ValidationFailed("Required must be supplied as true or false")
 	}
-	valueType, err := model.RuntimeVariableValueTypeString(string(req.ValueType))
-	if err != nil {
-		return apierror.ValidationFailed("Invalid runtime variable value type")
-	}
-	confirmations, err := runtimeVariableDefinitionConfirmations(req.ProtectedEnvironmentConfirmations)
+	req.UpsertRuntimeVariableDefinition.Required = *req.Required
+	input, confirmations, err := runtimeVariableDefinitionFromHTTP(key, req.UpsertRuntimeVariableDefinition)
 	if err != nil {
 		return err
 	}
-	definition, err := s.environmentsService.UpsertRuntimeVariableDefinition(c.Context(), orgSlug, model.RuntimeVariableDefinition{
-		Key: key, CreateOnly: req.CreateOnly != nil && *req.CreateOnly, ValueType: valueType, Description: req.Description, Required: *req.Required, DefaultValue: req.DefaultValue,
-	}, confirmations, s.eventActor(c))
+	definition, err := s.upsertRuntimeVariableDefinition(c.Context(), orgSlug, input, confirmations)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(runtimeVariableDefinitionToHTTP(*definition))
+	return c.JSON(definition)
+}
+
+func runtimeVariableDefinitionFromHTTP(key string, req api.UpsertRuntimeVariableDefinition) (model.RuntimeVariableDefinition, []slug.Slug, error) {
+	valueType, err := model.RuntimeVariableValueTypeString(string(req.ValueType))
+	if err != nil {
+		return model.RuntimeVariableDefinition{}, nil, apierror.ValidationFailed("Invalid runtime variable value type")
+	}
+	confirmations, err := runtimeVariableDefinitionConfirmations(req.ProtectedEnvironmentConfirmations)
+	if err != nil {
+		return model.RuntimeVariableDefinition{}, nil, err
+	}
+	return model.RuntimeVariableDefinition{
+		Key: key, CreateOnly: req.CreateOnly != nil && *req.CreateOnly, ValueType: valueType, Description: req.Description, Required: req.Required, DefaultValue: req.DefaultValue,
+	}, confirmations, nil
+}
+
+func (s *server) upsertRuntimeVariableDefinition(ctx context.Context, org slug.Slug, input model.RuntimeVariableDefinition, confirmations []slug.Slug) (api.RuntimeVariableDefinition, error) {
+	definition, err := s.environmentsService.UpsertRuntimeVariableDefinition(ctx, org, input, confirmations, reqctx.AuditActor(ctx))
+	if err != nil {
+		return api.RuntimeVariableDefinition{}, err
+	}
+	return runtimeVariableDefinitionToHTTP(*definition), nil
 }
 
 func (s *server) DeleteRuntimeVariableDefinition(c fiber.Ctx, org api.SlugParam, key api.RuntimeVariableKeyParam, params api.DeleteRuntimeVariableDefinitionParams) error {
@@ -102,10 +130,14 @@ func (s *server) DeleteRuntimeVariableDefinition(c fiber.Ctx, org api.SlugParam,
 	if err != nil {
 		return err
 	}
-	if err := s.environmentsService.DeleteRuntimeVariableDefinition(c.Context(), orgSlug, key, confirmations, s.eventActor(c)); err != nil {
+	if err := s.deleteRuntimeVariableDefinition(c.Context(), orgSlug, key, confirmations); err != nil {
 		return mapServiceError(err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) deleteRuntimeVariableDefinition(ctx context.Context, org slug.Slug, key string, confirmations []slug.Slug) error {
+	return s.environmentsService.DeleteRuntimeVariableDefinition(ctx, org, key, confirmations, reqctx.AuditActor(ctx))
 }
 
 func runtimeVariableDefinitionConfirmations(values *[]api.Slug) ([]slug.Slug, error) {

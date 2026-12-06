@@ -15,3 +15,6 @@ var (
 	ErrEnvironmentSecretNotFound  = environments.ErrEnvironmentSecretNotFound
 	ErrInvalidEnvironmentSecret   = xerror.InvalidInput(xerror.EnvironmentSecret)
 )
+
+var ErrProtectionChangeForbidden = xerror.New(xerror.KindForbidden,
+	"ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN", "Delegated callers cannot change environment protection")

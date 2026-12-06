@@ -1,0 +1,162 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
+)
+
+func checkMCPEnvironmentCatalog(t *testing.T, db *pgxpool.Pool, server *transport.Server, tokens *mcpauthsvc.TokenService,
+	user, machine, readOnly, nativeKey string, rest func(*testing.T, string, string, string, string, int) string,
+) {
+	t.Helper()
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6201,10,'MCP environment fixture','mcp-environment-fixture');
+INSERT INTO permissions (resource,action)
+VALUES ('environments','read'),('environments','update'),('environments','create'),('environments','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 6201,id FROM permissions WHERE resource='environments' AND action IN ('read','update','create','delete');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6201,'organization','organizations',10),(10,NULL,15,6201,'organization','organizations',10);
+INSERT INTO environments (id,organization_id,slug,name,protected)
+VALUES (6202,20,'mcp-fixture','Other tenant environment',true);
+`)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		_, err := db.Exec(ctx, `
+DELETE FROM project_environments WHERE organization_id=10 AND environment_id IN
+  (SELECT id FROM environments WHERE organization_id=10 AND slug='mcp-fixture');
+DELETE FROM environments WHERE organization_id IN (10,20) AND slug='mcp-fixture';
+DELETE FROM authorization_scoped_grants WHERE role_id=6201;
+DELETE FROM role_permissions WHERE role_id=6201;
+DELETE FROM roles WHERE id=6201;
+`)
+		require.NoError(t, err)
+	})
+
+	call := newMCPFixtureCall(t, server, tokens)
+	ok := func(token, name, args string) string {
+		t.Helper()
+		var reply struct {
+			Result struct {
+				IsError    bool            `json:"isError"`
+				Structured json.RawMessage `json:"structuredContent"`
+			} `json:"result"`
+		}
+		raw := call(token, name, args, http.StatusOK)
+		require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+		require.False(t, reply.Result.IsError, "%s", raw)
+		require.NotEmpty(t, reply.Result.Structured, "%s", raw)
+		return string(reply.Result.Structured)
+	}
+	const (
+		envPath         = `"path":{"environment_slug":"mcp-fixture"}`
+		associationPath = `"path":{"project_slug":"visible","environment_slug":"mcp-fixture"}`
+		projectPath     = `{"path":{"project_slug":"visible"}}`
+		envREST         = "/organizations/first/environments/mcp-fixture"
+		projectREST     = "/organizations/first/projects/visible/environments"
+		create          = `{"body":{"slug":"mcp-fixture","name":"MCP fixture","color":"blue","protected":true}}`
+		confirmation    = `"protected_environment_confirmation":"mcp-fixture"`
+	)
+	require.Contains(t, call(readOnly, "create_environment", create, http.StatusOK), "AUTH_FORBIDDEN")
+	created := ok(user, "create_environment", create)
+	require.Contains(t, created, "MCP fixture")
+	require.JSONEq(t, rest(t, http.MethodGet, envREST, machine, "", http.StatusOK), created)
+	require.JSONEq(t, rest(t, http.MethodGet, "/organizations/first/environments?limit=1", user, "", http.StatusOK),
+		ok(user, "list_environments", `{"query":{"limit":1}}`))
+	require.Contains(t, call(user, "create_environment", create, http.StatusOK), "ENVIRONMENT_ALREADY_EXISTS")
+
+	const (
+		variablePath = `"path":{"environment_slug":"mcp-fixture","runtime_variable_key":"REGION"}`
+		variableREST = envREST + "/runtime-variables"
+		secretPath   = `{"path":{"environment_slug":"mcp-fixture","environment_secret_key":"SERVICE_KEY"}}`
+		secretREST   = envREST + "/secrets"
+		secretValue  = "synthetic-secret-environment-plaintext"
+		confirmed    = "?protected_environment_confirmation=mcp-fixture"
+	)
+	require.Contains(t, call(machine, "upsert_environment_runtime_variable",
+		"{"+variablePath+`,"body":{"value_type":"text","value":"eu-fixture"}}`, http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+	storedVariable := ok(machine, "upsert_environment_runtime_variable",
+		"{"+variablePath+`,"body":{"value_type":"text","value":"eu-fixture",`+confirmation+"}}")
+	require.Contains(t, storedVariable, "eu-fixture")
+	require.JSONEq(t, storedVariable, ok(readOnly, "get_environment_runtime_variable", "{"+variablePath+"}"))
+	require.JSONEq(t, rest(t, http.MethodGet, variableREST, user, "", http.StatusOK),
+		ok(user, "list_environment_runtime_variables", "{"+envPath+"}"))
+	const (
+		definitionPath  = `"path":{"runtime_variable_key":"REGION"}`
+		definitionBody  = `"body":{"value_type":"text","required":true,"default_value":"fallback-region","create_only":true`
+		definitionCheck = `"protected_environment_confirmations":["mcp-fixture"]`
+		comparisonPath  = "/organizations/first/runtime-variable-comparison?used_key=REGION&used_key=UNSET_FIXTURE"
+		comparisonArgs  = `{"query":{"used_key":["REGION","UNSET_FIXTURE"]}}`
+	)
+	require.Contains(t, call(user, "upsert_runtime_variable_definition", "{"+definitionPath+","+definitionBody+"}}", http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+	definition := "{" + definitionPath + "," + definitionBody + "," + definitionCheck + "}}"
+	require.Contains(t, ok(user, "upsert_runtime_variable_definition", definition), "fallback-region")
+	require.Contains(t, call(machine, "upsert_runtime_variable_definition", definition, http.StatusOK), "RUNTIME_VARIABLE_ALREADY_EXISTS")
+	compared := ok(readOnly, "compare_runtime_variables", comparisonArgs)
+	require.JSONEq(t, rest(t, http.MethodGet, comparisonPath, readOnly, "", http.StatusOK), compared)
+	require.Contains(t, compared, "UNSET_FIXTURE")
+	require.Contains(t, compared, "fallback-region")
+	require.Contains(t, call(machine, "delete_runtime_variable_definition", "{"+definitionPath+"}", http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+	require.JSONEq(t, "{}", ok(machine, "delete_runtime_variable_definition", "{"+definitionPath+",\"query\":{"+definitionCheck+"}}"))
+	require.JSONEq(t, storedVariable, ok(user, "get_environment_runtime_variable", "{"+variablePath+"}"))
+
+	require.Contains(t, call(machine, "delete_environment_runtime_variable", "{"+variablePath+"}", http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+	require.JSONEq(t, "{}", ok(machine, "delete_environment_runtime_variable", "{"+variablePath+",\"query\":{"+confirmation+"}}"))
+	require.NotContains(t, ok(user, "list_environment_runtime_variables", "{"+envPath+"}"), "REGION")
+
+	storedSecret := rest(t, http.MethodPut, secretREST+"/SERVICE_KEY", nativeKey, `{"value":"`+secretValue+`",`+confirmation+"}", http.StatusOK)
+	require.NotContains(t, storedSecret, secretValue)
+	metadata := ok(readOnly, "get_environment_secret_metadata", secretPath)
+	require.JSONEq(t, storedSecret, metadata)
+	require.NotContains(t, metadata, `"value"`)
+	metadata = ok(machine, "list_environment_secret_metadata", "{"+envPath+"}")
+	require.JSONEq(t, rest(t, http.MethodGet, secretREST, machine, "", http.StatusOK), metadata)
+	require.NotContains(t, metadata, secretValue)
+	rest(t, http.MethodDelete, secretREST+"/SERVICE_KEY"+confirmed, nativeKey, "", http.StatusNoContent)
+
+	exec(`
+DELETE FROM authorization_scoped_grants WHERE role_id=6201;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,a.member_id,a.api_key_id,6201,'resource','environments',e.id
+FROM environments e CROSS JOIN (VALUES (19,NULL::bigint),(NULL::bigint,15)) a(member_id,api_key_id)
+WHERE e.organization_id=10 AND e.slug='mcp-fixture';
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6201,'project','projects',11),(10,NULL,15,6201,'project','projects',11);
+`)
+	require.Contains(t, call(user, "list_environments", `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+	require.Contains(t, call(user, "compare_runtime_variables", comparisonArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	for _, token := range []string{user, machine} {
+		require.JSONEq(t, rest(t, http.MethodGet, envREST, token, "", http.StatusOK), ok(token, "get_environment", "{"+envPath+"}"))
+		require.Contains(t, call(token, "get_environment", `{"path":{"slug":"second","environment_slug":"mcp-fixture"}}`, http.StatusOK), "VALIDATION_FAILED")
+		require.Contains(t, call(token, "get_environment", `{"path":{"environment_slug":"catalog-qa"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		noConfirmation := `{` + envPath + `,"body":{"name":"MCP fixture","color":"blue","protected":true}}`
+		require.Contains(t, call(token, "update_environment", noConfirmation, http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+		removeProtection := `{` + envPath + `,"body":{"name":"MCP fixture","color":"blue","protected":false,` + confirmation + `}}`
+		require.Contains(t, call(token, "update_environment", removeProtection, http.StatusOK), "ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN")
+		updated := fmt.Sprintf(`{%s,"body":{"name":"Updated MCP fixture","color":"blue","protected":true,%s}}`, envPath, confirmation)
+		require.Contains(t, ok(token, "update_environment", updated), "Updated MCP fixture")
+		require.Contains(t, call(token, "enable_project_environment", `{"path":{"project_slug":"hidden","environment_slug":"mcp-fixture"},"body":{`+confirmation+`}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, call(token, "enable_project_environment", "{"+associationPath+"}", http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+		require.Contains(t, ok(token, "enable_project_environment", "{"+associationPath+",\"body\":{"+confirmation+"}}"), "Updated MCP fixture")
+		require.JSONEq(t, rest(t, http.MethodGet, projectREST, token, "", http.StatusOK), ok(token, "list_project_environments", projectPath))
+		require.Contains(t, call(token, "disable_project_environment", "{"+associationPath+"}", http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+		require.JSONEq(t, "{}", ok(token, "disable_project_environment", "{"+associationPath+",\"query\":{"+confirmation+"}}"))
+		require.NotContains(t, ok(token, "list_project_environments", projectPath), "mcp-fixture")
+	}
+}
