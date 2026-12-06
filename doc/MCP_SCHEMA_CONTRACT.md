@@ -122,6 +122,14 @@ action per HTTP method and route alongside any referenced OpenAPI operation IDs.
 Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
+
+When the installation and grant expose both run inspection tools, discovery
+and legacy initialization describe how to investigate a failed run. Use
+`list_pipeline_runs` for the selected project and environment and follow its
+cursor to find runs in the requested time window. Use `read_run_progress` for
+the selected run and follow its event cursor to find the failed step. Cite the
+step and failure category when recorded.
+
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
 

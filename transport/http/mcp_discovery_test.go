@@ -137,6 +137,28 @@ func TestMCPPaginationAndPreviewInputs(t *testing.T) {
 	t.Fatal("missing MCP deployment preview contract")
 }
 
+func TestMCPFailedRunGuideRequiresBothToolsInScope(t *testing.T) {
+	principal := authorization.DelegatedPrincipal{Organization: "first", User: "member"}
+	scope := func(operations ...string) context.Context {
+		t.Helper()
+		var keys []string
+		for _, operation := range operations {
+			keys = append(keys, authorization.DelegationScopeKey(principal.Source(), operation))
+		}
+		return authorization.WithDelegatedPrincipal(t.Context(), principal, keys, func(context.Context, postgres.DBTX) error { return nil })
+	}
+	entries := []mcpCatalogEntry{
+		{MCPToolRegistration: MCPToolRegistration{Name: "list_pipeline_runs", PolicyOperation: "listPipelineRuns"}},
+		{MCPToolRegistration: MCPToolRegistration{Name: "read_run_progress", PolicyOperation: "getPipelineRunProgress"}},
+	}
+	complete := scope("listPipelineRuns", "getPipelineRunProgress")
+	require.Contains(t, mcpRunFailureInstructions(complete, entries), "Why did last night's run fail?")
+	require.Empty(t, mcpRunFailureInstructions(scope("listPipelineRuns"), entries))
+	require.Empty(t, mcpRunFailureInstructions(complete, entries[:1]))
+	entries[1].Available = func() bool { return false }
+	require.Empty(t, mcpRunFailureInstructions(complete, entries))
+}
+
 func TestMCPDiscoveryJourneys(t *testing.T) {
 	denyAuthored := false
 	policy, err := authorization.New(nil, func(_ context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
