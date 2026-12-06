@@ -1228,10 +1228,10 @@
     {
       "id": "createPipelineTrigger",
       "status": "partial_tool",
-      "effects": "creates a disabled schedule or completion definition with no execution grant",
-      "acceptance": "exact environment and target pipeline authority with no new execution grant or webhook credentials",
-      "pendingVariant": "Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.",
-      "tool": "create_disabled_pipeline_trigger",
+      "effects": "creates a schedule or disabled completion trigger",
+      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
+      "pendingVariant": "Pinned schedules and schedule retries and preflight need exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.",
+      "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
@@ -1255,7 +1255,7 @@
           "pipeline_triggers:update=project_environments",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated creation admits disabled schedules and completions without issuing a credential or execution grant"
+        "conditions": "Delegated creation binds enabled schedule revisions to their OAuth origin and admits disabled completion definitions without issuing credentials"
       }
     },
     {
@@ -6452,10 +6452,10 @@
     {
       "id": "updatePipelineTrigger",
       "status": "partial_tool",
-      "effects": "replaces a trigger definition with enabled set to false and any completion execution grant turned off",
-      "acceptance": "exact trigger and target pipeline authority with no new execution grant",
-      "pendingVariant": "Delegated activation and completion execution grants need the initiating grant bound to future worker execution.",
-      "tool": "update_disabled_pipeline_trigger",
+      "effects": "replaces a trigger definition and can enable a schedule under the calling grant",
+      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules",
+      "pendingVariant": "Pinned schedules and schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.",
+      "tool": "update_pipeline_trigger",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
@@ -6477,7 +6477,7 @@
           "pipelines:execute=deployed_pipelines",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated updates require a disabled definition plus exact schedule or webhook execute authority or read on both completion endpoints"
+        "conditions": "Delegated updates bind enabled schedule revisions to their OAuth origin and require exact schedule or webhook execute authority or read access on both completion endpoints"
       }
     },
     {
@@ -15465,15 +15465,15 @@
       }
     },
     {
-      "name": "create_disabled_pipeline_trigger",
+      "name": "create_pipeline_trigger",
       "operation": "createPipelineTrigger",
       "successStatus": "201",
-      "effect": "creates a disabled schedule or completion definition with no execution grant",
-      "acceptance": "exact environment and target pipeline authority with no new execution grant or webhook credentials",
+      "effect": "creates a schedule or disabled completion trigger",
+      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -16077,10 +16077,26 @@
             {
               "properties": {
                 "body": {
-                  "properties": {
-                    "enabled": {
-                      "const": false
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "schedule"
+                        }
+                      }
                     },
+                    {
+                      "properties": {
+                        "enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
                     "completion": {
                       "properties": {
                         "execution_grant_enabled": {
@@ -16882,15 +16898,15 @@
       }
     },
     {
-      "name": "update_disabled_pipeline_trigger",
+      "name": "update_pipeline_trigger",
       "operation": "updatePipelineTrigger",
       "successStatus": "200",
-      "effect": "replaces a trigger definition with enabled set to false and any completion execution grant turned off",
-      "acceptance": "exact trigger and target pipeline authority with no new execution grant",
+      "effect": "replaces a trigger definition and can enable a schedule under the calling grant",
+      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -17527,10 +17543,26 @@
             {
               "properties": {
                 "body": {
-                  "properties": {
-                    "enabled": {
-                      "const": false
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "schedule"
+                        }
+                      }
                     },
+                    {
+                      "properties": {
+                        "enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
                     "completion": {
                       "properties": {
                         "execution_grant_enabled": {

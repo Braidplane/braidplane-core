@@ -32,7 +32,7 @@ func (s *service) CreatePipelineTrigger(
 		// shortcut: admit webhook creation once its one-time key can be delivered through a secure interaction
 		return nil, ErrDelegatedWebhookIssuance
 	}
-	ctx, err := disabledDelegatedDefinition(ctx, newTrigger.Enabled, newTrigger.CompletionConfig)
+	ctx, err := delegatedTriggerDefinition(ctx, newTrigger.Type, newTrigger.Enabled, newTrigger.CompletionConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +141,9 @@ func (s *service) CreatePipelineTrigger(
 			return err
 		}
 		created = toModelTrigger(repoTrigger)
+		if err := bindDelegatedSchedule(ctx, tx, orgSlug, projectSlug, environmentSlug, created, "createPipelineTrigger"); err != nil {
+			return err
+		}
 		if created.Type == model.PipelineTriggerTypeWebhook {
 			issued, err := s.webhookSecrets.IssuePipelineWebhookSecret(ctx, credentialssvc.PipelineWebhookSecretParams{
 				OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug, TriggerSlug: created.Slug,
@@ -327,7 +330,7 @@ func (s *service) UpdatePipelineTrigger(
 	update model.UpdatePipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
-	ctx, err := disabledDelegatedDefinition(ctx, update.Enabled, update.CompletionConfig)
+	ctx, err := delegatedTriggerDefinition(ctx, update.Type, update.Enabled, update.CompletionConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -415,6 +418,9 @@ func (s *service) UpdatePipelineTrigger(
 			return err
 		}
 		updated = toModelTrigger(repoTrigger)
+		if err := bindDelegatedSchedule(ctx, tx, orgSlug, projectSlug, environmentSlug, updated, "updatePipelineTrigger"); err != nil {
+			return err
+		}
 		return s.recordPipelineTriggerEvent(
 			ctx,
 			tx,
@@ -432,12 +438,12 @@ func (s *service) UpdatePipelineTrigger(
 	return updated, nil
 }
 
-func disabledDelegatedDefinition(ctx context.Context, enabled bool, completion *model.PipelineTriggerCompletionConfig) (context.Context, error) {
+func delegatedTriggerDefinition(ctx context.Context, kind model.PipelineTriggerType, enabled bool, completion *model.PipelineTriggerCompletionConfig) (context.Context, error) {
 	if authorization.DelegatedSource(ctx) == "" {
 		return ctx, nil
 	}
-	// shortcut: admit activation once future workers can recheck the initiating grant
-	if enabled || completion != nil && completion.ExecutionGrantEnabled {
+	// shortcut: admit webhook and completion activation once their workers recheck the originating grant
+	if enabled && kind != model.PipelineTriggerTypeSchedule || completion != nil && completion.ExecutionGrantEnabled {
 		return ctx, ErrDelegatedTriggerActivation
 	}
 	return postgres.WithConsistentSnapshot(ctx), nil

@@ -7537,10 +7537,12 @@ paths:
       description: >-
         Creates an environment-scoped trigger definition. Schedule and webhook definitions
         require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
-        Delegated callers can create schedule and completion definitions with enabled set to false.
-        Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
+        Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a
+        captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation.
+        Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
+        authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
         project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
-        downstream deployment. Set completion.execution_grant_enabled to false.
+        downstream deployment. Keep the completion trigger and its execution grant disabled.
         Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines
@@ -7768,10 +7770,12 @@ paths:
       description: >-
         Fully replaces mutable pipeline trigger definition fields and increments the trigger revision.
         Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute,
-        including disabled definitions. Delegated completion updates require pipeline_triggers:update
-        on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers
-        must set enabled to false and must set completion.execution_grant_enabled to false when updating
-        a completion trigger.
+        including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an
+        unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic
+        retries for this form of activation. Each enabled revision uses the originating user grant or machine
+        registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled.
+        Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
+        on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
