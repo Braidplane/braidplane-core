@@ -81,7 +81,7 @@ deletePersonalAccessToken,pending_policy,,product state change,first-party secre
 deletePipelineDraft,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 deletePipelineTrigger,tool,,deletes the selected trigger and revokes its webhook credentials,,
 deleteProject,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+deleteQuery,tool,,,,
 deleteRevokedAPIKey,credential_boundary,API key security,deletes an already revoked API key record,authenticated Core session,Verify a delegated credential cannot delete the retained key record
 deleteRevokedPersonalAccessToken,credential_boundary,Account security,deletes an already revoked personal access token record,authenticated Core session,Verify a delegated credential cannot delete the retained token record
 deleteRole,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -237,7 +237,7 @@ resendVerificationEmail,workflow_stage,Core account setup,product state change,f
 resetPassword,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 resolveNotification,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 restoreDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-restoreQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+restoreQuery,tool,,,,
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 revalidatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 revokeDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
