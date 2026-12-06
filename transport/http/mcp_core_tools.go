@@ -56,6 +56,7 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
 	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
@@ -69,6 +70,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
+	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
+	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
+	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
+	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
+	{"get_pipeline_webhook_delivery", "getPipelineWebhookDelivery", "200", "reads one authorized webhook delivery diagnostic", "recorded revision scope and payload isolation", nil},
 	{
 		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details", "exact run scope and retained evidence redaction",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
@@ -106,6 +112,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"create_project", "createProject", "201", "creates a project with the installation's usual defaults", "organization scope, project admission and actor attribution", nil},
 	{"update_project", "updateProject", "200", "updates the name of the selected project", "exact project scope, write consent and actor attribution", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
+	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{"list_data_sources", "listDataSources", "200", "lists organization data source metadata with delegated redaction", "organization scope and page parity", nil},
@@ -122,6 +129,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_project_environments", "listProjectEnvironments", "200", "lists environments enabled for one project", "project scope and environment discovery", nil},
 	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
+	{"list_queries", "listQueries", "200", "lists saved query definitions for one source", "source scope and separate restore permission for deleted definitions", nil},
 	{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
@@ -138,8 +146,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
+	queriesAvailable := func() bool { return s.queriesService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
 	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
+	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
+	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
@@ -149,6 +160,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
+		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
+		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},
+		"listPipelineWebhookDeliveries":       {s.prepareMCPListPipelineWebhookDeliveries, webhooksAvailable},
+		"getPipelineWebhookDelivery":          {s.prepareMCPGetPipelineWebhookDelivery, webhooksAvailable},
 		"getPipelineRun":                      {s.prepareMCPGetPipelineRun, runEvidenceAvailable},
 		"getPipelineRunCompletion":            {s.prepareMCPGetPipelineRunCompletion, runEvidenceAvailable},
 		"getPipelineRunConnected":             {s.prepareMCPGetPipelineRunConnected, runEvidenceAvailable},
@@ -157,6 +173,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
 		"listDataSources":                     {s.prepareMCPListDataSources, dataSourcesAvailable},
+		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
+		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
@@ -178,6 +196,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},
 		"updateProject":                      {s.prepareMCPUpdateProject, projectWritesAvailable},
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
+		"getMemberInvitation":                {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
 		"removeMember":                       {s.prepareMCPRemoveMember, func() bool { return s.membersService != nil && s.admissionService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},

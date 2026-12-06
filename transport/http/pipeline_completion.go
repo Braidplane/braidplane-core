@@ -17,29 +17,29 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
-type runEvidenceAccess struct {
+type relatedReadAccess struct {
 	server *server
 	input  authorization.Input
 }
 
-func (s *server) restRunEvidenceAccess(c fiber.Ctx, org slug.Slug) runEvidenceAccess {
+func (s *server) restRelatedReadAccess(c fiber.Ctx, org slug.Slug) relatedReadAccess {
 	input := s.routeAuthorizationInput(c, authorization.Input{OrgSlug: &org, Action: model.Read})
 	if key, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		input.APIKeySlug, input.APIKeyRoleSlug = key.Slug, key.Role
 	} else {
 		input.UserSlug = reqctx.GetUserSlug(c, s.sessionStore)
 	}
-	return runEvidenceAccess{server: s, input: input}
+	return relatedReadAccess{server: s, input: input}
 }
 
-func (a runEvidenceAccess) check(ctx context.Context, resource model.Resource, target model.AuthorizationTarget, purpose, expectedID string) error {
+func (a relatedReadAccess) check(ctx context.Context, resource model.Resource, target model.AuthorizationTarget, purpose, expectedID string) error {
 	input := a.input
 	input.Resource, input.Target, input.CheckPurpose, input.ExpectedTargetID = resource, target, purpose, expectedID
 	_, err := a.server.authorizeRequest(ctx, input, false)
 	return err
 }
 
-func (a runEvidenceAccess) checkRetained(ctx context.Context, resource model.Resource, target model.AuthorizationTarget, purpose string, id int64) error {
+func (a relatedReadAccess) checkRetained(ctx context.Context, resource model.Resource, target model.AuthorizationTarget, purpose string, id int64) error {
 	expected, err := retainedTargetID(ctx, resource, target, id)
 	if err != nil {
 		return err
@@ -59,14 +59,14 @@ func (s *server) GetPipelineRunCompletion(c fiber.Ctx, orgParam api.SlugParam, p
 	if err = s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	response, err := s.getRunCompletion(c.Context(), s.restRunEvidenceAccess(c, org), org, project, environment, run)
+	response, err := s.getRunCompletion(c.Context(), s.restRelatedReadAccess(c, org), org, project, environment, run)
 	if err != nil {
 		return err
 	}
 	return c.JSON(response)
 }
 
-func (s *server) getRunCompletion(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (*api.PipelineRunCompletion, error) {
+func (s *server) getRunCompletion(ctx context.Context, access relatedReadAccess, org, project, environment, run slug.Slug) (*api.PipelineRunCompletion, error) {
 	if _, err := s.pipelinesService.GetRun(ctx, org, project, environment, run.String()); err != nil {
 		return nil, mapServiceErrorContext(ctx, err)
 	}
@@ -80,7 +80,7 @@ func (s *server) getRunCompletion(ctx context.Context, access runEvidenceAccess,
 	return s.authorizedCompletion(ctx, access, org, project, environment, evidence)
 }
 
-func (s *server) authorizedCompletion(ctx context.Context, access runEvidenceAccess, org, project, environment slug.Slug, evidence *model.PipelineRunCompletion) (*api.PipelineRunCompletion, error) {
+func (s *server) authorizedCompletion(ctx context.Context, access relatedReadAccess, org, project, environment slug.Slug, evidence *model.PipelineRunCompletion) (*api.PipelineRunCompletion, error) {
 	filtered := *evidence
 	filtered.Parent = nil
 	filtered.Children = []model.PipelineCompletionDecision{}
@@ -136,7 +136,7 @@ func toAPICompletion(evidence *model.PipelineRunCompletion) *api.PipelineRunComp
 	return &result
 }
 
-func (s *server) completionDecisionReadable(ctx context.Context, access runEvidenceAccess, org, project, environment slug.Slug, decision model.PipelineCompletionDecision) (bool, error) {
+func (s *server) completionDecisionReadable(ctx context.Context, access relatedReadAccess, org, project, environment slug.Slug, decision model.PipelineCompletionDecision) (bool, error) {
 	if authorization.DelegatedSource(ctx) != "" && !decision.RetainedRunIdentitiesMatch {
 		return false, nil
 	}
@@ -190,7 +190,7 @@ func (s *server) completionDecisionReadable(ctx context.Context, access runEvide
 	return optionalAuthorizationResult(ctx, err)
 }
 
-func (s *server) retainedTriggerReadable(ctx context.Context, access runEvidenceAccess, org, project, environment, triggerSlug slug.Slug, triggerID, revision int64) (bool, error) {
+func (s *server) retainedTriggerReadable(ctx context.Context, access relatedReadAccess, org, project, environment, triggerSlug slug.Slug, triggerID, revision int64) (bool, error) {
 	target := model.AuthorizationTarget{Kind: "pipeline_triggers", Slug: triggerSlug, ProjectSlug: project, EnvironmentSlug: environment}
 	if authorization.DelegatedSource(ctx) == "" {
 		return optionalAuthorizationResult(ctx, access.checkRetained(ctx, model.ResourcePipelineTriggers, target, "", triggerID))
@@ -258,7 +258,7 @@ func toAPICompletionDecision(d model.PipelineCompletionDecision) api.PipelineCom
 	return result
 }
 
-func artifactSourceReadable(ctx context.Context, access runEvidenceAccess, source slug.Slug, sourceID int64) (bool, error) {
+func artifactSourceReadable(ctx context.Context, access relatedReadAccess, source slug.Slug, sourceID int64) (bool, error) {
 	if source == "" {
 		return false, nil
 	}
@@ -266,7 +266,7 @@ func artifactSourceReadable(ctx context.Context, access runEvidenceAccess, sourc
 		model.AuthorizationTarget{Kind: "datasources", Slug: source}, "", sourceID))
 }
 
-func (s *server) filterArtifactDelivery(ctx context.Context, access runEvidenceAccess, project, environment slug.Slug, evidence *model.PipelineRunCompletion) error {
+func (s *server) filterArtifactDelivery(ctx context.Context, access relatedReadAccess, project, environment slug.Slug, evidence *model.PipelineRunCompletion) error {
 	if evidence.ArtifactDelivery == nil {
 		return nil
 	}
@@ -313,14 +313,14 @@ func (s *server) GetPipelineRunConnected(c fiber.Ctx, orgParam api.SlugParam, pr
 	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	response, err := s.getRunConnected(c.Context(), s.restRunEvidenceAccess(c, org), org, project, environment, run)
+	response, err := s.getRunConnected(c.Context(), s.restRelatedReadAccess(c, org), org, project, environment, run)
 	if err != nil {
 		return err
 	}
 	return c.JSON(response)
 }
 
-func (s *server) getRunConnected(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (api.PipelineRunConnected, error) {
+func (s *server) getRunConnected(ctx context.Context, access relatedReadAccess, org, project, environment, run slug.Slug) (api.PipelineRunConnected, error) {
 	if _, err := s.pipelinesService.GetRun(ctx, org, project, environment, run.String()); err != nil {
 		return api.PipelineRunConnected{}, mapServiceErrorContext(ctx, err)
 	}
@@ -372,7 +372,7 @@ func (s *server) getRunConnected(ctx context.Context, access runEvidenceAccess, 
 }
 
 // Completion outcomes and retry state describe the group as a whole.
-func (s *server) canReadCompletionAttempts(ctx context.Context, access runEvidenceAccess, project, env, selected slug.Slug, evidence *model.PipelineRunCompletion) error {
+func (s *server) canReadCompletionAttempts(ctx context.Context, access relatedReadAccess, project, env, selected slug.Slug, evidence *model.PipelineRunCompletion) error {
 	runs := make([]slug.Slug, 0, len(evidence.Attempts)+2)
 	runs = append(runs, evidence.RootRunSlug)
 	if evidence.FinalAttemptRunSlug != nil {
@@ -402,7 +402,7 @@ func (s *server) canReadCompletionAttempts(ctx context.Context, access runEviden
 	return canReadRelatedRuns(ctx, access, project, env, selected, runs)
 }
 
-func canReadRelatedRuns(ctx context.Context, access runEvidenceAccess, project, env, selected slug.Slug, runs []slug.Slug) error {
+func canReadRelatedRuns(ctx context.Context, access relatedReadAccess, project, env, selected slug.Slug, runs []slug.Slug) error {
 	checked := map[slug.Slug]bool{selected: true, "": true}
 	for _, run := range runs {
 		if checked[run] {

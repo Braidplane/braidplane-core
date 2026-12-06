@@ -1341,14 +1341,14 @@ func (s *server) GetPipelineRun(
 		return err
 	}
 
-	response, err := s.getRunDetail(c.Context(), s.restRunEvidenceAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, runSlug)
+	response, err := s.getRunDetail(c.Context(), s.restRelatedReadAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, runSlug)
 	if err != nil {
 		return err
 	}
 	return c.JSON(response)
 }
 
-func (s *server) getRunDetail(ctx context.Context, access runEvidenceAccess, org, project, env, runSlug slug.Slug) (api.PipelineRunRecord, error) {
+func (s *server) getRunDetail(ctx context.Context, access relatedReadAccess, org, project, env, runSlug slug.Slug) (api.PipelineRunRecord, error) {
 	run, err := s.pipelinesService.GetRun(ctx, org, project, env, runSlug.String())
 	if err != nil {
 		return api.PipelineRunRecord{}, mapServiceErrorContext(ctx, err)
@@ -1417,14 +1417,14 @@ func (s *server) ListPipelineRunTriggerRetryAttempts(
 		return err
 	}
 
-	response, err := s.listRunTriggerRetryAttempts(c.Context(), s.restRunEvidenceAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, runSlug)
+	response, err := s.listRunTriggerRetryAttempts(c.Context(), s.restRelatedReadAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, runSlug)
 	if err != nil {
 		return err
 	}
 	return c.JSON(response)
 }
 
-func (s *server) listRunTriggerRetryAttempts(ctx context.Context, access runEvidenceAccess, org, project, env, run slug.Slug) (api.PipelineRunTriggerRetryAttemptListResponse, error) {
+func (s *server) listRunTriggerRetryAttempts(ctx context.Context, access relatedReadAccess, org, project, env, run slug.Slug) (api.PipelineRunTriggerRetryAttemptListResponse, error) {
 	// Keep run-not-found behavior identical to the run detail endpoint while
 	// letting a real run with no retries return an empty diagnostics list.
 	if _, err := s.pipelinesService.GetRun(ctx, org, project, env, run.String()); err != nil {
@@ -1470,7 +1470,7 @@ func (s *server) listRunTriggerRetryAttempts(ctx context.Context, access runEvid
 	}, nil
 }
 
-func retainedRetryRunsReadable(ctx context.Context, access runEvidenceAccess, project, environment slug.Slug, attempt model.PipelineTriggerRetryAttempt) (bool, error) {
+func retainedRetryRunsReadable(ctx context.Context, access relatedReadAccess, project, environment slug.Slug, attempt model.PipelineTriggerRetryAttempt) (bool, error) {
 	type runTarget struct {
 		slug slug.Slug
 		id   int64

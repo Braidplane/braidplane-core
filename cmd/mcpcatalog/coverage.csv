@@ -112,7 +112,7 @@ getEnvironmentSecret,tool,,,metadata only; existing Core secret entry,
 getGoogleWorkspaceFile,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-getMemberInvitation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getMemberInvitation,tool,,read,,
 getNotification,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSArtifact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getODCSContract,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -134,10 +134,10 @@ getPipelineRun,tool,,,delegated run diagnostics with authorized artifact handoff
 getPipelineRunCompletion,tool,,,independently authorized retained relationships,
 getPipelineRunConnected,tool,,,independently authorized retained relationships,
 getPipelineRunProgress,tool,,,,
-getPipelineTrigger,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineTrigger,tool,,,trigger definition and completion endpoint authority,
 getPipelineValidationResult,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineVersion,tool,,,immutable authored spec,
-getPipelineWebhookDelivery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineWebhookDelivery,tool,,,delivery status without payload or credentials,
 getProject,tool,,,,
 getProjectReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProjectRepositorySetup,tool,,,project-scoped status without provider authorization links,
@@ -145,7 +145,7 @@ getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider au
 getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getQuery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getQuery,tool,,,authorized saved statement,
 getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getRole,tool,,read,,
@@ -198,17 +198,17 @@ listPipelineCreationProposals,tool,,,owner restriction before pagination and pro
 listPipelineDeployments,tool,,,,
 listPipelineRunTriggerRetryAttempts,tool,,,independently authorized trigger and run history,
 listPipelineRuns,tool,,,,
-listPipelineScheduleFires,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listPipelineTriggers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineScheduleFires,tool,,,retained status without raw diagnostics,
+listPipelineTriggers,tool,,,environment and completion endpoint authority,
 listPipelineValidationResults,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineVersions,tool,,,,
-listPipelineWebhookDeliveries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineWebhookDeliveries,tool,,,revision-scoped delivery status without payload or credentials,
 listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listQueries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listQueries,tool,,,authorized saved statements,
 listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRolePermissionCatalog,tool,,read,,

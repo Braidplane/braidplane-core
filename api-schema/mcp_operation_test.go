@@ -10,24 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestMCPHTTPAcknowledgementRequiresScalarValue(t *testing.T) {
-	raw, err := MCPObjectSchema("HTTPAcknowledgementCheck")
-	require.NoError(t, err)
-	schema := compileExport(t, raw)
-	for _, value := range []any{"ok", true, 1.5, json.Number("1e309")} {
-		require.NoError(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
-	}
-	for _, value := range []any{nil, map[string]any{}, []any{}} {
-		require.Error(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
-	}
-
-	rest, err := openapi3.NewLoader().LoadFromData(Source())
-	require.NoError(t, err)
-	require.NoError(t, rest.Components.Schemas["HTTPAcknowledgementCheck"].Value.VisitJSON(map[string]any{
-		"path": "status", "equals": json.Number("1e309"),
-	}))
-}
-
 func TestMCPProjectorUsesComposedOpenAPIWithoutChangingPublicContracts(t *testing.T) {
 	var core, distribution map[string]any
 	require.NoError(t, yaml.Unmarshal(Source(), &core))
@@ -173,6 +155,24 @@ func TestMCPNamedExampleRequiresValue(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte("examples: {summaryOnly: {summary: Example}}"), &missingValue))
 	_, err = doc.namedMCPExamples(missingValue)
 	require.ErrorContains(t, err, `MCP example "summaryOnly" requires an inline value`)
+}
+
+func TestMCPHTTPAcknowledgementRequiresScalarValue(t *testing.T) {
+	raw, err := MCPObjectSchema("HTTPAcknowledgementCheck")
+	require.NoError(t, err)
+	schema := compileExport(t, raw)
+	for _, value := range []any{"ok", true, 1.5, json.Number("1e309")} {
+		require.NoError(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+	for _, value := range []any{nil, map[string]any{}, []any{}} {
+		require.Error(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+
+	rest, err := openapi3.NewLoader().LoadFromData(Source())
+	require.NoError(t, err)
+	require.NoError(t, rest.Components.Schemas["HTTPAcknowledgementCheck"].Value.VisitJSON(map[string]any{
+		"path": "status", "equals": json.Number("1e309"),
+	}))
 }
 
 func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {

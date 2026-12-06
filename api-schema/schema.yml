@@ -3425,6 +3425,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitation'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Invitation access or delegated consent denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Invitation not found
           content:
@@ -5410,7 +5422,14 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/queries:
     get:
       summary: List queries
-      description: List all queries for a data source in the organization
+      description: >-
+        Return one page of saved query definitions for the selected data source.
+        For the next page, pass `next_cursor` as `cursor` with `direction=next`.
+        For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`.
+        Archived definitions are excluded by default. Including them requires
+        query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without
+        a page or cursor, retry the same request with a smaller `limit`.
+        Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
       tags:
         - queries
       operationId: listQueries
@@ -5438,6 +5457,12 @@ paths:
                 $ref: '#/components/schemas/QueryListResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not authorized to list the requested definitions or include archived queries
           content:
             application/json:
               schema:
@@ -5564,6 +5589,12 @@ paths:
                 $ref: '#/components/schemas/Query'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not authorized to read the selected query
           content:
             application/json:
               schema:
@@ -17612,7 +17643,7 @@ components:
             $ref: '#/components/schemas/Query'
         has_more:
           type: boolean
-          description: Whether there are more results
+          description: Whether a next page is available in the requested sort order
           example: false
         next_cursor:
           type: string

@@ -50,6 +50,19 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
 
+## `get_member_invitation`
+
+Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
+
+OpenAPI operation `getMemberInvitation` uses `GET /organizations/{slug}/member-invitations/{invitation_slug}`.
+
+REST responses
+
+- `200` Invitation details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
+- `404` Invitation not found
+
 ## `remove_member`
 
 Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
@@ -158,6 +171,75 @@ REST responses
 - `200` Safe saved proposal metadata
 - `403` Pipeline read permission required
 - `404` Creation proposal not found in this project
+
+## `list_pipeline_triggers`
+
+Lists environment-scoped pipeline trigger definitions without secret values.
+
+OpenAPI operation `listPipelineTriggers` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
+
+REST responses
+
+- `200` List of pipeline triggers
+- `400` Invalid pagination parameters or cursor
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, or environment not found
+
+## `get_pipeline_trigger`
+
+Returns one environment-scoped pipeline trigger definition without secret values.
+
+OpenAPI operation `getPipelineTrigger` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+REST responses
+
+- `200` Pipeline trigger details
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `list_pipeline_schedule_fires`
+
+Lists persisted schedule-fire diagnostics for one environment-scoped pipeline trigger.
+
+OpenAPI operation `listPipelineScheduleFires` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/fires`.
+
+REST responses
+
+- `200` List of pipeline schedule fires
+- `400` Invalid pagination or request parameters
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `list_pipeline_webhook_deliveries`
+
+Lists operator-safe delivery diagnostics for one environment-scoped webhook trigger.
+
+OpenAPI operation `listPipelineWebhookDeliveries` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries`.
+
+REST responses
+
+- `200` List of safe pipeline webhook delivery diagnostics
+- `400` Invalid pagination parameters
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `get_pipeline_webhook_delivery`
+
+Returns one operator-safe delivery diagnostic without request or mapped values.
+
+OpenAPI operation `getPipelineWebhookDelivery` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}`.
+
+REST responses
+
+- `200` Safe pipeline webhook delivery diagnostic
+- `400` Invalid delivery identity
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, or delivery not found
 
 ## `get_pipeline_run`
 
@@ -804,6 +886,19 @@ REST responses
 }
 ```
 
+## `get_query`
+
+Retrieve details of a specific query including parameter definitions
+
+OpenAPI operation `getQuery` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
+
+REST responses
+
+- `200` Query details
+- `400` Bad request
+- `403` Not authorized to read the selected query
+- `404` Query or organization not found
+
 ## `get_effective_permissions`
 
 Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
@@ -1015,6 +1110,19 @@ REST responses
   ]
 }
 ```
+
+## `list_queries`
+
+Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
+
+OpenAPI operation `listQueries` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries`.
+
+REST responses
+
+- `200` List of queries
+- `400` Bad request
+- `403` Not authorized to list the requested definitions or include archived queries
+- `404` Organization not found
 
 ## `preview_deployment_targets`
 
