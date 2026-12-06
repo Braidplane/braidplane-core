@@ -445,7 +445,7 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 		}
 	}
 	t.Run("creation proposal reads are filtered by owner before pagination", func(t *testing.T) {
-		checkCreationProposalCatalog(t, db, user, writer, machine, native, request)
+		checkCreationProposalCatalog(t, db, user, writer, machine, native, request, newMCPFixtureCall(t, server, tokens))
 	})
 	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=129`)
 	exec(t, `
