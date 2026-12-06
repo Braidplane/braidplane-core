@@ -136,6 +136,7 @@ func TestPipelineBindingSetupSelectedVersionAndFailures(t *testing.T) {
 				case prefix + "/environments/prod/pipeline-validation-results":
 					if scenario == "validation expired" {
 						w.WriteHeader(http.StatusUnauthorized)
+						writeJSON(w, `{"error":{"code":"AUTH_UNAUTHORIZED","message":"Authentication required"}}`)
 						return
 					}
 					if scenario == "validation failure" {

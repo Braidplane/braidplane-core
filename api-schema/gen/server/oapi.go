@@ -1921,6 +1921,7 @@ const (
 	MongoDBExecutionResultPayloadOperationTypeDeleteMany     MongoDBExecutionResultPayloadOperationType = "delete_many"
 	MongoDBExecutionResultPayloadOperationTypeDeleteOne      MongoDBExecutionResultPayloadOperationType = "delete_one"
 	MongoDBExecutionResultPayloadOperationTypeFind           MongoDBExecutionResultPayloadOperationType = "find"
+	MongoDBExecutionResultPayloadOperationTypeInsertMany     MongoDBExecutionResultPayloadOperationType = "insert_many"
 	MongoDBExecutionResultPayloadOperationTypeInsertOne      MongoDBExecutionResultPayloadOperationType = "insert_one"
 	MongoDBExecutionResultPayloadOperationTypeUpdateMany     MongoDBExecutionResultPayloadOperationType = "update_many"
 	MongoDBExecutionResultPayloadOperationTypeUpdateOne      MongoDBExecutionResultPayloadOperationType = "update_one"
@@ -1938,6 +1939,8 @@ func (e MongoDBExecutionResultPayloadOperationType) Valid() bool {
 	case MongoDBExecutionResultPayloadOperationTypeDeleteOne:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeFind:
+		return true
+	case MongoDBExecutionResultPayloadOperationTypeInsertMany:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeInsertOne:
 		return true
@@ -10725,7 +10728,7 @@ type FTPExecutionResult struct {
 		// Example: 2
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// Sheet Selected spreadsheet sheet name when format is spreadsheet
@@ -11086,7 +11089,7 @@ type GitExecutionResult struct {
 		// Example: 10
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// Sheet Selected spreadsheet sheet name when format is spreadsheet
@@ -12248,7 +12251,7 @@ type MongoDBExecutionResult struct {
 		// Example: 42
 		DocumentCount *int `json:"document_count,omitempty"`
 
-		// Documents Result documents (for find/aggregate operations)
+		// Documents Result documents for find or aggregate operations, or null when no document array was returned.
 		//
 		// Example: [{"_id":"507f1f77bcf86cd799439011","email":"alice@example.com","name":"Alice"}]
 		Documents *[]map[string]interface{} `json:"documents,omitempty"`
@@ -13423,7 +13426,7 @@ type ObjectRowsExecutionResult struct {
 
 	// Payload Object-row result data
 	Payload struct {
-		// ColumnNames Column names present in the rows
+		// ColumnNames Column names present in the rows, or null when the result has no column metadata.
 		//
 		// Example: ["hs_object_id","email","firstname"]
 		ColumnNames []string `json:"column_names"`
@@ -13456,7 +13459,7 @@ type ObjectRowsExecutionResult struct {
 		// Example: 2
 		RowCount int `json:"row_count"`
 
-		// Rows Normalized result rows
+		// Rows Normalized result rows, or null when the result has no row array.
 		//
 		// Example: [{"email":"alice@example.com","firstname":"Alice","hs_object_id":"123"},{"email":"bob@example.com","firstname":"Bob","hs_object_id":"456"}]
 		Rows []map[string]interface{} `json:"rows"`
@@ -19098,7 +19101,7 @@ type S3ExecutionResult struct {
 		// Example: 2
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// Sheet Selected spreadsheet sheet name when format is spreadsheet
@@ -19277,7 +19280,7 @@ type SQLExecutionResult struct {
 
 	// Payload SQL-specific result data
 	Payload struct {
-		// ColumnNames Column names (optional metadata)
+		// ColumnNames Column names, or null when the result has no column metadata.
 		//
 		// Example: ["id","email","last_login_at"]
 		ColumnNames *[]string `json:"column_names,omitempty"`
@@ -19290,7 +19293,7 @@ type SQLExecutionResult struct {
 		// Example: 2
 		RowCount int `json:"row_count"`
 
-		// Rows Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.
+		// Rows Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.
 		//
 		// Example: [{"email":"user1@example.com","id":1,"last_login_at":"2026-02-15T10:30:00Z"},{"email":"user2@example.com","id":2,"last_login_at":"2026-02-18T14:25:00Z"}]
 		Rows []map[string]interface{} `json:"rows"`
@@ -20449,7 +20452,7 @@ type WorkspaceFileExecutionResult struct {
 		// Example: 2
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// TargetPath Resolved stable Workspace file ID used for the operation
@@ -47129,6 +47132,24 @@ func (response ListQueryExecutions400JSONResponse) VisitListQueryExecutionsRespo
 	return ctx.JSON(&response)
 }
 
+type ListQueryExecutions401JSONResponse ErrorResponse
+
+func (response ListQueryExecutions401JSONResponse) VisitListQueryExecutionsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListQueryExecutions403JSONResponse ErrorResponse
+
+func (response ListQueryExecutions403JSONResponse) VisitListQueryExecutionsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ListQueryExecutions404JSONResponse ErrorResponse
 
 func (response ListQueryExecutions404JSONResponse) VisitListQueryExecutionsResponse(ctx fiber.Ctx) error {
@@ -47163,6 +47184,24 @@ type GetQueryExecution400JSONResponse ErrorResponse
 func (response GetQueryExecution400JSONResponse) VisitGetQueryExecutionResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type GetQueryExecution401JSONResponse ErrorResponse
+
+func (response GetQueryExecution401JSONResponse) VisitGetQueryExecutionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetQueryExecution403JSONResponse ErrorResponse
+
+func (response GetQueryExecution403JSONResponse) VisitGetQueryExecutionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -47963,6 +48002,15 @@ type ListEvents400JSONResponse ErrorResponse
 func (response ListEvents400JSONResponse) VisitListEventsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type ListEvents401JSONResponse ErrorResponse
+
+func (response ListEvents401JSONResponse) VisitListEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }
@@ -51106,6 +51154,15 @@ func (response ListPipelineValidationResults400JSONResponse) VisitListPipelineVa
 	return ctx.JSON(&response)
 }
 
+type ListPipelineValidationResults401JSONResponse ErrorResponse
+
+func (response ListPipelineValidationResults401JSONResponse) VisitListPipelineValidationResultsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ListPipelineValidationResults403JSONResponse ErrorResponse
 
 func (response ListPipelineValidationResults403JSONResponse) VisitListPipelineValidationResultsResponse(ctx fiber.Ctx) error {
@@ -51131,6 +51188,15 @@ type GetPipelineValidationResult200JSONResponse PipelineValidationResultRecord
 func (response GetPipelineValidationResult200JSONResponse) VisitGetPipelineValidationResultResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetPipelineValidationResult401JSONResponse ErrorResponse
+
+func (response GetPipelineValidationResult401JSONResponse) VisitGetPipelineValidationResultResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }
@@ -54483,6 +54549,24 @@ func (response GetQueryExecutionSummary400JSONResponse) VisitGetQueryExecutionSu
 	return ctx.JSON(&response)
 }
 
+type GetQueryExecutionSummary401JSONResponse ErrorResponse
+
+func (response GetQueryExecutionSummary401JSONResponse) VisitGetQueryExecutionSummaryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetQueryExecutionSummary403JSONResponse ErrorResponse
+
+func (response GetQueryExecutionSummary403JSONResponse) VisitGetQueryExecutionSummaryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetOrganizationRetentionPolicyRequestObject struct {
 	Slug SlugParam `json:"slug"`
 }
@@ -54854,6 +54938,15 @@ type ListSecurityAuditEvents400JSONResponse ErrorResponse
 func (response ListSecurityAuditEvents400JSONResponse) VisitListSecurityAuditEventsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type ListSecurityAuditEvents401JSONResponse ErrorResponse
+
+func (response ListSecurityAuditEvents401JSONResponse) VisitListSecurityAuditEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }

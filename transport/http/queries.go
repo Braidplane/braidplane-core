@@ -530,36 +530,36 @@ func (s *server) ListQueryExecutions(
 		return err
 	}
 
-	listReq := toQueryExecutionsListRequest(params)
-
-	response, err := s.queriesService.ListExecutions(
-		c.Context(),
-		orgSlug,
-		dsSlug,
-		querySlug,
-		listReq,
-	)
+	response, err := s.listQueryExecutions(c.Context(), orgSlug, dsSlug, querySlug, params)
 	if err != nil {
-		return mapServiceError(err)
+		return err
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listQueryExecutions(ctx context.Context, org, source, query slug.Slug, params api.ListQueryExecutionsParams) (api.QueryExecutionListResponse, error) {
+	response, err := s.queriesService.ListExecutions(ctx, org, source, query, toQueryExecutionsListRequest(params))
+	if err != nil {
+		return api.QueryExecutionListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
-	delegated := authorization.DelegatedSource(c.Context()) != ""
+	delegated := authorization.DelegatedSource(ctx) != ""
 	apiExecutions := make([]api.QueryExecutionRecord, 0, len(response.Items))
 	for _, execution := range response.Items {
 		record, err := retainedQueryExecutionResponse(execution, delegated)
 		if err != nil {
 			slog.Error("failed to map query executions", logging.ErrorAttr(err))
-			return apierror.InternalServerError()
+			return api.QueryExecutionListResponse{}, apierror.InternalServerError()
 		}
 		apiExecutions = append(apiExecutions, record)
 	}
 
-	return c.JSON(api.QueryExecutionListResponse{
+	return api.QueryExecutionListResponse{
 		Executions: apiExecutions,
 		HasMore:    response.HasMore,
 		NextCursor: response.NextCursor,
 		PrevCursor: response.PrevCursor,
-	})
+	}, nil
 }
 
 // GetQueryExecution retrieves a single query execution record by slug.
@@ -594,24 +594,24 @@ func (s *server) GetQueryExecution(
 		return err
 	}
 
-	execution, err := s.queriesService.GetExecution(
-		c.Context(),
-		orgSlug,
-		dsSlug,
-		querySlug,
-		executionSlug,
-	)
+	response, err := s.getQueryExecution(c.Context(), orgSlug, dsSlug, querySlug, executionSlug)
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
+	return c.JSON(response)
+}
 
-	apiExecution, err := retainedQueryExecutionResponse(execution, authorization.DelegatedSource(c.Context()) != "")
+func (s *server) getQueryExecution(ctx context.Context, org, source, query, executionSlug slug.Slug) (api.QueryExecutionRecord, error) {
+	execution, err := s.queriesService.GetExecution(ctx, org, source, query, executionSlug)
+	if err != nil {
+		return api.QueryExecutionRecord{}, mapServiceErrorContext(ctx, err)
+	}
+	response, err := retainedQueryExecutionResponse(execution, authorization.DelegatedSource(ctx) != "")
 	if err != nil {
 		slog.Error("failed to map query execution", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+		return api.QueryExecutionRecord{}, apierror.InternalServerError()
 	}
-
-	return c.JSON(apiExecution)
+	return response, nil
 }
 
 // GetQueryExecutionSummary returns the latest recorded successful saved-query execution.
@@ -625,9 +625,17 @@ func (s *server) GetQueryExecutionSummary(c fiber.Ctx, slugParam api.SlugParam) 
 		return err
 	}
 
-	summary, err := s.queriesService.GetExecutionSummary(c.Context(), orgSlug)
+	response, err := s.getQueryExecutionSummary(c.Context(), orgSlug)
 	if err != nil {
-		return mapServiceError(err)
+		return err
+	}
+	return c.JSON(response)
+}
+
+func (s *server) getQueryExecutionSummary(ctx context.Context, org slug.Slug) (api.QueryExecutionSummary, error) {
+	summary, err := s.queriesService.GetExecutionSummary(ctx, org)
+	if err != nil {
+		return api.QueryExecutionSummary{}, mapServiceErrorContext(ctx, err)
 	}
 
 	response := api.QueryExecutionSummary{}
@@ -640,7 +648,7 @@ func (s *server) GetQueryExecutionSummary(c fiber.Ctx, slugParam api.SlugParam) 
 		}
 	}
 
-	return c.JSON(response)
+	return response, nil
 }
 
 // buildQueryData constructs the Data JSON from API request fields.

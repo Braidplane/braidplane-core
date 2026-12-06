@@ -1922,6 +1922,7 @@ const (
 	MongoDBExecutionResultPayloadOperationTypeDeleteMany     MongoDBExecutionResultPayloadOperationType = "delete_many"
 	MongoDBExecutionResultPayloadOperationTypeDeleteOne      MongoDBExecutionResultPayloadOperationType = "delete_one"
 	MongoDBExecutionResultPayloadOperationTypeFind           MongoDBExecutionResultPayloadOperationType = "find"
+	MongoDBExecutionResultPayloadOperationTypeInsertMany     MongoDBExecutionResultPayloadOperationType = "insert_many"
 	MongoDBExecutionResultPayloadOperationTypeInsertOne      MongoDBExecutionResultPayloadOperationType = "insert_one"
 	MongoDBExecutionResultPayloadOperationTypeUpdateMany     MongoDBExecutionResultPayloadOperationType = "update_many"
 	MongoDBExecutionResultPayloadOperationTypeUpdateOne      MongoDBExecutionResultPayloadOperationType = "update_one"
@@ -1939,6 +1940,8 @@ func (e MongoDBExecutionResultPayloadOperationType) Valid() bool {
 	case MongoDBExecutionResultPayloadOperationTypeDeleteOne:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeFind:
+		return true
+	case MongoDBExecutionResultPayloadOperationTypeInsertMany:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeInsertOne:
 		return true
@@ -10726,7 +10729,7 @@ type FTPExecutionResult struct {
 		// Example: 2
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// Sheet Selected spreadsheet sheet name when format is spreadsheet
@@ -11087,7 +11090,7 @@ type GitExecutionResult struct {
 		// Example: 10
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// Sheet Selected spreadsheet sheet name when format is spreadsheet
@@ -12249,7 +12252,7 @@ type MongoDBExecutionResult struct {
 		// Example: 42
 		DocumentCount *int `json:"document_count,omitempty"`
 
-		// Documents Result documents (for find/aggregate operations)
+		// Documents Result documents for find or aggregate operations, or null when no document array was returned.
 		//
 		// Example: [{"_id":"507f1f77bcf86cd799439011","email":"alice@example.com","name":"Alice"}]
 		Documents *[]map[string]interface{} `json:"documents,omitempty"`
@@ -13424,7 +13427,7 @@ type ObjectRowsExecutionResult struct {
 
 	// Payload Object-row result data
 	Payload struct {
-		// ColumnNames Column names present in the rows
+		// ColumnNames Column names present in the rows, or null when the result has no column metadata.
 		//
 		// Example: ["hs_object_id","email","firstname"]
 		ColumnNames []string `json:"column_names"`
@@ -13457,7 +13460,7 @@ type ObjectRowsExecutionResult struct {
 		// Example: 2
 		RowCount int `json:"row_count"`
 
-		// Rows Normalized result rows
+		// Rows Normalized result rows, or null when the result has no row array.
 		//
 		// Example: [{"email":"alice@example.com","firstname":"Alice","hs_object_id":"123"},{"email":"bob@example.com","firstname":"Bob","hs_object_id":"456"}]
 		Rows []map[string]interface{} `json:"rows"`
@@ -19099,7 +19102,7 @@ type S3ExecutionResult struct {
 		// Example: 2
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// Sheet Selected spreadsheet sheet name when format is spreadsheet
@@ -19278,7 +19281,7 @@ type SQLExecutionResult struct {
 
 	// Payload SQL-specific result data
 	Payload struct {
-		// ColumnNames Column names (optional metadata)
+		// ColumnNames Column names, or null when the result has no column metadata.
 		//
 		// Example: ["id","email","last_login_at"]
 		ColumnNames *[]string `json:"column_names,omitempty"`
@@ -19291,7 +19294,7 @@ type SQLExecutionResult struct {
 		// Example: 2
 		RowCount int `json:"row_count"`
 
-		// Rows Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.
+		// Rows Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.
 		//
 		// Example: [{"email":"user1@example.com","id":1,"last_login_at":"2026-02-15T10:30:00Z"},{"email":"user2@example.com","id":2,"last_login_at":"2026-02-18T14:25:00Z"}]
 		Rows []map[string]interface{} `json:"rows"`
@@ -20450,7 +20453,7 @@ type WorkspaceFileExecutionResult struct {
 		// Example: 2
 		RowCount *int `json:"row_count,omitempty"`
 
-		// Rows Parsed data rows (read operation)
+		// Rows Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
 		Rows *[]map[string]interface{} `json:"rows,omitempty"`
 
 		// TargetPath Resolved stable Workspace file ID used for the operation
@@ -31343,14 +31346,14 @@ type ClientInterface interface {
 
 	// ListQueryExecutions List query executions
 	//
-	// List execution history for a specific query.
+	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions (the `ListQueryExecutions` operationId).
 	ListQueryExecutions(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, params *ListQueryExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetQueryExecution Get query execution
 	//
-	// Retrieve details of a specific query execution.
+	// Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug} (the `GetQueryExecution` operationId).
 	GetQueryExecution(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, executionSlug QueryExecutionSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32070,7 +32073,7 @@ type ClientInterface interface {
 
 	// CreatePipelineTriggerWithBody Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32079,7 +32082,7 @@ type ClientInterface interface {
 
 	// CreatePipelineTrigger Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32102,7 +32105,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineTriggerWithBody Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32111,7 +32114,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineTrigger Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35227,7 +35230,7 @@ func (c *Client) ExecuteQuery(ctx context.Context, slug SlugParam, dsSlug DataSo
 
 // ListQueryExecutions List query executions
 //
-// List execution history for a specific query.
+// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions (the `ListQueryExecutions` operationId).
 func (c *Client) ListQueryExecutions(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, params *ListQueryExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35244,7 +35247,7 @@ func (c *Client) ListQueryExecutions(ctx context.Context, slug SlugParam, dsSlug
 
 // GetQueryExecution Get query execution
 //
-// Retrieve details of a specific query execution.
+// Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug} (the `GetQueryExecution` operationId).
 func (c *Client) GetQueryExecution(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, executionSlug QueryExecutionSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36914,7 +36917,7 @@ func (c *Client) ListPipelineTriggers(ctx context.Context, slug SlugParam, proje
 
 // CreatePipelineTriggerWithBody Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36933,7 +36936,7 @@ func (c *Client) CreatePipelineTriggerWithBody(ctx context.Context, slug SlugPar
 
 // CreatePipelineTrigger Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -36986,7 +36989,7 @@ func (c *Client) GetPipelineTrigger(ctx context.Context, slug SlugParam, project
 
 // UpdatePipelineTriggerWithBody Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37005,7 +37008,7 @@ func (c *Client) UpdatePipelineTriggerWithBody(ctx context.Context, slug SlugPar
 
 // UpdatePipelineTrigger Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56922,7 +56925,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListQueryExecutionsWithResponse List query executions
 	//
-	// List execution history for a specific query.
+	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56931,7 +56934,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetQueryExecutionWithResponse Get query execution
 	//
-	// Retrieve details of a specific query execution.
+	// Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57765,7 +57768,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineTriggerWithBodyWithResponse Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57774,7 +57777,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineTriggerWithResponse Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57801,7 +57804,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineTriggerWithBodyWithResponse Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57810,7 +57813,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineTriggerWithResponse Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -63334,6 +63337,10 @@ type ListQueryExecutionsResponse struct {
 	JSON200 *QueryExecutionListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -63346,6 +63353,16 @@ func (r ListQueryExecutionsResponse) GetJSON200() *QueryExecutionListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListQueryExecutionsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListQueryExecutionsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListQueryExecutionsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -63389,6 +63406,10 @@ type GetQueryExecutionResponse struct {
 	JSON200 *QueryExecutionRecord
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -63401,6 +63422,16 @@ func (r GetQueryExecutionResponse) GetJSON200() *QueryExecutionRecord {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetQueryExecutionResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetQueryExecutionResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetQueryExecutionResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -64536,6 +64567,8 @@ type ListEventsResponse struct {
 	JSON200 *EventListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 }
@@ -64548,6 +64581,11 @@ func (r ListEventsResponse) GetJSON200() *EventListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListEventsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListEventsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -68595,6 +68633,8 @@ type ListPipelineValidationResultsResponse struct {
 	JSON200 *PipelineValidationResultListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 }
@@ -68607,6 +68647,11 @@ func (r ListPipelineValidationResultsResponse) GetJSON200() *PipelineValidationR
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListPipelineValidationResultsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListPipelineValidationResultsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -68648,6 +68693,8 @@ type GetPipelineValidationResultResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PipelineValidationResultRecord
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -68657,6 +68704,11 @@ type GetPipelineValidationResultResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetPipelineValidationResultResponse) GetJSON200() *PipelineValidationResultRecord {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetPipelineValidationResultResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -72815,6 +72867,10 @@ type GetQueryExecutionSummaryResponse struct {
 	JSON200 *QueryExecutionSummary
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -72825,6 +72881,16 @@ func (r GetQueryExecutionSummaryResponse) GetJSON200() *QueryExecutionSummary {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetQueryExecutionSummaryResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetQueryExecutionSummaryResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetQueryExecutionSummaryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -73432,6 +73498,8 @@ type ListSecurityAuditEventsResponse struct {
 	JSON200 *EventListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 }
@@ -73444,6 +73512,11 @@ func (r ListSecurityAuditEventsResponse) GetJSON200() *EventListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListSecurityAuditEventsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListSecurityAuditEventsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -75994,7 +76067,7 @@ func (c *ClientWithResponses) ExecuteQueryWithResponse(ctx context.Context, slug
 
 // ListQueryExecutionsWithResponse List query executions
 //
-// List execution history for a specific query.
+// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76009,7 +76082,7 @@ func (c *ClientWithResponses) ListQueryExecutionsWithResponse(ctx context.Contex
 
 // GetQueryExecutionWithResponse Get query execution
 //
-// Retrieve details of a specific query execution.
+// Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77413,7 +77486,7 @@ func (c *ClientWithResponses) ListPipelineTriggersWithResponse(ctx context.Conte
 
 // CreatePipelineTriggerWithBodyWithResponse Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77428,7 +77501,7 @@ func (c *ClientWithResponses) CreatePipelineTriggerWithBodyWithResponse(ctx cont
 
 // CreatePipelineTriggerWithResponse Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77473,7 +77546,7 @@ func (c *ClientWithResponses) GetPipelineTriggerWithResponse(ctx context.Context
 
 // UpdatePipelineTriggerWithBodyWithResponse Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77488,7 +77561,7 @@ func (c *ClientWithResponses) UpdatePipelineTriggerWithBodyWithResponse(ctx cont
 
 // UpdatePipelineTriggerWithResponse Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -82747,6 +82820,20 @@ func ParseListQueryExecutionsResponse(rsp *http.Response) (*ListQueryExecutionsR
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -82786,6 +82873,20 @@ func ParseGetQueryExecutionResponse(rsp *http.Response) (*GetQueryExecutionRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -83627,6 +83728,13 @@ func ParseListEventsResponse(rsp *http.Response) (*ListEventsResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
@@ -86751,6 +86859,13 @@ func ParseListPipelineValidationResultsResponse(rsp *http.Response) (*ListPipeli
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -86783,6 +86898,13 @@ func ParseGetPipelineValidationResultResponse(rsp *http.Response) (*GetPipelineV
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
@@ -90098,6 +90220,20 @@ func ParseGetQueryExecutionSummaryResponse(rsp *http.Response) (*GetQueryExecuti
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	}
 
 	return response, nil
@@ -90531,6 +90667,13 @@ func ParseListSecurityAuditEventsResponse(rsp *http.Response) (*ListSecurityAudi
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
