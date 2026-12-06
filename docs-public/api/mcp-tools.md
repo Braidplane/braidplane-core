@@ -782,7 +782,7 @@ REST responses
 
 ## `get_query_execution`
 
-Retrieve details of a specific query execution
+Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
 
 OpenAPI operation `getQueryExecution` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug}`.
 
@@ -966,7 +966,7 @@ REST responses
 
 ## `list_query_executions`
 
-List execution history for a specific query
+Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 
 OpenAPI operation `listQueryExecutions` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions`.
 
