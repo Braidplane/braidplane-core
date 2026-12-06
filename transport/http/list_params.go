@@ -412,6 +412,16 @@ func toPipelinesListRequest(params api.ListPipelinesParams) model.ListRequest {
 	}
 }
 
+// optionalPageRequest keeps the original unpaged contract for requests without page parameters.
+func optionalPageRequest[D ~string](limit *api.LimitParam, cursor *api.CursorParam, direction *D) *model.ListRequest {
+	if limit == nil && cursor == nil && direction == nil {
+		return nil
+	}
+	return &model.ListRequest{
+		Limit: int(ptr.Value(limit)), Cursor: ptr.Value(cursor), Direction: string(ptr.Value(direction)),
+	}
+}
+
 func toListRequest(
 	limit int,
 	cursor string,

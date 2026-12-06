@@ -27,18 +27,26 @@ func (r *Router) handleMembersPage(c fiber.Ctx) error {
 	limit := api.LimitParam(20)
 	params.Limit = &limit
 
-	cursor := strings.TrimSpace(c.Query("cursor"))
-	if cursor != "" {
-		cursorParam := cursor
-		params.Cursor = &cursorParam
+	memberCursor := strings.TrimSpace(c.Query("cursor"))
+	if memberCursor != "" {
+		params.Cursor = &memberCursor
 	}
 	invitationParams := defaultMemberInvitationListParams()
 	invitationCursor := strings.TrimSpace(c.Query("invitation_cursor"))
 	if invitationCursor != "" {
-		cursorParam := invitationCursor
-		invitationParams.Cursor = &cursorParam
+		invitationParams.Cursor = &invitationCursor
 	}
-	invitationDirection := strings.TrimSpace(c.Query("direction"))
+	direction := c.Query("direction")
+	invitationDirection := c.Query("invitation_direction")
+	if invitationDirection == "" && invitationCursor != "" {
+		invitationDirection = direction
+		if memberCursor == "" {
+			direction = ""
+		}
+	}
+	if memberDirection := api.ListMembersParamsDirection(direction); memberDirection.Valid() {
+		params.Direction = &memberDirection
+	}
 	switch invitationDirection {
 	case pageDirectionPrev:
 		direction := api.ListMemberInvitationsParamsDirection(api.PageDirectionParamPrev)

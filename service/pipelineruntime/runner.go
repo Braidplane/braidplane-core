@@ -1157,6 +1157,9 @@ func (r *Runner) Replay(
 	if timeline == nil || timeline.ExecutionContext == nil {
 		return nil, ErrReplayUnsupportedMode.Detail("recovery requires retained execution context; legacy runs cannot recalculate it")
 	}
+	if timeline.Status == "queued" || timeline.Status == "running" || timeline.Status == "canceled" {
+		return nil, ErrReplayUnsafe.WithPublicDetail("Recovery requires a completed source run with durable provider outcomes. Reconcile unresolved effects before retrying.")
+	}
 	workerLoss := timeline.Failure != nil && timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeWorkerOwnershipLost
 	{
 		recoveryContext := *timeline.ExecutionContext
@@ -1540,9 +1543,18 @@ func (r *Runner) Run(
 	}()
 	observationRequest := req
 	observationRequest.RunSlug = runSlugValue
-	ctx, stopObservations := r.observeWorker(ctx, observationRequest, workerObservedAt, pipelinerun.WorkerObservationInterval)
+	ctx, stopObserver, releaseObservation := r.observeWorker(ctx, observationRequest, workerObservedAt, pipelinerun.WorkerObservationInterval, &journal.runRowWrites)
+	observationsStopped := false
+	stopObservations := func() error {
+		observationsStopped = true
+		return stopObserver()
+	}
+	defer releaseObservation()
 	defer func() {
-		if err := stopObservations(); err != nil && runResult == nil {
+		if observationsStopped {
+			return
+		}
+		if err := stopObserver(); err != nil && runResult == nil {
 			runErr = xerror.Join(runErr, err)
 		}
 	}()
@@ -1656,14 +1668,10 @@ func (r *Runner) Run(
 
 		runResult.Timeline.Revision++
 		redactRunResultSecrets(runResult, secretRedactor)
-		persistErr := r.store.PersistRun(
-			ctx,
-			req.OrgSlug,
-			req.ProjectSlug,
-			req.EnvironmentSlug,
-			originalPipeline,
-			runResult,
-		)
+		persistErr := stopObservations()
+		if persistErr == nil {
+			persistErr = r.store.PersistRun(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, originalPipeline, runResult)
+		}
 		if persistErr != nil {
 			return nil, &UnpersistedPrevalidationError{
 				Failure: *runResult.Timeline.Failure,
@@ -2766,6 +2774,10 @@ func (r *Runner) Run(
 		lastCompletedOutputStep = step.Slug
 	}
 
+	// The final journal publication updates the same row as the heartbeat.
+	if err := stopObservations(); err != nil {
+		return nil, xerror.Join(runErr, err)
+	}
 	refused := authorization.HasQueuedPublication(ctx) &&
 		(xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(runErr, authorization.ErrQueuedDelegationDenied))
 	var batchProgress *crm.UpsertBatchError
@@ -2838,7 +2850,7 @@ func (r *Runner) Run(
 		// Once terminal, this run no longer owns the worker's publication authority.
 		if err := saveCheckpoint(ctx, nil); err != nil {
 			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
-				return nil, err
+				return nil, xerror.Join(err, runErr)
 			}
 			logging.LogError(ctx, "save checkpoint", err)
 		}

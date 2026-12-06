@@ -267,8 +267,30 @@ func (c *updatePipelineCommand) Run(output *cliOutput, runtime *cliRuntime) erro
 	return writeCLIJSON(output.stdout, pipeline)
 }
 
+type pageFlags struct {
+	Limit     int32  `help:"Maximum number of items to return (1-100)." name:"limit"`
+	Cursor    string `help:"Opaque next or previous cursor from a list response." name:"cursor"`
+	Direction string `help:"Pagination direction: next or prev." name:"direction"`
+}
+
+func applyPageFlags[D ~string](flags pageFlags, limit **api.LimitParam, cursor **api.CursorParam, direction **D) error {
+	if flags.Limit < 0 || flags.Limit > 100 {
+		return xerror.ValidationFailed().Detail("limit must be between 1 and 100")
+	}
+	switch flags.Direction {
+	case "next", "prev":
+		value := D(flags.Direction)
+		*direction = &value
+	case "":
+	default:
+		return xerror.ValidationFailed().Detail("direction must be next or prev")
+	}
+	return applyLimitCursor(flags.Limit, flags.Cursor, limit, cursor)
+}
+
 type listPipelineVersionsCommand struct {
 	apiPipelineFlags
+	pageFlags
 
 	PipelineSlug string `arg:"" name:"pipeline-slug" help:"Pipeline slug." required:""`
 }
@@ -279,7 +301,11 @@ func (c *listPipelineVersionsCommand) Run(output *cliOutput, runtime *cliRuntime
 		return err
 	}
 
-	versions, err := client.listPipelineVersions(context.Background(), projectSlug, c.PipelineSlug)
+	params := &api.ListPipelineVersionsParams{}
+	if err := applyPageFlags(c.pageFlags, &params.Limit, &params.Cursor, &params.Direction); err != nil {
+		return err
+	}
+	versions, err := client.listPipelineVersions(context.Background(), projectSlug, c.PipelineSlug, params)
 	if err != nil {
 		return err
 	}

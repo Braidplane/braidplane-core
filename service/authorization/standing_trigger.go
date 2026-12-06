@@ -94,6 +94,22 @@ func FindStandingSchedulePin(ctx context.Context, tx postgres.DBTX, versionHash 
 	}, nil
 }
 
+// CheckStandingScheduleRetry requires the exact retained retry attempt and its active owning job.
+func CheckStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, attempt, run slug.Slug, jobID int64) (DelegatedPrincipal, error) {
+	owned, err := dbgen.New(tx).HasOwnedStandingScheduleRetry(ctx, dbgen.HasOwnedStandingScheduleRetryParams{
+		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
+		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
+		AttemptSlug: attempt.String(), RunSlug: run.String(), JobID: jobID,
+	})
+	if err != nil {
+		return DelegatedPrincipal{}, xerror.Unexpected().With(err)
+	}
+	if !owned {
+		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
+	}
+	return CheckStandingTriggerDelegation(ctx, tx, target)
+}
+
 // SaveStandingTriggerDelegation binds the exact revision in its activation transaction.
 func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, operation string) error {
 	input := QueuedActorInput(Input{Operation: operation, OrgSlug: &target.Org}, DelegatedActor(ctx))

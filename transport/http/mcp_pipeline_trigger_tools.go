@@ -67,6 +67,21 @@ func (policy mcpTriggerRetryPolicy) api() api.PipelineTriggerRetryPolicy {
 	return out
 }
 
+func delegatedTriggerToolSchema(raw json.RawMessage) (json.RawMessage, error) {
+	var schema map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, err
+	}
+	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{
+		"anyOf":[
+			{"required":["type"],"properties":{"type":{"const":"schedule"}}},
+			{"properties":{"enabled":{"const":false}}}
+		],
+		"properties":{"completion":{"properties":{"execution_grant_enabled":{"const":false}}}}
+	}}}]`)
+	return json.Marshal(schema)
+}
+
 func (s *server) prepareMCPUpdatePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
 	type body struct {
 		api.UpdatePipelineTrigger

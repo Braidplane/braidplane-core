@@ -1679,6 +1679,19 @@ paths:
       description: Includes grants added to members and API keys. Their primary organization roles are managed separately.
       operationId: listRoleGrants
       tags: [roles]
+      parameters:
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
+        - name: subject_kind
+          in: query
+          schema:
+            type: string
+            enum: [member, api_key]
+        - name: subject_slug
+          in: query
+          schema:
+            $ref: '#/components/schemas/Slug'
       responses:
         '200':
           description: Role grants
@@ -1686,6 +1699,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RoleGrantList'
+        '400':
+          description: Invalid pagination parameters, cursor, or subject filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Organization role read permission required
     post:
@@ -1936,7 +1955,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2138,7 +2157,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2545,7 +2564,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2744,7 +2763,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2880,7 +2899,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -3039,6 +3058,7 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of data source refs
@@ -3154,6 +3174,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of environment data source bindings
@@ -3611,7 +3632,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Remove a member
-      description: Removes a user from the organization.
+      description: Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
       tags:
         - members
       operationId: removeMember
@@ -3621,6 +3642,24 @@ paths:
       responses:
         '204':
           description: Member removed
+        '400':
+          description: Invalid member selector or attempted removal of the last administrator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or credential is bound to another organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks permission or write consent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Member not found
           content:
@@ -4111,6 +4150,40 @@ paths:
                       $ref: '#/components/schemas/ConnectorDescriptor'
         '403':
           description: Data source read permission is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/data-source-setup:
+    get:
+      summary: Prepare data source setup
+      description: Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+      tags: [data-sources]
+      operationId: prepareDataSourceSetup
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+      responses:
+        '200':
+          description: Setup information for the authorized organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceSetup'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Data source create permission is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Data source setup is unavailable on this installation
           content:
             application/json:
               schema:
@@ -5775,16 +5848,15 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipeline-creations:
     get:
       summary: List recorded first-pipeline proposals
-      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
       operationId: listPipelineCreationProposals
       tags: [pipelines]
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - name: cursor
-          in: query
-          schema: { $ref: '#/components/schemas/Slug' }
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: Recorded proposals and continuation cursor
@@ -7085,7 +7157,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions:
     get:
       summary: List pipeline versions
-      description: Lists persisted versions for a pipeline, newest first.
+      description: Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
       tags:
         - pipelines
       operationId: listPipelineVersions
@@ -7093,6 +7165,9 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/PipelineSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of pipeline versions
@@ -7100,6 +7175,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineVersionListResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7255,7 +7336,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments:
     get:
       summary: List pipeline deployments
-      description: Lists deployed pipeline version pointers for one project environment.
+      description: Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
       tags:
         - pipelines
       operationId: listPipelineDeployments
@@ -7263,6 +7344,9 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: Pipeline deployments in the environment
@@ -7270,6 +7354,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineDeploymentListResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7293,8 +7383,10 @@ paths:
         the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment.
         Disable schedule preflight and automatic retries for this form of activation.
         Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
-        authorization is revoked or loses permission. Delegated completion definitions must disable the trigger
-        and its execution grant. Webhook creation uses the first-party path that delivers the one-time verification secret.
+        authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
+        project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
+        downstream deployment. Keep the completion trigger and its execution grant disabled.
+        Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines
       operationId: createPipelineTrigger
@@ -7356,7 +7448,18 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/TriggerListCursorParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
+        - name: pipeline_slug
+          in: query
+          description: Limit results to triggers for this pipeline.
+          schema:
+            $ref: '#/components/schemas/Slug'
+        - name: enabled
+          in: query
+          description: Include only triggers with this enabled state.
+          schema:
+            type: boolean
       responses:
         '200':
           description: List of pipeline triggers
@@ -7366,6 +7469,12 @@ paths:
                 $ref: '#/components/schemas/PipelineTriggerListResponse'
         '401':
           description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
           content:
             application/json:
               schema:
@@ -7508,8 +7617,9 @@ paths:
         latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain
         that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation.
         Each enabled revision uses the originating user grant or machine
-        registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhook
-        and completion definitions must disable the trigger. Completion definitions must also disable their execution grant.
+        registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled.
+        Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
+        on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
@@ -7654,7 +7764,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/PipelineTriggerSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/TriggerHistoryCursorParam'
+        - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
@@ -7700,7 +7810,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/PipelineTriggerSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/TriggerHistoryCursorParam'
+        - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
@@ -8396,7 +8506,7 @@ paths:
         - $ref: '#/components/parameters/OrderParam'
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -10382,24 +10492,7 @@ components:
     CursorParam:
       name: cursor
       in: query
-      description: Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-      required: false
-      schema:
-        type: string
-        example: "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-
-    TriggerListCursorParam:
-      name: cursor
-      in: query
-      description: Pass next_cursor from the previous page to fetch the next page of trigger definitions.
-      required: false
-      schema:
-        type: string
-
-    TriggerHistoryCursorParam:
-      name: cursor
-      in: query
-      description: Pass next_cursor with direction next, or prev_cursor with direction prev.
+      description: Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
       required: false
       schema:
         type: string
@@ -10419,7 +10512,7 @@ components:
     PageDirectionParam:
       name: direction
       in: query
-      description: Page direction (next for forward navigation, prev for backward navigation)
+      description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
       required: false
       schema:
         type: string
@@ -12271,7 +12364,8 @@ components:
           type: array
           items: { $ref: '#/components/schemas/PipelineCreationProposal' }
         has_more: { type: boolean }
-        next_cursor: { $ref: '#/components/schemas/Slug' }
+        next_cursor: { type: string }
+        prev_cursor: { type: string }
 
     PipelineCreationProposal:
       type: object
@@ -12931,6 +13025,21 @@ components:
         - created_at
         - updated_at
 
+    DataSourceSetup:
+      type: object
+      additionalProperties: false
+      required: [setup_url]
+      properties:
+        setup_url:
+          type: string
+          format: uri
+          description: First-party browser URL that requires its own signed-in session.
+        connectors:
+          type: array
+          description: Installation connector definitions for native callers rendering the setup form.
+          items:
+            $ref: '#/components/schemas/ConnectorDescriptor'
+
     DataSourceRefCapability:
       type: string
       description: Required behavior a concrete data source must support to satisfy a logical ref.
@@ -13367,6 +13476,9 @@ components:
       required: [grants]
       properties:
         grants: {type: array, items: {$ref: '#/components/schemas/RoleGrant'}}
+        has_more: {type: boolean}
+        next_cursor: {type: string}
+        prev_cursor: {type: string}
 
     NewOrgRole:
       type: object
@@ -19697,6 +19809,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PipelineVersionRef'
+        has_more:
+          type: boolean
+          description: Whether there is a next page. Present for paged requests.
+        next_cursor:
+          type: string
+          description: Opaque cursor for the next page, when available.
+        prev_cursor:
+          type: string
+          description: Opaque cursor for the previous page, when available.
       required:
         - versions
 
@@ -20222,6 +20343,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PipelineDeployment'
+        has_more:
+          type: boolean
+          description: Whether there is a next page. Present for paged requests.
+        next_cursor:
+          type: string
+          description: Opaque cursor for the next page, when available.
+        prev_cursor:
+          type: string
+          description: Opaque cursor for the previous page, when available.
       required:
         - deployments
 
@@ -22218,7 +22348,7 @@ components:
     PipelineRunConnected:
       type: object
       additionalProperties: false
-      description: Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. Continue deeper inspection from a visible boundary run using this endpoint; very wide branches may still exceed the decision limit. Missing, denied or retained-away context is omitted without hidden identities or totals.
+      description: Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. A visible boundary run can be inspected separately when present. The MCP size limit may leave only the selected run in a truncated result. Missing, denied or retained-away context is omitted without hidden identities or totals.
       properties:
         selected_run_slug:
           $ref: '#/components/schemas/Slug'
@@ -23392,7 +23522,7 @@ components:
           $ref: '#/components/schemas/PipelineRunCompositionInspection'
         diagnostics_truncated:
           type: boolean
-          description: The response omitted some diagnostic entries to fit the transport limit.
+          description: The response omitted diagnostic or composition entries to fit the transport limit.
         metadata:
           $ref: '#/components/schemas/PipelineRunMetadata'
         timeline:

@@ -51,6 +51,7 @@ func (c *previewPipelineDeploymentCommand) Run(output *cliOutput, runtime *cliRu
 
 type listPipelineDeploymentsCommand struct {
 	apiPipelineFlags
+	pageFlags
 	Environment string `help:"Project environment slug." name:"environment" env:"BRAIDPLANE_ENVIRONMENT" required:""`
 }
 
@@ -59,7 +60,11 @@ func (c *listPipelineDeploymentsCommand) Run(output *cliOutput, runtime *cliRunt
 	if err != nil {
 		return err
 	}
-	deployments, err := client.listPipelineDeployments(context.Background(), project, environment)
+	params := &api.ListPipelineDeploymentsParams{}
+	if err := applyPageFlags(c.pageFlags, &params.Limit, &params.Cursor, &params.Direction); err != nil {
+		return err
+	}
+	deployments, err := client.listPipelineDeployments(context.Background(), project, environment, params)
 	if err != nil {
 		return err
 	}
