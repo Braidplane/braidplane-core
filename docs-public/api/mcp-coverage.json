@@ -12656,6 +12656,13 @@
             ]
           },
           {
+            "status": "403",
+            "description": "Not authorized to read the selected query",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "404",
             "description": "Query or organization not found",
             "mediaTypes": [
@@ -17861,6 +17868,13 @@
           {
             "status": "400",
             "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Not authorized to list the requested definitions or include archived queries",
             "mediaTypes": [
               "application/json"
             ]

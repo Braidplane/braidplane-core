@@ -50,15 +50,18 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
 		listArgs    = `{"path":{"ds_slug":"warehouse"}}`
 		deletedArgs = `{"path":{"ds_slug":"warehouse"},"query":{"include_deleted":true}}`
 	)
-	modern := newMCPFixtureCall(t, server, tokens)
-	legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
-	invoke := func(token, name, args string) string {
-		t.Helper()
-		if token == machine {
-			return legacy(token, name, args, http.StatusOK)
+	newInvoke := func(t *testing.T) func(string, string, string) string {
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		return func(token, name, args string) string {
+			t.Helper()
+			if token == machine {
+				return legacy(token, name, args, http.StatusOK)
+			}
+			return modern(token, name, args, http.StatusOK)
 		}
-		return modern(token, name, args, http.StatusOK)
 	}
+	invoke := newInvoke(t)
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql, args...)
@@ -163,6 +166,7 @@ VALUES (10,19,NULL,92,'resource','datasources',41),(10,NULL,15,92,'resource','da
 		request(t, http.MethodGet, catalog+"?include_deleted=true", token, "", http.StatusForbidden)
 	}
 	t.Run("large saved definitions can use smaller MCP pages", func(t *testing.T) {
+		invoke := newInvoke(t)
 		large := `{"type":"postgres","sql":"SELECT '` + strings.Repeat("x", 34*1024) + `'"}`
 		_, err := db.Exec(t.Context(), `INSERT INTO queries (data_source_id,slug,name,data)
 SELECT 41, 'query-size-fixture-' || n, 'Query size fixture', jsonb_build_object('statement',$1::text)

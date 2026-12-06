@@ -5331,6 +5331,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not authorized to list the requested definitions or include archived queries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization not found
           content:
@@ -5453,6 +5459,12 @@ paths:
                 $ref: '#/components/schemas/Query'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not authorized to read the selected query
           content:
             application/json:
               schema:

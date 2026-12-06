@@ -263,6 +263,7 @@ REST responses
 
 - `200` Query details
 - `400` Bad request
+- `403` Not authorized to read the selected query
 - `404` Query or organization not found
 
 ## `list_connector_descriptors`
@@ -394,6 +395,7 @@ REST responses
 
 - `200` List of queries
 - `400` Bad request
+- `403` Not authorized to list the requested definitions or include archived queries
 - `404` Organization not found
 
 ## `preview_deployment_targets`
