@@ -8847,6 +8847,7 @@ type DataSource struct {
 	ReadOnly                     bool                        `json:"read_only"`
 	Schema                       IntrospectSchemaResponse    `json:"schema"`
 	SchemaDiagnostic             *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
+	SchemaIncluded               *bool                       `json:"schema_included,omitempty"`
 	SchemaStatus                 DataSourceSchemaStatus      `json:"schema_status"`
 	Slug                         Slug                        `json:"slug"`
 	TestError                    *string                     `json:"test_error,omitempty"`
@@ -14635,7 +14636,7 @@ type DeleteProjectParams struct {
 // ListODCSContractsParams defines parameters for ListODCSContracts.
 type ListODCSContractsParams struct {
 	Limit     *LimitParam                       `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor    *string                           `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor    *CursorParam                      `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Order     *ListODCSContractsParamsOrder     `form:"order,omitempty" json:"order,omitempty"`
 	Direction *ListODCSContractsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
@@ -14667,7 +14668,7 @@ type ImportODCSArtifactsJSONBody1 struct {
 // ListODCSRevisionsParams defines parameters for ListODCSRevisions.
 type ListODCSRevisionsParams struct {
 	Limit     *LimitParam                       `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor    *string                           `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor    *CursorParam                      `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Order     *ListODCSRevisionsParamsOrder     `form:"order,omitempty" json:"order,omitempty"`
 	Direction *ListODCSRevisionsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }

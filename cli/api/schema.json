@@ -2801,6 +2801,10 @@
           "schema_diagnostic": {
             "$ref": "#/components/schemas/DataSourceSchemaDiagnostic"
           },
+          "schema_included": {
+            "description": "",
+            "type": "boolean"
+          },
           "schema_status": {
             "$ref": "#/components/schemas/DataSourceSchemaStatus"
           },
@@ -26664,12 +26668,7 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "description": "",
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/CursorParam"
           },
           {
             "$ref": "#/components/parameters/OrderParam"
@@ -27194,12 +27193,7 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "description": "",
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/CursorParam"
           },
           {
             "$ref": "#/components/parameters/OrderParam"

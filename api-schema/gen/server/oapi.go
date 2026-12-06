@@ -9357,6 +9357,15 @@ type BootstrapPipelineCheckpointsRequest struct {
 	SourceSeeds map[string]json.RawMessage `json:"source_seeds"`
 }
 
+// CachedDataSourceSchemaPage defines model for CachedDataSourceSchemaPage.
+type CachedDataSourceSchemaPage struct {
+	// NextCursor Pass this cursor to retrieve the next fragment. Its absence indicates the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// SchemaFragment A fragment of the UTF-8 cached schema JSON. A fragment may start or end inside a JSON value.
+	SchemaFragment string `json:"schema_fragment"`
+}
+
 // CollectionInfo Schema information for a MongoDB collection
 type CollectionInfo struct {
 	// Fields List of fields in the collection (inferred from samples)
@@ -9914,6 +9923,9 @@ type DataSource struct {
 
 	// SchemaDiagnostic Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.
 	SchemaDiagnostic *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
+
+	// SchemaIncluded False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
+	SchemaIncluded *bool `json:"schema_included,omitempty"`
 
 	// SchemaStatus Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.
 	//
@@ -21151,6 +21163,12 @@ type ListQueryExecutionsParamsOrder string
 // ListQueryExecutionsParamsDirection defines parameters for ListQueryExecutions.
 type ListQueryExecutionsParamsDirection string
 
+// GetCachedDataSourceSchemaPageParams defines parameters for GetCachedDataSourceSchemaPage.
+type GetCachedDataSourceSchemaPageParams struct {
+	// Cursor The next_cursor from the previous page. Omit to start reading the schema.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListEnvironmentsParams defines parameters for ListEnvironments.
 type ListEnvironmentsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
@@ -21468,8 +21486,8 @@ type ListODCSContractsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass next_cursor with direction=next or prev_cursor with direction=prev.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListODCSContractsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
@@ -21509,8 +21527,8 @@ type ListODCSRevisionsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Pass next_cursor with direction=next or prev_cursor with direction=prev.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListODCSRevisionsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
@@ -30647,6 +30665,9 @@ type ServerInterface interface {
 	// RefreshDataSourceSchema Refresh data source schema
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/schema)
 	RefreshDataSourceSchema(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// GetCachedDataSourceSchemaPage Read a page of the cached data source schema
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/schema/page)
+	GetCachedDataSourceSchemaPage(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, params GetCachedDataSourceSchemaPageParams) error
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -34850,6 +34871,59 @@ func (siw *ServerInterfaceWrapper) RefreshDataSourceSchema(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.RefreshDataSourceSchema(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetCachedDataSourceSchemaPage operation middleware
+func (siw *ServerInterfaceWrapper) GetCachedDataSourceSchemaPage(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCachedDataSourceSchemaPageParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetCachedDataSourceSchemaPage(c, slug, dsSlug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -43715,6 +43789,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/schema", wrapper.RefreshDataSourceSchema)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/schema/page", wrapper.GetCachedDataSourceSchemaPage)
+
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding", wrapper.GetSnowflakeOnboarding)
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/test-connection", wrapper.TestStoredDataSourceConnection)
@@ -47290,6 +47366,61 @@ func (response RefreshDataSourceSchema400JSONResponse) VisitRefreshDataSourceSch
 type RefreshDataSourceSchema404JSONResponse ErrorResponse
 
 func (response RefreshDataSourceSchema404JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPageRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+	Params GetCachedDataSourceSchemaPageParams
+}
+
+type GetCachedDataSourceSchemaPageResponseObject interface {
+	VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error
+}
+
+type GetCachedDataSourceSchemaPage200JSONResponse CachedDataSourceSchemaPage
+
+func (response GetCachedDataSourceSchemaPage200JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage400JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage400JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage401JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage401JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage403JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage403JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type GetCachedDataSourceSchemaPage404JSONResponse ErrorResponse
+
+func (response GetCachedDataSourceSchemaPage404JSONResponse) VisitGetCachedDataSourceSchemaPageResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
 
@@ -55527,6 +55658,9 @@ type StrictServerInterface interface {
 	// RefreshDataSourceSchema Refresh data source schema
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/schema)
 	RefreshDataSourceSchema(ctx context.Context, request RefreshDataSourceSchemaRequestObject) (RefreshDataSourceSchemaResponseObject, error)
+	// GetCachedDataSourceSchemaPage Read a page of the cached data source schema
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/schema/page)
+	GetCachedDataSourceSchemaPage(ctx context.Context, request GetCachedDataSourceSchemaPageRequestObject) (GetCachedDataSourceSchemaPageResponseObject, error)
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(ctx context.Context, request GetSnowflakeOnboardingRequestObject) (GetSnowflakeOnboardingResponseObject, error)
@@ -58840,6 +58974,35 @@ func (sh *strictHandler) RefreshDataSourceSchema(ctx fiber.Ctx, slug SlugParam, 
 		return err
 	} else if validResponse, ok := response.(RefreshDataSourceSchemaResponseObject); ok {
 		if err := validResponse.VisitRefreshDataSourceSchemaResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetCachedDataSourceSchemaPage operation middleware
+func (sh *strictHandler) GetCachedDataSourceSchemaPage(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, params GetCachedDataSourceSchemaPageParams) error {
+	var request GetCachedDataSourceSchemaPageRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCachedDataSourceSchemaPage(ctx.Context(), request.(GetCachedDataSourceSchemaPageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCachedDataSourceSchemaPage")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetCachedDataSourceSchemaPageResponseObject); ok {
+		if err := validResponse.VisitGetCachedDataSourceSchemaPageResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

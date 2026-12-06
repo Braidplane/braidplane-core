@@ -162,6 +162,33 @@ func TestMCPDriftImpactValuesAllowIntegersAndFractions(t *testing.T) {
 	}))
 }
 
+func TestMCPCachedSchemaRetainsDiscriminatedResult(t *testing.T) {
+	contract, err := MCPOperationSchema("introspectDataSourceSchema", "200")
+	require.NoError(t, err)
+	output := compileExport(t, contract.OutputSchema)
+	require.Len(t, contract.Responses[0].Examples, 3)
+	for _, example := range contract.Responses[0].Examples {
+		require.NotEmpty(t, example.Summary)
+		require.NoError(t, output.Validate(example.Value), example.Name)
+	}
+	require.Error(t, output.Validate(map[string]any{"schema_type": "sql", "operations": []any{}}))
+	require.Error(t, output.Validate(nil))
+}
+
+func TestMCPNamedExampleRequiresValue(t *testing.T) {
+	doc := mcpDocument{}
+	var media mcpMedia
+	require.NoError(t, yaml.Unmarshal([]byte("examples: {nullExample: {value: null}}"), &media))
+	examples, err := doc.namedMCPExamples(media)
+	require.NoError(t, err)
+	require.Equal(t, []MCPNamedExample{{Name: "nullExample", Value: nil}}, examples)
+
+	var missingValue mcpMedia
+	require.NoError(t, yaml.Unmarshal([]byte("examples: {summaryOnly: {summary: Example}}"), &missingValue))
+	_, err = doc.namedMCPExamples(missingValue)
+	require.ErrorContains(t, err, `MCP example "summaryOnly" requires an inline value`)
+}
+
 func TestMCPHTTPAcknowledgementRequiresScalarValue(t *testing.T) {
 	raw, err := MCPObjectSchema("HTTPAcknowledgementCheck")
 	require.NoError(t, err)

@@ -4285,7 +4285,10 @@ paths:
     get:
       summary: List data sources
       description: >-
-        Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission.
+        Returns one page of data sources in the organization. For the next page, pass
+        `next_cursor` as `cursor` with `direction=next`. For the previous page, pass
+        `prev_cursor` as `cursor` with `direction=prev`.
+        Delegated callers need organization-scoped data-source read permission.
         Delegated responses include public connector settings and omit raw diagnostics.
         Responses for sessions, PATs, and API keys may include stored diagnostics.
       tags:
@@ -4336,7 +4339,7 @@ paths:
                     schema_status: ready
                     schema: {schema_type: sql, type: mysql, tables: []}
                     last_tested_at: "2025-10-03T15:20:00Z"
-                    test_error: "Connection timeout"
+                    test_error: "Connection test failed."
                     created_at: "2025-10-03T09:15:00Z"
                     updated_at: "2025-10-03T15:20:00Z"
                 has_more: false
@@ -4451,6 +4454,9 @@ paths:
       description: >-
         Retrieves a data source by slug. Delegated callers need read permission on the selected data source.
         Delegated responses include public connector settings and omit raw diagnostics.
+        When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema.
+        If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation.
+        Token refresh preserves the approved operations.
         Responses for sessions, PATs, and API keys may include stored diagnostics.
       tags:
         - data-sources
@@ -5283,7 +5289,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/schema:
     get:
       summary: Get cached data source schema
-      description: Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+      description: Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
       tags:
         - data-sources
       operationId: introspectDataSourceSchema
@@ -5383,6 +5389,55 @@ paths:
                 $ref: '#/components/schemas/DataSourceSchemaImportResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/data-sources/{ds_slug}/schema/page:
+    get:
+      summary: Read a page of the cached data source schema
+      description: Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+      tags:
+        - data-sources
+      operationId: getCachedDataSourceSchemaPage
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+        - name: cursor
+          in: query
+          description: The next_cursor from the previous page. Omit to start reading the schema.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 96
+      responses:
+        '200':
+          description: The next fragment of cached schema JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CachedDataSourceSchemaPage'
+        '400':
+          description: The cursor is invalid, the cached schema has changed, or the cached schema cannot be rendered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Data source access or delegated consent denied
           content:
             application/json:
               schema:
@@ -10052,11 +10107,7 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - name: cursor
-          in: query
-          description: Pass next_cursor with direction=next or prev_cursor with direction=prev.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/OrderParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
@@ -10247,11 +10298,7 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/ContractSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - name: cursor
-          in: query
-          description: Pass next_cursor with direction=next or prev_cursor with direction=prev.
-          schema:
-            type: string
+        - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/OrderParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
@@ -10432,7 +10479,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact:
     post:
       summary: Preview ODCS revision impact
-      description: Requires read access to the selected contract and project-wide pipeline consumer read access. Shows which persisted pipelines may be affected by a contract revision change, excluding member drafts. Impact on external consumers is unknown.
+      description: Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
       tags: [contracts]
       operationId: previewODCSRevisionImpact
       parameters:
@@ -15295,6 +15342,9 @@ components:
           $ref: '#/components/schemas/DataSourceSchemaStatus'
         schema_diagnostic:
           $ref: '#/components/schemas/DataSourceSchemaDiagnostic'
+        schema_included:
+          type: boolean
+          description: False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
         schema:
           $ref: '#/components/schemas/IntrospectSchemaResponse'
         last_tested_at:
@@ -16136,6 +16186,20 @@ components:
       required:
         - name
         - columns
+
+    CachedDataSourceSchemaPage:
+      type: object
+      additionalProperties: false
+      required: [schema_fragment]
+      properties:
+        schema_fragment:
+          type: string
+          maxLength: 16384
+          description: A fragment of the UTF-8 cached schema JSON. A fragment may start or end inside a JSON value.
+        next_cursor:
+          type: string
+          maxLength: 96
+          description: Pass this cursor to retrieve the next fragment. Its absence indicates the last page.
 
     IntrospectSchemaResponse:
       oneOf:

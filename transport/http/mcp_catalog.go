@@ -341,16 +341,24 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(value)
-	if err == nil && len(output) > budget.result {
+	if err != nil {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
+	}
+	if len(output) > budget.result {
+		message := "Tool result exceeds the MCP size limit"
 		switch entry.Name {
 		case mcpInspectODCSRevisionTool:
-			return mcpToolError("MCP_RESULT_TOO_LARGE", "Use get_odcs_revision for canonical JSON or the authorized REST inspection for complete coverage")
+			message = "Use get_odcs_revision for canonical JSON or the authorized REST inspection for complete coverage"
 		case mcpListODCSRevisionsTool:
-			return mcpToolError("MCP_RESULT_TOO_LARGE", "Retry with a smaller limit to read revision metadata")
+			message = "Retry with a smaller limit to read revision metadata"
+		default:
+			if entry.PolicyOperation == "introspectDataSourceSchema" {
+				message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+			}
 		}
-		return mcpToolError("MCP_RESULT_TOO_LARGE", "Tool result exceeds the MCP size limit")
+		return mcpToolError("MCP_RESULT_TOO_LARGE", message)
 	}
-	if err != nil || !validMCPValue(entry.output, output) {
+	if !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
 	return mcpStructuredResult(output, req.ID, budget.response)
@@ -454,6 +462,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
+		errCachedSchemaCursor,
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

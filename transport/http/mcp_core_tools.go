@@ -128,6 +128,9 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"delete_runtime_variable_definition", "deleteRuntimeVariableDefinition", "204", "deletes an organization default and preserves environment overrides", "definition scope and confirmation of protected environments", nil},
 	{"disable_project_environment", "disableProjectEnvironment", "204", "removes a project's opt-in to a runtime environment", "association scope and protected confirmation", nil},
 	{"enable_project_environment", "enableProjectEnvironment", "200", "enables an environment for a project and can set the project default", "project scope and protected confirmation", nil},
+	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
+	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
+	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
 	{"get_environment", "getEnvironment", "200", "reads metadata for one organization environment", "resource scope and tenant isolation", nil},
 	{"get_environment_runtime_variable", "getEnvironmentRuntimeVariable", "200", "reads one non-secret runtime variable override", "resource scope and value parity", nil},
 	{"get_environment_secret_metadata", "getEnvironmentSecret", "200", "reads metadata for one secret without retrieving its value", "exact secret metadata scope and value isolation", nil},
@@ -138,6 +141,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
+	{"list_data_sources", "listDataSources", "200", "lists organization data source metadata with delegated redaction", "organization scope and page parity", nil},
 	{
 		"prepare_data_source_setup", "prepareDataSourceSetup", "200", "returns the first-party form link without passing credentials", "organization create permission and an available connector with independent browser authentication",
 		[]apischema.MCPFieldOmission{{Component: "DataSourceSetup", Property: "connectors"}},
@@ -167,6 +171,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	odcsAvailable := func() bool { return s.odcsContractsService != nil }
 	odcsWriteAdmissionAvailable := func() bool { return odcsAvailable() && s.admissionService != nil }
 	queriesAvailable := func() bool { return s.queriesService != nil }
@@ -206,6 +211,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineRunCompletion":            {s.prepareMCPGetPipelineRunCompletion, runEvidenceAvailable},
 		"getPipelineRunConnected":             {s.prepareMCPGetPipelineRunConnected, runEvidenceAvailable},
 		"listPipelineRunTriggerRetryAttempts": {s.prepareMCPListPipelineRunTriggerRetryAttempts, runEvidenceAvailable},
+		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
+		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
+		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
+		"listDataSources":                     {s.prepareMCPListDataSources, dataSourcesAvailable},
 		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
 		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 

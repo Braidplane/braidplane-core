@@ -386,12 +386,18 @@ Mcp-Name: get_organization
 		if tool.Contract.BodyExample != nil {
 			renderJSONExample(&out, "Request body in tool arguments", map[string]any{"body": tool.Contract.BodyExample})
 		}
+		for _, example := range tool.Contract.BodyExamples {
+			renderJSONExample(&out, "Request body in tool arguments ("+example.Name+")", map[string]any{"body": example.Value})
+		}
 		for _, response := range tool.Contract.Responses {
 			if response.Status != tool.SuccessStatus {
 				continue
 			}
 			if response.Example != nil {
 				renderJSONExample(&out, "MCP structured result", response.Example)
+			}
+			for _, example := range response.Examples {
+				renderJSONExample(&out, "MCP structured result ("+example.Name+")", example.Value)
 			}
 			if response.Status == "204" {
 				renderJSONExample(&out, "MCP structured result", struct{}{})

@@ -644,6 +644,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		const warehouse = sourceList + "/warehouse"
 		const repository = sourceList + "/repository"
 		const cachedSchema = sourceList + "/http-cache/schema"
+		const cachedSchemaPage = cachedSchema + "/page"
+		const pageTool = "get_cached_data_source_schema_page"
 		const proofDetail = repository + "/proof"
 		const proofList = "/proof-configurations"
 		exec := func(sql string, args ...any) {
@@ -666,6 +668,10 @@ INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config
     (44,10,34,'http-cache','Local HTTP cache','http','{"base_url":"https://api.example.test"}',true,NULL),
     (45,20,35,'http-cache','Foreign HTTP cache','http','{"base_url":"https://other.example.test"}',true,NULL),
     (46,20,36,'repository','Foreign repository','git','{"repo_url":"https://other.example.test/foreign.git"}',true,NULL);
+UPDATE data_sources SET
+    created_at=CASE id WHEN 41 THEN '2099-01-01T10:00:00.900Z'::timestamptz ELSE '2099-01-01T10:00:00.100Z'::timestamptz END,
+    updated_at=CASE id WHEN 41 THEN '2099-01-01T10:00:00.900Z'::timestamptz ELSE '2099-01-01T10:00:00.100Z'::timestamptz END
+WHERE id IN (41,42);
 INSERT INTO schema_metadata (slug,data_source_id,schema_data) VALUES
     ('first-cache',44,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"local-orders","path":"/orders","method":"GET","diagnostics":["synthetic-private-diagnostic"]}]}}'),
     ('second-cache',45,'{"schema_type":"http","type":"http","payload":{"operations":[{"id":"foreign-orders","path":"/orders","method":"GET"}]}}');
@@ -676,10 +682,24 @@ SELECT 16,id FROM permissions WHERE (resource,action)=('datasources','read');
 `)
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		subjects := []string{readOnly.AccessToken, machineToken}
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		call := func(token, name, args string, status int) string {
+			if token == machineToken {
+				return legacy(token, name, args, status)
+			}
+			return modern(token, name, args, status)
+		}
+		const warehouseArgs = `{"path":{"ds_slug":"warehouse"}}`
+		const cacheArgs = `{"path":{"ds_slug":"http-cache"}}`
 		for _, token := range subjects {
 			request(t, http.MethodGet, first+warehouse, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+cachedSchemaPage, token, "", http.StatusForbidden)
+			require.Contains(t, call(token, "get_data_source", warehouseArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, pageTool, cacheArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		}
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -692,12 +712,17 @@ VALUES (10,19,NULL,16,'resource','datasources',41),(10,NULL,15,16,'resource','da
 			require.Contains(t, detail, "Connection test failed.")
 			require.NotContains(t, detail, "legacy-fixture-")
 			require.NotContains(t, detail, "synthetic-warehouse-secret")
+			require.JSONEq(t, detail, mcpStructuredResult(t, call(token, "get_data_source", warehouseArgs, http.StatusOK)))
+			require.Contains(t, call(token, "get_data_source", `{"path":{"ds_slug":"repository"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, "list_data_sources", "{}", http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, call(token, "get_data_source", `{"path":{"slug":"second","ds_slug":"warehouse"}}`, http.StatusOK), "VALIDATION_FAILED")
 			request(t, http.MethodGet, first+repository, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+sourceList, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, second+warehouse, token, "", http.StatusUnauthorized)
 			schema := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
 			require.Contains(t, schema, "local-orders")
 			require.NotContains(t, schema, "synthetic-private-diagnostic")
+			require.JSONEq(t, schema, mcpStructuredResult(t, call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK)))
 			request(t, http.MethodPost, first+cachedSchema, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, second+cachedSchema, token, "", http.StatusUnauthorized)
 		}
@@ -709,6 +734,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		refreshed, err := tokens.RotateUserRefreshToken(t.Context(), older.RefreshToken, clientID, resource)
 		require.NoError(t, err)
 		request(t, http.MethodGet, first+warehouse, refreshed.AccessToken, "", http.StatusForbidden)
+		require.Contains(t, call(refreshed.AccessToken, "get_data_source", warehouseArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organization','organizations',10);
@@ -719,6 +745,45 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 			require.Contains(t, list, "https://git.example.test/local.git")
 			require.NotContains(t, list, "Foreign warehouse")
 			require.NotContains(t, list, "legacy-fixture-")
+			require.JSONEq(t, list, mcpStructuredResult(t, call(token, "list_data_sources", "{}", http.StatusOK)))
+			firstPage := request(t, http.MethodGet, first+sourceList+"?limit=1", token, "", http.StatusOK)
+			for _, limit := range []string{"1", "1.0", "1e0"} {
+				require.JSONEq(t, firstPage, mcpStructuredResult(t, call(token, "list_data_sources", `{"query":{"limit":`+limit+`}}`, http.StatusOK)))
+			}
+			for _, sort := range []string{"data_source_created_at", "data_source_updated_at"} {
+				firstArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc"}}`, sort)
+				var firstPage, secondPage, previous api.DataSourceListResponse
+				firstBody := mcpStructuredResult(t, call(token, "list_data_sources", firstArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(firstBody), &firstPage))
+				require.Len(t, firstPage.DataSources, 1)
+				require.Equal(t, "warehouse", firstPage.DataSources[0].Slug)
+				require.NotNil(t, firstPage.NextCursor)
+
+				nextArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","cursor":%q}}`, sort, *firstPage.NextCursor)
+				nextBody := mcpStructuredResult(t, call(token, "list_data_sources", nextArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(nextBody), &secondPage))
+				require.Len(t, secondPage.DataSources, 1)
+				require.Equal(t, "repository", secondPage.DataSources[0].Slug)
+				require.NotNil(t, secondPage.PrevCursor)
+
+				prevArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","direction":"prev","cursor":%q}}`, sort, *secondPage.PrevCursor)
+				prevBody := mcpStructuredResult(t, call(token, "list_data_sources", prevArgs, http.StatusOK))
+				require.NoError(t, json.Unmarshal([]byte(prevBody), &previous))
+				require.Equal(t, firstPage.NextCursor, previous.NextCursor)
+				require.Nil(t, previous.PrevCursor)
+				require.JSONEq(t, firstBody, prevBody)
+				restPrev := first + sourceList + "?limit=1&order=desc&direction=prev&sort_by=" + sort + "&cursor=" + url.QueryEscape(*secondPage.PrevCursor)
+				require.JSONEq(t, request(t, http.MethodGet, restPrev, token, "", http.StatusOK), prevBody)
+				lastArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","direction":"prev"}}`, sort)
+				lastBody := mcpStructuredResult(t, call(token, "list_data_sources", lastArgs, http.StatusOK))
+				var last api.DataSourceListResponse
+				require.NoError(t, json.Unmarshal([]byte(lastBody), &last))
+				require.NotNil(t, last.PrevCursor)
+				require.Nil(t, last.NextCursor)
+				require.False(t, last.HasMore)
+				require.JSONEq(t, request(t, http.MethodGet, first+sourceList+"?limit=1&order=desc&direction=prev&sort_by="+sort, token, "", http.StatusOK), lastBody)
+			}
+			require.Contains(t, call(token, "list_data_sources", `{"query":{"limit":1.5}}`, http.StatusOK), "VALIDATION_FAILED")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+proofDetail, token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+proofList, token, "", http.StatusForbidden)
@@ -753,6 +818,110 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=123`)
 		t.Run("saved query definitions use source and query scopes", func(t *testing.T) {
 			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
+		})
+		t.Run("large cached schema pages reconstruct the exact redacted result", func(t *testing.T) {
+			modern := newMCPFixtureCall(t, server, tokens)
+			legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+			call := func(token, name, args string, status int) string {
+				if token == machineToken {
+					return legacy(token, name, args, status)
+				}
+				return modern(token, name, args, status)
+			}
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				_, err := db.Exec(t.Context(), sql, args...)
+				require.NoError(t, err)
+			}
+			const cacheDetail = first + "/data-sources/http-cache"
+			const updateCache = `UPDATE schema_metadata SET schema_data=$1::jsonb WHERE data_source_id=44`
+			var original json.RawMessage
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT schema_data FROM schema_metadata WHERE data_source_id=44`).Scan(&original))
+			t.Cleanup(func() {
+				_, err := db.Exec(context.WithoutCancel(t.Context()), updateCache, original)
+				require.NoError(t, err)
+			})
+			exec(`UPDATE schema_metadata SET schema_data=jsonb_build_object('schema_type','http','type','http','payload',jsonb_build_object('operations',(
+SELECT jsonb_agg(jsonb_build_object('id','fixture-'||n,'path','/fixture-'||n,'method','GET',
+    'description',repeat('é',31),'diagnostics',jsonb_build_array('synthetic-private-diagnostic')) ORDER BY n)
+FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
+			var largeSchema json.RawMessage
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT schema_data FROM schema_metadata WHERE data_source_id=44`).Scan(&largeSchema))
+			initialCursors := make(map[string]string, len(subjects))
+			for _, token := range subjects {
+				full := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
+				require.Greater(t, len(full), 96*1024)
+				require.NotContains(t, full, "synthetic-private-diagnostic")
+				detail := mcpStructuredResult(t, call(token, "get_data_source", cacheArgs, http.StatusOK))
+				var metadata api.DataSource
+				require.NoError(t, json.Unmarshal([]byte(detail), &metadata))
+				require.Equal(t, "Local HTTP cache", metadata.Name)
+				require.NotNil(t, metadata.SchemaIncluded)
+				require.False(t, *metadata.SchemaIncluded)
+				placeholder, err := metadata.Schema.AsHTTPSchemaResponse()
+				require.NoError(t, err)
+				require.Empty(t, placeholder.Operations)
+				restDetail := request(t, http.MethodGet, cacheDetail, token, "", http.StatusOK)
+				require.NotContains(t, restDetail, "schema_included")
+				require.Contains(t, restDetail, "fixture-1200")
+				tooLarge := call(token, "get_cached_data_source_schema", cacheArgs, http.StatusOK)
+				require.Contains(t, tooLarge, "MCP_RESULT_TOO_LARGE")
+				require.Contains(t, tooLarge, pageTool)
+				var assembled strings.Builder
+				var cursor string
+				for pageNumber := 0; ; pageNumber++ {
+					require.LessOrEqual(t, pageNumber, len(full)/(16*1024-3)+1)
+					path, args := first+cachedSchemaPage, cacheArgs
+					if cursor != "" {
+						path += "?cursor=" + url.QueryEscape(cursor)
+						args = fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, cursor)
+					}
+					pageJSON := mcpStructuredResult(t, call(token, pageTool, args, http.StatusOK))
+					require.JSONEq(t, request(t, http.MethodGet, path, token, "", http.StatusOK), pageJSON)
+					var page api.CachedDataSourceSchemaPage
+					require.NoError(t, json.Unmarshal([]byte(pageJSON), &page))
+					require.NotEmpty(t, page.SchemaFragment)
+					require.LessOrEqual(t, len(page.SchemaFragment), 16*1024)
+					assembled.WriteString(page.SchemaFragment)
+					if page.NextCursor == nil {
+						require.Positive(t, pageNumber)
+						break
+					}
+					cursor = *page.NextCursor
+					if pageNumber == 0 {
+						initialCursors[token] = cursor
+					}
+				}
+				require.JSONEq(t, full, assembled.String())
+			}
+			exec(updateCache, `{"schema_type":"http","type":"http","payload":{"operations":[{"id":"bad","request_body":[]}]}}`)
+			for _, token := range subjects {
+				unpaged := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusBadRequest)
+				require.JSONEq(t, unpaged, request(t, http.MethodGet, first+cachedSchemaPage, token, "", http.StatusBadRequest))
+				require.Contains(t, call(token, pageTool, cacheArgs, http.StatusOK), "VALIDATION_FAILED")
+				detail := mcpStructuredResult(t, call(token, "get_data_source", cacheArgs, http.StatusOK))
+				var metadata api.DataSource
+				require.NoError(t, json.Unmarshal([]byte(detail), &metadata))
+				require.Equal(t, "Local HTTP cache", metadata.Name)
+				require.Equal(t, api.DataSourceSchemaStatusFailed, metadata.SchemaStatus)
+				require.NotNil(t, metadata.SchemaDiagnostic)
+				require.Equal(t, "SCHEMA_RESPONSE_MAPPING_FAILED", metadata.SchemaDiagnostic.Code)
+				require.Nil(t, metadata.SchemaIncluded)
+				placeholder, err := metadata.Schema.AsHTTPSchemaResponse()
+				require.NoError(t, err)
+				require.Empty(t, placeholder.Operations)
+			}
+			exec(`UPDATE schema_metadata
+				SET schema_data=jsonb_set($1::jsonb, '{payload,operations,0,description}', to_jsonb('changed visible description'::text))
+				WHERE data_source_id=44`, largeSchema)
+			for _, token := range subjects {
+				initialCursor := initialCursors[token]
+				require.NotEmpty(t, initialCursor)
+				args := fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, initialCursor)
+				require.Contains(t, call(token, pageTool, args, http.StatusOK), "CACHED_SCHEMA_CURSOR_INVALID")
+				request(t, http.MethodGet, first+cachedSchemaPage+"?cursor="+url.QueryEscape(initialCursor), token, "", http.StatusBadRequest)
+				request(t, http.MethodGet, second+cachedSchemaPage, token, "", http.StatusUnauthorized)
+			}
 		})
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {
