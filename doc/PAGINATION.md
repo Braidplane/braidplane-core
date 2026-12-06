@@ -30,7 +30,7 @@ the time of each request.
 | Organizations, members, organization and personal invitations, roles, role grants, API keys, personal access tokens | Organization, member, invitation, grants and security screens, selectors, `organization`, `member`, `invitation`, `role`, and `api-key` commands | None |
 | Projects, environments, enabled project environments, runtime variables, secret metadata | Project and environment settings and target selectors, `project`, `environment` and their variable and secret commands | Project, environment, runtime variable and secret metadata tools |
 | Data sources, data-source references and bindings, saved queries and query executions | Data-source and query lists, environment bindings, Builder selectors, `data-source`, `environment`, and `query` commands | None |
-| Pipelines, creation proposals, versions, deployments, trigger definitions, schedule fires, webhook deliveries, runs | Pipeline catalog, creation history, schedules and run histories. Dashboard and pipeline inventory assemble deployment pages per environment. `pipeline version list` and `pipeline deployment list` expose paging flags. | Pipelines, creation proposals, versions, deployments and runs. Trigger and delivery adapters have separate authorization acceptance. |
+| Pipelines, creation proposals, versions, deployments, trigger definitions, schedule fires, webhook deliveries, runs | Pipeline catalog, creation history, schedules and run histories. The dashboard and pipeline inventory read each environment's complete deployment list in one request. `pipeline version list` and `pipeline deployment list` expose paging flags. | Pipelines, creation proposals, versions, deployments and runs. Trigger and delivery adapters have separate authorization acceptance. |
 | Events, security audit events, notifications, notification delivery attempts, alert destinations and policies | Event and notification inboxes, alert settings, `event`, `notification`, and `alert` commands | None |
 | Proof receipts, ODCS contracts and revisions | Proof history, contract catalogs and detail panels, `proof` and `contract` commands | None |
 | Instance inventory users, organizations, projects, sources, pipelines and deployments | Operator inventory reads | Forward-only inventory tokens specific to those internal REST endpoints |
@@ -60,3 +60,10 @@ the time of each request.
   evaluated after the console has collected the source pages. Data-source and
   environment selectors that need all matching options also collect pages
   internally.
+- Archived Queries uses the existing `include_deleted` API and filters the
+  returned page. A page may contain no archived queries even when the next
+  page has some. Clients using `include_deleted` continue to receive
+  active and archived queries together.
+- The embedded Builder run evidence picker can load older runs and return
+  directly to the newest runs. The main run inventory supports both directions.
+  ODCS declaration coverage uses local pages within an inspected revision.
