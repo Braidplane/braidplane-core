@@ -193,7 +193,7 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 			"404": {Description: "Missing", Content: map[string]mcpMedia{"text/plain": {}}},
 		},
 	}
-	contract, err := doc.projectMCPOperation(operation, nil, "204", nil)
+	contract, err := doc.projectMCPOperation(operation, nil, "204", false, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"text/plain"}, contract.Responses[1].MediaTypes)
 	schema := compileExport(t, contract.InputSchema)
@@ -205,13 +205,26 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	require.Error(t, schema.Validate(map[string]any{"selector": "collapsed"}))
 
 	operation.Parameters = append(operation.Parameters, operation.Parameters[0])
-	_, err = doc.projectMCPOperation(operation, nil, "204", nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", false, nil)
 	require.ErrorContains(t, err, "duplicate parameter")
 	operation.Parameters = operation.Parameters[:2]
 	operation.Responses["200"] = mcpResponse{Content: map[string]mcpMedia{"text/csv": {}}}
-	_, err = doc.projectMCPOperation(operation, nil, "204", nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", false, nil)
 	require.ErrorContains(t, err, "unmapped success response")
 	delete(operation.Responses, "204")
-	_, err = doc.projectMCPOperation(operation, nil, "200", nil)
+	_, err = doc.projectMCPOperation(operation, nil, "200", false, nil)
 	require.ErrorContains(t, err, "reviewed media mapping")
+}
+
+func TestMCPOptionalOperationResult(t *testing.T) {
+	_, err := MCPOperationSchema("getProjectRepositorySetup", "200")
+	require.ErrorContains(t, err, "unmapped success response 204")
+
+	contract, err := MCPOptionalOperationResult("getProjectRepositorySetup", "200",
+		MCPFieldOmission{Component: "ProjectRepositorySetup", Property: "authorization_url"})
+	require.NoError(t, err)
+	require.Contains(t, string(contract.OutputSchema), `"anyOf"`)
+	require.NotContains(t, string(contract.OutputSchema), `"authorization_url"`)
+	_, err = MCPOptionalOperationResult("listProjects", "200")
+	require.ErrorContains(t, err, "requires a separate content-free 204 response")
 }
