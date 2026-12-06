@@ -18539,7 +18539,7 @@ type QueryExecutionSummary struct {
 
 // QueryListResponse Paginated list of queries
 type QueryListResponse struct {
-	// HasMore Whether there are more results
+	// HasMore Whether a next page is available in the requested sort order
 	//
 	// Example: false
 	HasMore bool `json:"has_more"`
@@ -31250,7 +31250,7 @@ type ClientInterface interface {
 
 	// ListQueries List queries
 	//
-	// List all queries for a data source in the organization.
+	// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries (the `ListQueries` operationId).
 	ListQueries(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListQueriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35037,7 +35037,7 @@ func (c *Client) SelectDataSourceProviderRepository(ctx context.Context, slug Sl
 
 // ListQueries List queries
 //
-// List all queries for a data source in the organization.
+// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries (the `ListQueries` operationId).
 func (c *Client) ListQueries(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListQueriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56731,7 +56731,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListQueriesWithResponse List queries
 	//
-	// List all queries for a data source in the organization.
+	// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -62857,6 +62857,8 @@ type ListQueriesResponse struct {
 	JSON200 *QueryListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -62869,6 +62871,11 @@ func (r ListQueriesResponse) GetJSON200() *QueryListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListQueriesResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListQueriesResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -63022,6 +63029,8 @@ type GetQueryResponse struct {
 	JSON200 *Query
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -63034,6 +63043,11 @@ func (r GetQueryResponse) GetJSON200() *Query {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetQueryResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetQueryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -75503,7 +75517,7 @@ func (c *ClientWithResponses) SelectDataSourceProviderRepositoryWithResponse(ctx
 
 // ListQueriesWithResponse List queries
 //
-// List all queries for a data source in the organization.
+// Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -82105,6 +82119,13 @@ func ParseListQueriesResponse(rsp *http.Response) (*ListQueriesResponse, error) 
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -82227,6 +82248,13 @@ func ParseGetQueryResponse(rsp *http.Response) (*GetQueryResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

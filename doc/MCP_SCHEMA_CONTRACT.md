@@ -110,7 +110,8 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
 - Core accepts up to 64 KiB of request JSON and 256 KiB for the response
   envelope. A single tool's structured result is capped at 96 KiB before the
   backward-compatible text copy. Numeric JSON literals are limited to 1024 bytes,
-  with exponents between -1024 and 1024. Each catalog page has up to eight definitions.
+  with exponents between -1024 and 1024. Each tool definition is capped at
+  48 KiB. A catalog page holds up to eight definitions within the response budget.
   If the server rejects a cursor after the visible catalog changes, restart
   `tools/list` without a cursor.
 - The MCP server identity carries the binary's Go module version when available.
@@ -131,6 +132,11 @@ and legacy initialization describe how to investigate a failed run. Use
 cursor to find runs in the requested time window. Use `read_run_progress` for
 the selected run and follow its event cursor to find the failed step. Cite the
 step and failure category when recorded.
+
+If `list_queries` returns `MCP_RESULT_TOO_LARGE`, retry with a smaller
+`query.limit` and keep the other query options. Both `list_queries` and `get_query` cap the structured
+result at 96 KiB. If a single definition exceeds the cap, read it through the
+authorized REST endpoint `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
 
 CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification
