@@ -190,10 +190,11 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 	t.Run("activation retains the originating grant or registration", func(t *testing.T) {
 		ctx := t.Context()
 		var authored []byte
-		var deploymentID int64
-		require.NoError(t, db.QueryRow(ctx, `SELECT v.spec_jsonb, d.id FROM pipeline_deployments d
+		var deploymentID, deploymentRevision int64
+		var deployedHash string
+		require.NoError(t, db.QueryRow(ctx, `SELECT v.spec_jsonb, d.id, d.revision, v.spec_hash FROM pipeline_deployments d
 JOIN pipeline_versions v ON v.id=d.current_version_id
-WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored, &deploymentID))
+WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored, &deploymentID, &deploymentRevision, &deployedHash))
 		compiled, template, err := contractplan.Compile(contractplan.Input{
 			Source:   contractplan.Source{Commit: strings.Repeat("a", 40), Path: "pipelines/catalog.json"},
 			Authored: authored,
@@ -246,6 +247,7 @@ AND slug IN ('standing-create-user','standing-create-machine')`)
 SELECT 10,15,3983,'resource','pipeline_triggers',id FROM pipeline_triggers WHERE project_environment_id=71 AND slug='standing-create-machine'`)
 		require.NoError(t, err)
 		updatedBody := strings.Replace(scheduleDefinition, `"enabled":false`, `"enabled":true`, 1)
+		updatedBody = strings.Replace(updatedBody, `"mode":"latest_deployed"`, fmt.Sprintf(`"mode":"pinned","pinned_version_hash":%q`, deployedHash), 1)
 		updateArgs := fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa","pipeline_trigger_slug":"standing-create-machine"},"body":%s}`, updatedBody)
 		updated := mcpStructuredResult(t, call(machine, "update_pipeline_trigger", updateArgs, http.StatusOK))
 		require.Contains(t, updated, `"enabled":true`)
@@ -258,5 +260,13 @@ JOIN pipeline_triggers tr ON tr.id=d.pipeline_trigger_id WHERE tr.project_enviro
         AND (d.operation='createPipelineTrigger' AND d.trigger_revision=tr.revision-1
             OR d.operation='updatePipelineTrigger' AND d.trigger_revision=tr.revision)))`).Scan(&origins))
 		require.Equal(t, 3, origins)
+		var pinnedID, pinnedRevision int64
+		var pinnedDigest string
+		require.NoError(t, db.QueryRow(ctx, `SELECT d.pinned_deployment_id, d.pinned_deployment_revision, d.pinned_resolution_digest
+FROM pipeline_trigger_delegations d JOIN pipeline_triggers tr ON tr.id=d.pipeline_trigger_id
+WHERE tr.project_environment_id=71 AND tr.slug='standing-create-machine' AND d.trigger_revision=tr.revision`).Scan(&pinnedID, &pinnedRevision, &pinnedDigest))
+		require.Equal(t, deploymentID, pinnedID)
+		require.Equal(t, deploymentRevision, pinnedRevision)
+		require.Equal(t, digest, pinnedDigest)
 	})
 }

@@ -56,6 +56,44 @@ func CheckStandingScheduleRun(ctx context.Context, tx postgres.DBTX, target Stan
 	return CheckStandingTriggerDelegation(ctx, tx, target)
 }
 
+// StandingScheduleDeployment is the captured deployment selected by the enabled trigger revision.
+type StandingScheduleDeployment struct {
+	ID, Revision     int64
+	ResolutionDigest string
+}
+
+// FindStandingSchedulePin reads the captured deployment for the exact owned occurrence.
+// A latest-deployed schedule has no capture and continues to use the current deployment.
+func FindStandingSchedulePin(ctx context.Context, tx postgres.DBTX, versionHash string) (StandingScheduleDeployment, error) {
+	standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication)
+	if !ok {
+		return StandingScheduleDeployment{}, ErrQueuedDelegationDenied
+	}
+	target := standing.target
+	row, err := dbgen.New(tx).FindOwnedStandingSchedulePin(ctx, dbgen.FindOwnedStandingSchedulePinParams{
+		OrgSlug: target.Org.String(), ProjectSlug: target.Project.String(), EnvironmentSlug: target.Environment.String(),
+		TriggerSlug: target.Trigger.String(), TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
+		RunSlug: standing.run.String(), JobID: standing.jobID,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return StandingScheduleDeployment{}, ErrQueuedDelegationDenied
+	}
+	if err != nil {
+		return StandingScheduleDeployment{}, xerror.Unexpected().With(err)
+	}
+	if !row.PinnedVersionHash.Valid {
+		return StandingScheduleDeployment{}, nil
+	}
+	if row.PinnedVersionHash.String != versionHash || !row.PinnedDeploymentID.Valid ||
+		!row.PinnedDeploymentRevision.Valid || !row.PinnedResolutionDigest.Valid {
+		return StandingScheduleDeployment{}, ErrQueuedAuthorityLost
+	}
+	return StandingScheduleDeployment{
+		ID: row.PinnedDeploymentID.Int64, Revision: row.PinnedDeploymentRevision.Int64,
+		ResolutionDigest: row.PinnedResolutionDigest.String,
+	}, nil
+}
+
 // CheckStandingScheduleRetry requires the exact retained retry attempt and its active owning job.
 func CheckStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, attempt, run slug.Slug, jobID int64) (DelegatedPrincipal, error) {
 	owned, err := dbgen.New(tx).HasOwnedStandingScheduleRetry(ctx, dbgen.HasOwnedStandingScheduleRetryParams{

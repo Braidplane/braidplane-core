@@ -15329,19 +15329,26 @@ SELECT o.slug FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR SHARE
 -- name: SaveStandingTriggerDelegation :execrows
 INSERT INTO pipeline_trigger_delegations (
     pipeline_trigger_id, trigger_revision, operation, operation_scope_key, issuer, audience,
-    user_grant_id, machine_client_id, principal_id
+    user_grant_id, machine_client_id, principal_id,
+    pinned_deployment_id, pinned_deployment_revision, pinned_resolution_digest
 )
 SELECT trigger.id, trigger.revision, sqlc.arg('operation'), sqlc.arg('operation_scope_key'),
     sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.narg('user_grant_id'),
-    sqlc.narg('machine_client_id'), sqlc.arg('principal_id')
+    sqlc.narg('machine_client_id'), sqlc.arg('principal_id'),
+    pin.id, pin.revision, pin.current_resolution_digest
 FROM pipeline_triggers trigger
+LEFT JOIN pipeline_deployments pin ON (pin.project_id, pin.project_environment_id, pin.pipeline_slug) =
+    (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
+    AND trigger.trigger_type = 'schedule' AND trigger.version_policy = 'pinned'
+    AND pin.current_version_id = trigger.pinned_pipeline_version_id AND pin.current_resolution_digest IS NOT NULL
 JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
 JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
 JOIN organizations o ON o.id = pe.organization_id
 JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
     AND trigger.slug = sqlc.arg('trigger_slug') AND trigger.revision = sqlc.arg('trigger_revision')
-    AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL;
+    AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    AND (trigger.trigger_type <> 'schedule' OR trigger.version_policy <> 'pinned' OR pin.id IS NOT NULL);
 
 -- name: FindStandingTriggerDelegation :one
 SELECT d.operation, d.operation_scope_key, d.principal_id,
@@ -15376,6 +15383,15 @@ SELECT EXISTS (
         AND owner.trigger_revision = sqlc.arg('trigger_revision') AND owner.pipeline_slug = sqlc.arg('pipeline_slug')
         AND owner.run_slug = sqlc.arg('run_slug') AND owner.job_id = sqlc.arg('job_id')::bigint
 );
+
+-- name: FindOwnedStandingSchedulePin :one
+SELECT owner.pinned_version_hash, d.pinned_deployment_id, d.pinned_deployment_revision, d.pinned_resolution_digest
+FROM standing_schedule_run_owners owner
+JOIN pipeline_trigger_delegations d ON (d.pipeline_trigger_id, d.trigger_revision) = (owner.trigger_id, owner.trigger_revision)
+WHERE owner.organization_slug = sqlc.arg('org_slug') AND owner.project_slug = sqlc.arg('project_slug')
+    AND owner.environment_slug = sqlc.arg('environment_slug') AND owner.trigger_slug = sqlc.arg('trigger_slug')
+    AND owner.trigger_revision = sqlc.arg('trigger_revision') AND owner.pipeline_slug = sqlc.arg('pipeline_slug')
+    AND owner.run_slug = sqlc.arg('run_slug') AND owner.job_id = sqlc.arg('job_id')::bigint;
 
 -- name: HasOwnedStandingScheduleRetry :one
 SELECT EXISTS (
