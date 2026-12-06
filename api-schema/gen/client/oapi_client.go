@@ -31932,7 +31932,7 @@ type ClientInterface interface {
 
 	// PreviewODCSRevisionImpactWithBody Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31941,7 +31941,7 @@ type ClientInterface interface {
 
 	// PreviewODCSRevisionImpact Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31973,9 +31973,9 @@ type ClientInterface interface {
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions (the `CreateODCSRevision` operationId).
 	CreateODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, body CreateODCSRevisionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetODCSRevision getODCSRevision
+	// GetODCSRevision Read an immutable ODCS revision
 	//
-	// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+	// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug} (the `GetODCSRevision` operationId).
 	GetODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31989,7 +31989,7 @@ type ClientInterface interface {
 
 	// InspectODCSRevision Inspect an immutable ODCS document and declaration coverage
 	//
-	// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+	// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection (the `InspectODCSRevision` operationId).
 	InspectODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, params *InspectODCSRevisionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36596,7 +36596,7 @@ func (c *Client) UpdateODCSContract(ctx context.Context, slug SlugParam, project
 
 // PreviewODCSRevisionImpactWithBody Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36615,7 +36615,7 @@ func (c *Client) PreviewODCSRevisionImpactWithBody(ctx context.Context, slug Slu
 
 // PreviewODCSRevisionImpact Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -36687,9 +36687,9 @@ func (c *Client) CreateODCSRevision(ctx context.Context, slug SlugParam, project
 	return c.Client.Do(req)
 }
 
-// GetODCSRevision getODCSRevision
+// GetODCSRevision Read an immutable ODCS revision
 //
-// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug} (the `GetODCSRevision` operationId).
 func (c *Client) GetODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36723,7 +36723,7 @@ func (c *Client) GetODCSArtifact(ctx context.Context, slug SlugParam, projectSlu
 
 // InspectODCSRevision Inspect an immutable ODCS document and declaration coverage
 //
-// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection (the `InspectODCSRevision` operationId).
 func (c *Client) InspectODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, params *InspectODCSRevisionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57603,7 +57603,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewODCSRevisionImpactWithBodyWithResponse Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57612,7 +57612,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewODCSRevisionImpactWithResponse Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57646,9 +57646,9 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions (the `CreateODCSRevision` operationId).
 	CreateODCSRevisionWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, body CreateODCSRevisionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateODCSRevisionResponse, error)
 
-	// GetODCSRevisionWithResponse getODCSRevision
+	// GetODCSRevisionWithResponse Read an immutable ODCS revision
 	//
-	// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+	// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57666,7 +57666,7 @@ type ClientWithResponsesInterface interface {
 
 	// InspectODCSRevisionWithResponse Inspect an immutable ODCS document and declaration coverage
 	//
-	// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+	// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -77374,7 +77374,7 @@ func (c *ClientWithResponses) UpdateODCSContractWithResponse(ctx context.Context
 
 // PreviewODCSRevisionImpactWithBodyWithResponse Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77389,7 +77389,7 @@ func (c *ClientWithResponses) PreviewODCSRevisionImpactWithBodyWithResponse(ctx 
 
 // PreviewODCSRevisionImpactWithResponse Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77447,9 +77447,9 @@ func (c *ClientWithResponses) CreateODCSRevisionWithResponse(ctx context.Context
 	return ParseCreateODCSRevisionResponse(rsp)
 }
 
-// GetODCSRevisionWithResponse getODCSRevision
+// GetODCSRevisionWithResponse Read an immutable ODCS revision
 //
-// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77479,7 +77479,7 @@ func (c *ClientWithResponses) GetODCSArtifactWithResponse(ctx context.Context, s
 
 // InspectODCSRevisionWithResponse Inspect an immutable ODCS document and declaration coverage
 //
-// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 //
 // Returns a wrapper object for the known response body format(s).
 //

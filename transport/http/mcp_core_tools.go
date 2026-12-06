@@ -180,6 +180,16 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_environment_runtime_variables", "listEnvironmentRuntimeVariables", "200", "lists non-secret overrides for one environment", "environment scope and page parity", nil},
 	{"list_environment_secret_metadata", "listEnvironmentSecrets", "200", "lists secret metadata without retrieving secret values", "environment scope and value isolation", nil},
+	{"list_odcs_contracts", "listODCSContracts", "200", "lists recorded ODCS contracts in one project", "project catalog scope and page parity", nil},
+	{"create_odcs_contract", "createODCSContract", "201", "creates an ODCS contract catalog identity", "project write scope and strict body validation", nil},
+	{"get_odcs_contract", "getODCSContract", "200", "reads metadata for one recorded ODCS contract", "exact contract scope and tenant isolation", nil},
+	{"update_odcs_contract", "updateODCSContract", "200", "updates a contract's display name and catalog status", "contract write scope and locking shared with revision creation", nil},
+	{mcpListODCSRevisionsTool, "listODCSRevisions", "200", "lists recorded revision metadata for one contract", "exact contract scope and page parity", nil},
+	{mcpCreateODCSRevisionTool, "createODCSRevision", "201", "records an immutable ODCS revision", "contract write scope and immutable version conflicts", nil},
+	{mcpGetODCSRevisionTool, "getODCSRevision", "200", "reads an admitted stored ODCS revision", "exact contract scope and corrupted revision rejection", nil},
+	{mcpInspectODCSRevisionTool, "inspectODCSRevision", "200", "inspects a stored revision and projects the selected schema object", "exact contract scope and projection parity", nil},
+	{mcpGetODCSArtifactTool, "getODCSArtifact", "200", "reads a verified original Git artifact and its provenance", "exact contract and revision scope with original digest verification", nil},
+	{"preview_odcs_revision_impact", "previewODCSRevisionImpact", "200", "compares retained revisions and their persisted pipeline consumers", "contract, project consumer inventory and selected pipeline read scope", nil},
 	{"list_environments", "listEnvironments", "200", "lists the organization's paginated environment catalog", "organization scope and page parity", nil},
 	{
 		"list_pipeline_runs", "listPipelineRuns", "200", "lists retained runs in the selected project and environment", "failed-run discovery with an authorized environment",
@@ -210,6 +220,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
 	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
+	odcsAvailable := func() bool { return s.odcsContractsService != nil }
+	odcsWriteAdmissionAvailable := func() bool { return odcsAvailable() && s.admissionService != nil }
 	queriesAvailable := func() bool { return s.queriesService != nil }
 	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
@@ -332,6 +344,16 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"disableProjectEnvironment":        {s.prepareMCPDisableProjectEnvironment, environmentsWritable},
 		"enableProjectEnvironment":         {s.prepareMCPEnableProjectEnvironment, environmentsWritable},
 		"getEnvironment":                   {s.prepareMCPGetEnvironment, environmentsAvailable},
+		"listODCSContracts":                {s.prepareMCPListODCSContracts, odcsAvailable},
+		"createODCSContract":               {s.prepareMCPCreateODCSContract, odcsWriteAdmissionAvailable},
+		"getODCSContract":                  {s.prepareMCPGetODCSContract, odcsAvailable},
+		"updateODCSContract":               {s.prepareMCPUpdateODCSContract, odcsWriteAdmissionAvailable},
+		"listODCSRevisions":                {s.prepareMCPListODCSRevisions, odcsAvailable},
+		"createODCSRevision":               {s.prepareMCPCreateODCSRevision, odcsWriteAdmissionAvailable},
+		"getODCSRevision":                  {s.prepareMCPGetODCSRevision, odcsAvailable},
+		"inspectODCSRevision":              {s.prepareMCPInspectODCSRevision, odcsAvailable},
+		"getODCSArtifact":                  {s.prepareMCPGetODCSArtifact, func() bool { return s.odcsArtifactImporter != nil }},
+		"previewODCSRevisionImpact":        {s.prepareMCPPreviewODCSRevisionImpact, odcsWriteAdmissionAvailable},
 		"listEnvironments":                 {s.prepareMCPListEnvironments, environmentsAvailable},
 		"listProjectEnvironments":          {s.prepareMCPListProjectEnvironments, environmentsAvailable},
 		"updateEnvironment":                {s.prepareMCPUpdateEnvironment, environmentsWritable},

@@ -65,7 +65,7 @@ func registerMCPOAuthProxyRoutes(app *fiber.App, backendURL, authority string) {
 		if !httpsecurity.MCPExactResourcePath(c) {
 			return c.SendStatus(fiber.StatusNotFound)
 		}
-		if len(c.BodyRaw()) > httpsecurity.MCPMaxRequestBytes {
+		if len(c.BodyRaw()) > httpsecurity.MCPMaxEnvelopeBytes {
 			return c.SendStatus(fiber.StatusRequestEntityTooLarge)
 		}
 		return forward(c)

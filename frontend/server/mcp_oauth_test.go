@@ -96,6 +96,45 @@ func TestMCPOAuthProxyRendersConsentAndPreservesProtocolResponses(t *testing.T) 
 	require.JSONEq(t, `{"issuer":"https://core.example.test/oauth/mcp"}`, body)
 }
 
+func TestMCPProxyDocumentRequestEnvelope(t *testing.T) {
+	const hostname = "core.example.test"
+	response := `{"jsonrpc":"2.0","id":9,"result":{"structuredContent":{"document":{"description":"` +
+		strings.Repeat("x", 1024*1024) + `"}}}}`
+	seen := make(chan int, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, err := io.Copy(io.Discard, r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		seen <- int(n)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, response)
+	}))
+	t.Cleanup(upstream.Close)
+	app := fiber.New(fiber.Config{TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
+	registerAPIProxyRoutes(app, upstream.URL, hostname)
+	call := func(body string, status int) int64 {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://frontend.test"+httpsecurity.MCPResourcePath, strings.NewReader(body))
+		req.Header.Set("X-Forwarded-Host", hostname)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("Content-Type", "application/json")
+		res, err := app.Test(req)
+		require.NoError(t, err)
+		size, err := io.Copy(io.Discard, res.Body)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		require.Equal(t, status, res.StatusCode)
+		return size
+	}
+	body := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"create_odcs_revision","arguments":{"body":{"document":{"description":"` +
+		strings.Repeat("x", 1024*1024) + `"}}}}}`
+	require.EqualValues(t, len(response), call(body, http.StatusOK))
+	require.Equal(t, len(body), <-seen)
+	require.Empty(t, seen)
+}
+
 func TestMCPProxyInstallationGate(t *testing.T) {
 	const hostname = "core.example.test"
 	for _, backendEnabled := range []bool{false, true} {

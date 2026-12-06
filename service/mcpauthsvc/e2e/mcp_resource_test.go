@@ -78,6 +78,9 @@ func mcpStructuredResult(t *testing.T, raw string) string {
 	require.NoError(t, json.Unmarshal([]byte(raw), &reply))
 	require.False(t, reply.Result.IsError, "%s", raw)
 	require.NotEmpty(t, reply.Result.Structured, "%s", raw)
+	var object map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(reply.Result.Structured, &object))
+	require.NotNil(t, object)
 	return string(reply.Result.Structured)
 }
 
