@@ -12666,7 +12666,7 @@ type NewPipelineTrigger struct {
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
 	//
-	// Example: true
+	// Example: false
 	Enabled bool `json:"enabled"`
 
 	// Name Human-readable display name
@@ -17082,7 +17082,7 @@ type PipelineTriggerCompletionWithoutCompletionConfig struct {
 // PipelineTriggerCompletionWithoutCompletionConfigType defines model for PipelineTriggerCompletionWithoutCompletionConfig.Type.
 type PipelineTriggerCompletionWithoutCompletionConfigType string
 
-// PipelineTriggerIssuanceResponse Newly created trigger plus optional one-time webhook secret issuance.
+// PipelineTriggerIssuanceResponse Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
 type PipelineTriggerIssuanceResponse struct {
 	// PipelineTrigger Environment-scoped pipeline trigger definition. Runtime input and webhook secret values are omitted from read APIs.
 	PipelineTrigger PipelineTrigger `json:"pipeline_trigger"`
@@ -20109,7 +20109,7 @@ type UpdatePipelineTrigger struct {
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
 	//
-	// Example: true
+	// Example: false
 	Enabled bool `json:"enabled"`
 
 	// Name Human-readable display name
@@ -48439,6 +48439,33 @@ type RevokeMemberInvitation200JSONResponse MemberInvitation
 func (response RevokeMemberInvitation200JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation400JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation400JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation401JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation401JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation403JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation403JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }

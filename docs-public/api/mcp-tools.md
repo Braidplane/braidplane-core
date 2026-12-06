@@ -78,6 +78,20 @@ REST responses
 - `403` Forbidden
 - `404` Report not found
 
+## `revoke_member_invitation`
+
+Revokes a pending invitation so its acceptance link can no longer grant membership.
+
+OpenAPI operation `revokeMemberInvitation` uses `POST /organizations/{slug}/member-invitations/{invitation_slug}/revoke`.
+
+REST responses
+
+- `200` Invitation revoked, or recorded as expired if its deadline passed
+- `400` Invitation is already in a terminal state
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
+- `404` Invitation not found
+
 ## `get_member_invitation`
 
 Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
@@ -226,6 +240,39 @@ REST responses
 - `401` Authentication required
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
+
+## `create_disabled_pipeline_trigger`
+
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+
+OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
+
+**Not covered:** Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
+
+REST responses
+
+- `201` Pipeline trigger created
+- `400` Invalid trigger definition
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, pipeline, or pinned version not found
+- `409` Pipeline trigger slug already exists in the environment
+
+## `update_disabled_pipeline_trigger`
+
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+
+OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+**Not covered:** Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
+
+REST responses
+
+- `200` Pipeline trigger updated
+- `400` Invalid trigger definition
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, pipeline, or pinned version not found
 
 ## `delete_pipeline_trigger`
 

@@ -52,6 +52,7 @@ type DispatchResult struct {
 	Enqueued           int
 	SkippedInvalid     int
 	SkippedDisabled    int
+	SkippedStanding    int
 	SkippedMisfire     int
 	AlreadyClaimed     int
 	PreflightsEnqueued int
@@ -60,6 +61,7 @@ type DispatchResult struct {
 // Repository defines the persistence operations required by schedule dispatch.
 type Repository interface {
 	ReconcileLogicalRunFinalizationsForSystem(context.Context, postgres.DBTX) error
+	ExcludeRefusedStandingRetryObligations(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
 	ListPendingRunFinalizationsForSystem(context.Context, postgres.DBTX) ([]pipelinetriggers.PendingRunFinalization, error)
 	ListDelayedScheduleFiresForSystem(context.Context, postgres.DBTX, time.Time) ([]pipelinetriggers.DelayedScheduleFire, error)
 	ListDueScheduleTriggersForSystem(
@@ -140,6 +142,7 @@ type NotificationProducer = notificationsvc.CandidateProducer
 // PipelineExecutor is the existing pipeline run entrypoint used by the scheduler.
 type PipelineExecutor interface {
 	FailUnadmittedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
+	CancelRefusedScheduleRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int64, error) error
 	ReconcileInterruptedRuns(context.Context, time.Time) error
 	AcceptQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error
 	EnsureQueuedTriggerRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error
@@ -334,6 +337,12 @@ func (s *Service) ExecuteClaimedScheduleFire(
 	if args.FinalizeOnly && !fire.Resuming {
 		return nil
 	}
+	if fire.Trigger.StandingDelegated {
+		if fire.Resuming {
+			return s.finalizeStandingFire(ctx, fire)
+		}
+		return s.refuseStandingFire(ctx, fire, args.WorkerJobID)
+	}
 	if !fire.Resuming {
 		at := s.clock.Now().UTC()
 		if err := s.executor.EnsureQueuedTriggerRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.Trigger.PipelineSlug, fire.FireSlug, s.runSource(fire.Trigger, fire.Claim, fire.FireSlug), fire.Claim.ActualFireAt, args.WorkerJobID); err != nil {
@@ -425,6 +434,12 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 
 	if args.FinalizeOnly && attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
 		return nil
+	}
+	if attempt.StandingDelegated {
+		if attempt.Status == model.PipelineTriggerRetryAttemptStatusRunning {
+			return s.finalizeStandingRetry(ctx, attempt)
+		}
+		return s.refuseStandingRetry(ctx, attempt, args.WorkerJobID)
 	}
 	if attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
 		at := s.clock.Now().UTC()
@@ -602,6 +617,10 @@ func (s *Service) claimDueTrigger(
 		return claimedScheduleFire{}, false, nil //nolint:nilerr // A malformed trigger must not roll back the dispatch transaction.
 	}
 	if !due {
+		return claimedScheduleFire{}, false, nil
+	}
+	if trigger.StandingDelegated {
+		result.SkippedStanding++
 		return claimedScheduleFire{}, false, nil
 	}
 

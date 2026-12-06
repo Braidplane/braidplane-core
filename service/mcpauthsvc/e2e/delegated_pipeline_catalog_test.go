@@ -527,7 +527,7 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 	t.Run("trigger and delivery reads honor revision and completion endpoint authority", func(t *testing.T) {
 		modern := newMCPFixtureCall(t, server, tokens)
 		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
-		checkTriggerCatalog(t, db, user, writer, machine, native, request, func(token, name, args string, status int) string {
+		checkTriggerCatalog(t, db, user, writer, machine, native, request, modern, legacy, func(token, name, args string, status int) string {
 			if token == machine {
 				return legacy(token, name, args, status)
 			}

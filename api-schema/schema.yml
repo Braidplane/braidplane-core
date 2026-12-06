@@ -3480,11 +3480,29 @@ paths:
         - $ref: '#/components/parameters/InvitationSlugParam'
       responses:
         '200':
-          description: Invitation revoked
+          description: Invitation revoked, or recorded as expired if its deadline passed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitation'
+        '400':
+          description: Invitation is already in a terminal state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Invitation access or delegated consent denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Invitation not found
           content:
@@ -7407,7 +7425,14 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers:
     post:
       summary: Create pipeline trigger
-      description: Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+      description: >-
+        Creates an environment-scoped trigger definition. Schedule and webhook definitions
+        require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
+        Delegated callers can create schedule and completion definitions with enabled set to false.
+        Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
+        project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
+        downstream deployment. Set completion.execution_grant_enabled to false.
+        Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines
       operationId: createPipelineTrigger
@@ -7631,7 +7656,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update pipeline trigger
-      description: Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+      description: >-
+        Fully replaces mutable pipeline trigger definition fields and increments the trigger revision.
+        Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute,
+        including disabled definitions. Delegated completion updates require pipeline_triggers:update
+        on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers
+        must set enabled to false and must set completion.execution_grant_enabled to false when updating
+        a completion trigger.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
@@ -20855,7 +20886,7 @@ components:
         enabled:
           type: boolean
           description: Whether the trigger can submit future runs. Enabling requires a valid target version policy.
-          example: true
+          example: false
         pipeline_slug:
           $ref: '#/components/schemas/Slug'
         version_policy:
@@ -20907,7 +20938,7 @@ components:
         enabled:
           type: boolean
           description: Whether the trigger can submit future runs. Enabling requires a valid target version policy.
-          example: true
+          example: false
         pipeline_slug:
           $ref: '#/components/schemas/Slug'
         version_policy:
@@ -21014,7 +21045,7 @@ components:
 
     PipelineTriggerIssuanceResponse:
       type: object
-      description: Newly created trigger plus optional one-time webhook secret issuance.
+      description: Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
       additionalProperties: false
       properties:
         pipeline_trigger:
