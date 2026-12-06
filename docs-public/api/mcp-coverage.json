@@ -6949,7 +6949,28 @@
         "responses": [
           {
             "status": "200",
-            "description": "Invitation revoked",
+            "description": "Invitation revoked, or recorded as expired if its deadline passed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invitation is already in a terminal state",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Invitation access or delegated consent denied",
             "mediaTypes": [
               "application/json"
             ]

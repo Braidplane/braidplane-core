@@ -48443,6 +48443,33 @@ func (response RevokeMemberInvitation200JSONResponse) VisitRevokeMemberInvitatio
 	return ctx.JSON(&response)
 }
 
+type RevokeMemberInvitation400JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation400JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation401JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation401JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeMemberInvitation403JSONResponse ErrorResponse
+
+func (response RevokeMemberInvitation403JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type RevokeMemberInvitation404JSONResponse ErrorResponse
 
 func (response RevokeMemberInvitation404JSONResponse) VisitRevokeMemberInvitationResponse(ctx fiber.Ctx) error {

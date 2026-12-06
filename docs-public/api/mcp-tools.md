@@ -58,7 +58,10 @@ OpenAPI operation `revokeMemberInvitation` uses `POST /organizations/{slug}/memb
 
 REST responses
 
-- `200` Invitation revoked
+- `200` Invitation revoked, or recorded as expired if its deadline passed
+- `400` Invitation is already in a terminal state
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
 - `404` Invitation not found
 
 ## `get_member_invitation`
