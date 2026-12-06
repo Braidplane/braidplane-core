@@ -10053,6 +10053,15 @@ type DataSourceSchemaImportResponse struct {
 // Example: ready
 type DataSourceSchemaStatus string
 
+// DataSourceSetup defines model for DataSourceSetup.
+type DataSourceSetup struct {
+	// Connectors Installation connector definitions for native callers rendering the setup form.
+	Connectors *[]ConnectorDescriptor `json:"connectors,omitempty"`
+
+	// SetupUrl First-party browser URL that requires its own signed-in session.
+	SetupUrl string `json:"setup_url"`
+}
+
 // DataSourceType Type of the data source
 //
 // Example: postgres
@@ -30755,6 +30764,13 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/connector-descriptors (the `ListConnectorDescriptors` operationId).
 	ListConnectorDescriptors(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareDataSourceSetup Prepare data source setup
+	//
+	// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+	//
+	// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+	PrepareDataSourceSetup(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDataSources List data sources
 	//
 	// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -34225,6 +34241,23 @@ func (c *Client) GetEffectivePermissions(ctx context.Context, slug SlugParam, pa
 // Corresponds with GET /organizations/{slug}/connector-descriptors (the `ListConnectorDescriptors` operationId).
 func (c *Client) ListConnectorDescriptors(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListConnectorDescriptorsRequest(c.Server, slug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareDataSourceSetup Prepare data source setup
+//
+// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+//
+// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+func (c *Client) PrepareDataSourceSetup(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareDataSourceSetupRequest(c.Server, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -42234,6 +42267,40 @@ func NewListConnectorDescriptorsRequest(server string, slug SlugParam) (*http.Re
 	}
 
 	operationPath := fmt.Sprintf("/organizations/%s/connector-descriptors", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrepareDataSourceSetupRequest constructs an http.Request for the PrepareDataSourceSetup method
+func NewPrepareDataSourceSetupRequest(server string, slug SlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-source-setup", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -55897,6 +55964,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /organizations/{slug}/connector-descriptors (the `ListConnectorDescriptors` operationId).
 	ListConnectorDescriptorsWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*ListConnectorDescriptorsResponse, error)
 
+	// PrepareDataSourceSetupWithResponse Prepare data source setup
+	//
+	// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+	PrepareDataSourceSetupWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceSetupResponse, error)
+
 	// ListDataSourcesWithResponse List data sources
 	//
 	// Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -60833,6 +60909,68 @@ func (r ListConnectorDescriptorsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListConnectorDescriptorsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrepareDataSourceSetupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceSetup
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON200() *DataSourceSetup {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareDataSourceSetupResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareDataSourceSetupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareDataSourceSetupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareDataSourceSetupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareDataSourceSetupResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -74355,6 +74493,21 @@ func (c *ClientWithResponses) ListConnectorDescriptorsWithResponse(ctx context.C
 	return ParseListConnectorDescriptorsResponse(rsp)
 }
 
+// PrepareDataSourceSetupWithResponse Prepare data source setup
+//
+// Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-source-setup (the `PrepareDataSourceSetup` operationId).
+func (c *ClientWithResponses) PrepareDataSourceSetupWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceSetupResponse, error) {
+	rsp, err := c.PrepareDataSourceSetup(ctx, slug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareDataSourceSetupResponse(rsp)
+}
+
 // ListDataSourcesWithResponse List data sources
 //
 // Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -80256,6 +80409,53 @@ func ParseListConnectorDescriptorsResponse(rsp *http.Response) (*ListConnectorDe
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareDataSourceSetupResponse parses an HTTP response from a PrepareDataSourceSetupWithResponse call
+func ParsePrepareDataSourceSetupResponse(rsp *http.Response) (*PrepareDataSourceSetupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareDataSourceSetupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceSetup
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

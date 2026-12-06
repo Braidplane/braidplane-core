@@ -967,7 +967,7 @@
       "status": "workflow_stage",
       "workflow": "Data source setup",
       "effects": "creates a source from its configuration and credentials",
-      "sensitiveChannel": "Core data-source form",
+      "sensitiveChannel": "prepare_data_source_setup opens the Core form",
       "acceptance": "Verify organization create permission and deny direct delegated credential submission",
       "policy": {
         "method": "POST",
@@ -4998,6 +4998,33 @@
       }
     },
     {
+      "id": "prepareDataSourceSetup",
+      "status": "tool",
+      "effects": "returns the first-party form link without passing credentials",
+      "sensitiveChannel": "returns a first-party setup link without receiving connection settings or credentials",
+      "acceptance": "organization create permission and an available connector with independent browser authentication",
+      "tool": "prepare_data_source_setup",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-source-setup",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:create"
+        ],
+        "selectors": [
+          "datasources:create=organization"
+        ],
+        "conditions": "Returns a first-party setup link without processing credentials or contacting a provider"
+      }
+    },
+    {
       "id": "prepareProofObservation",
       "status": "pending_policy",
       "effects": "product state change",
@@ -5977,7 +6004,7 @@
       "status": "workflow_stage",
       "workflow": "Data source setup",
       "effects": "tests draft connection settings without creating a source",
-      "sensitiveChannel": "Core data-source form",
+      "sensitiveChannel": "prepare_data_source_setup opens the Core form",
       "acceptance": "Verify a draft test keeps credentials in the authorized setup path and creates no source",
       "policy": {
         "method": "POST",
@@ -21234,6 +21261,69 @@
           {
             "status": "403",
             "description": "Data source read permission is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_data_source_setup",
+      "operation": "prepareDataSourceSetup",
+      "successStatus": "200",
+      "effect": "returns the first-party form link without passing credentials",
+      "acceptance": "organization create permission and an available connector with independent browser authentication",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-source-setup",
+        "description": "Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "setup_url": {
+              "description": "First-party browser URL that requires its own signed-in session.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "setup_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Setup information for the authorized organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Data source create permission is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Data source setup is unavailable on this installation",
             "mediaTypes": [
               "application/json"
             ]

@@ -10052,6 +10052,15 @@ type DataSourceSchemaImportResponse struct {
 // Example: ready
 type DataSourceSchemaStatus string
 
+// DataSourceSetup defines model for DataSourceSetup.
+type DataSourceSetup struct {
+	// Connectors Installation connector definitions for native callers rendering the setup form.
+	Connectors *[]ConnectorDescriptor `json:"connectors,omitempty"`
+
+	// SetupUrl First-party browser URL that requires its own signed-in session.
+	SetupUrl string `json:"setup_url"`
+}
+
 // DataSourceType Type of the data source
 //
 // Example: postgres
@@ -30284,6 +30293,9 @@ type ServerInterface interface {
 	// ListConnectorDescriptors List connector descriptors
 	// (GET /organizations/{slug}/connector-descriptors)
 	ListConnectorDescriptors(c fiber.Ctx, slug SlugParam) error
+	// PrepareDataSourceSetup Prepare data source setup
+	// (GET /organizations/{slug}/data-source-setup)
+	PrepareDataSourceSetup(c fiber.Ctx, slug SlugParam) error
 	// ListDataSources List data sources
 	// (GET /organizations/{slug}/data-sources)
 	ListDataSources(c fiber.Ctx, slug SlugParam, params ListDataSourcesParams) error
@@ -32952,6 +32964,35 @@ func (siw *ServerInterfaceWrapper) ListConnectorDescriptors(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListConnectorDescriptors(c, slug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareDataSourceSetup operation middleware
+func (siw *ServerInterfaceWrapper) PrepareDataSourceSetup(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareDataSourceSetup(c, slug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -43210,6 +43251,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/organizations/:slug/connector-descriptors", wrapper.ListConnectorDescriptors)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-source-setup", wrapper.PrepareDataSourceSetup)
+
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources", wrapper.ListDataSources)
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources", wrapper.CreateDataSource)
@@ -45213,6 +45256,50 @@ type ListConnectorDescriptors403JSONResponse ErrorResponse
 func (response ListConnectorDescriptors403JSONResponse) VisitListConnectorDescriptorsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetupRequestObject struct {
+	Slug SlugParam `json:"slug"`
+}
+
+type PrepareDataSourceSetupResponseObject interface {
+	VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error
+}
+
+type PrepareDataSourceSetup200JSONResponse DataSourceSetup
+
+func (response PrepareDataSourceSetup200JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetup401JSONResponse ErrorResponse
+
+func (response PrepareDataSourceSetup401JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetup403JSONResponse ErrorResponse
+
+func (response PrepareDataSourceSetup403JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceSetup503JSONResponse ErrorResponse
+
+func (response PrepareDataSourceSetup503JSONResponse) VisitPrepareDataSourceSetupResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
@@ -54802,6 +54889,9 @@ type StrictServerInterface interface {
 	// ListConnectorDescriptors List connector descriptors
 	// (GET /organizations/{slug}/connector-descriptors)
 	ListConnectorDescriptors(ctx context.Context, request ListConnectorDescriptorsRequestObject) (ListConnectorDescriptorsResponseObject, error)
+	// PrepareDataSourceSetup Prepare data source setup
+	// (GET /organizations/{slug}/data-source-setup)
+	PrepareDataSourceSetup(ctx context.Context, request PrepareDataSourceSetupRequestObject) (PrepareDataSourceSetupResponseObject, error)
 	// ListDataSources List data sources
 	// (GET /organizations/{slug}/data-sources)
 	ListDataSources(ctx context.Context, request ListDataSourcesRequestObject) (ListDataSourcesResponseObject, error)
@@ -57058,6 +57148,33 @@ func (sh *strictHandler) ListConnectorDescriptors(ctx fiber.Ctx, slug SlugParam)
 		return err
 	} else if validResponse, ok := response.(ListConnectorDescriptorsResponseObject); ok {
 		if err := validResponse.VisitListConnectorDescriptorsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareDataSourceSetup operation middleware
+func (sh *strictHandler) PrepareDataSourceSetup(ctx fiber.Ctx, slug SlugParam) error {
+	var request PrepareDataSourceSetupRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareDataSourceSetup(ctx.Context(), request.(PrepareDataSourceSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareDataSourceSetup")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareDataSourceSetupResponseObject); ok {
+		if err := validResponse.VisitPrepareDataSourceSetupResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

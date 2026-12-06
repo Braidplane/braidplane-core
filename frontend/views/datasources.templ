@@ -737,7 +737,14 @@ return ""
 			@FormError("data-source-create-feedback", formData.TestMessage, formData.InvalidField == "")
 		}
 		@FormRequestError()
+		if formData.SetupOnly {
+			<input type="hidden" name="setup_only" value="true"/>
+		}
 	</form>
+}
+
+templ DataSourceSetupPage(shellData AuthenticatedShellData, orgSlug string, formData DataSourceCreateFormData) {
+	@AuthenticatedShell(shellData, DataSourceCreateForm(orgSlug, shellData.ActiveEnvironmentSlug, formData))
 }
 
 templ OAuthCallbackTimeOption(checked bool) {

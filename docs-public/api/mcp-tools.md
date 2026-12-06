@@ -590,6 +590,19 @@ REST responses
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
 
+## `prepare_data_source_setup`
+
+Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+
+OpenAPI operation `prepareDataSourceSetup` uses `GET /organizations/{slug}/data-source-setup`.
+
+REST responses
+
+- `200` Setup information for the authorized organization
+- `401` Authentication required
+- `403` Data source create permission is required
+- `503` Data source setup is unavailable on this installation
+
 ## `list_environment_runtime_variables`
 
 Lists non-secret product-managed runtime variables for one organization runtime environment.

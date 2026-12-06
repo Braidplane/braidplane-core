@@ -36,6 +36,13 @@ func (r *Router) loadConnectorChoices(c fiber.Ctx, org string, form *views.DataS
 		return
 	}
 	descriptors, err := r.connectorDescriptors(c, org)
+	var responseErr *backendAPIResponseError
+	if xerror.As(err, &responseErr) && responseErr.status == http.StatusForbidden {
+		setup, setupErr := r.apiClient.PrepareDataSourceSetupWithResponse(c.Context(), org, frontendRequestEditor(c.Context(), c.Get(fiber.HeaderCookie)))
+		if setupErr == nil && setup.JSON200 != nil && setup.JSON200.Connectors != nil {
+			descriptors, err = *setup.JSON200.Connectors, nil
+		}
+	}
 	if err != nil {
 		form.ConnectorError = "Connector availability could not be loaded. Reload to try again."
 		r.logRenderedBackendAPIFailure(c, "list connectors", err, org, "")
