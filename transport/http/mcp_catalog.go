@@ -119,6 +119,7 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 			return listMCPTools(ctx, entries, cursor, mcpMaxResultBytes-len(envelope)-mcpEnvelopeAllowance)
 		}
 	})
+	server.AddReceivingMiddleware(mcpDeploymentDiscoveryMiddleware(entries))
 	return server, nil
 }
 
@@ -213,6 +214,10 @@ func (entry mcpCatalogEntry) available() bool {
 	return entry.Available == nil || entry.Available()
 }
 
+func (entry mcpCatalogEntry) listed(ctx context.Context) bool {
+	return entry.available() && authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation)
+}
+
 func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string, budget int) (*mcp.ListToolsResult, error) {
 	start := 0
 	if cursor != "" {
@@ -231,7 +236,7 @@ func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string,
 		Tools:     make([]*mcp.Tool, 0, mcpCatalogPageSize),
 	}
 	for _, entry := range entries[start:] {
-		if !entry.available() || !authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation) {
+		if !entry.listed(ctx) {
 			continue
 		}
 		if len(result.Tools) == mcpCatalogPageSize || entry.encodedSize > budget {

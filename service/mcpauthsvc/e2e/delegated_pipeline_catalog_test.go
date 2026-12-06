@@ -414,7 +414,7 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
 	}
 	t.Run("project bindings retain independent shared-source authority", func(t *testing.T) {
-		checkBindingCatalog(t, db, user, writer, machine, native, request)
+		checkBindingCatalog(t, db, user, writer, machine, native, request, server, tokens)
 	})
 	t.Run("trigger and delivery reads honor revision and completion endpoint authority", func(t *testing.T) {
 		checkTriggerCatalog(t, db, user, machine, native, request)

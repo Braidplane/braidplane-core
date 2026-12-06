@@ -133,6 +133,18 @@ step and failure category when recorded.
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
 
+## Deployment comparison
+
+In both protocol revisions the server can guide clients through inspecting a
+candidate. The current grant and installation must expose the comparison tool.
+Use it with the candidate spec, then cite the baseline and candidate hashes,
+deployment revision, and findings. An unsaved spec can be compared.
+
+When the grant also exposes target preview, pass the saved candidate's hash to
+preview its targets. For a first deployment, preview can use the saved hash
+directly. Report that there is no deployment only when the preview explicitly
+reports it. Cite the preview digest and repeat comparison if the revision changed.
+
 ## Local checks
 
 ```sh
