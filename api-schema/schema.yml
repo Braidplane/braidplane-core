@@ -3480,11 +3480,29 @@ paths:
         - $ref: '#/components/parameters/InvitationSlugParam'
       responses:
         '200':
-          description: Invitation revoked
+          description: Invitation revoked, or recorded as expired if its deadline passed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitation'
+        '400':
+          description: Invitation is already in a terminal state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Invitation access or delegated consent denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Invitation not found
           content:

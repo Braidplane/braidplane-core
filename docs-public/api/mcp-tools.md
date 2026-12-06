@@ -50,6 +50,20 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
 
+## `revoke_member_invitation`
+
+Revokes a pending invitation so its acceptance link can no longer grant membership.
+
+OpenAPI operation `revokeMemberInvitation` uses `POST /organizations/{slug}/member-invitations/{invitation_slug}/revoke`.
+
+REST responses
+
+- `200` Invitation revoked, or recorded as expired if its deadline passed
+- `400` Invitation is already in a terminal state
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
+- `404` Invitation not found
+
 ## `get_member_invitation`
 
 Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.

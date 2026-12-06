@@ -62,6 +62,7 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
@@ -170,6 +171,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"revokeMemberInvitation":              {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},
 		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
 		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
 		"createPipelineTrigger":               {s.prepareMCPCreateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},

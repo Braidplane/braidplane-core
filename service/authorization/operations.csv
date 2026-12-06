@@ -110,7 +110,7 @@ listMemberInvitations,GET,/organizations/:slug/member-invitations,tenant,"sessio
 createMemberInvitation,POST,/organizations/:slug/member-invitations,tenant,"session, PAT, API key",members:create,,members:create=organization
 getMemberInvitation,GET,/organizations/:slug/member-invitations/:invitation_slug,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,Delegated reads derive expiration from the deadline,members:read=member_invitations
 resendMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/resend,tenant,"session, PAT, API key",members:update,,members:update=member_invitations
-revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key",members:delete,,members:delete=member_invitations
+revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key, delegated user, delegated machine",members:delete,Revokes a pending invitation or records its expiration and audits the actor,members:delete=member_invitations
 listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,,members:read=organization
 createMember,POST,/organizations/:slug/members,tenant,"session, PAT, API key",members:create,,members:create=organization
 removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key, delegated user, delegated machine",members:delete,Removes the selected membership and its delegated grants; protects the last administrator,members:delete=members

@@ -435,7 +435,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun,
-		memberssvc.ErrCannotRemoveLastAdmin,
+		memberssvc.ErrCannotRemoveLastAdmin, memberssvc.ErrInvitationNotPending,
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
