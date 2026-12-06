@@ -55,7 +55,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{
-		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs", "exact run scope and retained evidence redaction",
+		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details", "exact run scope and retained evidence redaction",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
 	{"get_pipeline_run_completion", "getPipelineRunCompletion", "200", "reads completion and retry outcomes for a retained run within the MCP response limit", "exact attempt and stored trigger scopes", nil},

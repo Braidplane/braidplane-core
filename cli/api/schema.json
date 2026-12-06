@@ -13182,6 +13182,10 @@
           "composition": {
             "$ref": "#/components/schemas/PipelineRunCompositionInspection"
           },
+          "diagnostics_truncated": {
+            "description": "",
+            "type": "boolean"
+          },
           "incremental_diagnostics": {
             "$ref": "#/components/schemas/PipelineRunIncrementalDiagnostics"
           },

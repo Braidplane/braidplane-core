@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
-
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -28,7 +27,14 @@ func prepareMCPRunEvidence[Result any](s *server, raw json.RawMessage, read func
 }
 
 func (s *server) prepareMCPGetPipelineRun(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPRunEvidence(s, raw, s.getRunDetail)
+	return prepareMCPRunEvidence(s, raw, func(ctx context.Context, access runEvidenceAccess, org, project, environment, run slug.Slug) (api.PipelineRunRecord, error) {
+		result, err := s.getRunDetail(ctx, access, org, project, environment, run)
+		if err != nil {
+			return api.PipelineRunRecord{}, err
+		}
+		err = boundMCPRunDetail(&result)
+		return result, err
+	})
 }
 
 func (s *server) prepareMCPGetPipelineRunCompletion(raw json.RawMessage) (MCPInvocation, error) {
@@ -54,6 +60,26 @@ func (s *server) prepareMCPGetPipelineRunConnected(raw json.RawMessage) (MCPInvo
 
 func (s *server) prepareMCPListPipelineRunTriggerRetryAttempts(raw json.RawMessage) (MCPInvocation, error) {
 	return prepareMCPRunEvidence(s, raw, s.listRunTriggerRetryAttempts)
+}
+
+func boundMCPRunDetail(result *api.PipelineRunRecord) error {
+	encoded, err := json.Marshal(result)
+	if err != nil || len(encoded) <= mcpMaxToolResultBytes {
+		return err
+	}
+	result.DiagnosticsTruncated = new(true)
+	if result.Timeline.StructuralChecks != nil {
+		if err := boundMCPRunEvidenceItems(result, result.Timeline.StructuralChecks); err != nil {
+			return err
+		}
+	}
+	if err := boundMCPRunEvidenceItems(result, &result.Timeline.Snapshots); err != nil {
+		return err
+	}
+	if err := boundMCPRunEvidenceItems(result, &result.Timeline.Events); err != nil {
+		return err
+	}
+	return boundMCPRunEvidenceItems(result, &result.IncrementalDiagnostics.Sources)
 }
 
 func boundMCPRunCompletion(result *api.PipelineRunCompletion) error {

@@ -23348,6 +23348,9 @@ components:
           $ref: '#/components/schemas/PipelineCompletionDecision'
         composition:
           $ref: '#/components/schemas/PipelineRunCompositionInspection'
+        diagnostics_truncated:
+          type: boolean
+          description: The response omitted some diagnostic entries to fit the transport limit.
         metadata:
           $ref: '#/components/schemas/PipelineRunMetadata'
         timeline:
