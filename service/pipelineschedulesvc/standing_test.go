@@ -26,7 +26,7 @@ func TestStandingScheduleDoesNotUseNativeDispatch(t *testing.T) {
 		triggers:     []DueScheduleTrigger{standing, native},
 		claimResults: []ScheduleFireClaimResult{{Claimed: true, FireSlug: "fire-native"}},
 	}
-	svc := New(testutil.FakeTransactionManager{}, repo, &recordingPipelineExecutor{}, &recordingScheduleFireProducer{}, nil)
+	svc := New(testutil.FakeTransactionManager{Tx: &missingStandingGrant{}}, repo, &recordingPipelineExecutor{}, &recordingScheduleFireProducer{}, nil)
 
 	result, err := svc.DispatchDueSchedules(t.Context(), now)
 	require.NoError(t, err)

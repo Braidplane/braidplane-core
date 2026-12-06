@@ -14,28 +14,73 @@ import (
 // current delegated authority and each selected provider effect.
 var errStandingScheduleUnavailable = xerror.New(xerror.KindForbidden, "STANDING_SCHEDULE_UNAVAILABLE", "Standing schedule execution is unavailable")
 
-func (s *Service) refuseStandingFire(ctx context.Context, fire ClaimedScheduleFire, workerJobID int64) error {
-	target := authorization.StandingTriggerTarget{
-		Org: fire.Claim.OrgSlug, Project: fire.Claim.ProjectSlug, Environment: fire.Claim.EnvironmentSlug,
-		Trigger: fire.Claim.TriggerSlug, Revision: fire.Claim.TriggerRevision, Pipeline: fire.Trigger.PipelineSlug,
+func standingScheduleTarget(trigger DueScheduleTrigger) authorization.StandingTriggerTarget {
+	return authorization.StandingTriggerTarget{
+		Org: trigger.OrgSlug, Project: trigger.ProjectSlug, Environment: trigger.EnvironmentSlug,
+		Trigger: trigger.TriggerSlug, Revision: trigger.TriggerRevision, Pipeline: trigger.PipelineSlug,
 	}
-	return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		_, checkErr := authorization.CheckStandingScheduleRun(ctx, tx, target, fire.FireSlug, workerJobID)
-		if xerror.Is(checkErr, authorization.ErrQueuedDelegationDenied) {
-			return checkErr
+}
+
+func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleFire, workerJobID int64) error {
+	target := standingScheduleTarget(fire.Trigger)
+	var principal authorization.DelegatedPrincipal
+	err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+		var err error
+		principal, err = authorization.CheckStandingScheduleRun(ctx, tx, target, fire.FireSlug, workerJobID)
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID)
 		}
-		cause, err := standingRefusal(checkErr)
 		if err != nil {
 			return err
 		}
-		if err := s.executor.CancelRefusedScheduleRun(ctx, target.Org, target.Project, target.Environment, fire.FireSlug, workerJobID, cause); err != nil {
-			return err
-		}
-		summary := cause.Message()
-		return s.repo.CompleteScheduleFire(ctx, tx, ScheduleFireCompletion{
-			OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, TriggerSlug: target.Trigger,
-			TriggerRevision: target.Revision, ScheduledFireAt: fire.Claim.ScheduledFireAt, Status: scheduleFireStatusFailed, ErrorSummary: &summary,
+		return s.markClaimedScheduleFireRunning(ctx, tx, fire, s.clock.Now().UTC())
+	})
+	if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
+		return nil
+	}
+	if err != nil || principal.PrincipalID == "" {
+		return err
+	}
+
+	actor := principal.EventActor()
+	runCtx := authorization.WithStandingSchedulePublication(ctx, target, fire.FireSlug, workerJobID, actor)
+	run, runErr := s.executeClaimedFire(runCtx, fire, actor)
+	if xerror.Is(runErr, authorization.ErrQueuedDelegationDenied) {
+		return runErr
+	}
+	if run == nil && xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) {
+		return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			_, err := authorization.CheckStandingScheduleRun(ctx, tx, target, fire.FireSlug, workerJobID)
+			if err != nil && !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+				return err
+			}
+			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID)
 		})
+	}
+	if run == nil && runErr == nil {
+		return xerror.Unexpected().Detail("standing schedule completed without a run")
+	}
+	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		return s.completeExecutedFireTx(ctx, tx, fire, run, runErr)
+	}); err != nil {
+		return err
+	}
+	if run == nil {
+		return runErr
+	}
+	return nil
+}
+
+func (s *Service) finishRefusedStandingFire(ctx context.Context, tx postgres.DBTX, fire ClaimedScheduleFire, workerJobID int64) error {
+	target := standingScheduleTarget(fire.Trigger)
+	cause := authorization.ErrQueuedAuthorityLost
+	if err := s.executor.CancelRefusedScheduleRun(ctx, target.Org, target.Project, target.Environment, fire.FireSlug, workerJobID, cause); err != nil {
+		return err
+	}
+	summary := cause.Message()
+	return s.repo.CompleteScheduleFire(ctx, tx, ScheduleFireCompletion{
+		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, TriggerSlug: target.Trigger,
+		TriggerRevision: target.Revision, ScheduledFireAt: fire.Claim.ScheduledFireAt, Status: scheduleFireStatusFailed, ErrorSummary: &summary,
 	})
 }
 
