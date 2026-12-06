@@ -48,6 +48,17 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `revoke_member_invitation`
+
+Revokes a pending invitation so its acceptance link can no longer grant membership.
+
+OpenAPI operation `revokeMemberInvitation` uses `POST /organizations/{slug}/member-invitations/{invitation_slug}/revoke`.
+
+REST responses
+
+- `200` Invitation revoked
+- `404` Invitation not found
+
 ## `get_member_invitation`
 
 Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.

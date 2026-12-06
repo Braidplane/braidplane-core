@@ -5566,9 +5566,11 @@
     },
     {
       "id": "revokeMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one pending invitation or records that its deadline passed",
+      "sensitiveChannel": "exact invitation scope and required audit without token material",
+      "acceptance": "exact invitation scope and required audit without token material",
+      "tool": "revoke_member_invitation",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations/{invitation_slug}/revoke",
@@ -5576,14 +5578,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "members:delete"
         ],
         "selectors": [
           "members:delete=member_invitations"
-        ]
+        ],
+        "conditions": "Revokes a pending invitation or records its expiration and audits the actor"
       }
     },
     {
@@ -6650,6 +6655,230 @@
     }
   ],
   "tools": [
+    {
+      "name": "revoke_member_invitation",
+      "operation": "revokeMemberInvitation",
+      "successStatus": "200",
+      "effect": "revokes one pending invitation or records that its deadline passed",
+      "acceptance": "exact invitation scope and required audit without token material",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/member-invitations/{invitation_slug}/revoke",
+        "description": "Revokes a pending invitation so its acceptance link can no longer grant membership.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "invitation_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the member invitation"
+                }
+              },
+              "required": [
+                "invitation_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "MemberInvitationStatus": {
+              "description": "Lifecycle state for an organization member invitation",
+              "enum": [
+                "pending",
+                "accepted",
+                "declined",
+                "revoked",
+                "expired"
+              ],
+              "examples": [
+                "pending"
+              ],
+              "type": "string"
+            },
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization member invitation. Raw invitation tokens are never included in this response.",
+          "properties": {
+            "accepted_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "accepted_user_slug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "declined_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "email": {
+              "$ref": "#/$defs/Email"
+            },
+            "expired_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "expires_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "invited_by_user_slug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last_sent_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "organization_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "revoked_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "role": {
+              "$ref": "#/$defs/MemberRole"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "$ref": "#/$defs/MemberInvitationStatus"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "organization_slug",
+            "email",
+            "role",
+            "status",
+            "invited_by_user_slug",
+            "accepted_user_slug",
+            "expires_at",
+            "last_sent_at",
+            "accepted_at",
+            "declined_at",
+            "revoked_at",
+            "expired_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Invitation revoked",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Invitation not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "get_member_invitation",
       "operation": "getMemberInvitation",

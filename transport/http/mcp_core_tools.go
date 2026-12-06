@@ -52,6 +52,7 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
@@ -113,7 +114,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
-		"getMemberInvitation": {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
+		"revokeMemberInvitation": {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},
+		"getMemberInvitation":    {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
 
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
