@@ -396,6 +396,9 @@ WHERE credential_hash = ANY($1)`, []string{
 	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
 		const discovery = "/authorization/permissions"
 		const target = discovery + "?target_kind=projects&target_slug="
+		const tool = "get_effective_permissions"
+		const args = `{"query":{"target_kind":"projects","target_slug":"visible"}}`
+		call := newMCPFixtureCall(t, server, tokens)
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		for _, token := range []string{readOnly, userToken, machineToken} {
 			raw := request(t, http.MethodGet, first+target+"visible", token, "", http.StatusOK)
@@ -406,27 +409,46 @@ WHERE credential_hash = ANY($1)`, []string{
 				expected = append(expected, api.Permission{Resource: "projects", Action: "update"})
 			}
 			require.ElementsMatch(t, expected, permissions.Permissions)
+			require.JSONEq(t, raw, mcpStructuredResult(t, call(token, tool, args, http.StatusOK)))
 			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"hidden", token, "", http.StatusOK))
 			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"missing", token, "", http.StatusOK))
+			for _, selector := range []string{"hidden", "missing"} {
+				require.JSONEq(t, `{"permissions":[]}`, mcpStructuredResult(t, call(token, tool, strings.Replace(args, "visible", selector, 1), http.StatusOK)))
+			}
 			require.JSONEq(t, `{"permissions":[{"resource":"organizations","action":"read"}]}`,
 				request(t, http.MethodGet, first+discovery, token, "", http.StatusOK))
+			require.JSONEq(t, `{"permissions":[{"resource":"organizations","action":"read"}]}`,
+				mcpStructuredResult(t, call(token, tool, "{}", http.StatusOK)))
 			request(t, http.MethodGet, second+target+"visible", token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+target+"policy-unavailable", token, "", http.StatusInternalServerError)
+			unavailable := call(token, tool, strings.Replace(args, "visible", "policy-unavailable", 1), http.StatusOK)
+			require.Contains(t, unavailable, "INTERNAL_SERVER_ERROR")
+			require.NotContains(t, unavailable, "synthetic policy facts error")
 		}
 		request(t, http.MethodGet, first+discovery, accountToken, "", http.StatusUnauthorized)
-		beforeResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
+		call(accountToken, tool, args, http.StatusUnauthorized)
+		require.Contains(t, call(readOnly, tool, `{"path":{"org_slug":"second"}}`, http.StatusOK), "VALIDATION_FAILED")
+		require.Contains(t, call(readOnly, tool, `{"query":{"target_kind":"projects"}}`, http.StatusOK), "VALIDATION_FAILED")
+		grantToRevoke := readOnly
+		revokeInspectionScope := func(ctx context.Context, target model.AuthorizationTarget) error {
 			if target.Slug != "visible" {
 				return xerror.Unexpected().Detailf("expected visible project, got %q", target.Slug)
 			}
 			_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants g SET operation_scope_keys =
 ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEffectivePermissions:%')
-FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly))
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(grantToRevoke))
 			return err
 		}
 		t.Cleanup(func() { beforeResolve = nil })
+		beforeResolve = revokeInspectionScope
 		require.Contains(t, request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden), "MCP_DELEGATION_CHANGED")
 		beforeResolve = nil
 		request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden)
+		require.Contains(t, call(readOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		mcpReadOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		grantToRevoke = mcpReadOnly
+		beforeResolve = revokeInspectionScope
+		require.Contains(t, call(mcpReadOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	})
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
