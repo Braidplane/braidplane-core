@@ -176,6 +176,7 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		require.NotContains(t, listed, "Foreign policy")
 		require.Contains(t, listed, `"destination_slugs":[]`)
 		parity(token, "list_alert_policies", "{}", listed)
+		parity(token, "list_alert_policies", `{"query":{"limit":1.0}}`, request(t, http.MethodGet, org+policies+"?limit=1", token, "", http.StatusOK))
 		attempts := request(t, http.MethodGet, org+batch+"&limit_per_notification=1", token, "", http.StatusOK)
 		require.Contains(t, attempts, "local-attempt")
 		require.NotContains(t, attempts, "other-attempt")
@@ -188,6 +189,7 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		require.Contains(t, destinationsList, `"connection_slug":"synthetic-slack"`)
 		require.NotContains(t, destinationsList, "Foreign email destination")
 		parity(token, "list_alert_destinations", "{}", destinationsList)
+		parity(token, "list_alert_destinations", `{"query":{"limit":1e0}}`, request(t, http.MethodGet, org+destinations+"?limit=1", token, "", http.StatusOK))
 		if token != native {
 			require.NotContains(t, destinationsList, "legacy-destination-material")
 		}
