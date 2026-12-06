@@ -251,7 +251,7 @@ func bootstrapGitFixtureRepo(
 	}
 	defer func() { _ = os.Remove(knownHostsFile) }()
 
-	repoCreated, err := ensureSoftServeRepo(ctx, absKeyPath, knownHostsFile, repoName)
+	repoCreated, err := ensureSoftServeRepo(ctx, gitSSHPort(), absKeyPath, knownHostsFile, repoName)
 	if err != nil {
 		return "", err
 	}
@@ -318,7 +318,7 @@ func bootstrapGitTagOnlyFixtureRepo(ctx context.Context, privateKeyPath, repoNam
 	}
 	defer func() { _ = os.Remove(knownHostsFile) }()
 
-	if _, err := ensureSoftServeRepo(ctx, absKeyPath, knownHostsFile, repoName); err != nil {
+	if _, err := ensureSoftServeRepo(ctx, gitSSHPort(), absKeyPath, knownHostsFile, repoName); err != nil {
 		return err
 	}
 
@@ -629,14 +629,16 @@ func cleanGitEnv(base []string) []string {
 
 func ensureSoftServeRepo(
 	ctx context.Context,
+	port int,
 	absoluteKeyPath, knownHostsFile, repoName string,
 ) (bool, error) {
 	args := []string{
-		"-p", strconv.Itoa(gitSSHPort()),
+		"-p", strconv.Itoa(port),
 		"-i", absoluteKeyPath,
 		"-o", "StrictHostKeyChecking=yes",
 		"-o", "UserKnownHostsFile=" + knownHostsFile,
 		"-o", "IdentitiesOnly=yes",
+		"-o", "ConnectTimeout=10",
 		"-o", "BatchMode=yes",
 		"admin@127.0.0.1",
 		"repo", "create", repoName,
@@ -699,10 +701,15 @@ func deleteSoftServeRepo(ctx context.Context, privateKeyPath, repoName string) e
 }
 
 func softServeKnownHosts(ctx context.Context) (string, error) {
+	return ScanLoopbackGitHostKeys(ctx, gitSSHPort())
+}
+
+// ScanLoopbackGitHostKeys reads the host keys of an owned local Soft Serve fixture.
+func ScanLoopbackGitHostKeys(ctx context.Context, port int) (string, error) {
 	output, err := exec.CommandContext(
 		ctx,
 		"ssh-keyscan",
-		"-p", strconv.Itoa(gitSSHPort()),
+		"-p", strconv.Itoa(port),
 		"127.0.0.1",
 	).CombinedOutput()
 	if err != nil {
@@ -719,6 +726,12 @@ func softServeKnownHosts(ctx context.Context) (string, error) {
 	}
 
 	return knownHosts + "\n", nil
+}
+
+// EnsureLoopbackGitRepository creates a repository in an owned local Soft Serve fixture.
+func EnsureLoopbackGitRepository(ctx context.Context, port int, keyPath, knownHostsPath, repoName string) error {
+	_, err := ensureSoftServeRepo(ctx, port, keyPath, knownHostsPath, repoName)
+	return err
 }
 
 func softServeKnownHostsFile(ctx context.Context) (string, error) {
