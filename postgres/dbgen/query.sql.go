@@ -18576,6 +18576,67 @@ func (q *Queries) HasOtherAccountDeletionMember(ctx context.Context, arg HasOthe
 	return column_1, err
 }
 
+const hasOwnedStandingScheduleRun = `-- name: HasOwnedStandingScheduleRun :one
+SELECT EXISTS (
+    SELECT 1
+    FROM pipeline_runs run
+    JOIN river_job job ON job.id = run.worker_job_id
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_schedule_fires fire ON (fire.project_environment_id, fire.fire_slug) =
+        (run.project_environment_id, run.run_slug)
+        AND fire.pipeline_slug = run.pipeline_slug
+    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+        (fire.pipeline_trigger_id, fire.project_environment_id)
+    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+        (trigger.id, fire.trigger_revision)
+    WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND trigger.slug = $4 AND trigger.trigger_type = 'schedule'
+        AND fire.trigger_revision = $5 AND fire.status IN ('claimed', 'running')
+        AND run.run_slug = $6 AND run.pipeline_slug = $7
+        AND run.source_type = 'schedule' AND run.source_attempt_number = 1 AND run.source_root_run_slug = run.run_slug
+        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = fire.trigger_revision
+        AND run.source_schedule_scheduled_fire_at = fire.scheduled_fire_at AND run.status IN ('queued', 'running')
+        AND job.id = $8::bigint AND job.kind = 'pipeline_schedule_fire_execution'
+        AND job.queue = 'pipeline_schedule' AND job.state = 'running'
+        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+            'environment_slug', e.slug, 'trigger_slug', trigger.slug, 'trigger_revision', fire.trigger_revision)
+        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+        AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
+            THEN (job.args->>'scheduled_fire_at')::timestamptz = fire.scheduled_fire_at ELSE false END
+)
+`
+
+type HasOwnedStandingScheduleRunParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	TriggerRevision int64
+	RunSlug         string
+	PipelineSlug    string
+	JobID           int64
+}
+
+func (q *Queries) HasOwnedStandingScheduleRun(ctx context.Context, arg HasOwnedStandingScheduleRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOwnedStandingScheduleRun,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
+		arg.RunSlug,
+		arg.PipelineSlug,
+		arg.JobID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasPendingInvitationForSignup = `-- name: HasPendingInvitationForSignup :one
 WITH pending AS MATERIALIZED (
     SELECT omi.expires_at

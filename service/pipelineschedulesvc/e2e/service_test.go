@@ -300,6 +300,9 @@ WHERE o.slug=$1 AND p.slug=$2 AND trigger.slug=$3`, orgSlug, projectSlug, trigge
 SELECT id FROM river_job WHERE queue=$1 AND kind='pipeline_schedule_fire_execution'
 AND args->>'organization_slug'=$2 AND (args->>'scheduled_fire_at')::timestamptz=$3`,
 			scheduleQueue, orgSlug.String(), nextFire).Scan(&workerJobID))
+		_, err = pool.Exec(ctx, "UPDATE river_job SET queue=$1, state='running', attempt=1, attempted_at=now() WHERE id=$2",
+			jobs.PipelineScheduleQueue, workerJobID)
+		require.NoError(t, err)
 		executionArgs.WorkerJobID, executionArgs.ScheduledFireAt = workerJobID, nextFire
 		require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, executionArgs))
 

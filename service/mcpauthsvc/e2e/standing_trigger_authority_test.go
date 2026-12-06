@@ -164,16 +164,53 @@ VALUES ($1,$2,'access','','',now()+interval '1 minute'), ($3,$4,'access','','',n
 	require.NoError(t, err)
 	require.True(t, fireClaim.Claimed)
 
+	var jobID int64
+	require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind, queue, args, state, attempt, max_attempts, attempted_at)
+VALUES ('pipeline_schedule_fire_execution', 'pipeline_schedule', jsonb_build_object(
+    'organization_slug', 'standing-fixture', 'project_slug', 'project', 'environment_slug', 'env',
+    'trigger_slug', 'machine-schedule', 'trigger_revision', 2, 'scheduled_fire_at', $1::text),
+    'running', 1, 1, now())
+RETURNING id`, now.Format(time.RFC3339Nano)).Scan(&jobID))
+	execArgs(`
+INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
+    api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
+    source_type, source_root_run_slug, source_schedule_trigger_slug, source_schedule_trigger_revision,
+    source_schedule_scheduled_fire_at, worker_job_id)
+VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', $1, 'env', 'queued', 0, '', '{}',
+    'schedule', $1, 'machine-schedule', 2, $2, $3)`, fireClaim.FireSlug, now, jobID)
+	principal, err := authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.NoError(t, err)
+	require.Equal(t, machinePrincipal, principal)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, -1)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, userTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, "different-occurrence", jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = args || '{\"finalize_only\":true}'::jsonb WHERE id=$1", jobID)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = (args - 'finalize_only') || '{\"scheduled_fire_at\":\"invalid\"}'::jsonb WHERE id=$1", jobID)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = jsonb_set(args, '{scheduled_fire_at}', to_jsonb($2::text)) WHERE id=$1", jobID, now.Format(time.RFC3339Nano))
+
 	// A machine belongs to its registration, so losing a short-lived access grant does not end the schedule.
 	exec("DELETE FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'")
 	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
 	require.NoError(t, err)
 	require.Equal(t, "standing-key", machine.ApiKeySlug)
+	principal, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.NoError(t, err)
+	require.Equal(t, machinePrincipal, principal)
 
 	// The still-active registration cannot use a permission that has been removed.
 	exec(`DELETE FROM role_permissions rp USING permissions p
 WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pipelines','execute')`)
 	_, err = authorization.CheckStandingTriggerDelegation(ctx, tx, machineTarget)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 	exec(`INSERT INTO role_permissions (role_id,permission_id)
 SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute')`)

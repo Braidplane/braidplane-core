@@ -19,8 +19,12 @@ func (s *Service) refuseStandingFire(ctx context.Context, fire ClaimedScheduleFi
 		Org: fire.Claim.OrgSlug, Project: fire.Claim.ProjectSlug, Environment: fire.Claim.EnvironmentSlug,
 		Trigger: fire.Claim.TriggerSlug, Revision: fire.Claim.TriggerRevision, Pipeline: fire.Trigger.PipelineSlug,
 	}
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		cause, err := standingRefusal(ctx, tx, target)
+	return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+		_, checkErr := authorization.CheckStandingScheduleRun(ctx, tx, target, fire.FireSlug, workerJobID)
+		if xerror.Is(checkErr, authorization.ErrQueuedDelegationDenied) {
+			return checkErr
+		}
+		cause, err := standingRefusal(checkErr)
 		if err != nil {
 			return err
 		}
@@ -41,7 +45,8 @@ func (s *Service) refuseStandingRetry(ctx context.Context, attempt TriggerRetryA
 		Trigger: attempt.TriggerSlug, Revision: attempt.TriggerRevision, Pipeline: attempt.PipelineSlug,
 	}
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		cause, err := standingRefusal(ctx, tx, target)
+		_, checkErr := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
+		cause, err := standingRefusal(checkErr)
 		if err != nil {
 			return err
 		}
@@ -97,8 +102,7 @@ func (s *Service) finishRefusedStandingRetry(ctx context.Context, tx postgres.DB
 		model.PipelineTriggerRetryAttemptStatusFailed, nil, &summary)
 }
 
-func standingRefusal(ctx context.Context, tx postgres.DBTX, target authorization.StandingTriggerTarget) (*xerror.Error, error) {
-	_, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
+func standingRefusal(err error) (*xerror.Error, error) {
 	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 		return authorization.ErrQueuedAuthorityLost, nil
 	}

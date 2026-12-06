@@ -21,6 +21,23 @@ type StandingTriggerTarget struct {
 	Revision                                     int64
 }
 
+// CheckStandingScheduleRun requires the exact claimed occurrence as well as its current grant.
+// Callers use the same consistent database snapshot for both checks and their protected work.
+func CheckStandingScheduleRun(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, run slug.Slug, jobID int64) (DelegatedPrincipal, error) {
+	owned, err := dbgen.New(tx).HasOwnedStandingScheduleRun(ctx, dbgen.HasOwnedStandingScheduleRunParams{
+		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
+		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
+		RunSlug: run.String(), JobID: jobID,
+	})
+	if err != nil {
+		return DelegatedPrincipal{}, xerror.Unexpected().With(err)
+	}
+	if !owned {
+		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
+	}
+	return CheckStandingTriggerDelegation(ctx, tx, target)
+}
+
 // SaveStandingTriggerDelegation binds the exact revision in its activation transaction.
 func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, operation string) error {
 	input := QueuedActorInput(Input{Operation: operation, OrgSlug: &target.Org}, DelegatedActor(ctx))

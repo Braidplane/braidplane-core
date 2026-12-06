@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -132,6 +133,19 @@ func TestPipelineScheduleFireExecutionWorkerPanicsForNilService(t *testing.T) {
 			NewPipelineScheduleFireExecutionWorker(nil, slog.New(slog.DiscardHandler))
 		},
 	)
+}
+
+func TestPipelineScheduleFireExecutionWorkerCancelsUnownedJob(t *testing.T) {
+	t.Parallel()
+
+	worker := NewPipelineScheduleFireExecutionWorker(
+		&recordingScheduleDispatcher{executionErr: authorization.ErrQueuedDelegationDenied},
+		slog.New(slog.DiscardHandler),
+	)
+	err := worker.Work(t.Context(), &river.Job[jobs.PipelineScheduleFireExecutionArgs]{})
+
+	require.ErrorAs(t, err, new(*river.JobCancelError))
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 }
 
 type recordingScheduleDispatcher struct {
