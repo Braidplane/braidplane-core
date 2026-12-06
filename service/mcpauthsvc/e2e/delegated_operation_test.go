@@ -680,6 +680,14 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 				require.JSONEq(t, firstBody, prevBody)
 				restPrev := first + sourceList + "?limit=1&order=desc&direction=prev&sort_by=" + sort + "&cursor=" + url.QueryEscape(*secondPage.PrevCursor)
 				require.JSONEq(t, request(t, http.MethodGet, restPrev, token, "", http.StatusOK), prevBody)
+				lastArgs := fmt.Sprintf(`{"query":{"limit":1,"sort_by":%q,"order":"desc","direction":"prev"}}`, sort)
+				lastBody := mcpStructuredResult(t, call(token, "list_data_sources", lastArgs, http.StatusOK))
+				var last api.DataSourceListResponse
+				require.NoError(t, json.Unmarshal([]byte(lastBody), &last))
+				require.NotNil(t, last.PrevCursor)
+				require.Nil(t, last.NextCursor)
+				require.False(t, last.HasMore)
+				require.JSONEq(t, request(t, http.MethodGet, first+sourceList+"?limit=1&order=desc&direction=prev&sort_by="+sort, token, "", http.StatusOK), lastBody)
 			}
 			require.Contains(t, call(token, "list_data_sources", `{"query":{"limit":1.5}}`, http.StatusOK), "VALIDATION_FAILED")
 			request(t, http.MethodGet, second+sourceList, token, "", http.StatusUnauthorized)

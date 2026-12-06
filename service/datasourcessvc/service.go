@@ -1101,11 +1101,12 @@ func (s *service) ListByOrg(
 		}
 	}
 	nextCursor, prevCursor := model.BuildBoundaryCursors(result, normalized, hasMore, cursorParts)
-	responseHasMore := hasMore
-	if normalized.Direction == model.ListDirectionPrev && normalized.Cursor != "" && len(result) > 0 {
-		responseHasMore = true
-		value, name := cursorParts(result[len(result)-1], normalized.SortBy)
-		nextCursor = model.EncodeCursor(value, name)
+	if normalized.Direction == model.ListDirectionPrev {
+		nextCursor = nil
+		if normalized.Cursor != "" && len(result) > 0 {
+			value, name := cursorParts(result[len(result)-1], normalized.SortBy)
+			nextCursor = model.EncodeCursor(value, name)
+		}
 		if !hasMore {
 			prevCursor = nil
 		}
@@ -1113,7 +1114,7 @@ func (s *service) ListByOrg(
 
 	return model.ListResponse[DataSource]{
 		Items:      result,
-		HasMore:    responseHasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
