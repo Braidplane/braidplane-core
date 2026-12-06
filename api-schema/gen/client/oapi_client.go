@@ -15770,6 +15770,9 @@ type PipelineRunRecord struct {
 	// Composition Safe projection of the exact stored deployment selected by this run. Contains no operation bodies, document fields, runtime values or credentials. Historical reads preserve the exact recorded selection.
 	Composition *PipelineRunCompositionInspection `json:"composition,omitempty"`
 
+	// DiagnosticsTruncated The response omitted some diagnostic entries to fit the transport limit.
+	DiagnosticsTruncated *bool `json:"diagnostics_truncated,omitempty"`
+
 	// IncrementalDiagnostics Sanitized detailed incremental diagnostics for run detail surfaces.
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 
@@ -31807,7 +31810,7 @@ type ClientInterface interface {
 
 	// DeletePipelineTrigger Delete pipeline trigger
 	//
-	// Deletes one environment-scoped pipeline trigger definition.
+	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug} (the `DeletePipelineTrigger` operationId).
 	DeletePipelineTrigger(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36637,7 +36640,7 @@ func (c *Client) CreatePipelineTrigger(ctx context.Context, slug SlugParam, proj
 
 // DeletePipelineTrigger Delete pipeline trigger
 //
-// Deletes one environment-scoped pipeline trigger definition.
+// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug} (the `DeletePipelineTrigger` operationId).
 func (c *Client) DeletePipelineTrigger(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57099,7 +57102,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineTriggerWithResponse Delete pipeline trigger
 	//
-	// Deletes one environment-scoped pipeline trigger definition.
+	// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -67070,6 +67073,8 @@ type DeletePipelineTriggerResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -67085,6 +67090,11 @@ func (r DeletePipelineTriggerResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeletePipelineTriggerResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeletePipelineTriggerResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -76367,7 +76377,7 @@ func (c *ClientWithResponses) CreatePipelineTriggerWithResponse(ctx context.Cont
 
 // DeletePipelineTriggerWithResponse Delete pipeline trigger
 //
-// Deletes one environment-scoped pipeline trigger definition.
+// Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -85003,6 +85013,13 @@ func ParseDeletePipelineTriggerResponse(rsp *http.Response) (*DeletePipelineTrig
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 

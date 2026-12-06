@@ -252,6 +252,31 @@ DELETE FROM credentials WHERE organization_id=10 AND slug='trigger-deletion-key'
 	var keyActive bool
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT status='active' AND encrypted_payload IS NOT NULL FROM credentials WHERE organization_id=10 AND slug='trigger-deletion-key'`).Scan(&keyActive))
 	require.True(t, keyActive)
+	exec(`
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_type,source_environment_slug,source_root_run_slug,status,duration_ms,step_slug,timeline,ended_at,source_webhook_delivery_id)
+SELECT 11,71,71,repeat('a',64),'v1','catalog','current-run','webhook','catalog-qa','current-run','failed',0,'read','{}',now(),id
+FROM pipeline_webhook_deliveries WHERE pipeline_trigger_id=121 AND delivery_id='current-delivery';
+`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='current-run'`)
+		require.NoError(t, err)
+	})
+	const retainedRunConflict = "WEBHOOK_TRIGGER_RETAINED_RUN"
+	require.Contains(t, call(writer, deleteTool, webhookArgs, http.StatusOK), retainedRunConflict)
+	require.Contains(t, request(t, http.MethodDelete, org+webhook, writer, "", http.StatusConflict), retainedRunConflict)
+	var retainedRun, retainedTrigger, retainedDelivery, auditRecorded bool
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT
+  EXISTS(SELECT 1 FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='current-run'),
+  EXISTS(SELECT 1 FROM pipeline_triggers WHERE id=121),
+  EXISTS(SELECT 1 FROM pipeline_webhook_deliveries WHERE pipeline_trigger_id=121 AND delivery_id='current-delivery'),
+  (SELECT status='active' AND encrypted_payload IS NOT NULL AND revoked_at IS NULL
+   FROM credentials WHERE organization_id=10 AND slug='trigger-deletion-key'),
+  EXISTS(SELECT 1 FROM events WHERE organization_id=10 AND action='delete' AND metadata->>'trigger_slug'='synthetic-webhook')`).
+		Scan(&retainedRun, &retainedTrigger, &retainedDelivery, &keyActive, &auditRecorded))
+	require.True(t, retainedRun && retainedTrigger && retainedDelivery && keyActive)
+	require.False(t, auditRecorded)
+	exec(`DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='current-run'`)
 	require.JSONEq(t, `{}`, mcpStructuredResult(t, call(writer, deleteTool, webhookArgs, http.StatusOK)))
 	request(t, http.MethodDelete, org+schedule, machine, "", http.StatusNoContent)
 	var retainedTriggers, linkedHistory, auditedDeletes int
