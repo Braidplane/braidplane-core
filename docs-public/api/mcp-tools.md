@@ -277,6 +277,70 @@ REST responses
 {}
 ```
 
+## `list_roles`
+
+Lists active roles in the organization. Archived roles are excluded unless requested for recovery.
+
+OpenAPI operation `listRoles` uses `GET /organizations/{slug}/roles`.
+
+REST responses
+
+- `200` List of roles
+- `401` Authentication required
+- `403` Organization role read permission is required. Requests for archived roles also require role restore permission.
+
+**MCP structured result**
+
+```json
+{
+  "has_more": false,
+  "next_cursor": null,
+  "prev_cursor": null,
+  "roles": [
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "deleted_at": null,
+      "is_default": true,
+      "name": "Admin",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*"
+        }
+      ],
+      "slug": "admin",
+      "updated_at": "2025-10-04T10:30:00Z"
+    },
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "deleted_at": null,
+      "is_default": true,
+      "name": "Viewer",
+      "permissions": [
+        {
+          "action": "read",
+          "resource": "members"
+        }
+      ],
+      "slug": "viewer",
+      "updated_at": "2025-10-04T10:30:00Z"
+    }
+  ]
+}
+```
+
+## `list_role_grants`
+
+Includes grants added to members and API keys. Their primary organization roles are managed separately.
+
+OpenAPI operation `listRoleGrants` uses `GET /organizations/{slug}/authorization/grants`.
+
+REST responses
+
+- `200` Role grants
+- `400` Invalid pagination parameters, cursor, or subject filter
+- `403` Organization role read permission required
+
 ## `get_role`
 
 Returns the role identified by its slug.

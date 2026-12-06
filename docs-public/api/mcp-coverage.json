@@ -4974,9 +4974,10 @@
     },
     {
       "id": "listRoleGrants",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists one page of additional role grants, optionally filtered by subject",
+      "acceptance": "organization scope, subject filtering and paging parity",
+      "tool": "list_role_grants",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/authorization/grants",
@@ -5023,9 +5024,10 @@
     },
     {
       "id": "listRoles",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists one page of roles and their permissions",
+      "acceptance": "organization scope and separate authorization for archived roles",
+      "tool": "list_roles",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/roles",
@@ -12936,6 +12938,544 @@
             "mediaTypes": [
               "application/json"
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_roles",
+      "operation": "listRoles",
+      "successStatus": "200",
+      "effect": "lists one page of roles and their permissions",
+      "acceptance": "organization scope and separate authorization for archived roles",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/roles",
+        "description": "Lists active roles in the organization. Archived roles are excluded unless requested for recovery.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "include_deleted": {
+                  "allOf": [
+                    {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  ],
+                  "description": "Include archived roles in the result set. Requires role restore permission."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "only_deleted": {
+                  "allOf": [
+                    {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  ],
+                  "description": "Return only archived roles. Implies include_deleted and requires role restore permission."
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "role_created_at",
+                      "enum": [
+                        "role_created_at",
+                        "role_updated_at",
+                        "role_name"
+                      ],
+                      "examples": [
+                        "role_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "OrgRole": {
+              "properties": {
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "deleted_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "is_default": {
+                  "description": "Whether this role is a system default role",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "permissions": {
+                  "items": {
+                    "$ref": "#/$defs/Permission"
+                  },
+                  "type": "array"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "is_default",
+                "permissions",
+                "deleted_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "Permission": {
+              "description": "Permission granted to a role",
+              "properties": {
+                "action": {
+                  "description": "Action on the resource. Organization export is a separate grant from read access.",
+                  "enum": [
+                    "create",
+                    "delete",
+                    "restore",
+                    "purge",
+                    "read",
+                    "update",
+                    "execute",
+                    "*"
+                  ],
+                  "examples": [
+                    "read"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "Resource type (e.g., members, organizations)",
+                  "examples": [
+                    "members"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource",
+                "action"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of roles",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-02-15T10:30:00Z_abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-02-15T10:10:00Z_xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OrgRole"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "roles",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of roles",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "has_more": false,
+              "next_cursor": null,
+              "prev_cursor": null,
+              "roles": [
+                {
+                  "created_at": "2025-10-04T10:30:00Z",
+                  "deleted_at": null,
+                  "is_default": true,
+                  "name": "Admin",
+                  "permissions": [
+                    {
+                      "action": "*",
+                      "resource": "*"
+                    }
+                  ],
+                  "slug": "admin",
+                  "updated_at": "2025-10-04T10:30:00Z"
+                },
+                {
+                  "created_at": "2025-10-04T10:30:00Z",
+                  "deleted_at": null,
+                  "is_default": true,
+                  "name": "Viewer",
+                  "permissions": [
+                    {
+                      "action": "read",
+                      "resource": "members"
+                    }
+                  ],
+                  "slug": "viewer",
+                  "updated_at": "2025-10-04T10:30:00Z"
+                }
+              ]
+            }
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Organization role read permission is required. Requests for archived roles also require role restore permission."
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_role_grants",
+      "operation": "listRoleGrants",
+      "successStatus": "200",
+      "effect": "lists one page of additional role grants, optionally filtered by subject",
+      "acceptance": "organization scope, subject filtering and paging parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/authorization/grants",
+        "description": "Includes grants added to members and API keys. Their primary organization roles are managed separately.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "subject_kind": {
+                  "enum": [
+                    "member",
+                    "api_key"
+                  ],
+                  "type": "string"
+                },
+                "subject_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "RoleGrant": {
+              "properties": {
+                "datasource_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "parent_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "role_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "scope": {
+                  "enum": [
+                    "organization",
+                    "project",
+                    "environment",
+                    "resource"
+                  ],
+                  "type": "string"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "subject_kind": {
+                  "enum": [
+                    "member",
+                    "api_key"
+                  ],
+                  "type": "string"
+                },
+                "subject_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target_kind": {
+                  "description": "Required for resource scope. Use the resource's authorization target kind, such as pipelines or queries.",
+                  "type": "string"
+                },
+                "target_slug": {
+                  "description": "Project, environment, or individual resource identifier. Optional for organization scope. An existing grant omits this field if its target has been purged.",
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "subject_kind",
+                "subject_slug",
+                "role_slug",
+                "scope"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "grants": {
+              "items": {
+                "$ref": "#/$defs/RoleGrant"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "type": "string"
+            },
+            "prev_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grants"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Role grants",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters, cursor, or subject filter",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Organization role read permission required"
           }
         ]
       }

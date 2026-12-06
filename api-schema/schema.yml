@@ -3962,6 +3962,10 @@ paths:
                 has_more: false
                 next_cursor: null
                 prev_cursor: null
+        '401':
+          description: Authentication required
+        '403':
+          description: Organization role read permission is required. Requests for archived roles also require role restore permission.
 
   /organizations/{slug}/roles/{role_slug}:
     get:

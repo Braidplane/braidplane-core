@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
@@ -18,19 +20,28 @@ func (s *server) ListRoleGrants(c fiber.Ctx, slugParam api.SlugParam, params api
 	if err := s.canOrg(c, org, model.Read, model.ResourceRoles); err != nil {
 		return err
 	}
+	result, err := s.listRoleGrants(c.Context(), org, params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listRoleGrants(ctx context.Context, org slug.Slug, params api.ListRoleGrantsParams) (api.RoleGrantList, error) {
 	req := model.RoleGrantListRequest{
 		Page:        optionalPageRequest(params.Limit, params.Cursor, params.Direction),
 		SubjectKind: string(ptr.Value(params.SubjectKind)),
 	}
 	if params.SubjectSlug != nil {
-		req.SubjectSlug, err = slug.New(*params.SubjectSlug)
+		subject, err := slug.New(*params.SubjectSlug)
 		if err != nil {
-			return apierror.ValidationFailed("Invalid role grant subject slug")
+			return api.RoleGrantList{}, apierror.ValidationFailed("Invalid role grant subject slug")
 		}
+		req.SubjectSlug = subject
 	}
-	page, err := s.rolesService.ListRoleGrants(c.Context(), org, req)
+	page, err := s.rolesService.ListRoleGrants(ctx, org, req)
 	if err != nil {
-		return mapServiceError(err)
+		return api.RoleGrantList{}, mapServiceErrorContext(ctx, err)
 	}
 	result := api.RoleGrantList{
 		Grants: make([]api.RoleGrant, 0, len(page.Items)), NextCursor: page.NextCursor, PrevCursor: page.PrevCursor,
@@ -41,7 +52,7 @@ func (s *server) ListRoleGrants(c fiber.Ctx, slugParam api.SlugParam, params api
 	for _, grant := range page.Items {
 		result.Grants = append(result.Grants, roleGrantToHTTP(grant))
 	}
-	return c.JSON(result)
+	return result, nil
 }
 
 func (s *server) CreateRoleGrant(c fiber.Ctx, slugParam api.SlugParam) error {

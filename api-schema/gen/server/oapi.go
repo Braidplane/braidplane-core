@@ -54853,6 +54853,22 @@ func (response ListRoles200JSONResponse) VisitListRolesResponse(ctx fiber.Ctx) e
 	return ctx.JSON(&response)
 }
 
+type ListRoles401Response struct {
+}
+
+func (response ListRoles401Response) VisitListRolesResponse(ctx fiber.Ctx) error {
+	ctx.Status(401)
+	return nil
+}
+
+type ListRoles403Response struct {
+}
+
+func (response ListRoles403Response) VisitListRolesResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
 type CreateRoleRequestObject struct {
 	Slug SlugParam `json:"slug"`
 	Body *CreateRoleJSONRequestBody
