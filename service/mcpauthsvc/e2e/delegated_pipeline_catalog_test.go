@@ -354,7 +354,7 @@ UPDATE drift_impact_reports SET created_at='2026-02-01T02:00:00Z' WHERE pipeline
 		require.NoError(t, json.Unmarshal([]byte(raw), &response))
 		actual := make([]string, 0, len(response.Reports))
 		for _, item := range response.Reports {
-			actual = append(actual, string(item.Slug))
+			actual = append(actual, item.Slug)
 		}
 		require.Equal(t, want, actual)
 	}
