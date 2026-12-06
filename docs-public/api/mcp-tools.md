@@ -1010,6 +1010,33 @@ REST responses
 }
 ```
 
+## `get_query_execution`
+
+Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
+
+OpenAPI operation `getQueryExecution` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug}`.
+
+REST responses
+
+- `200` Query execution details
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+- `404` Query execution, query, or organization not found
+
+## `get_query_execution_summary`
+
+Returns the latest recorded successful saved-query execution in the organization without result payloads. An empty summary does not prove that no query has ever run. Recorded executions do not certify read-only provider behavior or distinguish every pipeline reuse from direct execution.
+
+OpenAPI operation `getQueryExecutionSummary` uses `GET /organizations/{slug}/query-execution-summary`.
+
+REST responses
+
+- `200` Latest recorded successful saved-query execution
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+
 ## `get_query`
 
 Retrieve details of a specific query including parameter definitions
@@ -1234,6 +1261,20 @@ REST responses
   ]
 }
 ```
+
+## `list_query_executions`
+
+Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+
+OpenAPI operation `listQueryExecutions` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions`.
+
+REST responses
+
+- `200` List of query executions
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+- `404` Query or organization not found
 
 ## `list_queries`
 

@@ -63,7 +63,7 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 	out := map[string]any{}
 	for key, value := range src {
 		switch key {
-		case "x-go-type": // Generator hints do not change the JSON contract.
+		case "x-go-type", "x-go-type-skip-optional-pointer": // Generator hints do not change the JSON contract.
 		case "x-mcp-scalar":
 			if value != true || src["type"] != nil || src["nullable"] == true ||
 				src["allOf"] != nil || src["oneOf"] != nil || src["anyOf"] != nil {
