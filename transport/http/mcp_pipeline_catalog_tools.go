@@ -101,6 +101,23 @@ func (s *server) prepareMCPGetPipelineDraft(raw json.RawMessage) (MCPInvocation,
 	}), nil
 }
 
+func (s *server) prepareMCPDeletePipelineDraft(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		owner := executiondelivery.InitiatingUser(ctx)
+		if owner == "" {
+			return nil, apierror.UserPrincipalRequired()
+		}
+		return struct{}{}, s.pipelinesService.DeleteDraft(ctx, org, path.Project, path.Pipeline, owner, reqctx.AuditActor(ctx))
+	})
+	invocation.Action = model.Update
+	return invocation, nil
+}
+
 func (s *server) prepareMCPListPipelineCreationProposals(raw json.RawMessage) (MCPInvocation, error) {
 	type query struct {
 		api.ListPipelineCreationProposalsParams

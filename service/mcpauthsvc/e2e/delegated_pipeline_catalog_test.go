@@ -439,11 +439,28 @@ DELETE FROM pipeline_specs WHERE project_id=11 AND slug='another-drift-pipeline'
 	parity(t, user, "get_pipeline_draft", pipelineArgs, request(t, http.MethodGet, draft, user, "", http.StatusOK))
 	request(t, http.MethodDelete, draft, machine, "", http.StatusForbidden)
 	request(t, http.MethodDelete, draft, user, "", http.StatusForbidden)
+	request(t, http.MethodDelete, foreign+pipeline+"/draft", writer, "", http.StatusUnauthorized)
+	t.Run("member draft discard through MCP", func(t *testing.T) {
+		const discardTool = "delete_pipeline_draft"
+		for _, mcp := range []func(string, string, string, int) string{call, legacyReporting} {
+			requireMCPErrorCode(t, mcp(machine, discardTool, pipelineArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, mcp(user, discardTool, pipelineArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, mcp(writer, discardTool, strings.Replace(pipelineArgs, `"visible"`, `"hidden"`, 1), http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, mcp(writer, discardTool, withPath(pipelineArgs, "member_slug", "catalog-other"), http.StatusOK), "VALIDATION_FAILED")
+			require.JSONEq(t, `{}`, mcpStructuredResult(t, mcp(writer, discardTool, pipelineArgs, http.StatusOK)))
+			request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
+			requireMCPErrorCode(t, mcp(writer, discardTool, pipelineArgs, http.StatusOK), "NOT_FOUND")
+			request(t, http.MethodPut, draft, writer, draftBody, http.StatusOK)
+		}
+	})
 	request(t, http.MethodDelete, draft, writer, "", http.StatusNoContent)
 	request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
 	var otherDrafts int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_drafts WHERE member_id=90 AND pipeline_slug='catalog'`).Scan(&otherDrafts))
 	require.Equal(t, 1, otherDrafts)
+	var canonicalVersion int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT current_version_id FROM pipeline_references WHERE id=71`).Scan(&canonicalVersion))
+	require.Equal(t, 71, canonicalVersion)
 	exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','projects',11),
