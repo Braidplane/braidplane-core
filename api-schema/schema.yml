@@ -3033,6 +3033,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceRef'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, or pipeline not found
           content:
@@ -3066,6 +3078,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceRefListResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or project not found
           content:
@@ -3092,6 +3116,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceRef'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, pipeline, or data source ref not found
           content:
@@ -3123,7 +3159,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/DataSourceRef'
         '400':
-          description: Update would make existing environment bindings incompatible
+          description: Invalid request or missing or incorrect protected-environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -3150,6 +3198,18 @@ paths:
           description: Data source ref deleted
         '400':
           description: Invalid delete request or protected environment binding prevents cascade
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -3182,6 +3242,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceBindingListResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, or environment not found
           content:
@@ -3209,6 +3281,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceBinding'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, pipeline, environment, ref, or binding not found
           content:
@@ -3241,7 +3325,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/DataSourceBinding'
         '400':
-          description: Concrete data source is incompatible with the logical ref contract
+          description: Invalid request or missing or incorrect protected-environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -3276,6 +3372,18 @@ paths:
           description: Environment data source binding deleted
         '400':
           description: Invalid delete request or protected environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:

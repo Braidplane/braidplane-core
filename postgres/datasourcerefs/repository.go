@@ -53,6 +53,11 @@ type Repository interface {
 		tx postgres.DBTX,
 		orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
 	) ([]model.ProjectEnvironmentProtection, error)
+	LockProtectedBindingEnvironmentsForDataSourceRef(
+		ctx context.Context,
+		tx postgres.DBTX,
+		orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
+	) ([]model.ProjectEnvironmentProtection, error)
 	ProjectEnvironmentEnabled(
 		ctx context.Context,
 		tx postgres.DBTX,

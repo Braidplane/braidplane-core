@@ -143,6 +143,15 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
+	{"create_data_source_ref", "createDataSourceRef", "201", "creates a logical reference in one pipeline", "pipeline scope and audited creation", nil},
+	{"delete_data_source_binding", "deleteDataSourceBinding", "204", "removes a binding in one project environment", "binding scope and protected confirmation", nil},
+	{"delete_data_source_ref", "deleteDataSourceRef", "204", "removes a logical reference and any unprotected bindings", "reference scope and protected cascade denial", nil},
+	{"get_data_source_binding", "getDataSourceBinding", "200", "reads one binding and its concrete source identity", "exact binding scope and metadata parity", nil},
+	{"get_data_source_ref", "getDataSourceRef", "200", "reads one logical reference", "exact reference scope and tenant isolation", nil},
+	{"list_data_source_bindings", "listDataSourceBindings", "200", "lists bindings for one enabled project environment", "project environment scope and page parity", nil},
+	{"list_data_source_refs", "listDataSourceRefs", "200", "lists references across one project's pipelines", "project scope and page parity", nil},
+	{"update_data_source_ref", "updateDataSourceRef", "200", "replaces logical reference metadata while preserving binding compatibility", "reference scope and protected confirmation", nil},
+	{"upsert_data_source_binding", "upsertDataSourceBinding", "200", "binds an organization-owned source to a logical pipeline reference in one environment", "binding write and concrete source read scope with protected confirmation", nil},
 	{"list_data_sources", "listDataSources", "200", "lists organization data source metadata with delegated redaction", "organization scope and page parity", nil},
 	{
 		"prepare_data_source_setup", "prepareDataSourceSetup", "200", "returns the first-party form link without passing credentials", "organization create permission and an available connector with independent browser authentication",
@@ -175,6 +184,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
+	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
+	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
 	queriesAvailable := func() bool { return s.queriesService != nil }
 	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
@@ -212,6 +223,15 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
+		"createDataSourceRef":                 {s.prepareMCPCreateDataSourceRef, bindingsWritable},
+		"deleteDataSourceBinding":             {s.prepareMCPDeleteDataSourceBinding, bindingsWritable},
+		"deleteDataSourceRef":                 {s.prepareMCPDeleteDataSourceRef, bindingsWritable},
+		"getDataSourceBinding":                {s.prepareMCPGetDataSourceBinding, bindingsAvailable},
+		"getDataSourceRef":                    {s.prepareMCPGetDataSourceRef, bindingsAvailable},
+		"listDataSourceBindings":              {s.prepareMCPListDataSourceBindings, bindingsAvailable},
+		"listDataSourceRefs":                  {s.prepareMCPListDataSourceRefs, bindingsAvailable},
+		"updateDataSourceRef":                 {s.prepareMCPUpdateDataSourceRef, bindingsWritable},
+		"upsertDataSourceBinding":             {s.prepareMCPUpsertDataSourceBinding, bindingsWritable},
 		"listDataSources":                     {s.prepareMCPListDataSources, dataSourcesAvailable},
 		"getQueryExecution":                   {s.prepareMCPGetQueryExecution, queriesAvailable},
 		"getQueryExecutionSummary":            {s.prepareMCPQueryExecutionSummary, queriesAvailable},
