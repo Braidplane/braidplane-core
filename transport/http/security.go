@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strconv"
@@ -58,6 +59,21 @@ func NewBackendSecurityMiddlewareForApp(
 }
 
 const authorizedAbuseControlLocalKey = "braidplane.authorized_abuse_control"
+
+type mcpAuthorizedAbuseControlKey struct{}
+
+// NewMCPOrganizationAbuseMiddleware installs the same authorized tenant limit on
+// the MCP route, which sits outside the session-based REST security middleware.
+func NewMCPOrganizationAbuseMiddleware(logger *slog.Logger, limiter httpsecurity.AbuseLimiter, attempts int, window time.Duration) fiber.Handler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	control := &authorizedAbuseControl{limiter: limiter, logger: logger, expensiveTenantMax: attempts, expensiveWindow: window}
+	return func(c fiber.Ctx) error {
+		c.Locals(authorizedAbuseControlLocalKey, control)
+		return c.Next()
+	}
+}
 
 // authorizedAbuseControl is installed by the production middleware and used by
 // handlers after authorization succeeds. Keeping the organization key out of
@@ -228,16 +244,7 @@ func chargeAuthorizedAbuseControl(
 		// production middleware. The production API always installs it.
 		return nil
 	}
-	limit := max(1, control.expensiveTenantMax)
-	if credentialOperation {
-		limit = max(1, control.credentialMax)
-	}
-	decision, err := control.limiter.Attempt(c.Context(), httpsecurity.AbuseLimit{
-		Scope:  scope + ".tenant",
-		Key:    subject,
-		Limit:  limit,
-		Window: max(time.Nanosecond, control.expensiveWindow),
-	})
+	decision, err := control.attempt(c.Context(), subject, scope, credentialOperation)
 	if err != nil {
 		control.logger.ErrorContext(c.Context(), "shared abuse control failed",
 			slog.String("throttle.scope", scope+".tenant"),
@@ -252,6 +259,45 @@ func chargeAuthorizedAbuseControl(
 	setAbuseRetryAfter(c, decision.ResetAt)
 	logAuthSecurityEvent(c, nil, control.logger, slog.LevelWarn, "abuse.rate_limited", "rate_limited", fiber.StatusTooManyRequests, scope+".tenant|"+subject)
 	return apierror.RateLimited()
+}
+
+func (control *authorizedAbuseControl) attempt(ctx context.Context, subject, scope string, credentialOperation bool) (httpsecurity.AbuseDecision, error) {
+	limit := max(1, control.expensiveTenantMax)
+	if credentialOperation {
+		limit = max(1, control.credentialMax)
+	}
+	return control.limiter.Attempt(ctx, httpsecurity.AbuseLimit{
+		Scope:  scope + ".tenant",
+		Key:    subject,
+		Limit:  limit,
+		Window: max(time.Nanosecond, control.expensiveWindow),
+	})
+}
+
+func chargeMCPOrganizationAbuseControl(ctx context.Context, org, scope string) error {
+	control, _ := ctx.Value(mcpAuthorizedAbuseControlKey{}).(*authorizedAbuseControl)
+	if control == nil || control.limiter == nil {
+		return apierror.InternalServerError()
+	}
+	subject := "organization:" + org
+	decision, err := control.attempt(ctx, subject, scope, false)
+	if err != nil {
+		control.logger.ErrorContext(ctx, "shared abuse control failed",
+			slog.String("throttle.scope", scope+".tenant"),
+			slog.String("http.route", httpsecurity.MCPResourcePath),
+			logging.ErrorAttr(err),
+		)
+		return apierror.InternalServerError()
+	}
+	if !decision.Allowed {
+		control.logger.WarnContext(ctx, "auth security event",
+			slog.String("braidplane.event", "abuse.rate_limited"),
+			slog.String("http.route", httpsecurity.MCPResourcePath),
+			slog.String("throttle.key_hash", httpsecurity.HashKey(scope+".tenant|"+subject)),
+		)
+		return apierror.RateLimited()
+	}
+	return nil
 }
 
 func setAbuseRetryAfter(c fiber.Ctx, resetAt time.Time) {

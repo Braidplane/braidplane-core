@@ -129,6 +129,9 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 			return unauthorized()
 		}
 		ctx = context.WithValue(ctx, mcpInboundContextKey{}, inbound)
+		if control, ok := c.Locals(authorizedAbuseControlLocalKey).(*authorizedAbuseControl); ok {
+			ctx = context.WithValue(ctx, mcpAuthorizedAbuseControlKey{}, control)
+		}
 		c.SetContext(context.WithValue(ctx, mcpPrincipalKey{}, principal))
 		id, proceed, err := validateMCPWireRequest(c)
 		if !proceed {

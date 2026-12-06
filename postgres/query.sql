@@ -1979,6 +1979,38 @@ WHERE
 ORDER BY
     e.slug ASC;
 
+-- name: LockProtectedBindingEnvironmentsForDataSourceRef :many
+WITH locked_environments AS MATERIALIZED (
+SELECT
+    e.slug AS environment_slug,
+    e.protected
+FROM
+    data_source_refs dsr
+    JOIN pipeline_specs ps ON ps.id = dsr.pipeline_spec_id
+    JOIN projects p ON ps.project_id = p.id
+    JOIN organizations o ON p.organization_id = o.id
+    JOIN data_source_bindings dsb ON dsb.data_source_ref_id = dsr.id
+    JOIN project_environments pe ON pe.id = dsb.project_environment_id
+        AND pe.project_id = p.id
+    JOIN environments e ON e.id = pe.environment_id
+        AND e.organization_id = o.id
+WHERE
+    o.slug = sqlc.arg ('org_slug')
+    AND p.slug = sqlc.arg ('project_slug')
+    AND ps.slug = sqlc.arg ('pipeline_slug')
+    AND ps.deleted_at IS NULL
+    AND dsr.slug = sqlc.arg ('data_source_ref_slug')
+    AND e.deleted_at IS NULL
+    AND pe.deleted_at IS NULL
+ORDER BY
+    e.slug ASC
+FOR SHARE OF pe, e
+)
+SELECT environment_slug, protected
+FROM locked_environments
+WHERE protected
+ORDER BY environment_slug ASC;
+
 -- name: ListDataSourceBindingsForDataSourceRef :many
 SELECT
     dsb.*,

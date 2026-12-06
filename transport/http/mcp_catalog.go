@@ -374,6 +374,7 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 		if check.Action != model.Unknown {
 			input.Action = check.Action
 		}
+		input.ProjectDataSourceBindings = input.ProjectDataSourceBindings && check.Target.Kind != "datasources"
 		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
 		if err != nil {
 			return nil, err
@@ -475,6 +476,8 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		return mcpToolError("NOT_FOUND", "Resource not found")
 	case 409:
 		return mcpToolError("CONFLICT", "The operation conflicts with current state")
+	case 429:
+		return mcpToolError(apierror.CodeRateLimited, apierror.RateLimited().Message)
 	default:
 		return mcpToolError(apierror.CodeInternalServerError, "The operation could not be completed")
 	}

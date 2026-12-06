@@ -442,9 +442,10 @@
     },
     {
       "id": "abandonProjectRepositorySetup",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "archives an exact incomplete setup attempt and keeps existing repository resources",
+      "acceptance": "organization, project and attempt update authority, preservation consent and redacted provider URLs",
+      "tool": "abandon_project_repository_setup",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setup/abandon",
@@ -994,9 +995,10 @@
     },
     {
       "id": "createDataSourceRef",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "creates a logical reference in one pipeline",
+      "acceptance": "pipeline scope and audited creation",
+      "tool": "create_data_source_ref",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs",
@@ -1550,9 +1552,10 @@
     },
     {
       "id": "deleteDataSourceBinding",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "removes a binding in one project environment",
+      "acceptance": "binding scope and protected confirmation",
+      "tool": "delete_data_source_binding",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}",
@@ -1574,9 +1577,10 @@
     },
     {
       "id": "deleteDataSourceRef",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "removes a logical reference and any unprotected bindings",
+      "acceptance": "reference scope and protected cascade denial",
+      "tool": "delete_data_source_ref",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}",
@@ -1783,9 +1787,10 @@
     },
     {
       "id": "deleteQuery",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "archives a saved query using Core soft deletion",
+      "acceptance": "exact query scope, write consent and actor attribution",
+      "tool": "archive_query",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}",
@@ -2275,9 +2280,10 @@
     },
     {
       "id": "getDataSourceBinding",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads one binding and its concrete source identity",
+      "acceptance": "exact binding scope and metadata parity",
+      "tool": "get_data_source_binding",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}",
@@ -2325,9 +2331,10 @@
     },
     {
       "id": "getDataSourceRef",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads one logical reference",
+      "acceptance": "exact reference scope and tenant isolation",
+      "tool": "get_data_source_ref",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}",
@@ -2733,9 +2740,10 @@
     },
     {
       "id": "getOrganizationRetentionPolicy",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads the organization's published data retention policy",
+      "acceptance": "organization scope and policy parity",
+      "tool": "get_organization_retention_policy",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/retention",
@@ -3862,9 +3870,10 @@
     },
     {
       "id": "listDataSourceBindings",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists bindings for one enabled project environment",
+      "acceptance": "project environment scope and page parity",
+      "tool": "list_data_source_bindings",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/data-source-bindings",
@@ -3930,9 +3939,10 @@
     },
     {
       "id": "listDataSourceRefs",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists references across one project's pipelines",
+      "acceptance": "project scope and page parity",
+      "tool": "list_data_source_refs",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/data-source-refs",
@@ -4475,9 +4485,10 @@
     },
     {
       "id": "listOrganizationRetentionRuns",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists retained maintenance outcomes and the next scheduled run",
+      "acceptance": "organization scope with internal job IDs omitted",
+      "tool": "list_organization_retention_runs",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/retention/runs",
@@ -5606,9 +5617,10 @@
     },
     {
       "id": "restoreQuery",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "restores a saved query and retains its execution history",
+      "acceptance": "exact query scope, write consent and execution history",
+      "tool": "restore_query",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore",
@@ -6270,9 +6282,10 @@
     },
     {
       "id": "updateDataSourceRef",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "replaces logical reference metadata while preserving binding compatibility",
+      "acceptance": "reference scope and protected confirmation",
+      "tool": "update_data_source_ref",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}",
@@ -6393,9 +6406,10 @@
     },
     {
       "id": "updateOrganizationRetentionPolicy",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "updates the organization's policy for later scheduled maintenance",
+      "acceptance": "write consent, organization scope and policy parity",
+      "tool": "update_organization_retention_policy",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/retention",
@@ -6612,9 +6626,10 @@
     },
     {
       "id": "upsertDataSourceBinding",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "binds an organization-owned source to a logical pipeline reference in one environment",
+      "acceptance": "binding write and concrete source read scope with protected confirmation",
+      "tool": "upsert_data_source_binding",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}",
@@ -13848,6 +13863,249 @@
           {
             "status": "404",
             "description": "Attempt not found in this project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "abandon_project_repository_setup",
+      "operation": "abandonProjectRepositorySetup",
+      "successStatus": "200",
+      "effect": "archives an exact incomplete setup attempt and keeps existing repository resources",
+      "acceptance": "organization, project and attempt update authority, preservation consent and redacted provider URLs",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setup/abandon",
+        "description": "Archives the exact incomplete attempt without deleting its repository or connection.\nRequires organization update, project update and explicit resource preservation consent.\nA running attempt or an attached pipeline backend cannot be abandoned.\nPrevious consent cannot authorize a new attempt. The returned attempt remains readable by its slug.\n",
+        "inputSchema": {
+          "$defs": {
+            "AbandonProjectRepositorySetupRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "preserve_resources": {
+                  "description": "Acknowledge that existing or partially created resources remain in the customer's account.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "setup_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "setup_slug",
+                "preserve_resources"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/AbandonProjectRepositorySetupRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "abandoned_at": {
+              "description": "Present only for an archived attempt; it cannot resume or authorize provider work.",
+              "format": "date-time",
+              "readOnly": true,
+              "type": "string"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "failure_code": {
+              "description": "Last incomplete stage. source_test_required means test the saved data source connection successfully before resubmitting the same request; other stages may require correcting provider access.",
+              "type": "string"
+            },
+            "first_commit_sha": {
+              "description": "Initial complete template head, which may follow multiple provider bootstrap commits.",
+              "type": "string"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "repository_id": {
+              "description": "Immutable provider identity, never a Braidplane database ID.",
+              "type": "string"
+            },
+            "repository_url": {
+              "type": "string"
+            },
+            "request": {
+              "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "repository_created",
+                "source_created",
+                "attached"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "project_slug",
+            "request",
+            "status",
+            "data_source_slug"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Archived attempt with retained resource provenance",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Missing explicit preservation consent",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required permission missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Attempt not found in this project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Attempt is running, attached or no longer current",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Repository setup operation limit reached",
             "mediaTypes": [
               "application/json"
             ]
@@ -40121,6 +40379,480 @@
       }
     },
     {
+      "name": "get_organization_retention_policy",
+      "operation": "getOrganizationRetentionPolicy",
+      "successStatus": "200",
+      "effect": "reads the organization's published data retention policy",
+      "acceptance": "organization scope and policy parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/retention",
+        "description": "Returns the effective organization-owned runtime retention policy.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+          "properties": {
+            "event_log_retention_days": {
+              "description": "Number of days to retain durable event logs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "query_execution_retention_days": {
+              "description": "Number of days to retain saved query executions.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "replay_checkpoint_retention_days": {
+              "description": "Number of days to retain replay checkpoints.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "run_history_retention_days": {
+              "description": "Number of days to retain completed pipeline runs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query_execution_retention_days",
+            "replay_checkpoint_retention_days",
+            "run_history_retention_days",
+            "event_log_retention_days"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Effective retention policy",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_organization_retention_runs",
+      "operation": "listOrganizationRetentionRuns",
+      "successStatus": "200",
+      "effect": "lists retained maintenance outcomes and the next scheduled run",
+      "acceptance": "organization scope with internal job IDs omitted",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/retention/runs",
+        "description": "Returns sanitized product-level outcomes for system-managed organization retention maintenance.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "OrganizationRetentionOutcome": {
+              "additionalProperties": false,
+              "description": "Product-level records removed by one retention maintenance attempt.",
+              "properties": {
+                "event_logs_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "pipeline_runs_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "query_executions_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replay_checkpoints_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "query_executions_deleted",
+                "replay_checkpoints_deleted",
+                "pipeline_runs_deleted",
+                "event_logs_deleted"
+              ],
+              "type": "object"
+            },
+            "OrganizationRetentionPolicy": {
+              "additionalProperties": false,
+              "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+              "properties": {
+                "event_log_retention_days": {
+                  "description": "Number of days to retain durable event logs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "query_execution_retention_days": {
+                  "description": "Number of days to retain saved query executions.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "replay_checkpoint_retention_days": {
+                  "description": "Number of days to retain replay checkpoints.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "run_history_retention_days": {
+                  "description": "Number of days to retain completed pipeline runs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "query_execution_retention_days",
+                "replay_checkpoint_retention_days",
+                "run_history_retention_days",
+                "event_log_retention_days"
+              ],
+              "type": "object"
+            },
+            "OrganizationRetentionRun": {
+              "additionalProperties": false,
+              "description": "Sanitized tenant-facing outcome of a system-managed retention maintenance attempt.",
+              "properties": {
+                "attempt": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "completed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "failure_code": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "maintenance_failed",
+                        "invalid_policy"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "outcome": {
+                  "$ref": "#/$defs/OrganizationRetentionOutcome"
+                },
+                "policy_snapshot": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/OrganizationRetentionPolicy"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "started_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "succeeded",
+                    "failed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "status",
+                "attempt",
+                "policy_snapshot",
+                "outcome",
+                "failure_code",
+                "started_at",
+                "completed_at"
+              ],
+              "type": "object"
+            },
+            "OrganizationRetentionSchedule": {
+              "additionalProperties": false,
+              "description": "Product-owned retention maintenance schedule.",
+              "properties": {
+                "cadence": {
+                  "enum": [
+                    "daily"
+                  ],
+                  "type": "string"
+                },
+                "next_run_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "timezone": {
+                  "enum": [
+                    "UTC"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cadence",
+                "timezone",
+                "next_run_at"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Recent system-managed retention maintenance history for one organization.",
+          "properties": {
+            "runs": {
+              "items": {
+                "$ref": "#/$defs/OrganizationRetentionRun"
+              },
+              "type": "array"
+            },
+            "schedule": {
+              "$ref": "#/$defs/OrganizationRetentionSchedule"
+            }
+          },
+          "required": [
+            "schedule",
+            "runs"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Retention maintenance schedule and recent runs",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_organization_retention_policy",
+      "operation": "updateOrganizationRetentionPolicy",
+      "successStatus": "200",
+      "effect": "updates the organization's policy for later scheduled maintenance",
+      "acceptance": "write consent, organization scope and policy parity",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/retention",
+        "description": "Replaces the organization-owned runtime retention policy.",
+        "inputSchema": {
+          "$defs": {
+            "OrganizationRetentionPolicy": {
+              "additionalProperties": false,
+              "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+              "properties": {
+                "event_log_retention_days": {
+                  "description": "Number of days to retain durable event logs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "query_execution_retention_days": {
+                  "description": "Number of days to retain saved query executions.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "replay_checkpoint_retention_days": {
+                  "description": "Number of days to retain replay checkpoints.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "run_history_retention_days": {
+                  "description": "Number of days to retain completed pipeline runs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "query_execution_retention_days",
+                "replay_checkpoint_retention_days",
+                "run_history_retention_days",
+                "event_log_retention_days"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/OrganizationRetentionPolicy"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+          "properties": {
+            "event_log_retention_days": {
+              "description": "Number of days to retain durable event logs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "query_execution_retention_days": {
+              "description": "Number of days to retain saved query executions.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "replay_checkpoint_retention_days": {
+              "description": "Number of days to retain replay checkpoints.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "run_history_retention_days": {
+              "description": "Number of days to retain completed pipeline runs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query_execution_retention_days",
+            "replay_checkpoint_retention_days",
+            "run_history_retention_days",
+            "event_log_retention_days"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Updated effective retention policy",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid retention policy",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_organization",
       "operation": "getOrganization",
       "successStatus": "200",
@@ -45409,6 +46141,206 @@
       }
     },
     {
+      "name": "archive_query",
+      "operation": "deleteQuery",
+      "successStatus": "204",
+      "effect": "archives a saved query using Core soft deletion",
+      "acceptance": "exact query scope, write consent and actor attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}",
+        "description": "Soft-deletes a query. Normal query list, get, update, and execute paths treat deleted queries as not found.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                },
+                "query_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the query"
+                }
+              },
+              "required": [
+                "ds_slug",
+                "query_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Query deleted successfully"
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the saved query",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Query not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "restore_query",
+      "operation": "restoreQuery",
+      "successStatus": "204",
+      "effect": "restores a saved query and retains its execution history",
+      "acceptance": "exact query scope, write consent and execution history",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/restore",
+        "description": "Restores a previously soft-deleted query and preserves its execution history.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                },
+                "query_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the query"
+                }
+              },
+              "required": [
+                "ds_slug",
+                "query_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Query restored successfully"
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the saved query",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Query not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_effective_permissions",
       "operation": "getEffectivePermissions",
       "successStatus": "200",
@@ -45740,6 +46672,2331 @@
           {
             "status": "403",
             "description": "Data source read permission is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_data_source_ref",
+      "operation": "createDataSourceRef",
+      "successStatus": "201",
+      "effect": "creates a logical reference in one pipeline",
+      "acceptance": "pipeline scope and audited creation",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs",
+        "description": "Creates a pipeline-scoped logical data source reference used by portable pipeline specs.",
+        "inputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewDataSourceRef": {
+              "additionalProperties": false,
+              "description": "Request to create a pipeline-scoped logical data source reference. Select a bundled connector with data_source_type or a distribution connector with connector_id.",
+              "oneOf": [
+                {
+                  "required": [
+                    "data_source_type"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "connector_id"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "connector_id": {
+                  "$ref": "#/$defs/RegisteredConnectorID"
+                },
+                "data_source_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "not": {
+                    "enum": [
+                      "registered"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "required_capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/DataSourceRefCapability"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug (auto-generated from name if not provided)"
+                }
+              },
+              "required": [
+                "name",
+                "required_capabilities"
+              ],
+              "type": "object"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewDataSourceRef"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Pipeline-scoped logical data source reference used by portable pipeline specs.",
+          "properties": {
+            "connector_id": {
+              "$ref": "#/$defs/RegisteredConnectorID"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "data_source_type": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "description": "Concrete data-source type required by this ref, or null when the ref was synced from a pipeline spec whose operation type maps to multiple connector families."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "pipeline_slug": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Slug"
+                }
+              ],
+              "description": "Pipeline that owns this logical ref."
+            },
+            "required_capabilities": {
+              "items": {
+                "$ref": "#/$defs/DataSourceRefCapability"
+              },
+              "type": "array"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "pipeline_slug",
+            "slug",
+            "name",
+            "data_source_type",
+            "required_capabilities",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Data source ref created",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, or pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Data source ref slug already exists for the pipeline",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_data_source_binding",
+      "operation": "deleteDataSourceBinding",
+      "successStatus": "204",
+      "effect": "removes a binding in one project environment",
+      "acceptance": "binding scope and protected confirmation",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}",
+        "description": "Removes the concrete data source binding for one pipeline-scoped logical ref in one project environment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the logical data source ref"
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "data_source_ref_slug",
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Exact environment slug required when mutating a protected runtime environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Environment data source binding deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid delete request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, pipeline, environment, ref, or binding not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_data_source_ref",
+      "operation": "deleteDataSourceRef",
+      "successStatus": "204",
+      "effect": "removes a logical reference and any unprotected bindings",
+      "acceptance": "reference scope and protected cascade denial",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}",
+        "description": "Deletes a pipeline-scoped logical data source reference and its environment bindings.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the logical data source ref"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "data_source_ref_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Data source ref deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid delete request or protected environment binding prevents cascade",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, pipeline, or data source ref not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_data_source_binding",
+      "operation": "getDataSourceBinding",
+      "successStatus": "200",
+      "effect": "reads one binding and its concrete source identity",
+      "acceptance": "exact binding scope and metadata parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}",
+        "description": "Returns the concrete data source bound to one pipeline-scoped logical ref in one project environment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the logical data source ref"
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "data_source_ref_slug",
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Environment-specific binding from a pipeline-scoped logical data source ref to a concrete data source.",
+          "properties": {
+            "bound_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "connector_id": {
+              "$ref": "#/$defs/RegisteredConnectorID"
+            },
+            "data_source_active": {
+              "description": "Whether the bound concrete data source is active.",
+              "type": "boolean"
+            },
+            "data_source_name": {
+              "$ref": "#/$defs/Name"
+            },
+            "data_source_read_only": {
+              "description": "Whether the bound concrete data source is read-only.",
+              "type": "boolean"
+            },
+            "data_source_ref_name": {
+              "$ref": "#/$defs/Name"
+            },
+            "data_source_ref_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "data_source_type": {
+              "$ref": "#/$defs/DataSourceType"
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "pipeline_slug": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Slug"
+                }
+              ],
+              "description": "Pipeline that owns the logical ref."
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "pipeline_slug",
+            "data_source_ref_slug",
+            "data_source_ref_name",
+            "environment_slug",
+            "data_source_slug",
+            "data_source_name",
+            "data_source_type",
+            "data_source_active",
+            "data_source_read_only",
+            "bound_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment data source binding details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, pipeline, environment, ref, or binding not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_data_source_ref",
+      "operation": "getDataSourceRef",
+      "successStatus": "200",
+      "effect": "reads one logical reference",
+      "acceptance": "exact reference scope and tenant isolation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}",
+        "description": "Returns one pipeline-scoped logical data source reference.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the logical data source ref"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "data_source_ref_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Pipeline-scoped logical data source reference used by portable pipeline specs.",
+          "properties": {
+            "connector_id": {
+              "$ref": "#/$defs/RegisteredConnectorID"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "data_source_type": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "description": "Concrete data-source type required by this ref, or null when the ref was synced from a pipeline spec whose operation type maps to multiple connector families."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "pipeline_slug": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Slug"
+                }
+              ],
+              "description": "Pipeline that owns this logical ref."
+            },
+            "required_capabilities": {
+              "items": {
+                "$ref": "#/$defs/DataSourceRefCapability"
+              },
+              "type": "array"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "pipeline_slug",
+            "slug",
+            "name",
+            "data_source_type",
+            "required_capabilities",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Data source ref details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, pipeline, or data source ref not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_data_source_bindings",
+      "operation": "listDataSourceBindings",
+      "successStatus": "200",
+      "effect": "lists bindings for one enabled project environment",
+      "acceptance": "project environment scope and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/data-source-bindings",
+        "description": "Lists data source bindings for one enabled project environment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceBinding": {
+              "description": "Environment-specific binding from a pipeline-scoped logical data source ref to a concrete data source.",
+              "properties": {
+                "bound_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "connector_id": {
+                  "$ref": "#/$defs/RegisteredConnectorID"
+                },
+                "data_source_active": {
+                  "description": "Whether the bound concrete data source is active.",
+                  "type": "boolean"
+                },
+                "data_source_name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "data_source_read_only": {
+                  "description": "Whether the bound concrete data source is read-only.",
+                  "type": "boolean"
+                },
+                "data_source_ref_name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "data_source_ref_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "data_source_type": {
+                  "$ref": "#/$defs/DataSourceType"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline that owns the logical ref."
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "data_source_ref_slug",
+                "data_source_ref_name",
+                "environment_slug",
+                "data_source_slug",
+                "data_source_name",
+                "data_source_type",
+                "data_source_active",
+                "data_source_read_only",
+                "bound_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of environment-specific data source bindings.",
+          "properties": {
+            "data_source_bindings": {
+              "items": {
+                "$ref": "#/$defs/DataSourceBinding"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "data_source_bindings",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of environment data source bindings",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_data_source_refs",
+      "operation": "listDataSourceRefs",
+      "successStatus": "200",
+      "effect": "lists references across one project's pipelines",
+      "acceptance": "project scope and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/data-source-refs",
+        "description": "Lists pipeline-scoped logical data source references aggregated across project pipelines.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRef": {
+              "description": "Pipeline-scoped logical data source reference used by portable pipeline specs.",
+              "properties": {
+                "connector_id": {
+                  "$ref": "#/$defs/RegisteredConnectorID"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "data_source_type": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/DataSourceType"
+                        }
+                      ],
+                      "description": "Concrete data-source type required by this ref, or null when the ref was synced from a pipeline spec whose operation type maps to multiple connector families."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline that owns this logical ref."
+                },
+                "required_capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/DataSourceRefCapability"
+                  },
+                  "type": "array"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "slug",
+                "name",
+                "data_source_type",
+                "required_capabilities",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated aggregate list of pipeline-scoped logical data source references in a project.",
+          "properties": {
+            "data_source_refs": {
+              "items": {
+                "$ref": "#/$defs/DataSourceRef"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "data_source_refs",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of data source refs",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_data_source_ref",
+      "operation": "updateDataSourceRef",
+      "successStatus": "200",
+      "effect": "replaces logical reference metadata while preserving binding compatibility",
+      "acceptance": "reference scope and protected confirmation",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs/{data_source_ref_slug}",
+        "description": "Fully replaces mutable metadata for a pipeline-scoped logical data source reference.",
+        "inputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateDataSourceRef": {
+              "additionalProperties": false,
+              "description": "Request to update a pipeline-scoped logical data source reference. Select a bundled connector with data_source_type or a distribution connector with connector_id.",
+              "oneOf": [
+                {
+                  "required": [
+                    "data_source_type"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "connector_id"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "connector_id": {
+                  "$ref": "#/$defs/RegisteredConnectorID"
+                },
+                "data_source_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "not": {
+                    "enum": [
+                      "registered"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Exact protected environment slug required when the ref is bound in a protected environment."
+                },
+                "required_capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/DataSourceRefCapability"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "name",
+                "required_capabilities"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateDataSourceRef"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the logical data source ref"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "data_source_ref_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Pipeline-scoped logical data source reference used by portable pipeline specs.",
+          "properties": {
+            "connector_id": {
+              "$ref": "#/$defs/RegisteredConnectorID"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "data_source_type": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "description": "Concrete data-source type required by this ref, or null when the ref was synced from a pipeline spec whose operation type maps to multiple connector families."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "pipeline_slug": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Slug"
+                }
+              ],
+              "description": "Pipeline that owns this logical ref."
+            },
+            "required_capabilities": {
+              "items": {
+                "$ref": "#/$defs/DataSourceRefCapability"
+              },
+              "type": "array"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "pipeline_slug",
+            "slug",
+            "name",
+            "data_source_type",
+            "required_capabilities",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Data source ref updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or missing or incorrect protected-environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, pipeline, or data source ref not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "upsert_data_source_binding",
+      "operation": "upsertDataSourceBinding",
+      "successStatus": "200",
+      "effect": "binds an organization-owned source to a logical pipeline reference in one environment",
+      "acceptance": "binding write and concrete source read scope with protected confirmation",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/environments/{environment_slug}/data-source-bindings/{data_source_ref_slug}",
+        "description": "Binds one pipeline-scoped logical data source ref to one organization-owned concrete data source in a project environment.",
+        "inputSchema": {
+          "$defs": {
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpsertDataSourceBinding": {
+              "additionalProperties": false,
+              "description": "Request to bind a logical data source ref to a concrete organization-owned data source.",
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "data_source_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpsertDataSourceBinding"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the logical data source ref"
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "data_source_ref_slug",
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Environment-specific binding from a pipeline-scoped logical data source ref to a concrete data source.",
+          "properties": {
+            "bound_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "connector_id": {
+              "$ref": "#/$defs/RegisteredConnectorID"
+            },
+            "data_source_active": {
+              "description": "Whether the bound concrete data source is active.",
+              "type": "boolean"
+            },
+            "data_source_name": {
+              "$ref": "#/$defs/Name"
+            },
+            "data_source_read_only": {
+              "description": "Whether the bound concrete data source is read-only.",
+              "type": "boolean"
+            },
+            "data_source_ref_name": {
+              "$ref": "#/$defs/Name"
+            },
+            "data_source_ref_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "data_source_type": {
+              "$ref": "#/$defs/DataSourceType"
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "pipeline_slug": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Slug"
+                }
+              ],
+              "description": "Pipeline that owns the logical ref."
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "pipeline_slug",
+            "data_source_ref_slug",
+            "data_source_ref_name",
+            "environment_slug",
+            "data_source_slug",
+            "data_source_name",
+            "data_source_type",
+            "data_source_active",
+            "data_source_read_only",
+            "bound_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment data source binding upserted",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or missing or incorrect protected-environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, pipeline, environment, ref, or concrete data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Concrete data source is inactive or otherwise unavailable",
             "mediaTypes": [
               "application/json"
             ]

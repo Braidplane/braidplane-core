@@ -81,7 +81,9 @@ func mcpStructuredResult(t *testing.T, raw string) string {
 	return string(reply.Result.Structured)
 }
 
-func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService) func(string, string, string, int) string {
+type mcpFixtureCall = func(token, name, args string, status int) string
+
+func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService) mcpFixtureCall {
 	t.Helper()
 	return newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
 }
@@ -89,7 +91,9 @@ func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsv
 func newMCPFixtureCallForVersion(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService, version string) func(string, string, string, int) string {
 	t.Helper()
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware(), TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
-	require.NoError(t, server.RegisterMCPEndpoint(app, "api.example.test", tokens, httpsecurity.NewMemoryAbuseLimiter(), 100, time.Minute, nil))
+	limiter := httpsecurity.NewMemoryAbuseLimiter()
+	app.Use(httpsecurity.MCPResourcePath, transport.NewMCPOrganizationAbuseMiddleware(nil, limiter, 100, time.Minute))
+	require.NoError(t, server.RegisterMCPEndpoint(app, "api.example.test", tokens, limiter, 100, time.Minute, nil))
 	return func(token, name, args string, status int) string {
 		t.Helper()
 		meta := ""

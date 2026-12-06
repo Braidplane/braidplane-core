@@ -542,8 +542,15 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
-		require.Equal(t, []model.EventActor{model.UserEventActor("member")}, setupAudit.actors)
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(token, name, args string, status int) string {
+			if token == machineToken {
+				return legacy(token, name, args, status)
+			}
+			return modern(token, name, args, status)
+		})
+		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, setupAudit.actors)
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
@@ -1990,9 +1997,12 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 	})
 	t.Run("organization administration reads require current membership and grants", func(t *testing.T) {
 		const (
-			rolePath = "/roles/editor"
-			archived = "/roles?include_deleted=true"
-			roleArgs = `{"path":{"role_slug":"editor"}}`
+			rolePath       = "/roles/editor"
+			archived       = "/roles?include_deleted=true"
+			roleArgs       = `{"path":{"role_slug":"editor"}}`
+			updatePolicy   = "update_organization_retention_policy"
+			retentionValue = `{"query_execution_retention_days":14,"replay_checkpoint_retention_days":15,"run_history_retention_days":16,"event_log_retention_days":17}`
+			retentionArgs  = `{"body":` + retentionValue + `}`
 		)
 		calls := []func(string, string, string, int) string{
 			newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28"),
@@ -2025,13 +2035,16 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			request(t, http.MethodGet, first+rolePath, token, "", http.StatusForbidden)
 			denied(token, "get_role", roleArgs)
 			denied(token, "list_role_permission_catalog", "{}")
-			require.Contains(t, request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK), "query_execution_retention_days")
+			policy := request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK)
+			require.Contains(t, policy, "query_execution_retention_days")
+			parity(token, "get_organization_retention_policy", "{}", policy)
+			denied(token, updatePolicy, retentionArgs)
 		}
 		exec(`
 INSERT INTO roles (id,organization_id,name,slug) VALUES
     (58,10,'Archived fixture','archived-fixture'),(59,10,'Administration reader','administration-reader');
 UPDATE roles SET deleted_at=now() WHERE id=58;
-INSERT INTO permissions (resource,action) VALUES ('roles','read'),('roles','restore'),('members','read') ON CONFLICT DO NOTHING;
+INSERT INTO permissions (resource,action) VALUES ('roles','read'),('roles','restore'),('members','read'),('organizations','update') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id)
 SELECT 59,id FROM permissions WHERE (resource,action) IN (('roles','read'),('members','read'));
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -2066,6 +2079,7 @@ VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organiz
 			require.Contains(t, runs, "first-run")
 			require.NotContains(t, runs, "foreign-run")
 			require.NotContains(t, runs, "78501")
+			parity(token, "list_organization_retention_runs", "{}", runs)
 		}
 		exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 59,id FROM permissions WHERE (resource,action)=('roles','restore')`)
 		for _, token := range []string{readOnly.AccessToken, machineToken} {
@@ -2075,6 +2089,18 @@ VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organiz
 			request(t, http.MethodPost, first+"/authorization/grants", token, `{}`, http.StatusForbidden)
 			require.Contains(t, request(t, http.MethodGet, first+"/member-invitations", token, "", http.StatusOK), `"invitations":[]`)
 		}
+		exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 59,id FROM permissions WHERE (resource,action)=('organizations','update')`)
+		denied(readOnly.AccessToken, updatePolicy, retentionArgs)
+		auditStart := len(audit.actors)
+		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		for index, token := range []string{writeUser, machineToken} {
+			value := strings.Replace(retentionValue, ":14,", fmt.Sprintf(":%d,", 14+index), 1)
+			wire := strings.Replace(value, ":15,", ":15e0,", 1)
+			retention := mcpStructuredResult(t, calls[index](token, updatePolicy, `{"body":`+wire+`}`, http.StatusOK))
+			require.JSONEq(t, value, retention)
+			require.JSONEq(t, retention, request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK))
+		}
+		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors[auditStart:])
 		exec(`
 DELETE FROM organization_members WHERE id=19;
 INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (197,10,18,59);
