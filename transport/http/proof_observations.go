@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"time"
@@ -26,12 +27,16 @@ import (
 )
 
 func mapProofObservationError(err error) error {
+	return mapProofObservationErrorContext(context.Background(), err)
+}
+
+func mapProofObservationErrorContext(ctx context.Context, err error) error {
 	for _, unavailable := range []*xerror.Error{proofreceiptsvc.ErrObservationAuditUnavailable, proofevidencesvc.ErrAdmissionLimit} {
 		if xerror.Is(err, unavailable) {
 			return apierror.New(fiber.StatusServiceUnavailable, unavailable.Code(), unavailable.Message())
 		}
 	}
-	return mapServiceError(err)
+	return mapServiceErrorContext(ctx, err)
 }
 
 func (s *server) observationScope(c fiber.Ctx, org, project, environment string, action model.Action, resource model.Resource) (proofreceiptsvc.ObservationScope, slug.Slug, error) {
@@ -53,14 +58,17 @@ func (s *server) observationScope(c fiber.Ctx, org, project, environment string,
 
 func (s *server) recordObservationAccessRejection(c fiber.Ctx, scope proofreceiptsvc.ObservationScope, action model.Action, resource model.Resource) {
 	c.Set("Cache-Control", "no-store")
-	actor := s.eventActor(c)
+	s.auditObservationAccessRejection(c.Context(), scope, s.eventActor(c), action, resource)
+}
+
+func (s *server) auditObservationAccessRejection(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor model.EventActor, action model.Action, resource model.Resource) {
 	if actor.Slug == nil || *actor.Slug == "" {
 		actor = model.ExternalEventActor()
 	}
-	if err := proofreceiptsvc.AuditObservationAccessRejected(c.Context(), s.eventsService, scope, actor, action, resource); err != nil {
+	if err := proofreceiptsvc.AuditObservationAccessRejected(ctx, s.eventsService, scope, actor, action, resource); err != nil {
 		// Preserve the original denial even for a nonexistent requested tenant;
 		// audit-store availability must not become an organization-existence oracle.
-		slog.ErrorContext(c.Context(), "Proof observation access audit unavailable")
+		slog.ErrorContext(ctx, "Proof observation access audit unavailable")
 	}
 }
 
@@ -77,11 +85,19 @@ func (s *server) GetProofObservationPolicy(c fiber.Ctx, org api.SlugParam, proje
 	if err != nil {
 		return err
 	}
-	policy, err := s.proofObservationService.GetObservationPolicy(c.Context(), scope, actor)
+	policy, err := s.getProofObservationPolicy(c.Context(), scope, actor)
 	if err != nil {
 		return mapProofObservationError(err)
 	}
-	return c.JSON(toAPIObservationPolicy(policy))
+	return c.JSON(policy)
+}
+
+func (s *server) getProofObservationPolicy(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor slug.Slug) (api.ProofObservationPolicy, error) {
+	policy, err := s.proofObservationService.GetObservationPolicy(ctx, scope, actor)
+	if err != nil {
+		return api.ProofObservationPolicy{}, err
+	}
+	return toAPIObservationPolicy(policy), nil
 }
 
 func (s *server) SetProofObservationPolicy(c fiber.Ctx, org api.SlugParam, project api.ProjectSlugParam, environment api.EnvironmentSlugParam) error {
@@ -275,11 +291,20 @@ func (s *server) GetProofObservation(c fiber.Ctx, org api.SlugParam, project api
 	if err != nil {
 		return apierror.ValidationFailed("invalid Proof observation slug")
 	}
-	job, err := s.proofObservationService.GetObservation(c.Context(), scope, actor, jobSlug)
+	job, err := s.getProofObservation(c.Context(), scope, actor, jobSlug)
 	if err != nil {
 		return mapProofObservationError(err)
 	}
-	return writeObservationJob(c, job, fiber.StatusOK)
+	c.Set("Cache-Control", "no-store")
+	return c.JSON(job)
+}
+
+func (s *server) getProofObservation(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor, observation slug.Slug) (api.ProofObservationJob, error) {
+	job, err := s.proofObservationService.GetObservation(ctx, scope, actor, observation)
+	if err != nil {
+		return api.ProofObservationJob{}, err
+	}
+	return observationJobResponse(job), nil
 }
 
 func (s *server) CancelProofObservation(c fiber.Ctx, org api.SlugParam, project api.ProjectSlugParam, environment api.EnvironmentSlugParam, observation api.ProofObservationSlugParam) error {
@@ -338,11 +363,15 @@ func (s *server) CompileObservedProofReceipt(c fiber.Ctx, org api.SlugParam, pro
 }
 
 func writeObservationJob(c fiber.Ctx, job *proofreceiptsvc.ObservationJob, status int) error {
+	c.Set("Cache-Control", "no-store")
+	return c.Status(status).JSON(observationJobResponse(job))
+}
+
+func observationJobResponse(job *proofreceiptsvc.ObservationJob) api.ProofObservationJob {
 	result := api.ProofObservationJob{Slug: job.Slug.String(), State: api.ProofObservationJobState(job.State), RequestDigest: job.RequestDigest, DeadlineAt: job.Deadline, CancellationRequested: job.CancellationRequested}
 	if job.Outcome != nil {
 		outcome := api.ProofObservationOutcome(job.Outcome.String())
 		result.Outcome = &outcome
 	}
-	c.Set("Cache-Control", "no-store")
-	return c.Status(status).JSON(result)
+	return result
 }

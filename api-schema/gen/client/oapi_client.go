@@ -31932,7 +31932,7 @@ type ClientInterface interface {
 
 	// PreviewODCSRevisionImpactWithBody Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31941,7 +31941,7 @@ type ClientInterface interface {
 
 	// PreviewODCSRevisionImpact Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31973,9 +31973,9 @@ type ClientInterface interface {
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions (the `CreateODCSRevision` operationId).
 	CreateODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, body CreateODCSRevisionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetODCSRevision getODCSRevision
+	// GetODCSRevision Read an immutable ODCS revision
 	//
-	// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+	// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug} (the `GetODCSRevision` operationId).
 	GetODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31989,7 +31989,7 @@ type ClientInterface interface {
 
 	// InspectODCSRevision Inspect an immutable ODCS document and declaration coverage
 	//
-	// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+	// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection (the `InspectODCSRevision` operationId).
 	InspectODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, params *InspectODCSRevisionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32437,7 +32437,7 @@ type ClientInterface interface {
 
 	// ListProofReceipts List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 	ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32462,7 +32462,7 @@ type ClientInterface interface {
 
 	// GetProofReceipt Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 	GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36596,7 +36596,7 @@ func (c *Client) UpdateODCSContract(ctx context.Context, slug SlugParam, project
 
 // PreviewODCSRevisionImpactWithBody Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36615,7 +36615,7 @@ func (c *Client) PreviewODCSRevisionImpactWithBody(ctx context.Context, slug Slu
 
 // PreviewODCSRevisionImpact Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -36687,9 +36687,9 @@ func (c *Client) CreateODCSRevision(ctx context.Context, slug SlugParam, project
 	return c.Client.Do(req)
 }
 
-// GetODCSRevision getODCSRevision
+// GetODCSRevision Read an immutable ODCS revision
 //
-// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug} (the `GetODCSRevision` operationId).
 func (c *Client) GetODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -36723,7 +36723,7 @@ func (c *Client) GetODCSArtifact(ctx context.Context, slug SlugParam, projectSlu
 
 // InspectODCSRevision Inspect an immutable ODCS document and declaration coverage
 //
-// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection (the `InspectODCSRevision` operationId).
 func (c *Client) InspectODCSRevision(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam, params *InspectODCSRevisionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37721,7 +37721,7 @@ func (c *Client) CompileOperationalProofReceipt(ctx context.Context, slug SlugPa
 
 // ListProofReceipts List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 func (c *Client) ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37776,7 +37776,7 @@ func (c *Client) CompileObservedProofReceipt(ctx context.Context, slug SlugParam
 
 // GetProofReceipt Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 func (c *Client) GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57603,7 +57603,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewODCSRevisionImpactWithBodyWithResponse Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57612,7 +57612,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewODCSRevisionImpactWithResponse Preview ODCS revision impact
 	//
-	// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+	// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57646,9 +57646,9 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions (the `CreateODCSRevision` operationId).
 	CreateODCSRevisionWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, body CreateODCSRevisionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateODCSRevisionResponse, error)
 
-	// GetODCSRevisionWithResponse getODCSRevision
+	// GetODCSRevisionWithResponse Read an immutable ODCS revision
 	//
-	// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+	// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57666,7 +57666,7 @@ type ClientWithResponsesInterface interface {
 
 	// InspectODCSRevisionWithResponse Inspect an immutable ODCS document and declaration coverage
 	//
-	// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+	// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58164,7 +58164,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListProofReceiptsWithResponse List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58191,7 +58191,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetProofReceiptWithResponse Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -65207,11 +65207,25 @@ type ListMemberInvitationsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *MemberInvitationListResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListMemberInvitationsResponse) GetJSON200() *MemberInvitationListResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListMemberInvitationsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListMemberInvitationsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -65475,11 +65489,25 @@ type ListMembersResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *MemberListResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListMembersResponse) GetJSON200() *MemberListResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListMembersResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListMembersResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -69845,6 +69873,8 @@ type GetProofObservationResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *GetProofObservationResponse200Headers
 }
@@ -69872,6 +69902,11 @@ func (r GetProofObservationResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r GetProofObservationResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProofObservationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -70065,6 +70100,8 @@ type ListProofReceiptsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ProofReceiptListResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -70078,6 +70115,11 @@ type ListProofReceiptsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListProofReceiptsResponse) GetJSON200() *ProofReceiptListResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListProofReceiptsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -70210,10 +70252,14 @@ type GetProofReceiptResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ProofReceipt
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *GetProofReceiptResponse200Headers
 }
@@ -70221,6 +70267,11 @@ type GetProofReceiptResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetProofReceiptResponse) GetJSON200() *ProofReceipt {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetProofReceiptResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -70231,6 +70282,11 @@ func (r GetProofReceiptResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r GetProofReceiptResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProofReceiptResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -77276,7 +77332,7 @@ func (c *ClientWithResponses) UpdateODCSContractWithResponse(ctx context.Context
 
 // PreviewODCSRevisionImpactWithBodyWithResponse Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77291,7 +77347,7 @@ func (c *ClientWithResponses) PreviewODCSRevisionImpactWithBodyWithResponse(ctx 
 
 // PreviewODCSRevisionImpactWithResponse Preview ODCS revision impact
 //
-// Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+// Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77349,9 +77405,9 @@ func (c *ClientWithResponses) CreateODCSRevisionWithResponse(ctx context.Context
 	return ParseCreateODCSRevisionResponse(rsp)
 }
 
-// GetODCSRevisionWithResponse getODCSRevision
+// GetODCSRevisionWithResponse Read an immutable ODCS revision
 //
-// Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+// Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77381,7 +77437,7 @@ func (c *ClientWithResponses) GetODCSArtifactWithResponse(ctx context.Context, s
 
 // InspectODCSRevisionWithResponse Inspect an immutable ODCS document and declaration coverage
 //
-// Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+// Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -78209,7 +78265,7 @@ func (c *ClientWithResponses) CompileOperationalProofReceiptWithResponse(ctx con
 
 // ListProofReceiptsWithResponse List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -78254,7 +78310,7 @@ func (c *ClientWithResponses) CompileObservedProofReceiptWithResponse(ctx contex
 
 // GetProofReceiptWithResponse Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -84301,6 +84357,20 @@ func ParseListMemberInvitationsResponse(rsp *http.Response) (*ListMemberInvitati
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	}
 
 	return response, nil
@@ -84493,6 +84563,20 @@ func ParseListMembersResponse(rsp *http.Response) (*ListMembersResponse, error) 
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	}
 
@@ -87916,6 +88000,13 @@ func ParseGetProofObservationResponse(rsp *http.Response) (*GetProofObservationR
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	switch {
@@ -88089,6 +88180,13 @@ func ParseListProofReceiptsResponse(rsp *http.Response) (*ListProofReceiptsRespo
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -88216,6 +88314,13 @@ func ParseGetProofReceiptResponse(rsp *http.Response) (*GetProofReceiptResponse,
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -88229,6 +88334,13 @@ func ParseGetProofReceiptResponse(rsp *http.Response) (*GetProofReceiptResponse,
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -90512,6 +90624,12 @@ func ParseListRolesResponse(rsp *http.Response) (*ListRolesResponse, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
+		break // No content-type
 
 	}
 

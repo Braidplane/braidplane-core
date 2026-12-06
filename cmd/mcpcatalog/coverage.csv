@@ -52,8 +52,8 @@ createEnvironment,tool,,,,
 createMember,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createMemberInvitation,credential_boundary,Invitation management,offers organization membership and queues email,Core member management and recipient email,Verify a delegated credential cannot create an offer or queue its delivery
 createNotificationConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-createODCSContract,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
-createODCSRevision,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+createODCSContract,tool,,,,
+createODCSRevision,tool,,,,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
@@ -114,9 +114,9 @@ getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer
 getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 getMemberInvitation,tool,,read,,
 getNotification,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getODCSArtifact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getODCSContract,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getODCSRevision,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getODCSArtifact,tool,,,,
+getODCSContract,tool,,,,
+getODCSRevision,tool,,,,
 getOrganization,tool,,,,
 getOrganizationGitHubAppConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 getOrganizationGitLabConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
@@ -142,9 +142,9 @@ getProject,tool,,,,
 getProjectReadiness,tool,,read,,
 getProjectRepositorySetup,tool,,,project-scoped status without provider authorization links,
 getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider authorization links,
-getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getProofObservation,tool,,,,
+getProofObservationPolicy,tool,,,,
+getProofReceipt,tool,,,,
 getQuery,tool,,,authorized saved statement,
 getQueryExecution,tool,,,delegated retained result,
 getQueryExecutionSummary,tool,,,retained execution identity only,
@@ -156,7 +156,7 @@ handleGoogleCallback,workflow_stage,Provider authorization,read,OAuth issuer or 
 handleProviderConnectorCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 importODCSArtifacts,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-inspectODCSRevision,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+inspectODCSRevision,tool,,,,
 getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages
 introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
@@ -182,14 +182,14 @@ listInventoryOrganizations,pending_policy,,read,,Define and verify separate inst
 listInventoryPipelines,pending_policy,,read,,Define and verify separate instance authority
 listInventoryProjects,pending_policy,,read,,Define and verify separate instance authority
 listInventoryUsers,pending_policy,,read,,Define and verify separate instance authority
-listMemberInvitations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listMembers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listMemberInvitations,tool,,,,
+listMembers,tool,,,,
 listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listNotificationConnections,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listNotificationDeliveryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listNotifications,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listODCSContracts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listODCSRevisions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listODCSContracts,tool,,,,
+listODCSRevisions,tool,,,,
 listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 listOrganizationRetentionRuns,tool,,read,,
 listOrganizations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
@@ -207,17 +207,17 @@ listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listProofReceipts,tool,,,,
 listQueries,tool,,,authorized saved statements,
 listQueryExecutions,tool,,,delegated retained results,
-listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listRoleGrants,tool,,,,
 listRolePermissionCatalog,tool,,read,,
-listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listRoles,tool,,,,
 listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-previewODCSRevisionImpact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
 publishPipelineDraft,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
 purgeQuery,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -268,7 +268,7 @@ updateDataSourceCredentials,workflow_stage,Data source credential replacement,st
 updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,
 updateMember,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-updateODCSContract,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+updateODCSContract,tool,,,,
 updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
