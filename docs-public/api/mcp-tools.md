@@ -71,6 +71,30 @@ REST responses
 - `200` Safe attempt details scoped to this project
 - `404` Attempt not found in this project
 
+## `list_pipeline_creation_proposals`
+
+Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+
+OpenAPI operation `listPipelineCreationProposals` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
+
+REST responses
+
+- `200` Recorded proposals and continuation cursor
+- `400` Invalid project or continuation cursor
+- `403` Pipeline read permission required
+
+## `get_pipeline_creation_proposal`
+
+Delegated users can read their own proposals within the selected project and permission scope. The delegated response omits provider review links and branch details.
+
+OpenAPI operation `getPipelineCreationProposal` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations/{creation_slug}`.
+
+REST responses
+
+- `200` Safe saved proposal metadata
+- `403` Pipeline read permission required
+- `404` Creation proposal not found in this project
+
 ## `list_pipelines`
 
 Lists persisted pipelines for a project.
