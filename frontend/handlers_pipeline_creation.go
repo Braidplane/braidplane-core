@@ -242,10 +242,10 @@ func (r *Router) handlePipelineCreationList(c fiber.Ctx) error {
 	limit := api.LimitParam(20)
 	params.Limit = &limit
 	if cursor := c.Query("cursor"); cursor != "" {
-		if _, err := slug.New(cursor); err != nil {
-			return fiber.ErrBadRequest
-		}
 		params.Cursor = &cursor
+	}
+	if direction := api.ListPipelineCreationProposalsParamsDirection(c.Query("direction")); direction.Valid() {
+		params.Direction = &direction
 	}
 	cookie := c.Get(fiber.HeaderCookie)
 	data := views.PipelineCreationListData{Org: org.String(), Project: project.String()}

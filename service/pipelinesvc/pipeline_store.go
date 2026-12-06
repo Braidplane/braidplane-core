@@ -64,6 +64,7 @@ type PipelineStore interface {
 	ListVersions(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
+		req model.ListRequest,
 	) ([]*pipelinesrepo.PipelineVersion, error)
 
 	// FindVersionBySpecHash returns a persisted version snapshot by spec hash.
@@ -97,6 +98,7 @@ type PipelineStore interface {
 	ListDeployments(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
+		req model.ListRequest,
 	) ([]*pipelinesrepo.PipelineDeployment, error)
 	ProjectEnvironmentEnabled(
 		ctx context.Context,
@@ -1013,9 +1015,10 @@ func (s *pipelineStore) Exists(ctx context.Context, orgSlug, projectSlug, pipeli
 func (s *pipelineStore) ListVersions(
 	ctx context.Context,
 	orgSlug, projectSlug, pipelineSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*pipelinesrepo.PipelineVersion, error) {
 	return postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) ([]*pipelinesrepo.PipelineVersion, error) {
-		return s.repo.ListVersions(ctx, db, orgSlug, projectSlug, pipelineSlug)
+		return s.repo.ListVersions(ctx, db, orgSlug, projectSlug, pipelineSlug, req)
 	})
 }
 
@@ -1083,9 +1086,10 @@ func (s *pipelineStore) FindDeployment(
 func (s *pipelineStore) ListDeployments(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*pipelinesrepo.PipelineDeployment, error) {
 	return postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) ([]*pipelinesrepo.PipelineDeployment, error) {
-		return s.repo.ListDeployments(ctx, db, orgSlug, projectSlug, environmentSlug)
+		return s.repo.ListDeployments(ctx, db, orgSlug, projectSlug, environmentSlug, req)
 	})
 }
 

@@ -144,7 +144,7 @@ func (s *service) ListRuntimeVariables(
 
 	return model.ListResponse[model.RuntimeVariable]{
 		Items:      variables,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

@@ -42,6 +42,7 @@ Public user guides live under `docs-public/` with separate MkDocs navigation.
 - [Self-hosted custody and network boundaries](SELF_HOSTED_CUSTODY.md)
 - [OpenTelemetry collector export](OPENTELEMETRY.md)
 - [Core schema reuse for MCP](MCP_SCHEMA_CONTRACT.md)
+- [Core collection pagination](PAGINATION.md)
 - [Package Boundaries](PACKAGE_BOUNDARIES.md)
 - [Delegated provider calls](DELEGATED_PROVIDER_CALLS.md)
 - [Pipeline proposal authority](PROPOSAL_AUTHORITY.md)

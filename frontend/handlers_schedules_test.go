@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ type pipelineSchedulesMockRoute struct {
 	path   string
 	body   string
 	status int
+	query  url.Values
 }
 
 func TestWebhookDeliveryIDPattern(t *testing.T) {
@@ -34,11 +36,13 @@ func TestRouter_HandlePipelineSchedulesPage(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		query      string
 		routes     []pipelineSchedulesMockRoute
 		assertHTML func(*testing.T, int, string)
 	}{
 		{
-			name: "RendersDetailAndFireHistory",
+			name:  "RendersDetailAndFireHistory",
+			query: "&pipeline_slug=acme-users-sync&enabled=enabled&list_cursor=page%2B2&list_direction=prev",
 			routes: []pipelineSchedulesMockRoute{
 				{
 					method: http.MethodGet,
@@ -58,7 +62,11 @@ func TestRouter_HandlePipelineSchedulesPage(t *testing.T) {
 				{
 					method: http.MethodGet,
 					path:   "/api/organizations/acme-hq/projects/data-migration/environments/prod/pipeline-triggers",
-					body:   `{"pipeline_triggers":[{"slug":"nightly-users","name":"Nightly Users","type":"schedule","enabled":true,"revision":3,"environment_slug":"prod","pipeline_slug":"acme-users-sync","version_policy":{"mode":"latest_deployed"},"runtime_input_keys":["tenant_id","dry_run"],"retry_policy":{"enabled":true,"max_attempts":3,"backoff_strategy":"exponential","initial_delay_seconds":60,"max_delay_seconds":3600,"retryable_failure_kinds":["data_source"],"max_elapsed_seconds":86400},"schedule":{"cron":"0 2 * * *","timezone":"UTC","misfire_policy":"skip"},"created_by_actor_type":"user","created_by_actor_slug":"alice","updated_by_actor_type":"user","updated_by_actor_slug":"alice","disabled_at":null,"created_at":"2026-03-03T00:00:00Z","updated_at":"2026-03-04T00:00:00Z"}],"has_more":false,"next_cursor":null,"prev_cursor":null}`,
+					body:   `{"pipeline_triggers":[{"slug":"nightly-users","name":"Nightly Users","type":"schedule","enabled":true,"revision":3,"environment_slug":"prod","pipeline_slug":"acme-users-sync","version_policy":{"mode":"latest_deployed"},"runtime_input_keys":["tenant_id","dry_run"],"retry_policy":{"enabled":true,"max_attempts":3,"backoff_strategy":"exponential","initial_delay_seconds":60,"max_delay_seconds":3600,"retryable_failure_kinds":["data_source"],"max_elapsed_seconds":86400},"schedule":{"cron":"0 2 * * *","timezone":"UTC","misfire_policy":"skip"},"created_by_actor_type":"user","created_by_actor_slug":"alice","updated_by_actor_type":"user","updated_by_actor_slug":"alice","disabled_at":null,"created_at":"2026-03-03T00:00:00Z","updated_at":"2026-03-04T00:00:00Z"}],"has_more":true,"next_cursor":"page+3","prev_cursor":null}`,
+					query: url.Values{
+						"pipeline_slug": {"acme-users-sync"}, "enabled": {"true"},
+						"cursor": {"page+2"}, "direction": {"prev"},
+					},
 				},
 				{
 					method: http.MethodGet,
@@ -82,6 +90,9 @@ func TestRouter_HandlePipelineSchedulesPage(t *testing.T) {
 				require.Contains(t, html, "data-entity-preview")
 				require.NotContains(t, html, "tenant_id, dry_run")
 				require.NotContains(t, html, "Scheduled-fire history")
+				require.Contains(t, html, `aria-label="Trigger definition pages"`)
+				require.Contains(t, html, `type="button" disabled>Previous</button>`)
+				require.Contains(t, html, `enabled=enabled&amp;environment_slug=prod&amp;list_cursor=page%2B3&amp;list_direction=next&amp;pipeline_slug=acme-users-sync`)
 			},
 		},
 		{
@@ -118,7 +129,7 @@ func TestRouter_HandlePipelineSchedulesPage(t *testing.T) {
 			t.Parallel()
 
 			app, authCookie := newPipelineSchedulesTestApp(t, tt.routes)
-			statusCode, html := requestPipelineSchedulesPage(t, app, authCookie)
+			statusCode, html := requestPipelineSchedulesPage(t, app, authCookie, tt.query)
 			tt.assertHTML(t, statusCode, html)
 		})
 	}
@@ -136,6 +147,9 @@ func newPipelineSchedulesTestApp(t *testing.T, routes []pipelineSchedulesMockRou
 
 		for _, route := range routes {
 			if r.Method == route.method && r.URL.Path == route.path {
+				if route.query != nil && route.query.Encode() != r.URL.Query().Encode() {
+					t.Errorf("schedule list query: got %s, want %s", r.URL.RawQuery, route.query.Encode())
+				}
 				if route.status != 0 {
 					w.WriteHeader(route.status)
 				}
@@ -159,10 +173,10 @@ func newPipelineSchedulesTestApp(t *testing.T, routes []pipelineSchedulesMockRou
 }
 
 // requestPipelineSchedulesPage renders the schedule page through the authenticated test app.
-func requestPipelineSchedulesPage(t *testing.T, app *fiber.App, authCookie string) (int, string) {
+func requestPipelineSchedulesPage(t *testing.T, app *fiber.App, authCookie, query string) (int, string) {
 	t.Helper()
 
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/projects/data-migration/schedules?environment_slug=prod", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/orgs/acme-hq/projects/data-migration/schedules?environment_slug=prod"+query, nil)
 	req.Header.Set("Cookie", authCookie)
 	addCSRFToken(t, app, req)
 
