@@ -258,7 +258,8 @@ FROM generate_series(1,3) AS n`, large)
 	request(t, http.MethodPost, catalog, writeUser, create("oauth-user-query"), http.StatusCreated)
 	request(t, http.MethodPost, catalog, machine, create("oauth-machine-query"), http.StatusCreated)
 	withLargeDescription := func(body string) string {
-		return fmt.Sprintf(`{"description":%q,"timeout_seconds":15.0,"row_limit":2e1,%s`, strings.Repeat("<", 20*1024), strings.TrimPrefix(body, "{"))
+		const contract = `{"name":"typed-rows","representation":"rows","fields":[{"name":"label","type":"string","required":true,"validations":{"min_length":1.0,"max_length":2e1}},{"name":"amount","type":"decimal","required":true,"precision":5.0,"scale":2e0}]}`
+		return fmt.Sprintf(`{"description":%q,"timeout_seconds":15.0,"row_limit":2e1,"expected_input_contract":%s,"output_contract":%s,%s`, strings.Repeat("<", 20*1024), contract, contract, strings.TrimPrefix(body, "{"))
 	}
 	for _, subject := range []struct{ token, querySlug string }{{writeUser, "mcp-user-query"}, {machine, "mcp-machine-query"}} {
 		token := subject.token
@@ -270,6 +271,9 @@ FROM generate_series(1,3) AS n`, large)
 		require.Contains(t, definition, subject.querySlug)
 		require.Contains(t, definition, `"timeout_seconds":15`)
 		require.Contains(t, definition, `"row_limit":20`)
+		for _, field := range []string{`"min_length":1`, `"max_length":20`, `"precision":5`, `"scale":2`} {
+			require.Equal(t, 2, strings.Count(definition, field), "expected %s in both saved contracts", field)
+		}
 		request(t, http.MethodPost, foreign, token, create("blocked"), http.StatusUnauthorized)
 
 		target := strings.Replace(queryArgs, `"orders"`, fmt.Sprintf("%q", subject.querySlug), 1)
@@ -280,6 +284,9 @@ FROM generate_series(1,3) AS n`, large)
 		require.Contains(t, definition, "SELECT 2")
 		require.Contains(t, definition, `"timeout_seconds":15`)
 		require.Contains(t, definition, `"row_limit":20`)
+		for _, field := range []string{`"min_length":1`, `"max_length":20`, `"precision":5`, `"scale":2`} {
+			require.Equal(t, 2, strings.Count(definition, field), "expected %s in both saved contracts", field)
+		}
 		missingFields := strings.Replace(update, `"name":`, `"expected_input_contract":{"name":"rows","representation":"rows"},"name":`, 1)
 		requireQueryCatalogToolError(t, invoke(token, "update_query", withBody(target, missingFields)), "VALIDATION_FAILED")
 		invalid := strings.Replace(update, `"name":`, `"expected_input_contract":{"name":"rows","representation":"rows","fields":[{"name":"id","type":"integer","validations":{"minimum":1}}]},"name":`, 1)

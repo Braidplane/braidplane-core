@@ -1,9 +1,9 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"strconv"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -166,18 +166,28 @@ func (s *server) prepareMCPUpdateQuery(raw json.RawMessage) (MCPInvocation, erro
 }
 
 func decodeMCPQueryWriteBody(raw json.RawMessage, target any) error {
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &object); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var object map[string]any
+	if err := decoder.Decode(&object); err != nil {
 		return err
 	}
-	// JSON Schema treats integral decimals and exponents as integers.
-	for _, field := range []string{"row_limit", "timeout_seconds"} {
-		if raw, found := object[field]; found {
-			var value mcpInteger
-			if err := value.UnmarshalJSON(raw); err != nil {
+	// JSON Schema treats integral decimals and exponents as integers. Other numbers retain their original JSON representation.
+	if err := normalizeMCPQueryIntegers(object, "row_limit", "timeout_seconds"); err != nil {
+		return err
+	}
+	for _, name := range []string{"expected_input_contract", "output_contract"} {
+		contract, _ := object[name].(map[string]any)
+		fields, _ := contract["fields"].([]any)
+		for _, rawField := range fields {
+			field, _ := rawField.(map[string]any)
+			if err := normalizeMCPQueryIntegers(field, "precision", "scale"); err != nil {
 				return err
 			}
-			object[field] = strconv.AppendInt(nil, int64(value), 10)
+			validations, _ := field["validations"].(map[string]any)
+			if err := normalizeMCPQueryIntegers(validations, "min_length", "max_length"); err != nil {
+				return err
+			}
 		}
 	}
 	encoded, err := json.Marshal(object)
@@ -185,6 +195,21 @@ func decodeMCPQueryWriteBody(raw json.RawMessage, target any) error {
 		return err
 	}
 	return json.Unmarshal(encoded, target)
+}
+
+func normalizeMCPQueryIntegers(object map[string]any, fields ...string) error {
+	for _, field := range fields {
+		raw, ok := object[field].(json.Number)
+		if !ok {
+			continue
+		}
+		var value mcpInteger
+		if err := value.UnmarshalJSON([]byte(raw)); err != nil {
+			return err
+		}
+		object[field] = int64(value)
+	}
+	return nil
 }
 
 type mcpQueryExecutionPath struct {
