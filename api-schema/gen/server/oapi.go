@@ -50448,6 +50448,15 @@ func (response DeletePipelineTrigger404JSONResponse) VisitDeletePipelineTriggerR
 	return ctx.JSON(&response)
 }
 
+type DeletePipelineTrigger409JSONResponse ErrorResponse
+
+func (response DeletePipelineTrigger409JSONResponse) VisitDeletePipelineTriggerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
 type GetPipelineTriggerRequestObject struct {
 	Slug                SlugParam                `json:"slug"`
 	ProjectSlug         ProjectSlugParam         `json:"project_slug"`
