@@ -20862,7 +20862,7 @@ components:
 
     PipelineTriggerIssuanceResponse:
       type: object
-      description: Newly created trigger plus optional one-time webhook secret issuance.
+      description: Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
       additionalProperties: false
       properties:
         pipeline_trigger:

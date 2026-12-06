@@ -16923,7 +16923,7 @@ type PipelineTriggerCompletionWithoutCompletionConfig struct {
 // PipelineTriggerCompletionWithoutCompletionConfigType defines model for PipelineTriggerCompletionWithoutCompletionConfig.Type.
 type PipelineTriggerCompletionWithoutCompletionConfigType string
 
-// PipelineTriggerIssuanceResponse Newly created trigger plus optional one-time webhook secret issuance.
+// PipelineTriggerIssuanceResponse Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
 type PipelineTriggerIssuanceResponse struct {
 	// PipelineTrigger Environment-scoped pipeline trigger definition. Runtime input and webhook secret values are omitted from read APIs.
 	PipelineTrigger PipelineTrigger `json:"pipeline_trigger"`
