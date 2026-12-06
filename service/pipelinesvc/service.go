@@ -3226,7 +3226,7 @@ func normalizeRuntimeInput(value map[string]any) map[string]any {
 
 // validateRunSourceSummary enforces that callers provide the immutable run source fields
 // needed for launch triage and normalizes safe parameter names before persistence.
-func validateRunSourceSummary(source pipelinerun.RunSourceSummary) (pipelinerun.RunSourceSummary, error) {
+func validateRunSourceSummary(source pipelinerun.RunSourceSummary, standingSchedule bool) (pipelinerun.RunSourceSummary, error) {
 	source.Summary = strings.TrimSpace(source.Summary)
 	source.ParameterKeys = normalizeSourceParameterKeys(source.ParameterKeys)
 	if source.AttemptNumber <= 0 {
@@ -3240,7 +3240,7 @@ func validateRunSourceSummary(source pipelinerun.RunSourceSummary) (pipelinerun.
 	if err := validateRunAttemptSource(source); err != nil {
 		return pipelinerun.RunSourceSummary{}, err
 	}
-	if err := validateScheduledRunSource(source); err != nil {
+	if err := validateScheduledRunSource(source, standingSchedule); err != nil {
 		return pipelinerun.RunSourceSummary{}, err
 	}
 	if err := validateWebhookRunSource(source); err != nil {
@@ -3280,7 +3280,7 @@ func validateRunAttemptSource(source pipelinerun.RunSourceSummary) error {
 }
 
 // validateScheduledRunSource enforces schedule-specific source invariants before persistence.
-func validateScheduledRunSource(source pipelinerun.RunSourceSummary) error {
+func validateScheduledRunSource(source pipelinerun.RunSourceSummary, standing bool) error {
 	if source.Type != model.PipelineRunSourceTypeSchedule {
 		if source.Schedule != nil {
 			return xerror.InvalidInput(xerror.PipelineRun).
@@ -3292,11 +3292,18 @@ func validateScheduledRunSource(source pipelinerun.RunSourceSummary) error {
 		return xerror.InvalidInput(xerror.PipelineRun).
 			Detail("scheduled run source entrypoint must be scheduler")
 	}
-	if source.ActorType != model.EventActorTypeSystem {
+	switch {
+	case standing:
+		if source.ActorType != model.EventActorTypeUser && source.ActorType != model.EventActorTypeAPIKey {
+			return xerror.InvalidInput(xerror.PipelineRun).Detail("standing schedule requires a user or API key actor")
+		}
+		if _, err := slug.New(ptr.Value(source.ActorSlug).String()); err != nil {
+			return xerror.InvalidInput(xerror.PipelineRun).Detail("standing schedule requires an actor slug")
+		}
+	case source.ActorType != model.EventActorTypeSystem:
 		return xerror.InvalidInput(xerror.PipelineRun).
 			Detail("scheduled run source actor type must be system")
-	}
-	if source.ActorSlug != nil {
+	case source.ActorSlug != nil:
 		return xerror.InvalidInput(xerror.PipelineRun).
 			Detail("scheduled run source must not include an actor slug")
 	}
@@ -3853,7 +3860,8 @@ func (s *service) preparePipelineExecution(
 	source.EnvironmentSlug = environmentSlug
 	source.ParameterKeys = append(source.ParameterKeys, pipelineruntimevars.InputParameterKeys(runtimeInput)...)
 	var err error
-	source, err = validateRunSourceSummary(source)
+	_, _, _, standing := authorization.StandingSchedulePublication(ctx)
+	source, err = validateRunSourceSummary(source, standing)
 	if err != nil {
 		return nil, nil, pipelinerun.RunSourceSummary{}, nil, err
 	}
@@ -3906,6 +3914,20 @@ func (s *service) executeResolvedVersion(
 			executionErr = xerror.Join(executionErr, ErrPipelineExecutionNotStarted)
 		}
 	}()
+	target, standingRun, standingActor, standing := authorization.StandingSchedulePublication(ctx)
+	if standing {
+		if target.Org != orgSlug || target.Project != projectSlug || target.Environment != environmentSlug ||
+			version == nil || target.Pipeline != version.PipelineSlug || runSlug == nil || *runSlug != standingRun ||
+			source.Type != model.PipelineRunSourceTypeSchedule || source.Schedule == nil ||
+			source.Schedule.TriggerSlug != target.Trigger || source.Schedule.TriggerRevision != target.Revision ||
+			source.ActorType != standingActor.Type || ptr.Value(source.ActorSlug) != ptr.Value(standingActor.Slug) ||
+			actor.Type != standingActor.Type || ptr.Value(actor.Slug) != ptr.Value(standingActor.Slug) {
+			return nil, authorization.ErrQueuedDelegationDenied
+		}
+		if deployment == nil || resolutionDigest == nil || version.ID != deployment.CurrentVersionID {
+			return nil, deploymentplan.ErrInvalid.Detail("Standing schedule requires an exact deployed resolution")
+		}
+	}
 	ctx = executiondelivery.WithInitiatingUser(ctx, actor.UserSlugValue())
 	pipeline, deploymentRaw, err := s.executionPipeline(ctx, orgSlug, projectSlug, environmentSlug, version, resolutionDigest)
 	if err != nil {
@@ -3993,7 +4015,7 @@ func (s *service) executeResolvedVersion(
 				return nil, err
 			}
 			source = pipelinerun.NormalizeAttemptSource(source, acceptedSlug)
-			if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 				if runSlug != nil && (source.Type == model.PipelineRunSourceTypeSchedule || source.Type == model.PipelineRunSourceTypeWebhook) {
 					prior, err := s.runRepo.FindRunBySlug(ctx, tx, orgSlug, projectSlug, environmentSlug, acceptedSlug.String())
 					if err == nil {
@@ -4019,6 +4041,9 @@ func (s *service) executeResolvedVersion(
 					}
 					if !xerror.Is(err, pipelineruns.ErrRunNotFound) {
 						return err
+					}
+					if standing {
+						return authorization.ErrQueuedDelegationDenied
 					}
 				}
 				_, link, err := s.createQueuedRun(ctx, tx, orgSlug, projectSlug, environmentSlug, pipeline.Metadata.Slug,

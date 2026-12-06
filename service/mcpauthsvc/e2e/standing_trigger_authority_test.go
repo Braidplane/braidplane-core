@@ -252,7 +252,7 @@ VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', 'retry-run', 'env'
 	require.NoError(t, err)
 	require.Equal(t, machinePrincipal, principal)
 
-	publication := authorization.WithStandingSchedulePublication(ctx, machineTarget, fireClaim.FireSlug, jobID)
+	publication := authorization.WithStandingSchedulePublication(ctx, machineTarget, fireClaim.FireSlug, jobID, model.APIKeyEventActor(machinePrincipal.APIKey))
 	require.True(t, authorization.HasQueuedPublication(publication))
 	ownedJobID, replay, standing := authorization.QueuedConnectorJob(publication)
 	require.Equal(t, jobID, ownedJobID)

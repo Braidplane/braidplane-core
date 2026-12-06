@@ -52,15 +52,9 @@ func routeAuthorizationTarget(c fiber.Ctx, resource model.Resource) model.Author
 		if source == "" {
 			return empty
 		}
-		if c.Params("query_slug") != "" {
-			target.DataSourceSlug = source
-			if c.Params("execution_slug") != "" {
-				target.ParentSlug = slug.Slug(c.Params("query_slug"))
-				return object("query_executions", "execution_slug")
-			}
-			return object("queries", "query_slug")
-		}
-		return object("datasources", "ds_slug")
+		target = queryAuthorizationTarget(source, slug.Slug(c.Params("query_slug")), slug.Slug(c.Params("execution_slug")))
+		target.ProjectSlug, target.EnvironmentSlug = project, env
+		return target
 	case model.ResourceProjects:
 		if c.Params("contract_slug") != "" {
 			return object("contracts", "contract_slug")
@@ -169,6 +163,17 @@ func (s *server) canPipeline(c fiber.Ctx, org, project, env, pipeline slug.Slug,
 		kind = "deployed_pipelines"
 	}
 	return s.canTarget(c, org, action, model.ResourcePipelines, model.AuthorizationTarget{Kind: kind, Slug: pipeline, ProjectSlug: project, EnvironmentSlug: env})
+}
+
+func queryAuthorizationTarget(source, query, execution slug.Slug) model.AuthorizationTarget {
+	switch {
+	case query == "":
+		return model.AuthorizationTarget{Kind: "datasources", Slug: source}
+	case execution == "":
+		return model.AuthorizationTarget{Kind: "queries", Slug: query, DataSourceSlug: source}
+	default:
+		return model.AuthorizationTarget{Kind: "query_executions", Slug: execution, ParentSlug: query, DataSourceSlug: source}
+	}
 }
 
 func isProjectBindingRoute(path string) bool {

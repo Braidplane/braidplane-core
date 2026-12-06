@@ -64,11 +64,13 @@ type MCPInvocation struct {
 	projectDataSourceBindings bool
 }
 
-// MCPAdditionalCheck checks another target. An omitted action uses the primary action.
+// MCPAdditionalCheck checks another target under the same operation. Omitted
+// actions and resources use the primary action and resource.
 type MCPAdditionalCheck struct {
-	Target  model.AuthorizationTarget
-	Purpose string
-	Action  model.Action
+	Target   model.AuthorizationTarget
+	Purpose  string
+	Action   model.Action
+	Resource model.Resource
 }
 
 type mcpCatalogEntry struct {
@@ -362,6 +364,10 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 	for _, check := range invocation.AdditionalChecks {
 		input := policyInput
 		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Resource != model.ResourceUnknown && check.Resource != input.Resource {
+			input.Resource = check.Resource
+			input.ProjectDataSourceBindings = false
+		}
 		if check.Action != model.Unknown {
 			input.Action = check.Action
 		}
