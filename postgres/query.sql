@@ -15382,6 +15382,41 @@ SELECT EXISTS (
             THEN (job.args->>'scheduled_fire_at')::timestamptz = fire.scheduled_fire_at ELSE false END
 );
 
+-- name: HasOwnedStandingScheduleRetry :one
+SELECT EXISTS (
+    SELECT 1
+    FROM pipeline_trigger_retry_attempts attempt
+    JOIN pipeline_runs run ON (run.project_environment_id, run.run_slug) =
+        (attempt.project_environment_id, attempt.run_slug) AND run.pipeline_slug = attempt.pipeline_slug
+    JOIN river_job job ON job.id = run.worker_job_id
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+        (attempt.pipeline_trigger_id, attempt.project_environment_id)
+    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+        (trigger.id, attempt.trigger_revision)
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND trigger.slug = sqlc.arg('trigger_slug') AND trigger.trigger_type = 'schedule'
+        AND attempt.attempt_slug = sqlc.arg('attempt_slug') AND attempt.trigger_revision = sqlc.arg('trigger_revision')
+        AND attempt.pipeline_slug = sqlc.arg('pipeline_slug') AND attempt.status IN ('queued', 'running')
+        AND attempt.source_type = 'schedule' AND attempt.attempt_number > 1
+        AND run.run_slug = sqlc.arg('run_slug') AND run.status IN ('queued', 'running')
+        AND run.source_type = 'schedule' AND run.source_environment_slug = e.slug
+        AND (run.source_attempt_number, run.source_root_run_slug, run.source_retry_of_run_slug) =
+            (attempt.attempt_number, attempt.root_run_slug, attempt.retry_of_run_slug)
+        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = attempt.trigger_revision
+        AND run.source_schedule_scheduled_fire_at = attempt.source_schedule_scheduled_fire_at
+        AND run.source_schedule_actual_fire_at = attempt.source_schedule_actual_fire_at
+        AND job.id = sqlc.arg('job_id')::bigint AND job.kind = 'pipeline_trigger_retry_execution'
+        AND job.queue = 'pipeline_retry' AND job.state = 'running'
+        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+            'environment_slug', e.slug, 'retry_attempt_slug', attempt.attempt_slug)
+        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+);
+
 -- name: ExcludeRefusedStandingRetryObligations :exec
 WITH refused AS (
     SELECT o.id AS organization_id, attempt.project_environment_id, attempt.root_run_slug

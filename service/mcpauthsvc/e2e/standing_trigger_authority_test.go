@@ -196,6 +196,42 @@ VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', $1, 'env', 'queued
 	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 	execArgs("UPDATE river_job SET args = jsonb_set(args, '{scheduled_fire_at}', to_jsonb($2::text)) WHERE id=$1", jobID, now.Format(time.RFC3339Nano))
 
+	var retryJobID int64
+	require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind, queue, args, state, attempt, max_attempts, attempted_at)
+VALUES ('pipeline_trigger_retry_execution', 'pipeline_retry', jsonb_build_object(
+    'organization_slug', 'standing-fixture', 'project_slug', 'project', 'environment_slug', 'env',
+    'retry_attempt_slug', 'retry-attempt'), 'running', 1, 1, now())
+RETURNING id`).Scan(&retryJobID))
+	execArgs(`
+INSERT INTO pipeline_trigger_retry_attempts (project_environment_id, pipeline_trigger_id, attempt_slug, status,
+    trigger_revision, pipeline_slug, version_policy, pipeline_version_spec_hash, source_type,
+    source_summary, source_entrypoint, source_actor_type, source_schedule_scheduled_fire_at,
+    source_schedule_actual_fire_at, root_run_slug, retry_of_run_slug, run_slug, attempt_number, scheduled_at)
+SELECT 81200, id, 'retry-attempt', 'queued', 2, 'pipe', 'latest_deployed', 'fixture-version', 'schedule',
+    'synthetic schedule retry', 'schedule', 'system', $2, $2, $1, $1, 'retry-run', 2, $2
+FROM pipeline_triggers WHERE project_environment_id = 81200 AND slug = 'machine-schedule'`, fireClaim.FireSlug, now)
+	execArgs(`
+INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
+    api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
+    source_type, source_attempt_number, source_root_run_slug, source_retry_of_run_slug, source_schedule_trigger_slug,
+    source_schedule_trigger_revision, source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id)
+VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', 'retry-run', 'env', 'queued', 0, '', '{}',
+    'schedule', 2, $1, $1, 'machine-schedule', 2, $2, $2, $3)`, fireClaim.FireSlug, now, retryJobID)
+	principal, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	require.NoError(t, err)
+	require.Equal(t, machinePrincipal, principal)
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = args || '{\"finalize_only\":true}'::jsonb WHERE id=$1", retryJobID)
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = args - 'finalize_only' WHERE id=$1", retryJobID)
+	execArgs("UPDATE pipeline_runs SET source_retry_of_run_slug = 'different-run' WHERE project_environment_id=81200 AND run_slug='retry-run'")
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE pipeline_runs SET source_retry_of_run_slug = $1 WHERE project_environment_id=81200 AND run_slug='retry-run'", fireClaim.FireSlug)
+
 	// A machine belongs to its registration, so losing a short-lived access grant does not end the schedule.
 	exec("DELETE FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'")
 	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
@@ -211,6 +247,8 @@ WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pip
 	_, err = authorization.CheckStandingTriggerDelegation(ctx, tx, machineTarget)
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 	exec(`INSERT INTO role_permissions (role_id,permission_id)
 SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute')`)
