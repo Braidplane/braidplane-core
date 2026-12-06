@@ -100,7 +100,7 @@ REST responses
 
 ## `create_disabled_pipeline_trigger`
 
-Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false, and must set completion.execution_grant_enabled to false for completion definitions. Webhook creation uses the first-party path that delivers the one-time verification secret.
 
 OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
 
@@ -117,7 +117,7 @@ REST responses
 
 ## `update_disabled_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers must set enabled to false, and must set completion.execution_grant_enabled to false when updating a completion trigger.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
