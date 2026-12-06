@@ -2939,7 +2939,7 @@
     {
       "id": "getPipelineRun",
       "status": "tool",
-      "effects": "reads retained run diagnostics and authorized artifact handoffs",
+      "effects": "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details",
       "sensitiveChannel": "delegated run diagnostics with authorized artifact handoffs",
       "acceptance": "exact run scope and retained evidence redaction",
       "tool": "get_pipeline_run",
@@ -11968,7 +11968,7 @@
       "name": "get_pipeline_run",
       "operation": "getPipelineRun",
       "successStatus": "200",
-      "effect": "reads retained run diagnostics and authorized artifact handoffs",
+      "effect": "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details",
       "acceptance": "exact run scope and retained evidence redaction",
       "contract": {
         "method": "GET",
@@ -14048,6 +14048,10 @@
             },
             "composition": {
               "$ref": "#/$defs/PipelineRunCompositionInspection"
+            },
+            "diagnostics_truncated": {
+              "description": "The response omitted some diagnostic entries to fit the transport limit.",
+              "type": "boolean"
             },
             "incremental_diagnostics": {
               "$ref": "#/$defs/PipelineRunIncrementalDiagnostics"

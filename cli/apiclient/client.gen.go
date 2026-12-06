@@ -11702,6 +11702,7 @@ type PipelineRunRecord struct {
 	ArtifactDelivery       *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
 	ArtifactHandoff        *PipelineCompletionDecision       `json:"artifact_handoff,omitempty"`
 	Composition            *PipelineRunCompositionInspection `json:"composition,omitempty"`
+	DiagnosticsTruncated   *bool                             `json:"diagnostics_truncated,omitempty"`
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 	Metadata               PipelineRunMetadata               `json:"metadata"`
 	ProofLink              *ProofLifecycleLink               `json:"proof_link"`

@@ -60,7 +60,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
 	{"get_pipeline_webhook_delivery", "getPipelineWebhookDelivery", "200", "reads one authorized webhook delivery diagnostic", "recorded revision scope and payload isolation", nil},
 	{
-		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs", "exact run scope and retained evidence redaction",
+		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details", "exact run scope and retained evidence redaction",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
 	{"get_pipeline_run_completion", "getPipelineRunCompletion", "200", "reads completion and retry outcomes for a retained run within the MCP response limit", "exact attempt and stored trigger scopes", nil},

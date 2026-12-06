@@ -84,3 +84,28 @@ func TestMCPRunEvidenceFitsResultBudget(t *testing.T) {
 		checkSize(t, result)
 	})
 }
+
+func TestMCPRunDetailKeepsFailureWhenDiagnosticsExceedBudget(t *testing.T) {
+	checks := make([]api.PipelineRunStructuralCheck, 400)
+	for index := range checks {
+		checks[index].Id = fmt.Sprintf("check-%d", index)
+	}
+	detail := api.PipelineRunRecord{Timeline: api.PipelineRunTimeline{
+		Failure:          &api.PipelineRunFailureContext{Error: "The run failed."},
+		StructuralChecks: &checks,
+	}}
+	originalCount := len(checks)
+	before, err := json.Marshal(detail)
+	require.NoError(t, err)
+	require.Greater(t, len(before), mcpMaxToolResultBytes)
+	require.NoError(t, boundMCPRunDetail(&detail))
+	require.NotNil(t, detail.DiagnosticsTruncated)
+	require.True(t, *detail.DiagnosticsTruncated)
+	require.NotEmpty(t, *detail.Timeline.StructuralChecks)
+	require.Less(t, len(*detail.Timeline.StructuralChecks), originalCount)
+	require.Equal(t, "check-0", (*detail.Timeline.StructuralChecks)[0].Id)
+	require.Equal(t, "The run failed.", detail.Timeline.Failure.Error)
+	after, err := json.Marshal(detail)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(after), mcpMaxToolResultBytes)
+}
