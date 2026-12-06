@@ -104,34 +104,115 @@ func (s *Service) finishRefusedStandingFire(ctx context.Context, tx postgres.DBT
 	})
 }
 
-func (s *Service) refuseStandingRetry(ctx context.Context, attempt TriggerRetryAttempt, workerJobID int64) error {
-	target := authorization.StandingTriggerTarget{
+func standingRetryTarget(attempt TriggerRetryAttempt) authorization.StandingTriggerTarget {
+	return authorization.StandingTriggerTarget{
 		Org: attempt.OrgSlug, Project: attempt.ProjectSlug, Environment: attempt.EnvironmentSlug,
 		Trigger: attempt.TriggerSlug, Revision: attempt.TriggerRevision, Pipeline: attempt.PipelineSlug,
 	}
-	return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		_, _, checkErr := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
-		if xerror.Is(checkErr, authorization.ErrQueuedDelegationDenied) {
-			return checkErr
-		}
-		cause, err := standingRefusal(checkErr)
-		if err != nil {
+}
+
+func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetryAttempt, workerJobID int64) error {
+	target := standingRetryTarget(attempt)
+	var principal authorization.DelegatedPrincipal
+	err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+		var capture authorization.StandingScheduleDeployment
+		var err error
+		principal, capture, err = authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
+		if err != nil && !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 			return err
 		}
-		if attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
-			err := s.repo.MarkTriggerRetryAttemptRunning(ctx, tx, target.Org, target.Project, target.Environment, attempt.AttemptSlug)
-			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
-				return nil
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || capture.VersionHash != attempt.PipelineVersionSpecHash {
+			principal = authorization.DelegatedPrincipal{}
+			if err := s.repo.MarkTriggerRetryAttemptRunning(ctx, tx, target.Org, target.Project, target.Environment, attempt.AttemptSlug); err != nil {
+				return err
+			}
+			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, authorization.ErrQueuedAuthorityLost)
+		}
+		return s.markTriggerRetryRunning(ctx, tx, attempt, s.clock.Now().UTC())
+	})
+	if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
+		return nil
+	}
+	if err != nil || principal.PrincipalID == "" {
+		return err
+	}
+
+	actor := principal.EventActor()
+	runCtx := authorization.WithStandingScheduleRetryPublication(ctx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID, actor)
+	run, runErr := s.executeRetryAttempt(runCtx, attempt, actor)
+	if xerror.Is(runErr, authorization.ErrQueuedDelegationDenied) {
+		return runErr
+	}
+	if run == nil && xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) {
+		return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			_, _, err := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
+			if err != nil && !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+				return err
+			}
+			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, runErr)
+		})
+	}
+	if run != nil {
+		return s.completeStandingRetry(ctx, attempt, run, runErr)
+	}
+	if runErr == nil {
+		return xerror.Unexpected().Detail("standing schedule retry completed without a run")
+	}
+	if xerror.Is(runErr, pipelinesvc.ErrExecutionPaused) || xerror.Is(runErr, pipelinesvc.ErrExecutionControlRevision) {
+		var requeued bool
+		err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			_, _, err := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
+			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+				return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, authorization.ErrQueuedAuthorityLost)
 			}
 			if err != nil {
 				return err
 			}
-		}
-		if err := s.executor.CancelRefusedScheduleRun(ctx, target.Org, target.Project, target.Environment, attempt.RunSlug, workerJobID, cause); err != nil {
+			if err := authorization.RequeueStandingScheduleRetry(ctx, tx, attempt.AttemptSlug, attempt.RunSlug, workerJobID); err != nil {
+				return err
+			}
+			requeued = true
+			return nil
+		})
+		if err != nil || !requeued {
 			return err
 		}
-		return s.finishRefusedStandingRetry(ctx, tx, attempt, cause.Message())
+		return runErr
+	}
+	retained, err := s.executor.GetRun(ctx, target.Org, target.Project, target.Environment, attempt.RunSlug.String())
+	if err != nil && !xerror.Is(err, pipelinesvc.ErrPipelineRunNotFound) {
+		return xerror.Join(runErr, err)
+	}
+	// An admitted attempt belongs to the fenced finalizer, even after an uncertain worker result.
+	if retained != nil && (retained.Timeline.Revision > 0 || retained.Metadata.Status == "succeeded" ||
+		retained.Metadata.Status == "failed" || retained.Metadata.Status == "canceled") {
+		return runErr
+	}
+	return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+		_, _, err := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			return s.cancelStandingRetry(ctx, tx, attempt, workerJobID, authorization.ErrQueuedAuthorityLost)
+		}
+		if err != nil {
+			return err
+		}
+		status := model.PipelineTriggerRetryAttemptStatusSkipped
+		if xerror.Is(runErr, pipelinesvc.ErrRetryElapsed) {
+			status = model.PipelineTriggerRetryAttemptStatusExhausted
+		}
+		// The preceding run remains the last admitted attempt when this retry never starts.
+		if err := s.repo.CompleteTriggerRetryAttempt(ctx, tx, target.Org, target.Project, target.Environment, attempt.AttemptSlug, status, nil, nil); err != nil {
+			return err
+		}
+		return s.executor.FailUnadmittedRun(ctx, target.Org, target.Project, target.Environment, attempt.RunSlug)
 	})
+}
+
+func (s *Service) cancelStandingRetry(ctx context.Context, tx postgres.DBTX, attempt TriggerRetryAttempt, workerJobID int64, cause error) error {
+	if err := s.executor.CancelRefusedScheduleRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug, workerJobID, cause); err != nil {
+		return err
+	}
+	return s.finishRefusedStandingRetry(ctx, tx, attempt, authorization.ErrQueuedAuthorityLost.Message())
 }
 
 // Finalize the retained owner fire even if its failed or canceled run has an uncertain provider outcome.
@@ -150,19 +231,16 @@ func (s *Service) finalizeStandingFire(ctx context.Context, fire ClaimedSchedule
 func (s *Service) completeStandingFire(ctx context.Context, fire ClaimedScheduleFire, run *pipelinesvc.PipelineRunDetail, runErr error) error {
 	var candidate notificationsvc.CreateCandidateParams
 	var notify bool
-	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.completeExecutedFireTx(ctx, tx, fire, run, runErr); err != nil {
 			return err
 		}
 		input, failed := retryDecisionInputForFailedRun(fire, run)
-		if !failed || xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) ||
-			(run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain) {
+		if !failed {
 			return nil
 		}
-		// A retained failure must close its logical run even before standing retries are supported.
-		input.RefusalReason = "standing_schedule_retry_unavailable"
 		var err error
-		candidate, notify, err = s.recordRetryDecisionInTx(ctx, tx, input)
+		candidate, notify, err = s.recordStandingRetryDecisionInTx(ctx, tx, standingScheduleTarget(fire.Trigger), input, runErr)
 		return err
 	})
 	if err != nil {
@@ -173,16 +251,53 @@ func (s *Service) completeStandingFire(ctx context.Context, fire ClaimedSchedule
 }
 
 func (s *Service) finalizeStandingRetry(ctx context.Context, attempt TriggerRetryAttempt) error {
-	run, err := s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String(), false)
+	run, err := s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String(), true)
 	if err != nil {
 		return err
 	}
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return s.completeStandingRetry(ctx, attempt, run, nil)
+}
+
+func (s *Service) completeStandingRetry(ctx context.Context, attempt TriggerRetryAttempt, run *pipelinesvc.PipelineRunDetail, runErr error) error {
+	var candidate notificationsvc.CreateCandidateParams
+	var notify bool
+	err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		if run.Metadata.Status == "canceled" {
 			return s.finishRefusedStandingRetry(ctx, tx, attempt, authorization.ErrQueuedAuthorityLost.Message())
 		}
-		return s.completeRetryAttemptTx(ctx, tx, attempt, run, nil)
+		if err := s.completeRetryAttemptTx(ctx, tx, attempt, run, runErr); err != nil {
+			return err
+		}
+		input, failed := retryDecisionInputForRetryAttempt(attempt, run)
+		if !failed {
+			return nil
+		}
+		var err error
+		candidate, notify, err = s.recordStandingRetryDecisionInTx(ctx, tx, standingRetryTarget(attempt), input, runErr)
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	s.createRetryDecisionNotification(ctx, candidate, notify)
+	return nil
+}
+
+func (s *Service) recordStandingRetryDecisionInTx(ctx context.Context, tx postgres.DBTX, target authorization.StandingTriggerTarget, input RetryDecisionInput, runErr error) (notificationsvc.CreateCandidateParams, bool, error) {
+	if xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) ||
+		(input.FailedRun.Timeline.Failure != nil && input.FailedRun.Timeline.Failure.OutcomeUncertain) {
+		return notificationsvc.CreateCandidateParams{}, false, nil
+	}
+	if input.RetryPolicy.Enabled {
+		_, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			input.RefusalReason = "standing_schedule_authority_lost"
+		} else if err != nil {
+			return notificationsvc.CreateCandidateParams{}, false, err
+		}
+	}
+	input.ExecutionError = runErr
+	return s.recordRetryDecisionInTx(ctx, tx, input)
 }
 
 func (s *Service) finishRefusedStandingRetry(ctx context.Context, tx postgres.DBTX, attempt TriggerRetryAttempt, summary string) error {
@@ -191,11 +306,4 @@ func (s *Service) finishRefusedStandingRetry(ctx context.Context, tx postgres.DB
 	}
 	return s.repo.CompleteTriggerRetryAttempt(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.AttemptSlug,
 		model.PipelineTriggerRetryAttemptStatusFailed, nil, &summary)
-}
-
-func standingRefusal(err error) (*xerror.Error, error) {
-	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-		return authorization.ErrQueuedAuthorityLost, nil
-	}
-	return errStandingScheduleUnavailable, err
 }

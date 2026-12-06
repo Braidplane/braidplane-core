@@ -116,7 +116,13 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication); ok {
 		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-			principal, err := CheckStandingScheduleRun(ctx, tx, standing.target, standing.run, standing.jobID)
+			var principal DelegatedPrincipal
+			var err error
+			if standing.attempt == "" {
+				principal, err = CheckStandingScheduleRun(ctx, tx, standing.target, standing.run, standing.jobID)
+			} else {
+				principal, _, err = CheckStandingScheduleRetry(ctx, tx, standing.target, standing.attempt, standing.run, standing.jobID)
+			}
 			if err != nil {
 				return err
 			}

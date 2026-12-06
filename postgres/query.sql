@@ -7971,8 +7971,13 @@ WITH owners AS (
     FROM pipeline_schedule_fires fire WHERE fire.status = 'running'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, run_slug,
-        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false, false
-    FROM pipeline_trigger_retry_attempts WHERE status = 'running' AND source_type <> 'completion'
+        trigger_revision, scheduled_at, attempt_slug, '', '', 0, false,
+        retry.source_type = 'schedule' AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_delegations standing
+            WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (retry.pipeline_trigger_id, retry.trigger_revision)
+        )
+    FROM pipeline_trigger_retry_attempts retry WHERE status = 'running' AND source_type <> 'completion'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug,
         CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
@@ -10882,7 +10887,10 @@ WHERE ptra.project_environment_id = pe.id
 UPDATE pipeline_trigger_retry_attempts ptra
 SET
     status = sqlc.arg('status'),
-    decision_reason = CASE WHEN sqlc.arg('status') = 'exhausted' THEN 'max_elapsed_exhausted' ELSE ptra.decision_reason END,
+    decision_reason = CASE sqlc.arg('status')
+        WHEN 'exhausted' THEN 'max_elapsed_exhausted'
+        WHEN 'skipped' THEN COALESCE(ptra.decision_reason, 'execution_not_admitted')
+        ELSE ptra.decision_reason END,
     source_event_slug = COALESCE(sqlc.narg('source_event_slug'), ptra.source_event_slug),
     error_summary = sqlc.narg('error_summary'),
     completed_at = NOW(),
@@ -14075,6 +14083,25 @@ SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
                 AND fire.pipeline_slug = pr.pipeline_slug AND fire.trigger_revision = pr.source_schedule_trigger_revision
                 AND fire.scheduled_fire_at = pr.source_schedule_scheduled_fire_at
         )
+    ) OR (job.kind = 'pipeline_trigger_retry_execution' AND job.queue = 'pipeline_retry' AND pr.source_type = 'schedule'
+        AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_retry_attempts retry
+            JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
+                (retry.pipeline_trigger_id, retry.project_environment_id)
+            JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (retry.pipeline_trigger_id, retry.trigger_revision)
+            WHERE (retry.project_environment_id, retry.run_slug) = (pr.project_environment_id, pr.run_slug)
+                AND retry.source_type = 'schedule' AND retry.status IN ('queued', 'running')
+                AND (retry.pipeline_slug, retry.trigger_revision, trigger.slug) =
+                    (pr.pipeline_slug, pr.source_schedule_trigger_revision, pr.source_schedule_trigger_slug)
+                AND (retry.root_run_slug, retry.retry_of_run_slug, retry.attempt_number) =
+                    (pr.source_root_run_slug, pr.source_retry_of_run_slug, pr.source_attempt_number)
+                AND (retry.source_schedule_scheduled_fire_at, retry.source_schedule_actual_fire_at) =
+                    (pr.source_schedule_scheduled_fire_at, pr.source_schedule_actual_fire_at)
+                AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+                    'environment_slug', e.slug, 'retry_attempt_slug', retry.attempt_slug)
+                AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+        )
     ))::boolean AS delegated
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
@@ -15427,13 +15454,36 @@ WHERE owner.organization_slug = sqlc.arg('org_slug') AND owner.project_slug = sq
 
 -- name: FindOwnedStandingScheduleRetry :one
 -- An owning worker may fence a refused attempt even when its original resolution is unavailable.
-SELECT owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest
+SELECT owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest, owner.pipeline_version_spec_hash
 FROM standing_schedule_retry_owners owner
 WHERE owner.organization_slug = sqlc.arg('org_slug') AND owner.project_slug = sqlc.arg('project_slug')
     AND owner.environment_slug = sqlc.arg('environment_slug') AND owner.trigger_slug = sqlc.arg('trigger_slug')
     AND owner.trigger_revision = sqlc.arg('trigger_revision') AND owner.pipeline_slug = sqlc.arg('pipeline_slug')
     AND owner.attempt_slug = sqlc.arg('attempt_slug') AND owner.run_slug = sqlc.arg('run_slug')
     AND owner.job_id = sqlc.arg('job_id')::bigint;
+
+-- name: RequeueOwnedUnstartedStandingScheduleRetry :execrows
+WITH unstarted AS (
+    UPDATE pipeline_runs run
+    SET status = 'queued',
+        started_at = (run.timeline #>> '{events,0,at}')::timestamptz,
+        timeline = jsonb_set(run.timeline, '{status}', '"queued"'::jsonb) #- '{events,-1}'
+    FROM standing_schedule_retry_owners owner
+    WHERE run.id = owner.run_id AND owner.job_id = sqlc.arg('job_id')::bigint
+        AND owner.attempt_slug = sqlc.arg('attempt_slug') AND owner.run_slug = sqlc.arg('run_slug')
+        AND owner.attempt_status = 'running' AND run.status = 'running'
+        AND run.pipeline_version_id IS NULL AND run.deployment_id IS NULL
+        AND COALESCE(run.timeline->'revision', '0'::jsonb) = '0'::jsonb
+        AND run.timeline #>> '{events,0,type}' = 'run_queued'
+        AND run.timeline #>> '{events,-1,type}' = 'run_started'
+        AND pg_input_is_valid(run.timeline #>> '{events,0,at}', 'timestamp with time zone')
+    RETURNING owner.project_environment_id, owner.attempt_slug
+)
+UPDATE pipeline_trigger_retry_attempts attempt
+SET status = 'queued', started_at = NULL, updated_at = NOW()
+FROM unstarted
+WHERE (attempt.project_environment_id, attempt.attempt_slug) = (unstarted.project_environment_id, unstarted.attempt_slug)
+    AND attempt.status = 'running';
 
 -- name: ExcludeRefusedStandingRetryObligations :exec
 WITH refused AS (

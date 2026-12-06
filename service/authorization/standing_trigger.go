@@ -22,15 +22,23 @@ type StandingTriggerTarget struct {
 }
 
 type standingSchedulePublication struct {
-	target StandingTriggerTarget
-	run    slug.Slug
-	jobID  int64
-	actor  model.EventActor
+	target  StandingTriggerTarget
+	attempt slug.Slug
+	run     slug.Slug
+	jobID   int64
+	actor   model.EventActor
 }
 
 // WithStandingSchedulePublication binds result writes and provider calls to a standing occurrence.
 func WithStandingSchedulePublication(ctx context.Context, target StandingTriggerTarget, run slug.Slug, jobID int64, actor model.EventActor) context.Context {
 	return context.WithValue(ctx, queuedPublicationKey{}, standingSchedulePublication{target: target, run: run, jobID: jobID, actor: actor})
+}
+
+// WithStandingScheduleRetryPublication binds writes and provider calls to the exact standing retry worker.
+func WithStandingScheduleRetryPublication(ctx context.Context, target StandingTriggerTarget, attempt, run slug.Slug, jobID int64, actor model.EventActor) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, standingSchedulePublication{
+		target: target, attempt: attempt, run: run, jobID: jobID, actor: actor,
+	})
 }
 
 // StandingSchedulePublication identifies the scope and retained run owned by a scheduled worker.
@@ -56,10 +64,11 @@ func CheckStandingScheduleRun(ctx context.Context, tx postgres.DBTX, target Stan
 	return CheckStandingTriggerDelegation(ctx, tx, target)
 }
 
-// StandingScheduleDeployment is the captured deployment selected by the enabled trigger revision.
+// StandingScheduleDeployment identifies the captured deployment selected for a standing occurrence.
 type StandingScheduleDeployment struct {
 	ID, Revision     int64
 	ResolutionDigest string
+	VersionHash      string
 }
 
 // FindStandingSchedulePin reads the captured deployment for the exact owned occurrence.
@@ -70,6 +79,16 @@ func FindStandingSchedulePin(ctx context.Context, tx postgres.DBTX, versionHash 
 		return StandingScheduleDeployment{}, ErrQueuedDelegationDenied
 	}
 	target := standing.target
+	if standing.attempt != "" {
+		_, capture, err := CheckStandingScheduleRetry(ctx, tx, target, standing.attempt, standing.run, standing.jobID)
+		if err != nil {
+			return StandingScheduleDeployment{}, err
+		}
+		if capture.VersionHash != versionHash {
+			return StandingScheduleDeployment{}, ErrQueuedAuthorityLost
+		}
+		return capture, nil
+	}
 	row, err := dbgen.New(tx).FindOwnedStandingSchedulePin(ctx, dbgen.FindOwnedStandingSchedulePinParams{
 		OrgSlug: target.Org.String(), ProjectSlug: target.Project.String(), EnvironmentSlug: target.Environment.String(),
 		TriggerSlug: target.Trigger.String(), TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
@@ -91,6 +110,7 @@ func FindStandingSchedulePin(ctx context.Context, tx postgres.DBTX, versionHash 
 	return StandingScheduleDeployment{
 		ID: row.PinnedDeploymentID.Int64, Revision: row.PinnedDeploymentRevision.Int64,
 		ResolutionDigest: row.PinnedResolutionDigest.String,
+		VersionHash:      row.PinnedVersionHash.String,
 	}, nil
 }
 
@@ -108,7 +128,7 @@ func CheckStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, target St
 	if err != nil {
 		return DelegatedPrincipal{}, StandingScheduleDeployment{}, xerror.Unexpected().With(err)
 	}
-	if !row.DeploymentID.Valid || !row.DeploymentRevision.Valid || !row.DeploymentResolutionDigest.Valid {
+	if !row.DeploymentID.Valid || !row.DeploymentRevision.Valid || !row.DeploymentResolutionDigest.Valid || !row.PipelineVersionSpecHash.Valid {
 		return DelegatedPrincipal{}, StandingScheduleDeployment{}, ErrQueuedAuthorityLost
 	}
 	principal, err := CheckStandingTriggerDelegation(ctx, tx, target)
@@ -118,7 +138,22 @@ func CheckStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, target St
 	return principal, StandingScheduleDeployment{
 		ID: row.DeploymentID.Int64, Revision: row.DeploymentRevision.Int64,
 		ResolutionDigest: row.DeploymentResolutionDigest.String,
+		VersionHash:      row.PipelineVersionSpecHash.String,
 	}, nil
+}
+
+// RequeueStandingScheduleRetry releases an owning worker before capture or provider execution began.
+func RequeueStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, attempt, run slug.Slug, jobID int64) error {
+	updated, err := dbgen.New(tx).RequeueOwnedUnstartedStandingScheduleRetry(ctx, dbgen.RequeueOwnedUnstartedStandingScheduleRetryParams{
+		AttemptSlug: attempt.String(), RunSlug: run.String(), JobID: jobID,
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if updated != 1 {
+		return xerror.Unexpected().Detail("standing schedule retry is no longer an unstarted owned attempt")
+	}
+	return nil
 }
 
 // SaveStandingTriggerDelegation binds the exact revision in its activation transaction.

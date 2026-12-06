@@ -444,7 +444,7 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 		if attempt.Status == model.PipelineTriggerRetryAttemptStatusRunning {
 			return s.finalizeStandingRetry(ctx, attempt)
 		}
-		return s.refuseStandingRetry(ctx, attempt, args.WorkerJobID)
+		return s.executeStandingRetry(ctx, attempt, args.WorkerJobID)
 	}
 	if attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
 		at := s.clock.Now().UTC()
@@ -452,18 +452,7 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 			return err
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			err := s.repo.MarkTriggerRetryAttemptRunning(
-				ctx,
-				tx,
-				attempt.OrgSlug,
-				attempt.ProjectSlug,
-				attempt.EnvironmentSlug,
-				attempt.AttemptSlug,
-			)
-			if err != nil {
-				return err
-			}
-			return s.executor.StartQueuedRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug, at)
+			return s.markTriggerRetryRunning(ctx, tx, attempt, at)
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
@@ -479,13 +468,7 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 			return runErr
 		}
 	} else {
-		if attempt.RetryPolicy.MaxElapsedSeconds != nil && attempt.Source.Schedule != nil {
-			ctx = pipelinesvc.WithExecutionStartDeadline(ctx, attempt.Source.Schedule.ActualFireAt.Add(time.Duration(*attempt.RetryPolicy.MaxElapsedSeconds)*time.Second), s.clock)
-		}
-		runErr = pipelinesvc.CheckExecutionStartDeadline(ctx)
-		if runErr == nil {
-			run, runErr = s.executeRetryAttempt(ctx, attempt)
-		}
+		run, runErr = s.executeRetryAttempt(ctx, attempt, model.SystemEventActor())
 	}
 	var retryNotification notificationsvc.CreateCandidateParams
 	var shouldNotifyRetry bool
@@ -520,6 +503,13 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 		return runErr
 	}
 	return nil
+}
+
+func (s *Service) markTriggerRetryRunning(ctx context.Context, tx postgres.DBTX, attempt TriggerRetryAttempt, at time.Time) error {
+	if err := s.repo.MarkTriggerRetryAttemptRunning(ctx, tx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.AttemptSlug); err != nil {
+		return err
+	}
+	return s.executor.StartQueuedRun(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug, at)
 }
 
 // executeClaimedFire selects the pipeline version policy captured on the claimed fire.
@@ -562,7 +552,14 @@ func (s *Service) executeClaimedFire(
 func (s *Service) executeRetryAttempt(
 	ctx context.Context,
 	attempt TriggerRetryAttempt,
+	actor model.EventActor,
 ) (*pipelinesvc.PipelineRunDetail, error) {
+	if attempt.RetryPolicy.MaxElapsedSeconds != nil && attempt.Source.Schedule != nil {
+		ctx = pipelinesvc.WithExecutionStartDeadline(ctx, attempt.Source.Schedule.ActualFireAt.Add(time.Duration(*attempt.RetryPolicy.MaxElapsedSeconds)*time.Second), s.clock)
+	}
+	if err := pipelinesvc.CheckExecutionStartDeadline(ctx); err != nil {
+		return nil, err
+	}
 	runSlug := attempt.RunSlug
 	source := attempt.Source
 	source.EnvironmentSlug = attempt.EnvironmentSlug
@@ -578,7 +575,7 @@ func (s *Service) executeRetryAttempt(
 		attempt.PipelineVersionSpecHash,
 		&runSlug,
 		nil,
-		model.SystemEventActor(),
+		actor,
 		source,
 		map[string]any{},
 	)

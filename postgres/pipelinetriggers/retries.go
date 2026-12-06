@@ -186,7 +186,7 @@ func (r *repository) CompleteTriggerRetryAttempt(
 ) error {
 	if !retryAttemptCompletionStatus(status) {
 		return xerror.InvalidInput(xerror.PipelineTrigger).
-			Detail("pipeline trigger retry attempt completion status must be succeeded, failed or exhausted")
+			Detail("pipeline trigger retry attempt completion status must be succeeded, failed, skipped or exhausted")
 	}
 	rowsAffected, err := dbgen.New(tx).CompleteTriggerRetryAttempt(
 		ctx,
@@ -213,6 +213,7 @@ func (r *repository) CompleteTriggerRetryAttempt(
 func retryAttemptCompletionStatus(status model.PipelineTriggerRetryAttemptStatus) bool {
 	return status == model.PipelineTriggerRetryAttemptStatusSucceeded ||
 		status == model.PipelineTriggerRetryAttemptStatusFailed ||
+		status == model.PipelineTriggerRetryAttemptStatusSkipped ||
 		status == model.PipelineTriggerRetryAttemptStatusExhausted
 }
 

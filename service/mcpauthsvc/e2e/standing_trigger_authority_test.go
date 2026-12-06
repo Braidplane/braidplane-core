@@ -258,7 +258,7 @@ VALUES (81200, 81200, NULL, NULL, 'v1', 'pipe', 'retry-run', 'env', 'queued', 0,
 	principal, capture, err := checkRetry(retryJobID)
 	require.NoError(t, err)
 	require.Equal(t, machinePrincipal, principal)
-	require.Equal(t, authorization.StandingScheduleDeployment{ID: deploymentID, Revision: 1, ResolutionDigest: captureDigest}, capture)
+	require.Equal(t, authorization.StandingScheduleDeployment{ID: deploymentID, Revision: 1, ResolutionDigest: captureDigest, VersionHash: "fixture-version"}, capture)
 
 	// A later deployment cannot change the captured resolution of an existing retry.
 	execArgs("UPDATE pipeline_deployments SET revision=2 WHERE id=$1", deploymentID)
@@ -422,6 +422,20 @@ WHERE project_environment_id=81200 AND run_slug='retry-run'`, deploymentID)
 	execArgs("UPDATE river_job SET args = args - 'finalize_only' WHERE id=$1", retryJobID)
 	require.True(t, readRetryProviderFacts().Pipeline.Valid)
 
+	retryPublication := authorization.WithStandingScheduleRetryPublication(ctx, machineTarget, "retry-attempt", "retry-run", retryJobID, machinePrincipal.EventActor())
+	published = false
+	require.NoError(t, authorization.RunQueuedPublication(retryPublication, txManager, publish))
+	require.True(t, published)
+	resolved, err := authorization.FindStandingSchedulePin(retryPublication, tx, "fixture-version")
+	require.NoError(t, err)
+	require.Equal(t, capture, resolved)
+	_, err = authorization.FindStandingSchedulePin(retryPublication, tx, "different-version")
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	wrongRetryActor := authorization.WithStandingScheduleRetryPublication(ctx, machineTarget, "retry-attempt", "retry-run", retryJobID, model.UserEventActor("standing-user"))
+	published = false
+	require.ErrorIs(t, authorization.RunQueuedPublication(wrongRetryActor, txManager, publish), authorization.ErrQueuedDelegationDenied)
+	require.False(t, published)
+
 	// A provider claim for a pinned schedule must match the capture even when the version is unchanged.
 	execArgs(`UPDATE pipeline_schedule_fires SET version_policy='pinned', pinned_version_hash='fixture-version'
 WHERE project_environment_id=81200 AND fire_slug=$1`, fireClaim.FireSlug)
@@ -448,6 +462,8 @@ WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pip
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 	published = false
 	require.ErrorIs(t, authorization.RunQueuedPublication(publication, txManager, publish), authorization.ErrQueuedAuthorityLost)
+	require.False(t, published)
+	require.ErrorIs(t, authorization.RunQueuedPublication(retryPublication, txManager, publish), authorization.ErrQueuedAuthorityLost)
 	require.False(t, published)
 	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, readProviderFacts().Pipeline)
 	require.NoError(t, err)

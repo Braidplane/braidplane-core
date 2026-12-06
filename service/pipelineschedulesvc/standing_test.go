@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -103,7 +104,7 @@ func TestStandingScheduleClosesRevokedRetryWithoutNativeExecution(t *testing.T) 
 }
 
 func TestStandingScheduleRecoversTerminalFireAndRetryWithoutDispatch(t *testing.T) {
-	for _, status := range []string{"succeeded", "canceled"} {
+	for _, status := range []string{"succeeded", "canceled", "failed"} {
 		t.Run(status, func(t *testing.T) {
 			trigger := newDueScheduleTrigger("acme", "prod", "daily-standing", "sync-users", true, "* * * * *", "UTC", nil)
 			trigger.StandingDelegated = true
@@ -123,12 +124,18 @@ func TestStandingScheduleRecoversTerminalFireAndRetryWithoutDispatch(t *testing.
 			executor := &recordingPipelineExecutor{}
 			svc := New(testutil.FakeTransactionManager{}, repo, executor, &recordingScheduleFireProducer{}, nil)
 
-			executor.responses = []pipelineExecuteResult{{run: &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: fire.FireSlug.String(), Status: status}}}}
+			fireRun := &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: fire.FireSlug.String(), Status: status}}
+			retryRun := &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: attempt.RunSlug.String(), Status: status}}
+			if status == "failed" {
+				fireRun.Timeline.Failure = &pipelinerun.FailureContext{OutcomeUncertain: true}
+				retryRun.Timeline.Failure = &pipelinerun.FailureContext{OutcomeUncertain: true}
+			}
+			executor.responses = []pipelineExecuteResult{{run: fireRun}}
 			require.NoError(t, svc.ExecuteClaimedScheduleFire(t.Context(), jobs.PipelineScheduleFireExecutionArgs{
 				OrganizationSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
 				TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, FinalizeOnly: true,
 			}))
-			executor.responses = []pipelineExecuteResult{{run: &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: attempt.RunSlug.String(), Status: status}}}}
+			executor.responses = []pipelineExecuteResult{{run: retryRun}}
 			require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), jobs.PipelineTriggerRetryExecutionArgs{
 				OrganizationSlug: attempt.OrgSlug, ProjectSlug: attempt.ProjectSlug, EnvironmentSlug: attempt.EnvironmentSlug,
 				RetryAttemptSlug: attempt.AttemptSlug, FinalizeOnly: true,
@@ -141,11 +148,16 @@ func TestStandingScheduleRecoversTerminalFireAndRetryWithoutDispatch(t *testing.
 			require.Empty(t, repo.retryAttempts)
 			require.Len(t, repo.completions, 1)
 			require.Len(t, repo.completedRetryAttempts, 1)
-			if status == "canceled" {
+			switch status {
+			case "canceled":
 				require.Equal(t, scheduleFireStatusFailed, repo.completions[0].Status)
 				require.Equal(t, model.PipelineTriggerRetryAttemptStatusFailed, repo.completedRetryAttempts[0].status)
 				require.Equal(t, []slug.Slug{attempt.AttemptSlug}, repo.excludedRetryObligations)
-			} else {
+			case "failed":
+				require.Equal(t, scheduleFireStatusFailed, repo.completions[0].Status)
+				require.Equal(t, model.PipelineTriggerRetryAttemptStatusFailed, repo.completedRetryAttempts[0].status)
+				require.Empty(t, repo.excludedRetryObligations)
+			default:
 				require.Equal(t, scheduleFireStatusSucceeded, repo.completions[0].Status)
 				require.Equal(t, model.PipelineTriggerRetryAttemptStatusSucceeded, repo.completedRetryAttempts[0].status)
 				require.Empty(t, repo.excludedRetryObligations)
