@@ -1521,6 +1521,143 @@ REST responses
 - `404` Control or scoped resource not found
 - `503` Required observation access audit could not be recorded
 
+## `create_query`
+
+Save a query definition for the selected data source. This operation does not execute the query. Returns the saved query and data source slugs.
+
+OpenAPI operation `createQuery` uses `POST /organizations/{slug}/data-sources/{ds_slug}/queries`.
+
+REST responses
+
+- `201` Query created successfully
+- `400` Bad request (validation error)
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization or data source not found
+- `409` Query already exists
+
+**Request body in tool arguments (MongoDBQuery)**
+
+```json
+{
+  "body": {
+    "description": "Find users with status active",
+    "name": "Find Active Users",
+    "parameters": [
+      {
+        "data_type": "text",
+        "default_value": "active",
+        "is_required": true,
+        "name": "user_status",
+        "slug": "user-status"
+      },
+      {
+        "data_type": "text",
+        "default_value": "2026-01-01",
+        "is_required": false,
+        "name": "min_date",
+        "slug": "min-date"
+      }
+    ],
+    "query_statement": {
+      "collection": "users",
+      "filter": {
+        "created_at": {
+          "$gte": "{{min_date}}"
+        },
+        "status": "{{user_status}}"
+      },
+      "limit_value": 100,
+      "operation": "find",
+      "projection": {
+        "_id": 1,
+        "created_at": 1,
+        "email": 1
+      },
+      "sort": {
+        "created_at": -1
+      },
+      "type": "mongodb"
+    },
+    "row_limit": 1000,
+    "slug": "find-active-users",
+    "timeout_seconds": 30
+  }
+}
+```
+
+**Request body in tool arguments (PostgreSQLQuery)**
+
+```json
+{
+  "body": {
+    "description": "Fetch active users who logged in after the supplied date",
+    "name": "Get Active Users",
+    "parameters": [
+      {
+        "data_type": "date",
+        "default_value": "2026-01-24",
+        "is_required": true,
+        "name": "min_login_date",
+        "slug": "min-login-date"
+      },
+      {
+        "data_type": "boolean",
+        "default_value": "true",
+        "is_required": true,
+        "name": "is_active",
+        "slug": "is-active"
+      },
+      {
+        "data_type": "integer",
+        "default_value": "100",
+        "is_required": false,
+        "name": "limit",
+        "slug": "limit"
+      }
+    ],
+    "query_statement": {
+      "sql": "SELECT id, email, last_login_at FROM users WHERE last_login_at \u003e {{min_login_date}} AND is_active = {{is_active}} LIMIT {{limit}}",
+      "type": "postgres"
+    },
+    "row_limit": 1000,
+    "slug": "get-active-users",
+    "timeout_seconds": 30
+  }
+}
+```
+
+## `update_query`
+
+Replace the saved query definition for the selected data source. This operation does not execute the query. Returns the saved query and data source slugs.
+
+OpenAPI operation `updateQuery` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
+
+REST responses
+
+- `200` Query updated successfully
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Query not found
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "description": "Updated description",
+    "name": "Get Recent Active Users",
+    "query_statement": {
+      "sql": "SELECT id, email, last_login_at FROM users WHERE last_login_at \u003e NOW() - INTERVAL '7 days' LIMIT 500",
+      "type": "postgres"
+    },
+    "row_limit": 500,
+    "timeout_seconds": 15
+  }
+}
+```
+
 ## `get_effective_permissions`
 
 Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.

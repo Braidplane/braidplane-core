@@ -4366,7 +4366,7 @@
         "description": "",
         "properties": {
           "content": {
-            "description": "Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+            "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
             "example": [
               {
                 "email": "alice@example.com",
@@ -4864,7 +4864,7 @@
             "type": "string"
           },
           "content": {
-            "description": "Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+            "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
             "example": [
               {
                 "email": "alice@example.com",
@@ -5976,6 +5976,20 @@
       },
       "HTTPStatement": {
         "description": "",
+        "not": {
+          "properties": {
+            "method": {
+              "not": {
+                "enum": [
+                  "GET"
+                ]
+              }
+            }
+          },
+          "required": [
+            "pagination"
+          ]
+        },
         "properties": {
           "acknowledgement": {
             "$ref": "#/components/schemas/HTTPAcknowledgement"
@@ -7402,9 +7416,75 @@
           },
           {
             "not": {
+              "properties": {
+                "expected_input_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "expected_input_contract"
+              ]
+            }
+          },
+          {
+            "not": {
               "required": [
                 "output_contract",
                 "output_contract_ref"
+              ]
+            }
+          },
+          {
+            "not": {
+              "properties": {
+                "output_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "output_contract"
               ]
             }
           }
@@ -20656,9 +20736,75 @@
           },
           {
             "not": {
+              "properties": {
+                "expected_input_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "expected_input_contract"
+              ]
+            }
+          },
+          {
+            "not": {
               "required": [
                 "output_contract",
                 "output_contract_ref"
+              ]
+            }
+          },
+          {
+            "not": {
+              "properties": {
+                "output_contract": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "fields"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "representation": {
+                            "enum": [
+                              "file"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "representation"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "output_contract"
               ]
             }
           }
@@ -23709,6 +23855,26 @@
             },
             "description": ""
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "404": {
             "content": {
               "application/json": {
@@ -23886,6 +24052,26 @@
             "description": ""
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {

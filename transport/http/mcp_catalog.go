@@ -305,7 +305,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if err := validateRawMCPODCSBody(entry.PolicyOperation, raw); err != nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
-	arguments, err := mcpToolArguments(entry.input, raw)
+	queryWrite := entry.PolicyOperation == "createQuery" || entry.PolicyOperation == "updateQuery"
+	arguments, err := mcpToolArguments(entry.input, raw, queryWrite)
 	if err != nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
@@ -416,10 +417,17 @@ func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.C
 	return &mcp.CallToolResult{StructuredContent: json.RawMessage(output), Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
-func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage) (json.RawMessage, error) {
+func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage, normalizeIntegers bool) (json.RawMessage, error) {
 	value, ok := validatedMCPValue(schema, raw)
 	if !ok {
 		return nil, xerror.ValidationFailed().Detail("arguments do not match the tool schema")
+	}
+	if normalizeIntegers {
+		var err error
+		value, err = normalizeMCPIntegers(schema, value)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// Bind the validated JSON value so typed decoding cannot merge repeated objects.
 	encoded, err := json.Marshal(value)

@@ -64,8 +64,9 @@ runs can recheck the initiating grant.
 Delegated creation supports disabled schedules and completion triggers. This
 path never issues a webhook key; use the first-party workflow for webhooks.
 
-A mapped JSON success result uses
-the public response schema. A mapped 204 emits an empty object. Unmapped success
+A mapped JSON success result uses the public response schema unless the tool has
+a reviewed result mapping. Saved-query creation and updates return a
+`QueryWriteReceipt`. A mapped 204 emits an empty object. Unmapped success
 statuses and non-JSON success content block a tool registration. Documented
 error statuses remain in the reference. The MCP response carries safe error
 codes and messages without raw REST detail.
@@ -119,7 +120,10 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   envelope. A single tool's structured result is capped at 96 KiB before the
   backward-compatible text copy. Numeric JSON literals are limited to 1024 bytes,
   with exponents between -1024 and 1024. Each tool definition is capped at
-  48 KiB. A catalog page holds up to eight definitions within the response budget.
+  48 KiB. A catalog page holds up to eight definitions within the response
+  budget. The saved-query create and update tools return the query and data
+  source slugs as a receipt. Retrieve the definition with `get_query`. If it
+  returns `MCP_RESULT_TOO_LARGE`, use the authorized REST query detail endpoint.
   If the server rejects a cursor after the visible catalog changes, restart
   `tools/list` without a cursor.
 - ODCS revision creation allows a 2 MiB request envelope for a document up to

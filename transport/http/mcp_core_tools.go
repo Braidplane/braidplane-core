@@ -38,6 +38,13 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
+		if tool.Operation == "createQuery" || tool.Operation == "updateQuery" {
+			contract.OutputSchema, err = apischema.MCPObjectSchema("QueryWriteReceipt")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Returns the saved query and data source slugs."
+		}
 		if tool.Operation == "createPipelineTrigger" || tool.Operation == "updatePipelineTrigger" {
 			contract.InputSchema, err = delegatedTriggerToolSchema(contract.InputSchema)
 			if err != nil {
@@ -174,6 +181,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
 	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
+	{"create_query", "createQuery", "201", "saves a query definition for one data source", "exact source create authority and saved definition parity", nil},
+	{"update_query", "updateQuery", "200", "replaces a saved query definition", "exact query update authority and replacement parity", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{"create_data_source_ref", "createDataSourceRef", "201", "creates a logical reference in one pipeline", "pipeline scope and audited creation", nil},
@@ -296,6 +305,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
 		"deleteQuery":                         {s.prepareMCPArchiveQuery, queryWritesAvailable},
 		"restoreQuery":                        {s.prepareMCPRestoreQuery, queryWritesAvailable},
+		"createQuery":                         {s.prepareMCPCreateQuery, queryWritesAvailable},
+		"updateQuery":                         {s.prepareMCPUpdateQuery, queryWritesAvailable},
 		"listQueryExecutions":                 {s.prepareMCPListQueryExecutions, queriesAvailable},
 		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 
