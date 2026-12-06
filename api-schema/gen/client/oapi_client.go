@@ -12667,7 +12667,7 @@ type NewPipelineTrigger struct {
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
 	//
-	// Example: true
+	// Example: false
 	Enabled bool `json:"enabled"`
 
 	// Name Human-readable display name
@@ -17083,7 +17083,7 @@ type PipelineTriggerCompletionWithoutCompletionConfig struct {
 // PipelineTriggerCompletionWithoutCompletionConfigType defines model for PipelineTriggerCompletionWithoutCompletionConfig.Type.
 type PipelineTriggerCompletionWithoutCompletionConfigType string
 
-// PipelineTriggerIssuanceResponse Newly created trigger plus optional one-time webhook secret issuance.
+// PipelineTriggerIssuanceResponse Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
 type PipelineTriggerIssuanceResponse struct {
 	// PipelineTrigger Environment-scoped pipeline trigger definition. Runtime input and webhook secret values are omitted from read APIs.
 	PipelineTrigger PipelineTrigger `json:"pipeline_trigger"`
@@ -32045,7 +32045,7 @@ type ClientInterface interface {
 
 	// CreatePipelineTriggerWithBody Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32054,7 +32054,7 @@ type ClientInterface interface {
 
 	// CreatePipelineTrigger Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -36872,7 +36872,7 @@ func (c *Client) ListPipelineTriggers(ctx context.Context, slug SlugParam, proje
 
 // CreatePipelineTriggerWithBody Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36891,7 +36891,7 @@ func (c *Client) CreatePipelineTriggerWithBody(ctx context.Context, slug SlugPar
 
 // CreatePipelineTrigger Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57646,7 +57646,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineTriggerWithBodyWithResponse Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57655,7 +57655,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineTriggerWithResponse Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -77063,7 +77063,7 @@ func (c *ClientWithResponses) ListPipelineTriggersWithResponse(ctx context.Conte
 
 // CreatePipelineTriggerWithBodyWithResponse Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77078,7 +77078,7 @@ func (c *ClientWithResponses) CreatePipelineTriggerWithBodyWithResponse(ctx cont
 
 // CreatePipelineTriggerWithResponse Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

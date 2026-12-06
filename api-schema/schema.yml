@@ -7407,7 +7407,14 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers:
     post:
       summary: Create pipeline trigger
-      description: Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+      description: >-
+        Creates an environment-scoped trigger definition. Schedule and webhook definitions
+        require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
+        Delegated callers can create schedule and completion definitions with enabled set to false.
+        Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
+        project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
+        downstream deployment. Set completion.execution_grant_enabled to false.
+        Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines
       operationId: createPipelineTrigger
@@ -20859,7 +20866,7 @@ components:
         enabled:
           type: boolean
           description: Whether the trigger can submit future runs. Enabling requires a valid target version policy.
-          example: true
+          example: false
         pipeline_slug:
           $ref: '#/components/schemas/Slug'
         version_policy:
@@ -21018,7 +21025,7 @@ components:
 
     PipelineTriggerIssuanceResponse:
       type: object
-      description: Newly created trigger plus optional one-time webhook secret issuance.
+      description: Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
       additionalProperties: false
       properties:
         pipeline_trigger:

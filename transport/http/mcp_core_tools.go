@@ -42,8 +42,8 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
-		if tool.Name == "update_disabled_pipeline_trigger" {
-			contract.InputSchema, err = disabledTriggerUpdateSchema(contract.InputSchema)
+		if tool.Name == "create_disabled_pipeline_trigger" || tool.Name == "update_disabled_pipeline_trigger" {
+			contract.InputSchema, err = disabledTriggerToolSchema(contract.InputSchema)
 			if err != nil {
 				return nil, err
 			}
@@ -78,6 +78,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
 	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
+	{
+		"create_disabled_pipeline_trigger", "createPipelineTrigger", "201", "creates a disabled schedule or completion definition with no execution grant", "exact environment and target pipeline authority with no new execution grant or webhook credentials",
+		[]apischema.MCPFieldOmission{
+			{Component: "NewPipelineTrigger", Property: "webhook", FromInput: true},
+			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},
+		},
+	},
 	{"update_disabled_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition with enabled set to false and any completion execution grant turned off", "exact trigger and target pipeline authority with no new execution grant", nil},
 	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery", "exact trigger authority with write consent and required webhook audit", nil},
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
@@ -165,6 +172,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	}{
 		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
 		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
+		"createPipelineTrigger":               {s.prepareMCPCreateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"updatePipelineTrigger":               {s.prepareMCPUpdateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"deletePipelineTrigger":               {s.prepareMCPDeletePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},
