@@ -6,7 +6,8 @@ SELECT run.id AS run_id, run.run_slug, run.pipeline_slug, run.status AS run_stat
     o.id AS organization_id, p.id AS project_id, e.id AS environment_id,
     o.slug AS organization_slug, p.slug AS project_slug, e.slug AS environment_slug,
     (trigger.enabled AND trigger.revision = attempt.trigger_revision AND trigger.pipeline_slug = attempt.pipeline_slug) AS current_revision,
-    root_run.deployment_id, root_run.deployment_revision, root_run.deployment_resolution_digest
+    root_run.deployment_id, root_run.deployment_revision, root_run.deployment_resolution_digest,
+    root_run.pipeline_version_id, root_run.pipeline_version_spec_hash
 FROM public.pipeline_trigger_retry_attempts attempt
 JOIN public.pipeline_runs run ON (run.project_environment_id, run.run_slug) =
     (attempt.project_environment_id, attempt.run_slug) AND run.pipeline_slug = attempt.pipeline_slug
@@ -103,6 +104,8 @@ WITH standing_owners AS (
     FROM public.standing_schedule_retry_owners owner
     JOIN public.pipeline_runs run ON run.id = owner.run_id
     WHERE owner.run_status = 'running' AND owner.attempt_status = 'running' AND owner.current_revision
+        AND (run.pipeline_version_id, run.pipeline_version_spec_hash) =
+            (owner.pipeline_version_id, owner.pipeline_version_spec_hash)
         AND (run.deployment_id, run.deployment_revision, run.deployment_resolution_digest) =
             (owner.deployment_id, owner.deployment_revision, owner.deployment_resolution_digest)
 )

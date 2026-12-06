@@ -1992,6 +1992,8 @@ type StandingScheduleRetryOwner struct {
 	DeploymentID               pgtype.Int8
 	DeploymentRevision         pgtype.Int8
 	DeploymentResolutionDigest pgtype.Text
+	PipelineVersionID          pgtype.Int8
+	PipelineVersionSpecHash    pgtype.Text
 }
 
 type StandingScheduleRunOwner struct {
