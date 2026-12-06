@@ -110,6 +110,7 @@ type MCPResponseContract struct {
 type MCPFieldOmission struct {
 	Component, Property string
 	FromInput           bool
+	QueryParameter      string
 }
 
 // MCPOperationSchema projects one reviewed tenant operation from the public
@@ -230,6 +231,18 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			}
 			seen[key], parameters[key] = true, p
 		}
+	}
+
+	for _, omission := range omissions {
+		if omission.QueryParameter == "" {
+			continue
+		}
+		key := "query." + omission.QueryParameter
+		parameter, ok := parameters[key]
+		if !ok || parameter.Required {
+			return MCPOperationContract{}, xerror.Unexpected().Detailf("cannot omit optional MCP query parameter %q", omission.QueryParameter)
+		}
+		delete(parameters, key)
 	}
 
 	contract := MCPOperationContract{Description: operation.Description}
@@ -419,6 +432,9 @@ func (doc mcpDocument) mcpComponents(omissions []MCPFieldOmission, fromInput boo
 	}
 	components := maps.Clone(doc.Components.Schemas)
 	for _, omission := range omissions {
+		if omission.QueryParameter != "" {
+			continue
+		}
 		if omission.FromInput != fromInput {
 			continue
 		}

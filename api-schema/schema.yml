@@ -5786,11 +5786,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions:
     get:
       summary: List query executions
-      description: List execution history for a specific query
+      description: >-
+        Lists retained executions of one saved query. If MCP returns
+        `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller
+        `limit`. Use the authorized REST endpoint if a single execution still
+        exceeds the MCP limit.
       tags:
         - queries
       operationId: listQueryExecutions
@@ -5816,6 +5832,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Query or organization not found
           content:
@@ -5826,7 +5854,9 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug}:
     get:
       summary: Get query execution
-      description: Retrieve details of a specific query execution
+      description: >-
+        Retrieves details for one retained query execution. If MCP returns
+        `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
       tags:
         - queries
       operationId: getQueryExecution
@@ -5844,6 +5874,18 @@ paths:
                 $ref: '#/components/schemas/QueryExecutionRecord'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
           content:
             application/json:
               schema:
@@ -6140,6 +6182,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -6166,6 +6214,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineValidationResultRecord'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -6941,7 +6995,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          description: Unauthorized - user not authenticated
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -6984,7 +7038,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          description: Unauthorized - user not authenticated
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -7507,10 +7561,13 @@ paths:
       description: >-
         Creates an environment-scoped trigger definition. Schedule and webhook definitions
         require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
-        Delegated callers can create schedule and completion definitions with enabled set to false.
-        Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
+        Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning
+        the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment.
+        Disable schedule preflight and automatic retries for this form of activation.
+        Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
+        authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
         project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
-        downstream deployment. Set completion.execution_grant_enabled to false.
+        downstream deployment. Keep the completion trigger and its execution grant disabled.
         Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines
@@ -7738,10 +7795,13 @@ paths:
       description: >-
         Fully replaces mutable pipeline trigger definition fields and increments the trigger revision.
         Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute,
-        including disabled definitions. Delegated completion updates require pipeline_triggers:update
-        on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers
-        must set enabled to false and must set completion.execution_grant_enabled to false when updating
-        a completion trigger.
+        including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using
+        latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain
+        that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation.
+        Each enabled revision uses the originating user grant or machine
+        registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled.
+        Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
+        on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
@@ -8741,6 +8801,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -8779,6 +8845,12 @@ paths:
                 $ref: '#/components/schemas/EventListResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -19360,6 +19432,8 @@ components:
         - type: integer
         - type: number
           format: double
+          not:
+            type: integer
         - type: boolean
         - type: object
           additionalProperties: true
@@ -24987,7 +25061,9 @@ components:
               $ref: '#/components/schemas/FilePayloadMetadata'
             rows:
               type: array
-              description: Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.
               items:
                 type: object
                 additionalProperties: true
@@ -25004,7 +25080,8 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names (optional metadata)
+              nullable: true
+              description: Column names, or null when the result has no column metadata.
               items:
                 type: string
               example: ["id", "email", "last_login_at"]
@@ -25052,11 +25129,12 @@ components:
             operation_type:
               type: string
               description: MongoDB operation that was executed
-              enum: [find, aggregate, count_documents, insert_one, update_one, delete_one, update_many, delete_many]
+              enum: [find, aggregate, count_documents, insert_one, insert_many, update_one, delete_one, update_many, delete_many]
               example: "find"
             documents:
               type: array
-              description: Result documents (for find/aggregate operations)
+              nullable: true
+              description: Result documents for find or aggregate operations, or null when no document array was returned.
               items:
                 type: object
                 additionalProperties: true
@@ -25207,7 +25285,9 @@ components:
               example: search
             rows:
               type: array
-              description: Normalized result rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Normalized result rows, or null when the result has no row array.
               items:
                 type: object
                 additionalProperties: true
@@ -25224,7 +25304,9 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names present in the rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Column names present in the rows, or null when the result has no column metadata.
               items:
                 type: string
               example: [hs_object_id, email, firstname]
@@ -25297,7 +25379,8 @@ components:
               example: "/exports/users-2026-03-21.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25396,7 +25479,8 @@ components:
               example: "data/2026-04-01/users.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25495,7 +25579,8 @@ components:
               example: "exports/users-2026-03-21.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25597,7 +25682,8 @@ components:
               example: "file-id"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true

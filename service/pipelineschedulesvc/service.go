@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/internal/triggerretry"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -197,6 +198,7 @@ type claimedScheduleFire struct {
 	trigger DueScheduleTrigger
 	claim   ScheduleFireClaim
 	result  ScheduleFireClaimResult
+	actor   model.EventActor
 }
 
 type scheduleDecision struct {
@@ -292,7 +294,8 @@ func (s *Service) DispatchDueSchedules(ctx context.Context, now time.Time) (Disp
 				if err != nil {
 					return err
 				}
-				if err := s.executor.AcceptQueuedRun(ctx, claim.claim.OrgSlug, claim.claim.ProjectSlug, claim.claim.EnvironmentSlug, claim.trigger.PipelineSlug, claim.result.FireSlug, s.runSource(claim.trigger, claim.claim, claim.result.FireSlug), claim.claim.ActualFireAt, queued.ID); err != nil {
+				source := s.runSource(claim.trigger, claim.claim, claim.result.FireSlug, claim.actor)
+				if err := s.executor.AcceptQueuedRun(ctx, claim.claim.OrgSlug, claim.claim.ProjectSlug, claim.claim.EnvironmentSlug, claim.trigger.PipelineSlug, claim.result.FireSlug, source, claim.claim.ActualFireAt, queued.ID); err != nil {
 					return err
 				}
 
@@ -341,26 +344,16 @@ func (s *Service) ExecuteClaimedScheduleFire(
 		if fire.Resuming {
 			return s.finalizeStandingFire(ctx, fire)
 		}
-		return s.refuseStandingFire(ctx, fire, args.WorkerJobID)
+		return s.executeStandingFire(ctx, fire, args.WorkerJobID)
 	}
 	if !fire.Resuming {
 		at := s.clock.Now().UTC()
-		if err := s.executor.EnsureQueuedTriggerRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.Trigger.PipelineSlug, fire.FireSlug, s.runSource(fire.Trigger, fire.Claim, fire.FireSlug), fire.Claim.ActualFireAt, args.WorkerJobID); err != nil {
+		source := s.runSource(fire.Trigger, fire.Claim, fire.FireSlug, model.SystemEventActor())
+		if err := s.executor.EnsureQueuedTriggerRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.Trigger.PipelineSlug, fire.FireSlug, source, fire.Claim.ActualFireAt, args.WorkerJobID); err != nil {
 			return err
 		}
 		if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			err := s.repo.MarkScheduleFireRunning(ctx, tx, ScheduleFireExecutionRef{
-				OrgSlug:         fire.Claim.OrgSlug,
-				ProjectSlug:     fire.Claim.ProjectSlug,
-				EnvironmentSlug: fire.Claim.EnvironmentSlug,
-				TriggerSlug:     fire.Claim.TriggerSlug,
-				TriggerRevision: fire.Claim.TriggerRevision,
-				ScheduledFireAt: fire.Claim.ScheduledFireAt,
-			})
-			if err != nil {
-				return err
-			}
-			return s.executor.StartQueuedRun(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug, at)
+			return s.markClaimedScheduleFireRunning(ctx, tx, fire, at)
 		}); err != nil {
 			if xerror.Is(err, pipelinetriggers.ErrPipelineTriggerNotFound) {
 				return nil
@@ -371,12 +364,12 @@ func (s *Service) ExecuteClaimedScheduleFire(
 	var run *pipelinesvc.PipelineRunDetail
 	var runErr error
 	if fire.Resuming {
-		run, runErr = s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String())
+		run, runErr = s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String(), false)
 		if runErr != nil {
 			return runErr
 		}
 	} else {
-		run, runErr = s.executeClaimedFire(ctx, fire)
+		run, runErr = s.executeClaimedFire(ctx, fire, model.SystemEventActor())
 	}
 	var retryNotification notificationsvc.CreateCandidateParams
 	var shouldNotifyRetry bool
@@ -402,6 +395,18 @@ func (s *Service) ExecuteClaimedScheduleFire(
 		return runErr
 	}
 	return nil
+}
+
+func (s *Service) markClaimedScheduleFireRunning(ctx context.Context, tx postgres.DBTX, fire ClaimedScheduleFire, at time.Time) error {
+	claim := fire.Claim
+	err := s.repo.MarkScheduleFireRunning(ctx, tx, ScheduleFireExecutionRef{
+		OrgSlug: claim.OrgSlug, ProjectSlug: claim.ProjectSlug, EnvironmentSlug: claim.EnvironmentSlug,
+		TriggerSlug: claim.TriggerSlug, TriggerRevision: claim.TriggerRevision, ScheduledFireAt: claim.ScheduledFireAt,
+	})
+	if err != nil {
+		return err
+	}
+	return s.executor.StartQueuedRun(ctx, claim.OrgSlug, claim.ProjectSlug, claim.EnvironmentSlug, fire.FireSlug, at)
 }
 
 // ExecuteTriggerRetryAttempt executes one queued retry attempt and records the terminal result.
@@ -469,7 +474,7 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 	var run *pipelinesvc.PipelineRunDetail
 	var runErr error
 	if attempt.Status == model.PipelineTriggerRetryAttemptStatusRunning {
-		run, runErr = s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String())
+		run, runErr = s.loadTerminalAttempt(ctx, attempt.OrgSlug, attempt.ProjectSlug, attempt.EnvironmentSlug, attempt.RunSlug.String(), false)
 		if runErr != nil {
 			return runErr
 		}
@@ -521,12 +526,14 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 func (s *Service) executeClaimedFire(
 	ctx context.Context,
 	fire ClaimedScheduleFire,
+	actor model.EventActor,
 ) (*pipelinesvc.PipelineRunDetail, error) {
 	runSlug := fire.FireSlug
-	source := s.runSource(fire.Trigger, fire.Claim, runSlug)
+	source := s.runSource(fire.Trigger, fire.Claim, runSlug, actor)
 	switch fire.Trigger.VersionPolicy.Mode {
 	case model.PipelineTriggerVersionPolicyModeLatestDeployed:
-		return s.executeLatestDeployedFire(ctx, fire)
+		return s.executor.Execute(ctx, fire.Trigger.OrgSlug, fire.Trigger.ProjectSlug, fire.Trigger.EnvironmentSlug,
+			fire.Trigger.PipelineSlug, &runSlug, nil, actor, source, map[string]any{})
 	case model.PipelineTriggerVersionPolicyModePinned:
 		if fire.Trigger.VersionPolicy.PinnedVersionHash == nil || *fire.Trigger.VersionPolicy.PinnedVersionHash == "" {
 			return nil, xerror.InvalidInput(xerror.PipelineTrigger).
@@ -541,7 +548,7 @@ func (s *Service) executeClaimedFire(
 			*fire.Trigger.VersionPolicy.PinnedVersionHash,
 			&runSlug,
 			nil,
-			model.SystemEventActor(),
+			actor,
 			source,
 			map[string]any{},
 		)
@@ -549,26 +556,6 @@ func (s *Service) executeClaimedFire(
 		return nil, xerror.InvalidInput(xerror.PipelineTrigger).
 			Detail("schedule trigger version policy is invalid")
 	}
-}
-
-// executeLatestDeployedFire uses the existing deployed execution entrypoint.
-func (s *Service) executeLatestDeployedFire(
-	ctx context.Context,
-	fire ClaimedScheduleFire,
-) (*pipelinesvc.PipelineRunDetail, error) {
-	runSlug := fire.FireSlug
-	return s.executor.Execute(
-		ctx,
-		fire.Trigger.OrgSlug,
-		fire.Trigger.ProjectSlug,
-		fire.Trigger.EnvironmentSlug,
-		fire.Trigger.PipelineSlug,
-		&runSlug,
-		nil,
-		model.SystemEventActor(),
-		s.runSource(fire.Trigger, fire.Claim, runSlug),
-		map[string]any{},
-	)
 }
 
 // executeRetryAttempt uses the immutable pipeline version captured from the failed run.
@@ -619,9 +606,17 @@ func (s *Service) claimDueTrigger(
 	if !due {
 		return claimedScheduleFire{}, false, nil
 	}
+	actor := model.SystemEventActor()
 	if trigger.StandingDelegated {
-		result.SkippedStanding++
-		return claimedScheduleFire{}, false, nil
+		principal, err := authorization.CheckStandingTriggerDelegation(ctx, tx, standingScheduleTarget(trigger))
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			result.SkippedStanding++
+			return claimedScheduleFire{}, false, nil
+		}
+		if err != nil {
+			return claimedScheduleFire{}, false, err
+		}
+		actor = principal.EventActor()
 	}
 
 	claim := ScheduleFireClaim{
@@ -683,6 +678,7 @@ func (s *Service) claimDueTrigger(
 		trigger: trigger,
 		claim:   claim,
 		result:  claimResult,
+		actor:   actor,
 	}, true, nil
 }
 
@@ -780,13 +776,15 @@ func (s *Service) runSource(
 	trigger DueScheduleTrigger,
 	claim ScheduleFireClaim,
 	rootRunSlug slug.Slug,
+	actor model.EventActor,
 ) pipelinerun.RunSourceSummary {
 	return pipelinerun.RunSourceSummary{
 		Type:            model.PipelineRunSourceTypeSchedule,
 		Summary:         fmt.Sprintf("Scheduled run from trigger %s", trigger.TriggerSlug),
 		EnvironmentSlug: trigger.EnvironmentSlug,
 		Entrypoint:      model.PipelineRunSourceEntrypointScheduler,
-		ActorType:       model.EventActorTypeSystem,
+		ActorType:       actor.Type,
+		ActorSlug:       actor.Slug,
 		ParameterKeys:   append([]string(nil), trigger.RuntimeInputKeys...),
 		AttemptNumber:   1,
 		RootRunSlug:     rootRunSlug,
@@ -1290,13 +1288,17 @@ func (s *Service) completeExecutedFireTx(
 
 // A running owner may have crashed after terminal persistence. Missing or live
 // attempts stay unresolved; lease expiry is not permission to repeat effects.
-func (s *Service) loadTerminalAttempt(ctx context.Context, org, project, environment slug.Slug, runSlug string) (*pipelinesvc.PipelineRunDetail, error) {
+func (s *Service) loadTerminalAttempt(ctx context.Context, org, project, environment slug.Slug, runSlug string, allowUncertainFailure bool) (*pipelinesvc.PipelineRunDetail, error) {
 	run, err := s.executor.GetRun(ctx, org, project, environment, runSlug)
 	if err != nil {
 		return nil, xerror.Wrapf("load attempt for finalization: %w", err)
 	}
-	if run == nil || (run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain) || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
+	if run == nil || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
 		return nil, xerror.Unexpected().Detail("logical run finalization is awaiting a terminal attempt")
+	}
+	if run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain &&
+		(!allowUncertainFailure || run.Metadata.Status == "succeeded") {
+		return nil, xerror.Unexpected().Detail("logical run finalization is awaiting a certain outcome")
 	}
 	return run, nil
 }

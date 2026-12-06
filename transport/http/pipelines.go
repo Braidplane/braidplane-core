@@ -441,39 +441,47 @@ func (s *server) ListPipelineValidationResults(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
+	result, err := s.listPipelineValidationHistory(c.Context(), orgSlug, projectSlug, environmentSlug, s.pipelineValidationHistoryPrincipal(c), params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listPipelineValidationHistory(ctx context.Context, org, project, env slug.Slug, principal pipelinesvc.ValidationHistoryPrincipal, params api.ListPipelineValidationResultsParams) (api.PipelineValidationResultListResponse, error) {
 	if params.Limit != nil && *params.Limit < 0 {
-		return apierror.ValidationFailed("limit must be zero or greater")
+		return api.PipelineValidationResultListResponse{}, apierror.ValidationFailed("limit must be zero or greater")
 	}
 
 	filters := pipelinesvc.PipelineValidationResultFilters{}
 	if params.PipelineSlug != nil {
 		pipelineSlug, err := slug.New(*params.PipelineSlug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
+			return api.PipelineValidationResultListResponse{}, apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
 		}
 		filters.PipelineSlug = &pipelineSlug
 	}
 	listReq := model.ListRequest{Limit: int(ptr.Value(params.Limit))}
 	response, err := s.pipelinesService.ListValidationResults(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		s.pipelineValidationHistoryPrincipal(c),
+		ctx,
+		org,
+		project,
+		env,
+		principal,
 		filters,
 		listReq,
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineValidationResultListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
 	results := make([]api.PipelineValidationResultRecord, len(response.Items))
 	for i, item := range response.Items {
-		results[i] = pipelineValidationStatus(c, item)
+		results[i] = pipelineValidationStatus(ctx, item)
 	}
-	return c.JSON(api.PipelineValidationResultListResponse{
+	return api.PipelineValidationResultListResponse{
 		ValidationResults: results,
-	})
+	}, nil
 }
 
 // GetPipelineValidationResult returns one durable non-run validation history record.
@@ -504,19 +512,19 @@ func (s *server) GetPipelineValidationResult(
 		return err
 	}
 
-	record, err := s.pipelinesService.GetValidationResult(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		s.pipelineValidationHistoryPrincipal(c),
-		validationSlug,
-	)
+	response, err := s.getPipelineValidationHistory(c.Context(), orgSlug, projectSlug, environmentSlug, validationSlug, s.pipelineValidationHistoryPrincipal(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
-	return c.JSON(pipelineValidationStatus(c, record))
+func (s *server) getPipelineValidationHistory(ctx context.Context, org, project, env, validation slug.Slug, principal pipelinesvc.ValidationHistoryPrincipal) (api.PipelineValidationResultRecord, error) {
+	record, err := s.pipelinesService.GetValidationResult(ctx, org, project, env, principal, validation)
+	if err != nil {
+		return api.PipelineValidationResultRecord{}, err
+	}
+	return pipelineValidationStatus(ctx, record), nil
 }
 
 // ListDriftImpactReports returns persisted drift and contract impact reports for a project.
@@ -531,67 +539,85 @@ func (s *server) ListDriftImpactReports(
 		return parseErr
 	}
 
-	pipelineTarget := routeAuthorizationTarget(c, model.ResourcePipelines)
-	var pipelineFilter *slug.Slug
-	var checkPurpose string
-	if params.PipelineSlug != nil {
-		pipeline, err := slug.New(*params.PipelineSlug)
-		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
-		}
-		pipelineFilter = &pipeline
-		pipelineTarget = model.AuthorizationTarget{Kind: "pipelines", Slug: pipeline, ProjectSlug: projectSlug}
-		checkPurpose = "pipeline_filter"
+	selection, err := selectDriftReportPipeline(projectSlug, params.PipelineSlug)
+	if err != nil {
+		return err
 	}
-	if err := s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelines, pipelineTarget, false, checkPurpose); err != nil {
+	if err := s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelines, selection.target, false, selection.purpose); err != nil {
 		return err
 	}
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
+	response, err := s.listDriftReports(c.Context(), orgSlug, projectSlug, selection.filter, params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(response)
+}
+
+type driftReportPipelineSelection struct {
+	target  model.AuthorizationTarget
+	purpose string
+	filter  *slug.Slug
+}
+
+func selectDriftReportPipeline(project slug.Slug, filter *string) (driftReportPipelineSelection, error) {
+	if filter == nil {
+		return driftReportPipelineSelection{target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project}}, nil
+	}
+	pipeline, err := slug.New(*filter)
+	if err != nil {
+		return driftReportPipelineSelection{}, apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
+	}
+	return driftReportPipelineSelection{
+		target:  model.AuthorizationTarget{Kind: "pipelines", Slug: pipeline, ProjectSlug: project},
+		purpose: "pipeline_filter", filter: &pipeline,
+	}, nil
+}
+
+func (s *server) listDriftReports(ctx context.Context, org, project slug.Slug, pipelineFilter *slug.Slug, params api.ListDriftImpactReportsParams) (api.DriftImpactReportListResponse, error) {
 	if params.Limit != nil && *params.Limit < 0 {
-		return apierror.ValidationFailed("limit must be zero or greater")
+		return api.DriftImpactReportListResponse{}, apierror.ValidationFailed("limit must be zero or greater")
 	}
 	if params.Limit != nil && *params.Limit > math.MaxInt32 {
-		return apierror.ValidationFailed("limit must be less than or equal to 2147483647")
+		return api.DriftImpactReportListResponse{}, apierror.ValidationFailed("limit must be less than or equal to 2147483647")
 	}
 
 	limit := ptr.Value(params.Limit)
 	filters := pipelinesvc.DriftImpactReportFilters{
-		ProjectSlug:  &projectSlug,
+		ProjectSlug:  &project,
 		PipelineSlug: pipelineFilter,
 		Limit:        int32(limit), // #nosec G115 -- limit is range-checked above before narrowing.
 	}
 	if params.DataSourceSlug != nil {
 		dataSourceSlug, err := slug.New(*params.DataSourceSlug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid data source slug: %v", err))
+			return api.DriftImpactReportListResponse{}, apierror.ValidationFailed(fmt.Sprintf("Invalid data source slug: %v", err))
 		}
 		filters.DataSourceSlug = &dataSourceSlug
 	}
 	if params.Status != nil {
 		status, err := pipelinedrift.ReportStatusString(string(*params.Status))
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid report status: %v", err))
+			return api.DriftImpactReportListResponse{}, apierror.ValidationFailed(fmt.Sprintf("Invalid report status: %v", err))
 		}
 		filters.Status = &status
 	}
 	if params.Severity != nil {
 		severity, err := pipelinedrift.ReportSeverityString(string(*params.Severity))
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid report severity: %v", err))
+			return api.DriftImpactReportListResponse{}, apierror.ValidationFailed(fmt.Sprintf("Invalid report severity: %v", err))
 		}
 		filters.Severity = &severity
 	}
 
-	reports, err := s.pipelinesService.ListDriftImpactReports(c.Context(), orgSlug, filters)
+	reports, err := s.pipelinesService.ListDriftImpactReports(ctx, org, filters)
 	if err != nil {
-		return mapServiceError(err)
+		return api.DriftImpactReportListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
-	return c.JSON(api.DriftImpactReportListResponse{
-		Reports: toAPIDriftImpactReports(c, reports),
-	})
+	return api.DriftImpactReportListResponse{Reports: toAPIDriftImpactReports(ctx, reports)}, nil
 }
 
 // GetDriftImpactReport returns one persisted drift or contract impact report for a project.
@@ -617,12 +643,19 @@ func (s *server) GetDriftImpactReport(
 		return err
 	}
 
-	report, err := s.pipelinesService.GetDriftImpactReport(c.Context(), orgSlug, projectSlug, reportSlug)
+	response, err := s.getDriftReport(c.Context(), orgSlug, projectSlug, reportSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
-	return c.JSON(driftImpactReportStatus(c, report))
+func (s *server) getDriftReport(ctx context.Context, org, project, reportSlug slug.Slug) (api.DriftImpactReport, error) {
+	report, err := s.pipelinesService.GetDriftImpactReport(ctx, org, project, reportSlug)
+	if err != nil {
+		return api.DriftImpactReport{}, err
+	}
+	return driftImpactReportStatus(ctx, report), nil
 }
 
 // FormatPipelineSpec returns a graph-aware canonical JSON representation of a pipeline spec.
@@ -2615,9 +2648,9 @@ func toAPIPipelineValidationDiagnostics(
 	return diagnostics
 }
 
-func pipelineValidationStatus(c fiber.Ctx, record *pipelinesvc.PipelineValidationResultRecord) api.PipelineValidationResultRecord {
+func pipelineValidationStatus(ctx context.Context, record *pipelinesvc.PipelineValidationResultRecord) api.PipelineValidationResultRecord {
 	status := toAPIPipelineValidationResultRecord(record)
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(ctx) != "" {
 		status.Diagnostics = []api.PipelineValidationDiagnostic{}
 		status.ImpactReportSlug = nil
 	}
@@ -2637,17 +2670,17 @@ func toAPIDriftImpactReportPreviewPtr(report *pipelinesvc.DriftImpactReport) *ap
 	return &out
 }
 
-func toAPIDriftImpactReports(c fiber.Ctx, reports []*pipelinesvc.DriftImpactReport) []api.DriftImpactReport {
+func toAPIDriftImpactReports(ctx context.Context, reports []*pipelinesvc.DriftImpactReport) []api.DriftImpactReport {
 	out := make([]api.DriftImpactReport, len(reports))
 	for i, report := range reports {
-		out[i] = driftImpactReportStatus(c, report)
+		out[i] = driftImpactReportStatus(ctx, report)
 	}
 	return out
 }
 
-func driftImpactReportStatus(c fiber.Ctx, report *pipelinesvc.DriftImpactReport) api.DriftImpactReport {
+func driftImpactReportStatus(ctx context.Context, report *pipelinesvc.DriftImpactReport) api.DriftImpactReport {
 	status := toAPIDriftImpactReport(report)
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(ctx) != "" {
 		status.Summary = ""
 		status.Changes, status.Impacts = []api.DriftImpactChange{}, []api.DriftImpactImpact{}
 	}

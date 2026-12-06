@@ -66,12 +66,13 @@ type MCPInvocation struct {
 	auditDenied               func(context.Context, authorization.Input)
 }
 
-// MCPAdditionalCheck checks another target. An omitted action uses the primary action.
+// MCPAdditionalCheck checks another target under the same operation. Omitted
+// actions and resources use the primary action and resource.
 type MCPAdditionalCheck struct {
-	Resource model.Resource
 	Target   model.AuthorizationTarget
 	Purpose  string
 	Action   model.Action
+	Resource model.Resource
 }
 
 type mcpCatalogEntry struct {
