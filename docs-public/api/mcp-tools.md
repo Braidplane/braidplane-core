@@ -444,6 +444,18 @@ REST responses
 }
 ```
 
+## `get_effective_permissions`
+
+Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
+
+OpenAPI operation `getEffectivePermissions` uses `GET /organizations/{slug}/authorization/permissions`.
+
+REST responses
+
+- `200` Allowed Core resource and action pairs for this target. Missing targets and denied access both return an empty list.
+- `400` Invalid selector or permission
+- `401` Authentication required
+
 ## `list_connector_descriptors`
 
 Lists connection methods and connector operations supported by this installation.
