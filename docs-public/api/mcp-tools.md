@@ -133,6 +133,20 @@ REST responses
 - `403` Forbidden
 - `404` Report not found
 
+## `revoke_member_invitation`
+
+Revokes a pending invitation so its acceptance link can no longer grant membership.
+
+OpenAPI operation `revokeMemberInvitation` uses `POST /organizations/{slug}/member-invitations/{invitation_slug}/revoke`.
+
+REST responses
+
+- `200` Invitation revoked, or recorded as expired if its deadline passed
+- `400` Invitation is already in a terminal state
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
+- `404` Invitation not found
+
 ## `get_member_invitation`
 
 Returns one organization member invitation without exposing its raw acceptance token. A delegated read reports expiration from the deadline and returns the recipient and role. The inviter and accepting-account fields are null.
@@ -281,6 +295,39 @@ REST responses
 - `401` Authentication required
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
+
+## `create_disabled_pipeline_trigger`
+
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+
+OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
+
+**Not covered:** Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
+
+REST responses
+
+- `201` Pipeline trigger created
+- `400` Invalid trigger definition
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, pipeline, or pinned version not found
+- `409` Pipeline trigger slug already exists in the environment
+
+## `update_disabled_pipeline_trigger`
+
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+
+OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+**Not covered:** Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
+
+REST responses
+
+- `200` Pipeline trigger updated
+- `400` Invalid trigger definition
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, pipeline, or pinned version not found
 
 ## `delete_pipeline_trigger`
 
@@ -696,6 +743,167 @@ REST responses
 }
 ```
 
+## `get_cached_data_source_schema`
+
+Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
+
+OpenAPI operation `introspectDataSourceSchema` uses `GET /organizations/{slug}/data-sources/{ds_slug}/schema`.
+
+REST responses
+
+- `200` Cached schema returned, or an empty connector schema when no cache exists yet
+- `400` Bad request (validation error)
+- `404` Data source not found
+- `422` Cached schema could not be decoded
+
+**MCP structured result (DocumentSchema)**
+
+```json
+{
+  "collections": [
+    {
+      "fields": [
+        {
+          "name": "_id",
+          "type": "objectid"
+        },
+        {
+          "name": "email",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "type": "date"
+        }
+      ],
+      "name": "users"
+    }
+  ],
+  "schema_type": "document",
+  "type": "mongodb"
+}
+```
+
+**MCP structured result (HTTPSchema)**
+
+```json
+{
+  "operations": [
+    {
+      "description": "List all users",
+      "id": "listUsers",
+      "method": "GET",
+      "path": "/users"
+    },
+    {
+      "description": "Create a new user",
+      "id": "createUser",
+      "method": "POST",
+      "path": "/users"
+    }
+  ],
+  "schema_type": "http"
+}
+```
+
+**MCP structured result (SQLSchema)**
+
+```json
+{
+  "schema_type": "sql",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer"
+        },
+        {
+          "name": "email",
+          "type": "varchar"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp"
+        }
+      ],
+      "name": "users"
+    },
+    {
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer"
+        },
+        {
+          "name": "user_id",
+          "type": "integer"
+        },
+        {
+          "name": "total",
+          "type": "numeric"
+        }
+      ],
+      "name": "orders"
+    }
+  ],
+  "type": "postgres"
+}
+```
+
+## `get_cached_data_source_schema_page`
+
+Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+
+OpenAPI operation `getCachedDataSourceSchemaPage` uses `GET /organizations/{slug}/data-sources/{ds_slug}/schema/page`.
+
+REST responses
+
+- `200` The next fragment of cached schema JSON
+- `400` The cursor is invalid, the cached schema has changed, or the cached schema cannot be rendered
+- `401` Authentication required or delegated credential outside its organization
+- `403` Data source access or delegated consent denied
+- `404` Data source not found
+
+## `get_data_source`
+
+Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.
+
+OpenAPI operation `getDataSource` uses `GET /organizations/{slug}/data-sources/{ds_slug}`.
+
+REST responses
+
+- `200` Data source details
+- `404` Data source not found
+
+**MCP structured result**
+
+```json
+{
+  "config": {
+    "database": "app_production",
+    "host": "db.example.com",
+    "port": 5432
+  },
+  "created_at": "2025-10-04T10:30:00Z",
+  "is_active": true,
+  "last_tested_at": "2025-10-04T10:30:00Z",
+  "name": "Production Database",
+  "organization_gitlab_connection": false,
+  "read_only": false,
+  "schema": {
+    "schema_type": "sql",
+    "tables": [],
+    "type": "postgres"
+  },
+  "schema_status": "ready",
+  "slug": "prod-db",
+  "test_error": null,
+  "type": "postgres",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
 ## `get_environment`
 
 Returns an organization-scoped runtime environment catalog entry.
@@ -865,6 +1073,74 @@ REST responses
 
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
+
+## `list_data_sources`
+
+Returns one page of data sources in the organization. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Delegated callers need organization-scoped data-source read permission. Delegated responses include public connector settings and omit raw diagnostics. Responses for sessions, PATs, and API keys may include stored diagnostics.
+
+OpenAPI operation `listDataSources` uses `GET /organizations/{slug}/data-sources`.
+
+REST responses
+
+- `200` List of data sources
+
+**MCP structured result**
+
+```json
+{
+  "data_sources": [
+    {
+      "config": {
+        "database": "app_production",
+        "host": "db.example.com",
+        "port": 5432
+      },
+      "created_at": "2025-10-04T10:30:00Z",
+      "is_active": true,
+      "last_tested_at": "2025-10-04T10:30:00Z",
+      "name": "Production Database",
+      "organization_gitlab_connection": false,
+      "read_only": false,
+      "schema": {
+        "schema_type": "sql",
+        "tables": [],
+        "type": "postgres"
+      },
+      "schema_status": "ready",
+      "slug": "prod-db",
+      "test_error": null,
+      "type": "postgres",
+      "updated_at": "2025-10-04T10:30:00Z"
+    },
+    {
+      "config": {
+        "database": "analytics",
+        "host": "analytics.example.com",
+        "port": 3306
+      },
+      "created_at": "2025-10-03T09:15:00Z",
+      "is_active": false,
+      "last_tested_at": "2025-10-03T15:20:00Z",
+      "name": "Analytics Database",
+      "organization_gitlab_connection": false,
+      "read_only": false,
+      "schema": {
+        "schema_type": "sql",
+        "tables": [],
+        "type": "mysql"
+      },
+      "schema_status": "ready",
+      "slug": "analytics-db",
+      "test_error": "Connection test failed.",
+      "type": "mysql",
+      "updated_at": "2025-10-03T15:20:00Z"
+    }
+  ],
+  "has_more": false,
+  "next_cursor": null,
+  "prev_cursor": null
+}
+```
 
 ## `prepare_data_source_setup`
 

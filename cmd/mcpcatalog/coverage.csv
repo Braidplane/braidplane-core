@@ -57,7 +57,7 @@ createODCSRevision,pending_adapter,,product state change,,Verify exact target an
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
-createPipelineTrigger,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+createPipelineTrigger,partial_tool,,creates a disabled schedule or completion definition without issuing credentials,,Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
@@ -100,7 +100,7 @@ getAPIKey,pending_policy,,read,first-party secret or credential channel,Map dele
 getAlertDestination,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getAlertPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
-getDataSource,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getDataSource,tool,,read,,Verifies the exact target and REST field parity. Large cached schemas remain available via the page tool.
 getDataSourceBinding,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDataSourceProofConfiguration,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDataSourceRef,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -157,7 +157,8 @@ handleProviderConnectorCallback,workflow_stage,Provider authorization,read,OAuth
 importODCSArtifacts,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 inspectODCSRevision,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-introspectDataSourceSchema,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages
+introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 listAlertDeliveryAttempts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAlertDestinations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -168,7 +169,7 @@ listDataSourceBindings,pending_adapter,,read,,Verify exact target and REST parit
 listDataSourceBranches,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 listDataSourceProviderRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 listDataSourceRefs,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listDataSources,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listDataSources,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listDriftImpactReports,tool,,read,,
 listEnvironmentRuntimeVariables,tool,,,,
 listEnvironmentSecrets,tool,,,metadata only; existing Core secret entry,
@@ -240,7 +241,7 @@ restoreQuery,pending_adapter,,product state change,,Verify exact target and REST
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 revalidatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 revokeDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-revokeMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+revokeMemberInvitation,tool,,product state change,,
 revokeRoleGrant,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 rotateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 rotateDataSourceProviderGrant,workflow_stage,Provider grant rotation,starts replacement provider consent,Core and the provider consent page,Verify exact source update permission and keep the active grant until replacement consent completes
@@ -272,7 +273,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updatePipelineTrigger,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and keeps it disabled,,Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
 updateProject,tool,,,exact project metadata update,
 updateQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
