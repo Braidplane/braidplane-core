@@ -193,7 +193,8 @@ type Service interface {
 	ListVersions(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
-	) ([]*PipelineVersionSummary, error)
+		req *model.ListRequest,
+	) (model.ListResponse[*PipelineVersionSummary], error)
 	GetVersion(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
@@ -202,7 +203,8 @@ type Service interface {
 	ListDeployments(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
-	) ([]*PipelineDeploymentDetail, error)
+		req *model.ListRequest,
+	) (model.ListResponse[*PipelineDeploymentDetail], error)
 	CompareDeployment(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug,
@@ -864,24 +866,10 @@ func (s *service) List(
 			return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
 		},
 	)
-	responseHasMore := hasMore
-	if normalized.Direction == model.ListDirectionPrev &&
-		normalized.Cursor != "" &&
-		len(summaries) > 0 {
-		responseHasMore = true
-		last := summaries[len(summaries)-1]
-		nextCursor = model.EncodeCursor(
-			last.CreatedAt.Format(time.RFC3339Nano),
-			last.Slug.String(),
-		)
-		if !hasMore {
-			prevCursor = nil
-		}
-	}
 
 	return model.ListResponse[*PipelineSummary]{
 		Items:      summaries,
-		HasMore:    responseHasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -2119,25 +2107,58 @@ func (s *service) DeleteDraft(
 	})
 }
 
+func preparePipelineCatalogPage(req *model.ListRequest, sortBy, scope string) (model.ListRequest, model.ListRequest, error) {
+	if req == nil {
+		return model.ListRequest{}, model.ListRequest{}, nil
+	}
+	normalized, query := model.PrepareListQuery(*req, sortBy)
+	boundary, err := model.DecodeScopedCursor(query.Cursor, scope)
+	query.Cursor = boundary
+	return normalized, query, err
+}
+
+func pipelineCatalogPage[T any](items []T, req model.ListRequest, scope string, cursorParts func(T, string) (string, string)) model.ListResponse[T] {
+	if req.Limit == 0 {
+		return model.ListResponse[T]{Items: items}
+	}
+	items, overflow := model.FinalizePage(items, req)
+	next, prev := model.BuildBoundaryCursors(items, req, overflow, cursorParts)
+	return model.ListResponse[T]{
+		Items: items, HasMore: next != nil, NextCursor: model.EncodeScopedCursor(next, scope), PrevCursor: model.EncodeScopedCursor(prev, scope),
+	}
+}
+
 func (s *service) ListVersions(
 	ctx context.Context,
 	orgSlug, projectSlug, pipelineSlug slug.Slug,
-) ([]*PipelineVersionSummary, error) {
+	req *model.ListRequest,
+) (model.ListResponse[*PipelineVersionSummary], error) {
 	if _, err := s.pipelineStore.FindSpec(ctx, orgSlug, projectSlug, pipelineSlug); err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineVersionSummary]{}, err
 	}
 
-	versions, err := s.pipelineStore.ListVersions(ctx, orgSlug, projectSlug, pipelineSlug)
+	scope := "versions/" + strings.Join([]string{orgSlug.String(), projectSlug.String(), pipelineSlug.String()}, "/")
+	normalized, query, err := preparePipelineCatalogPage(req, model.ListSortCreatedAt, scope)
 	if err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineVersionSummary]{}, err
 	}
+	versions, err := s.pipelineStore.ListVersions(ctx, orgSlug, projectSlug, pipelineSlug, query)
+	if err != nil {
+		return model.ListResponse[*PipelineVersionSummary]{}, err
+	}
+	page := pipelineCatalogPage(versions, normalized, scope, func(item *pipelinesrepo.PipelineVersion, _ string) (string, string) {
+		return item.CreatedAt.Format(time.RFC3339Nano), strconv.FormatInt(item.ID, 10)
+	})
+	versions = page.Items
 
 	summaries := make([]*PipelineVersionSummary, len(versions))
 	for i, version := range versions {
 		summaries[i] = toPipelineVersionSummary(version)
 	}
 
-	return summaries, nil
+	return model.ListResponse[*PipelineVersionSummary]{
+		Items: summaries, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor,
+	}, nil
 }
 
 func (s *service) GetVersion(
@@ -2175,25 +2196,37 @@ func (s *service) GetVersion(
 func (s *service) ListDeployments(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
-) ([]*PipelineDeploymentDetail, error) {
+	req *model.ListRequest,
+) (model.ListResponse[*PipelineDeploymentDetail], error) {
 	enabled, err := s.pipelineStore.ProjectEnvironmentEnabled(ctx, orgSlug, projectSlug, environmentSlug)
 	if err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineDeploymentDetail]{}, err
 	}
 	if !enabled {
-		return nil, ErrProjectEnvironmentNotFound
+		return model.ListResponse[*PipelineDeploymentDetail]{}, ErrProjectEnvironmentNotFound
 	}
 
-	deployments, err := s.pipelineStore.ListDeployments(ctx, orgSlug, projectSlug, environmentSlug)
+	scope := "deployments/" + strings.Join([]string{orgSlug.String(), projectSlug.String(), environmentSlug.String()}, "/")
+	normalized, query, err := preparePipelineCatalogPage(req, model.ListSortUpdatedAt, scope)
 	if err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineDeploymentDetail]{}, err
 	}
+	deployments, err := s.pipelineStore.ListDeployments(ctx, orgSlug, projectSlug, environmentSlug, query)
+	if err != nil {
+		return model.ListResponse[*PipelineDeploymentDetail]{}, err
+	}
+	page := pipelineCatalogPage(deployments, normalized, scope, func(item *pipelinesrepo.PipelineDeployment, _ string) (string, string) {
+		return item.UpdatedAt.Format(time.RFC3339Nano), item.PipelineSlug.String()
+	})
+	deployments = page.Items
 
 	ret := make([]*PipelineDeploymentDetail, len(deployments))
 	for i, deployment := range deployments {
 		ret[i] = toPipelineDeploymentDetail(deployment)
 	}
-	return ret, nil
+	return model.ListResponse[*PipelineDeploymentDetail]{
+		Items: ret, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor,
+	}, nil
 }
 
 func (s *service) GetDeployment(
@@ -3383,7 +3416,7 @@ func (s *service) ListRuns(
 
 	return model.ListResponse[*PipelineRunMetadata]{
 		Items:      metadata,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

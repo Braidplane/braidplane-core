@@ -138,20 +138,19 @@ type pipelineCreationCommand struct {
 
 type listPipelineCreationsCommand struct {
 	apiPipelineFlags
-	Limit  int32  `name:"limit" default:"20" help:"Maximum proposals per page (1-100)."`
-	Cursor string `name:"cursor" help:"Continuation cursor from the previous response."`
+	Limit     int32  `name:"limit" default:"20" help:"Maximum proposals per page (1-100)."`
+	Cursor    string `name:"cursor" help:"Opaque next or previous cursor from a list response."`
+	Direction string `name:"direction" help:"Pagination direction: next or prev."`
 }
 
 func (c *listPipelineCreationsCommand) Run(output *cliOutput, runtime *cliRuntime) error {
 	if c.Limit < 1 || c.Limit > 100 {
 		return xerror.ValidationFailed().Detail("limit must be between 1 and 100")
 	}
-	params := api.ListPipelineCreationProposalsParams{Limit: &c.Limit}
-	if c.Cursor != "" {
-		if _, err := slug.New(c.Cursor); err != nil {
-			return err
-		}
-		params.Cursor = &c.Cursor
+	params := api.ListPipelineCreationProposalsParams{}
+	if err := applyPageFlags(pageFlags{Limit: c.Limit, Cursor: c.Cursor, Direction: c.Direction},
+		&params.Limit, &params.Cursor, &params.Direction); err != nil {
+		return err
 	}
 	client, project, err := newPipelineAPIClient(c.apiPipelineFlags, runtime)
 	if err != nil {

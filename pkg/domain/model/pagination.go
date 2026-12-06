@@ -1,5 +1,12 @@
 package model
 
+import (
+	"encoding/base64"
+	"strings"
+
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+)
+
 const (
 	defaultListLimit = 20
 	maxListLimit     = 100
@@ -25,7 +32,7 @@ const (
 // ListRequest is a shared pagination request type used by all list operations.
 type ListRequest struct {
 	Limit     int    // Maximum number of items to return
-	Cursor    string // Cursor for pagination (optional, for fetching next page)
+	Cursor    string // Opaque boundary from the corresponding response cursor
 	SortBy    string // Sort field (endpoint-specific enum values)
 	Order     string // Sort order: "asc" or "desc"
 	Direction string // Page direction: "next" or "prev"
@@ -35,7 +42,7 @@ type ListRequest struct {
 // ListResponse is a shared paginated response type used by all list operations.
 type ListResponse[T any] struct {
 	Items      []T     // Array of items in this page
-	HasMore    bool    // Whether there are more results after this page
+	HasMore    bool    // Whether there is a next page in the requested sort order
 	NextCursor *string // Cursor for fetching the next page (nil if no more results)
 	PrevCursor *string // Cursor for fetching the previous page (nil if not available)
 }
@@ -92,59 +99,71 @@ func PrepareListQuery(req ListRequest, defaultSort string) (ListRequest, ListReq
 	return normalized, queryReq
 }
 
+// FinalizePage trims the overfetch and restores display order. The flag reports overflow in the query direction.
 func FinalizePage[T any](items []T, normalized ListRequest) ([]T, bool) {
-	hasMore := len(items) > normalized.Limit
-	if hasMore {
+	overflow := len(items) > normalized.Limit
+	if overflow {
 		items = items[:normalized.Limit]
 	}
 	if normalized.Direction == ListDirectionPrev {
 		ReverseInPlace(items)
 	}
 
-	return items, hasMore
+	return items, overflow
 }
 
 func BuildBoundaryCursors[T any](
 	items []T,
 	normalized ListRequest,
-	hasMore bool,
+	overflow bool,
 	cursorParts func(item T, sortBy string) (value, slug string),
 ) (*string, *string) {
-	var nextCursor *string
-	if hasMore && len(items) > 0 {
-		last := items[len(items)-1]
-		cursorValue, cursorSlug := cursorParts(last, normalized.SortBy)
-		nextCursor = EncodeCursor(cursorValue, cursorSlug)
-	}
-
-	var prevCursor *string
-	if len(items) > 0 && (normalized.Cursor != "" || normalized.Direction == ListDirectionPrev) {
-		first := items[0]
-		cursorValue, cursorSlug := cursorParts(first, normalized.SortBy)
-		prevCursor = EncodeCursor(cursorValue, cursorSlug)
-	}
-
-	return nextCursor, prevCursor
+	return PageCursors(items, normalized, overflow, func(item T) *string {
+		return EncodeCursor(cursorParts(item, normalized.SortBy))
+	})
 }
 
-// DirectionalListPage builds forward and backward cursors for a bounded scan.
-func DirectionalListPage[T any](items []T, normalized ListRequest, cursorParts func(item T, sortBy string) (string, string)) ListResponse[T] {
-	items, more := FinalizePage(items, normalized)
-	next, prev := BuildBoundaryCursors(items, normalized, more, cursorParts)
-	if normalized.Direction == ListDirectionPrev {
-		next = nil
-		if normalized.Cursor != "" && len(items) > 0 {
-			value, name := cursorParts(items[len(items)-1], normalized.SortBy)
-			next = EncodeCursor(value, name)
-		}
-		if !more {
-			prev = nil
-		}
+// PageCursors returns the boundary cursors in display order.
+func PageCursors[T any](items []T, req ListRequest, overflow bool, encode func(T) *string) (*string, *string) {
+	if len(items) == 0 {
+		return nil, nil
 	}
-	return ListResponse[T]{Items: items, HasMore: next != nil, NextCursor: next, PrevCursor: prev}
+	hasNext, hasPrev := overflow, req.Cursor != ""
+	if req.Direction == ListDirectionPrev {
+		hasNext, hasPrev = hasPrev, hasNext
+	}
+	var next, prev *string
+	if hasNext {
+		next = encode(items[len(items)-1])
+	}
+	if hasPrev {
+		prev = encode(items[0])
+	}
+	return next, prev
 }
 
 func EncodeCursor(value, slug string) *string {
 	encoded := value + "_" + slug
 	return &encoded
+}
+
+// DecodeScopedCursor validates a collection's cursor and returns its keyset boundary.
+func DecodeScopedCursor(cursor, scope string) (string, error) {
+	if cursor == "" {
+		return "", nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(cursor)
+	encodedScope, boundary, ok := strings.Cut(string(decoded), "\n")
+	if err != nil || !ok || encodedScope != scope || boundary == "" {
+		return "", xerror.InvalidInput(xerror.Cursor).Detail("cursor does not match this collection")
+	}
+	return boundary, nil
+}
+
+func EncodeScopedCursor(boundary *string, scope string) *string {
+	if boundary == nil {
+		return nil
+	}
+	cursor := base64.RawURLEncoding.EncodeToString([]byte(scope + "\n" + *boundary))
+	return &cursor
 }

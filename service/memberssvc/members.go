@@ -57,7 +57,7 @@ func (s *service) ListMembers(
 
 	return model.ListResponse[model.Member]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
