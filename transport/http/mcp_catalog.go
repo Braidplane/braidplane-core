@@ -24,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
@@ -55,6 +56,7 @@ type MCPInvocation struct {
 	Target           model.AuthorizationTarget
 	AdditionalChecks []MCPAdditionalCheck
 	Execute          func(context.Context, slug.Slug) (any, error)
+	auditDenied      func(context.Context, authorization.Input)
 }
 
 // MCPAdditionalCheck checks another target for the same action and resource.
@@ -297,10 +299,14 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
 		Resource: invocation.Resource, Target: invocation.Target,
 	}
-	ctx, err = s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
+	authorized, err := s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
 	if err != nil {
+		if invocation.auditDenied != nil {
+			invocation.auditDenied(ctx, policyInput)
+		}
 		return safeMCPToolError(err)
 	}
+	ctx = authorized
 	for _, check := range invocation.AdditionalChecks {
 		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
 		ctx, err = s.authorizeRequest(ctx, policyInput, false)
@@ -383,6 +389,7 @@ func mcpNumbersWithinBounds(value any) bool {
 
 func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
+		proofreceiptsvc.ErrObservationAuditUnavailable,
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,

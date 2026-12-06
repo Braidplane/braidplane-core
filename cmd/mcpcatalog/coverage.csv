@@ -142,8 +142,8 @@ getProject,tool,,,,
 getProjectReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProjectRepositorySetup,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProjectRepositorySetupAttempt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getProofObservation,tool,,,audited retained observation status,
+getProofObservationPolicy,tool,,,audited environment observation policy,
 getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQuery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

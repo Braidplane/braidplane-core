@@ -3244,9 +3244,11 @@
     },
     {
       "id": "getProofObservation",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads retained observation job status",
+      "sensitiveChannel": "audited retained observation status",
+      "acceptance": "audited delegated user with exact observation scope",
+      "tool": "get_proof_observation",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}",
@@ -3267,9 +3269,11 @@
     },
     {
       "id": "getProofObservationPolicy",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads the observation policy for one project environment",
+      "sensitiveChannel": "audited environment observation policy",
+      "acceptance": "audited delegated user with exact environment scope",
+      "tool": "get_proof_observation_policy",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy",
@@ -6626,6 +6630,344 @@
     }
   ],
   "tools": [
+    {
+      "name": "get_proof_observation_policy",
+      "operation": "getProofObservationPolicy",
+      "successStatus": "200",
+      "effect": "reads the observation policy for one project environment",
+      "acceptance": "audited delegated user with exact environment scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy",
+        "description": "Requires an authenticated user with environment read permission. Unavailable unless live observations are enabled.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProofObservationPolicyInput": {
+              "additionalProperties": false,
+              "description": "Per-connector cumulative limits in a rolling hour. Each observation is additionally capped at two requests, 1000 fields and one MiB. No retries or chargeable jobs are allowed.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "evidence_ttl_seconds": {
+                  "maximum": 3600,
+                  "minimum": 60,
+                  "type": "integer"
+                },
+                "max_bytes": {
+                  "format": "int64",
+                  "maximum": 67108864,
+                  "minimum": 1024,
+                  "type": "integer"
+                },
+                "max_requests": {
+                  "format": "int64",
+                  "maximum": 120,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "max_rows": {
+                  "format": "int64",
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "timeout_seconds": {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "enabled",
+                "timeout_seconds",
+                "evidence_ttl_seconds",
+                "max_requests",
+                "max_rows",
+                "max_bytes"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "settings": {
+              "$ref": "#/$defs/ProofObservationPolicyInput"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version",
+            "settings"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Observation control result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authenticated user required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Observation not authorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Observation control or selected resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Observation budget exhausted",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_proof_observation",
+      "operation": "getProofObservation",
+      "successStatus": "200",
+      "effect": "reads retained observation job status",
+      "acceptance": "audited delegated user with exact observation scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}",
+        "description": "Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "observation_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "observation_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProofObservationOutcome": {
+              "enum": [
+                "complete",
+                "unsupported",
+                "denied",
+                "unreachable",
+                "rate_limited",
+                "timed_out",
+                "over_budget",
+                "canceled",
+                "worker_lost",
+                "partial",
+                "provider_error",
+                "attestation_failed",
+                "cleanup_uncertain"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Sanitized job state; no target, credential payload, or provider metadata is included. A complete outcome describes metadata collection, not pipeline success. Terminal outcomes are absent while pending or running.",
+          "properties": {
+            "cancellation_requested": {
+              "type": "boolean"
+            },
+            "deadline_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "outcome": {
+              "$ref": "#/$defs/ProofObservationOutcome"
+            },
+            "request_digest": {
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "running",
+                "finished"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "state",
+            "request_digest",
+            "deadline_at",
+            "cancellation_requested"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Protected observation control result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authenticated user required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Observation not authorized or evidence no longer usable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Control or scoped resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "compare_deployment_candidate",
       "operation": "comparePipelineDeployment",

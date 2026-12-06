@@ -48,6 +48,35 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `get_proof_observation_policy`
+
+Requires an authenticated user with environment read permission. Unavailable unless live observations are enabled.
+
+OpenAPI operation `getProofObservationPolicy` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Observation budget exhausted
+
+## `get_proof_observation`
+
+Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.
+
+OpenAPI operation `getProofObservation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+
 ## `compare_deployment_candidate`
 
 Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.
