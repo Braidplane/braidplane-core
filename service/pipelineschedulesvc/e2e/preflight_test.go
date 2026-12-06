@@ -116,7 +116,7 @@ func TestSchedulePreflightRefreshesPostgresAndChecksTheSelectedOccurrence(t *tes
 	require.Equal(t, model.DataSourceSchemaImportStatusReady, refresh.Status)
 
 	queryExecutor := &scheduleE2EQueryExecutor{}
-	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, dataSources)
+	pipelineSvc := newScheduleE2EPipelineServiceWithQueryExecutor(t, pool, txm, store, eventProducer, queryExecutor, dataSources, noopScheduleE2EPipelineRuntimeResolver{}, newTestProofLinks())
 	repo := pipelinetriggers.NewRepository()
 	triggerSvc := pipelinetriggersvc.New(false, txm, repo, scheduleCompletionValidator{}, eventProducer, scheduleWebhookSecrets{})
 	scheduleProducer, err := workerproducer.NewPipelineScheduleProducerForQueue(enqueuer, fmt.Sprintf("preflight_schedule_%d", unique))

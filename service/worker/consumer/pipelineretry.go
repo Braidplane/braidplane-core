@@ -6,6 +6,8 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
@@ -45,6 +47,9 @@ func (w *pipelineTriggerRetryExecutionWorker) Work(
 		job.Args.WorkerJobID = job.ID
 	}
 	if err := w.service.ExecuteTriggerRetryAttempt(ctx, job.Args); err != nil {
+		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+			return cancelQueuedOperation(err)
+		}
 		if hold := snoozePausedPipeline(err); hold != nil {
 			return hold
 		}

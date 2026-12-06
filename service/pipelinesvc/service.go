@@ -145,6 +145,7 @@ type Service interface {
 	ReconcileInterruptedRuns(context.Context, time.Time) error
 	FailUnadmittedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
 	CancelRefusedReplayRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, cause error) error
+	CancelRefusedScheduleRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, cause error) error
 	GetRunCompletion(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.PipelineRunCompletion, error)
 	AcceptCompletionRun(context.Context, slug.Slug, slug.Slug, slug.Slug, *model.PipelineCompletionSnapshot) (jobs.PipelineRunExecutionArgs, error)
 	AcceptCompletionRetryRun(context.Context, slug.Slug, slug.Slug, slug.Slug, *model.PipelineCompletionSnapshot, slug.Slug, pipelinerun.RunSourceSummary, time.Time) (jobs.PipelineRunExecutionArgs, error)
@@ -193,7 +194,8 @@ type Service interface {
 	ListVersions(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
-	) ([]*PipelineVersionSummary, error)
+		req *model.ListRequest,
+	) (model.ListResponse[*PipelineVersionSummary], error)
 	GetVersion(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
@@ -202,7 +204,8 @@ type Service interface {
 	ListDeployments(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
-	) ([]*PipelineDeploymentDetail, error)
+		req *model.ListRequest,
+	) (model.ListResponse[*PipelineDeploymentDetail], error)
 	CompareDeployment(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug,
@@ -864,24 +867,10 @@ func (s *service) List(
 			return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
 		},
 	)
-	responseHasMore := hasMore
-	if normalized.Direction == model.ListDirectionPrev &&
-		normalized.Cursor != "" &&
-		len(summaries) > 0 {
-		responseHasMore = true
-		last := summaries[len(summaries)-1]
-		nextCursor = model.EncodeCursor(
-			last.CreatedAt.Format(time.RFC3339Nano),
-			last.Slug.String(),
-		)
-		if !hasMore {
-			prevCursor = nil
-		}
-	}
 
 	return model.ListResponse[*PipelineSummary]{
 		Items:      summaries,
-		HasMore:    responseHasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -2119,25 +2108,58 @@ func (s *service) DeleteDraft(
 	})
 }
 
+func preparePipelineCatalogPage(req *model.ListRequest, sortBy, scope string) (model.ListRequest, model.ListRequest, error) {
+	if req == nil {
+		return model.ListRequest{}, model.ListRequest{}, nil
+	}
+	normalized, query := model.PrepareListQuery(*req, sortBy)
+	boundary, err := model.DecodeScopedCursor(query.Cursor, scope)
+	query.Cursor = boundary
+	return normalized, query, err
+}
+
+func pipelineCatalogPage[T any](items []T, req model.ListRequest, scope string, cursorParts func(T, string) (string, string)) model.ListResponse[T] {
+	if req.Limit == 0 {
+		return model.ListResponse[T]{Items: items}
+	}
+	items, overflow := model.FinalizePage(items, req)
+	next, prev := model.BuildBoundaryCursors(items, req, overflow, cursorParts)
+	return model.ListResponse[T]{
+		Items: items, HasMore: next != nil, NextCursor: model.EncodeScopedCursor(next, scope), PrevCursor: model.EncodeScopedCursor(prev, scope),
+	}
+}
+
 func (s *service) ListVersions(
 	ctx context.Context,
 	orgSlug, projectSlug, pipelineSlug slug.Slug,
-) ([]*PipelineVersionSummary, error) {
+	req *model.ListRequest,
+) (model.ListResponse[*PipelineVersionSummary], error) {
 	if _, err := s.pipelineStore.FindSpec(ctx, orgSlug, projectSlug, pipelineSlug); err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineVersionSummary]{}, err
 	}
 
-	versions, err := s.pipelineStore.ListVersions(ctx, orgSlug, projectSlug, pipelineSlug)
+	scope := "versions/" + strings.Join([]string{orgSlug.String(), projectSlug.String(), pipelineSlug.String()}, "/")
+	normalized, query, err := preparePipelineCatalogPage(req, model.ListSortCreatedAt, scope)
 	if err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineVersionSummary]{}, err
 	}
+	versions, err := s.pipelineStore.ListVersions(ctx, orgSlug, projectSlug, pipelineSlug, query)
+	if err != nil {
+		return model.ListResponse[*PipelineVersionSummary]{}, err
+	}
+	page := pipelineCatalogPage(versions, normalized, scope, func(item *pipelinesrepo.PipelineVersion, _ string) (string, string) {
+		return item.CreatedAt.Format(time.RFC3339Nano), strconv.FormatInt(item.ID, 10)
+	})
+	versions = page.Items
 
 	summaries := make([]*PipelineVersionSummary, len(versions))
 	for i, version := range versions {
 		summaries[i] = toPipelineVersionSummary(version)
 	}
 
-	return summaries, nil
+	return model.ListResponse[*PipelineVersionSummary]{
+		Items: summaries, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor,
+	}, nil
 }
 
 func (s *service) GetVersion(
@@ -2175,25 +2197,37 @@ func (s *service) GetVersion(
 func (s *service) ListDeployments(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
-) ([]*PipelineDeploymentDetail, error) {
+	req *model.ListRequest,
+) (model.ListResponse[*PipelineDeploymentDetail], error) {
 	enabled, err := s.pipelineStore.ProjectEnvironmentEnabled(ctx, orgSlug, projectSlug, environmentSlug)
 	if err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineDeploymentDetail]{}, err
 	}
 	if !enabled {
-		return nil, ErrProjectEnvironmentNotFound
+		return model.ListResponse[*PipelineDeploymentDetail]{}, ErrProjectEnvironmentNotFound
 	}
 
-	deployments, err := s.pipelineStore.ListDeployments(ctx, orgSlug, projectSlug, environmentSlug)
+	scope := "deployments/" + strings.Join([]string{orgSlug.String(), projectSlug.String(), environmentSlug.String()}, "/")
+	normalized, query, err := preparePipelineCatalogPage(req, model.ListSortUpdatedAt, scope)
 	if err != nil {
-		return nil, err
+		return model.ListResponse[*PipelineDeploymentDetail]{}, err
 	}
+	deployments, err := s.pipelineStore.ListDeployments(ctx, orgSlug, projectSlug, environmentSlug, query)
+	if err != nil {
+		return model.ListResponse[*PipelineDeploymentDetail]{}, err
+	}
+	page := pipelineCatalogPage(deployments, normalized, scope, func(item *pipelinesrepo.PipelineDeployment, _ string) (string, string) {
+		return item.UpdatedAt.Format(time.RFC3339Nano), item.PipelineSlug.String()
+	})
+	deployments = page.Items
 
 	ret := make([]*PipelineDeploymentDetail, len(deployments))
 	for i, deployment := range deployments {
 		ret[i] = toPipelineDeploymentDetail(deployment)
 	}
-	return ret, nil
+	return model.ListResponse[*PipelineDeploymentDetail]{
+		Items: ret, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor,
+	}, nil
 }
 
 func (s *service) GetDeployment(
@@ -3192,7 +3226,7 @@ func normalizeRuntimeInput(value map[string]any) map[string]any {
 
 // validateRunSourceSummary enforces that callers provide the immutable run source fields
 // needed for launch triage and normalizes safe parameter names before persistence.
-func validateRunSourceSummary(source pipelinerun.RunSourceSummary) (pipelinerun.RunSourceSummary, error) {
+func validateRunSourceSummary(source pipelinerun.RunSourceSummary, standingSchedule bool) (pipelinerun.RunSourceSummary, error) {
 	source.Summary = strings.TrimSpace(source.Summary)
 	source.ParameterKeys = normalizeSourceParameterKeys(source.ParameterKeys)
 	if source.AttemptNumber <= 0 {
@@ -3206,7 +3240,7 @@ func validateRunSourceSummary(source pipelinerun.RunSourceSummary) (pipelinerun.
 	if err := validateRunAttemptSource(source); err != nil {
 		return pipelinerun.RunSourceSummary{}, err
 	}
-	if err := validateScheduledRunSource(source); err != nil {
+	if err := validateScheduledRunSource(source, standingSchedule); err != nil {
 		return pipelinerun.RunSourceSummary{}, err
 	}
 	if err := validateWebhookRunSource(source); err != nil {
@@ -3246,7 +3280,7 @@ func validateRunAttemptSource(source pipelinerun.RunSourceSummary) error {
 }
 
 // validateScheduledRunSource enforces schedule-specific source invariants before persistence.
-func validateScheduledRunSource(source pipelinerun.RunSourceSummary) error {
+func validateScheduledRunSource(source pipelinerun.RunSourceSummary, standing bool) error {
 	if source.Type != model.PipelineRunSourceTypeSchedule {
 		if source.Schedule != nil {
 			return xerror.InvalidInput(xerror.PipelineRun).
@@ -3258,11 +3292,18 @@ func validateScheduledRunSource(source pipelinerun.RunSourceSummary) error {
 		return xerror.InvalidInput(xerror.PipelineRun).
 			Detail("scheduled run source entrypoint must be scheduler")
 	}
-	if source.ActorType != model.EventActorTypeSystem {
+	switch {
+	case standing:
+		if source.ActorType != model.EventActorTypeUser && source.ActorType != model.EventActorTypeAPIKey {
+			return xerror.InvalidInput(xerror.PipelineRun).Detail("standing schedule requires a user or API key actor")
+		}
+		if _, err := slug.New(ptr.Value(source.ActorSlug).String()); err != nil {
+			return xerror.InvalidInput(xerror.PipelineRun).Detail("standing schedule requires an actor slug")
+		}
+	case source.ActorType != model.EventActorTypeSystem:
 		return xerror.InvalidInput(xerror.PipelineRun).
 			Detail("scheduled run source actor type must be system")
-	}
-	if source.ActorSlug != nil {
+	case source.ActorSlug != nil:
 		return xerror.InvalidInput(xerror.PipelineRun).
 			Detail("scheduled run source must not include an actor slug")
 	}
@@ -3383,7 +3424,7 @@ func (s *service) ListRuns(
 
 	return model.ListResponse[*PipelineRunMetadata]{
 		Items:      metadata,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -3819,7 +3860,8 @@ func (s *service) preparePipelineExecution(
 	source.EnvironmentSlug = environmentSlug
 	source.ParameterKeys = append(source.ParameterKeys, pipelineruntimevars.InputParameterKeys(runtimeInput)...)
 	var err error
-	source, err = validateRunSourceSummary(source)
+	_, _, _, standing := authorization.StandingSchedulePublication(ctx)
+	source, err = validateRunSourceSummary(source, standing)
 	if err != nil {
 		return nil, nil, pipelinerun.RunSourceSummary{}, nil, err
 	}
@@ -3872,6 +3914,33 @@ func (s *service) executeResolvedVersion(
 			executionErr = xerror.Join(executionErr, ErrPipelineExecutionNotStarted)
 		}
 	}()
+	var pinned authorization.StandingScheduleDeployment
+	target, standingRun, standingActor, standing := authorization.StandingSchedulePublication(ctx)
+	if standing {
+		if target.Org != orgSlug || target.Project != projectSlug || target.Environment != environmentSlug ||
+			version == nil || target.Pipeline != version.PipelineSlug || runSlug == nil || *runSlug != standingRun ||
+			source.Type != model.PipelineRunSourceTypeSchedule || source.Schedule == nil ||
+			source.Schedule.TriggerSlug != target.Trigger || source.Schedule.TriggerRevision != target.Revision ||
+			source.ActorType != standingActor.Type || ptr.Value(source.ActorSlug) != ptr.Value(standingActor.Slug) ||
+			actor.Type != standingActor.Type || ptr.Value(actor.Slug) != ptr.Value(standingActor.Slug) {
+			return nil, authorization.ErrQueuedDelegationDenied
+		}
+		var err error
+		pinned, err = postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (authorization.StandingScheduleDeployment, error) {
+			return authorization.FindStandingSchedulePin(ctx, db, version.SpecHash)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if pinned.ID != 0 {
+			if deployment == nil || deployment.ID != pinned.ID {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+			resolutionDigest = &pinned.ResolutionDigest
+		} else if deployment == nil || resolutionDigest == nil || version.ID != deployment.CurrentVersionID {
+			return nil, deploymentplan.ErrInvalid.Detail("Standing schedule requires an exact deployed resolution")
+		}
+	}
 	ctx = executiondelivery.WithInitiatingUser(ctx, actor.UserSlugValue())
 	pipeline, deploymentRaw, err := s.executionPipeline(ctx, orgSlug, projectSlug, environmentSlug, version, resolutionDigest)
 	if err != nil {
@@ -3915,7 +3984,10 @@ func (s *service) executeResolvedVersion(
 		RuntimeInput:      runtimeInput,
 		EventInput:        eventInput,
 	}
-	if deployment != nil && version.ID == deployment.CurrentVersionID {
+	if pinned.ID != 0 {
+		runReq.DeploymentID = &pinned.ID
+		runReq.DeploymentRevision = &pinned.Revision
+	} else if deployment != nil && version.ID == deployment.CurrentVersionID {
 		runReq.DeploymentID = &deployment.ID
 		runReq.DeploymentRevision = &deployment.Revision
 	}
@@ -3945,7 +4017,7 @@ func (s *service) executeResolvedVersion(
 	var proofLink *proofreceipts.LifecycleLink
 	var acceptedAt time.Time
 	accepted := false
-	if deployment != nil {
+	if deployment != nil && (pinned.ID == 0 || pinned.Revision == deployment.Revision) {
 		link, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (*proofreceipts.LifecycleLink, error) {
 			return s.proofLinks.FindDeploymentLink(ctx, db, orgSlug, projectSlug, environmentSlug, pipeline.Metadata.Slug)
 		})
@@ -3959,7 +4031,7 @@ func (s *service) executeResolvedVersion(
 				return nil, err
 			}
 			source = pipelinerun.NormalizeAttemptSource(source, acceptedSlug)
-			if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 				if runSlug != nil && (source.Type == model.PipelineRunSourceTypeSchedule || source.Type == model.PipelineRunSourceTypeWebhook) {
 					prior, err := s.runRepo.FindRunBySlug(ctx, tx, orgSlug, projectSlug, environmentSlug, acceptedSlug.String())
 					if err == nil {
@@ -3985,6 +4057,9 @@ func (s *service) executeResolvedVersion(
 					}
 					if !xerror.Is(err, pipelineruns.ErrRunNotFound) {
 						return err
+					}
+					if standing {
+						return authorization.ErrQueuedDelegationDenied
 					}
 				}
 				_, link, err := s.createQueuedRun(ctx, tx, orgSlug, projectSlug, environmentSlug, pipeline.Metadata.Slug,

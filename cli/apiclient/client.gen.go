@@ -1865,6 +1865,7 @@ const (
 	MongoDBExecutionResultPayloadOperationTypeDeleteMany     MongoDBExecutionResultPayloadOperationType = "delete_many"
 	MongoDBExecutionResultPayloadOperationTypeDeleteOne      MongoDBExecutionResultPayloadOperationType = "delete_one"
 	MongoDBExecutionResultPayloadOperationTypeFind           MongoDBExecutionResultPayloadOperationType = "find"
+	MongoDBExecutionResultPayloadOperationTypeInsertMany     MongoDBExecutionResultPayloadOperationType = "insert_many"
 	MongoDBExecutionResultPayloadOperationTypeInsertOne      MongoDBExecutionResultPayloadOperationType = "insert_one"
 	MongoDBExecutionResultPayloadOperationTypeUpdateMany     MongoDBExecutionResultPayloadOperationType = "update_many"
 	MongoDBExecutionResultPayloadOperationTypeUpdateOne      MongoDBExecutionResultPayloadOperationType = "update_one"
@@ -1882,6 +1883,8 @@ func (e MongoDBExecutionResultPayloadOperationType) Valid() bool {
 	case MongoDBExecutionResultPayloadOperationTypeDeleteOne:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeFind:
+		return true
+	case MongoDBExecutionResultPayloadOperationTypeInsertMany:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeInsertOne:
 		return true
@@ -7030,6 +7033,42 @@ func (e ListAPIKeysParamsDirection) Valid() bool {
 	}
 }
 
+// Defines values for ListRoleGrantsParamsDirection.
+const (
+	ListRoleGrantsParamsDirectionNext ListRoleGrantsParamsDirection = "next"
+	ListRoleGrantsParamsDirectionPrev ListRoleGrantsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListRoleGrantsParamsDirection enum.
+func (e ListRoleGrantsParamsDirection) Valid() bool {
+	switch e {
+	case ListRoleGrantsParamsDirectionNext:
+		return true
+	case ListRoleGrantsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListRoleGrantsParamsSubjectKind.
+const (
+	ListRoleGrantsParamsSubjectKindApiKey ListRoleGrantsParamsSubjectKind = "api_key"
+	ListRoleGrantsParamsSubjectKindMember ListRoleGrantsParamsSubjectKind = "member"
+)
+
+// Valid indicates whether the value is a known member of the ListRoleGrantsParamsSubjectKind enum.
+func (e ListRoleGrantsParamsSubjectKind) Valid() bool {
+	switch e {
+	case ListRoleGrantsParamsSubjectKindApiKey:
+		return true
+	case ListRoleGrantsParamsSubjectKindMember:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListDataSourcesParamsSortBy.
 const (
 	ListDataSourcesParamsSortByDataSourceCreatedAt ListDataSourcesParamsSortBy = "data_source_created_at"
@@ -7723,6 +7762,24 @@ func (e ListODCSRevisionsParamsDirection) Valid() bool {
 	}
 }
 
+// Defines values for ListDataSourceRefsParamsDirection.
+const (
+	ListDataSourceRefsParamsDirectionNext ListDataSourceRefsParamsDirection = "next"
+	ListDataSourceRefsParamsDirectionPrev ListDataSourceRefsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListDataSourceRefsParamsDirection enum.
+func (e ListDataSourceRefsParamsDirection) Valid() bool {
+	switch e {
+	case ListDataSourceRefsParamsDirectionNext:
+		return true
+	case ListDataSourceRefsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListProjectEnvironmentsParamsSortBy.
 const (
 	ListProjectEnvironmentsParamsSortByEnvironmentCreatedAt ListProjectEnvironmentsParamsSortBy = "environment_created_at"
@@ -7774,6 +7831,60 @@ func (e ListProjectEnvironmentsParamsDirection) Valid() bool {
 	case ListProjectEnvironmentsParamsDirectionNext:
 		return true
 	case ListProjectEnvironmentsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataSourceBindingsParamsDirection.
+const (
+	ListDataSourceBindingsParamsDirectionNext ListDataSourceBindingsParamsDirection = "next"
+	ListDataSourceBindingsParamsDirectionPrev ListDataSourceBindingsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListDataSourceBindingsParamsDirection enum.
+func (e ListDataSourceBindingsParamsDirection) Valid() bool {
+	switch e {
+	case ListDataSourceBindingsParamsDirectionNext:
+		return true
+	case ListDataSourceBindingsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListPipelineDeploymentsParamsDirection.
+const (
+	ListPipelineDeploymentsParamsDirectionNext ListPipelineDeploymentsParamsDirection = "next"
+	ListPipelineDeploymentsParamsDirectionPrev ListPipelineDeploymentsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineDeploymentsParamsDirection enum.
+func (e ListPipelineDeploymentsParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineDeploymentsParamsDirectionNext:
+		return true
+	case ListPipelineDeploymentsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListPipelineTriggersParamsDirection.
+const (
+	ListPipelineTriggersParamsDirectionNext ListPipelineTriggersParamsDirection = "next"
+	ListPipelineTriggersParamsDirectionPrev ListPipelineTriggersParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineTriggersParamsDirection enum.
+func (e ListPipelineTriggersParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineTriggersParamsDirectionNext:
+		return true
+	case ListPipelineTriggersParamsDirectionPrev:
 		return true
 	default:
 		return false
@@ -7894,6 +8005,24 @@ func (e ListPipelineRunsParamsStatus) Valid() bool {
 	}
 }
 
+// Defines values for ListPipelineCreationProposalsParamsDirection.
+const (
+	ListPipelineCreationProposalsParamsDirectionNext ListPipelineCreationProposalsParamsDirection = "next"
+	ListPipelineCreationProposalsParamsDirectionPrev ListPipelineCreationProposalsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineCreationProposalsParamsDirection enum.
+func (e ListPipelineCreationProposalsParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineCreationProposalsParamsDirectionNext:
+		return true
+	case ListPipelineCreationProposalsParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListPipelinesParamsDirection.
 const (
 	ListPipelinesParamsDirectionNext ListPipelinesParamsDirection = "next"
@@ -7906,6 +8035,24 @@ func (e ListPipelinesParamsDirection) Valid() bool {
 	case ListPipelinesParamsDirectionNext:
 		return true
 	case ListPipelinesParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListPipelineVersionsParamsDirection.
+const (
+	ListPipelineVersionsParamsDirectionNext ListPipelineVersionsParamsDirection = "next"
+	ListPipelineVersionsParamsDirectionPrev ListPipelineVersionsParamsDirection = "prev"
+)
+
+// Valid indicates whether the value is a known member of the ListPipelineVersionsParamsDirection enum.
+func (e ListPipelineVersionsParamsDirection) Valid() bool {
+	switch e {
+	case ListPipelineVersionsParamsDirectionNext:
+		return true
+	case ListPipelineVersionsParamsDirectionPrev:
 		return true
 	default:
 		return false
@@ -8703,6 +8850,7 @@ type DataSource struct {
 	ReadOnly                     bool                        `json:"read_only"`
 	Schema                       IntrospectSchemaResponse    `json:"schema"`
 	SchemaDiagnostic             *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
+	SchemaIncluded               *bool                       `json:"schema_included,omitempty"`
 	SchemaStatus                 DataSourceSchemaStatus      `json:"schema_status"`
 	Slug                         Slug                        `json:"slug"`
 	TestError                    *string                     `json:"test_error,omitempty"`
@@ -10820,8 +10968,9 @@ type PipelineCreationProposalStatus string
 // PipelineCreationProposalListResponse defines model for PipelineCreationProposalListResponse.
 type PipelineCreationProposalListResponse struct {
 	HasMore           bool                       `json:"has_more"`
-	NextCursor        *Slug                      `json:"next_cursor,omitempty"`
+	NextCursor        *string                    `json:"next_cursor,omitempty"`
 	PipelineCreations []PipelineCreationProposal `json:"pipeline_creations"`
+	PrevCursor        *string                    `json:"prev_cursor,omitempty"`
 }
 
 // PipelineDataSourceRefSyncItem defines model for PipelineDataSourceRefSyncItem.
@@ -10878,6 +11027,9 @@ type PipelineDeploymentComparison struct {
 // PipelineDeploymentListResponse defines model for PipelineDeploymentListResponse.
 type PipelineDeploymentListResponse struct {
 	Deployments []PipelineDeployment `json:"deployments"`
+	HasMore     *bool                `json:"has_more,omitempty"`
+	NextCursor  *string              `json:"next_cursor,omitempty"`
+	PrevCursor  *string              `json:"prev_cursor,omitempty"`
 }
 
 // PipelineDeploymentPreview defines model for PipelineDeploymentPreview.
@@ -11702,6 +11854,7 @@ type PipelineRunRecord struct {
 	ArtifactDelivery       *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
 	ArtifactHandoff        *PipelineCompletionDecision       `json:"artifact_handoff,omitempty"`
 	Composition            *PipelineRunCompositionInspection `json:"composition,omitempty"`
+	DiagnosticsTruncated   *bool                             `json:"diagnostics_truncated,omitempty"`
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 	Metadata               PipelineRunMetadata               `json:"metadata"`
 	ProofLink              *ProofLifecycleLink               `json:"proof_link"`
@@ -12486,7 +12639,10 @@ type PipelineVersion struct {
 
 // PipelineVersionListResponse defines model for PipelineVersionListResponse.
 type PipelineVersionListResponse struct {
-	Versions []PipelineVersionRef `json:"versions"`
+	HasMore    *bool                `json:"has_more,omitempty"`
+	NextCursor *string              `json:"next_cursor,omitempty"`
+	PrevCursor *string              `json:"prev_cursor,omitempty"`
+	Versions   []PipelineVersionRef `json:"versions"`
 }
 
 // PipelineVersionRef defines model for PipelineVersionRef.
@@ -13090,7 +13246,10 @@ type RoleGrantSubjectKind string
 
 // RoleGrantList defines model for RoleGrantList.
 type RoleGrantList struct {
-	Grants []RoleGrant `json:"grants"`
+	Grants     []RoleGrant `json:"grants"`
+	HasMore    *bool       `json:"has_more,omitempty"`
+	NextCursor *string     `json:"next_cursor,omitempty"`
+	PrevCursor *string     `json:"prev_cursor,omitempty"`
 }
 
 // RoleListResponse defines model for RoleListResponse.
@@ -14201,6 +14360,21 @@ type ListAPIKeysParamsOrder string
 // ListAPIKeysParamsDirection defines parameters for ListAPIKeys.
 type ListAPIKeysParamsDirection string
 
+// ListRoleGrantsParams defines parameters for ListRoleGrants.
+type ListRoleGrantsParams struct {
+	Limit       *LimitParam                      `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor      *CursorParam                     `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Direction   *ListRoleGrantsParamsDirection   `form:"direction,omitempty" json:"direction,omitempty"`
+	SubjectKind *ListRoleGrantsParamsSubjectKind `form:"subject_kind,omitempty" json:"subject_kind,omitempty"`
+	SubjectSlug *Slug                            `form:"subject_slug,omitempty" json:"subject_slug,omitempty"`
+}
+
+// ListRoleGrantsParamsDirection defines parameters for ListRoleGrants.
+type ListRoleGrantsParamsDirection string
+
+// ListRoleGrantsParamsSubjectKind defines parameters for ListRoleGrants.
+type ListRoleGrantsParamsSubjectKind string
+
 // ListDataSourcesParams defines parameters for ListDataSources.
 type ListDataSourcesParams struct {
 	Limit     *LimitParam                     `form:"limit,omitempty" json:"limit,omitempty"`
@@ -14522,9 +14696,13 @@ type InspectODCSRevisionParams struct {
 
 // ListDataSourceRefsParams defines parameters for ListDataSourceRefs.
 type ListDataSourceRefsParams struct {
-	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit     *LimitParam                        `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor    *CursorParam                       `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Direction *ListDataSourceRefsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
+
+// ListDataSourceRefsParamsDirection defines parameters for ListDataSourceRefs.
+type ListDataSourceRefsParamsDirection string
 
 // ListDriftImpactReportsParams defines parameters for ListDriftImpactReports.
 type ListDriftImpactReportsParams struct {
@@ -14560,15 +14738,35 @@ type DisableProjectEnvironmentParams struct {
 
 // ListDataSourceBindingsParams defines parameters for ListDataSourceBindings.
 type ListDataSourceBindingsParams struct {
-	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit     *LimitParam                            `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor    *CursorParam                           `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Direction *ListDataSourceBindingsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
+
+// ListDataSourceBindingsParamsDirection defines parameters for ListDataSourceBindings.
+type ListDataSourceBindingsParamsDirection string
+
+// ListPipelineDeploymentsParams defines parameters for ListPipelineDeployments.
+type ListPipelineDeploymentsParams struct {
+	Limit     *LimitParam                             `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor    *CursorParam                            `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Direction *ListPipelineDeploymentsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// ListPipelineDeploymentsParamsDirection defines parameters for ListPipelineDeployments.
+type ListPipelineDeploymentsParamsDirection string
 
 // ListPipelineTriggersParams defines parameters for ListPipelineTriggers.
 type ListPipelineTriggersParams struct {
-	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit        *LimitParam                          `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor       *CursorParam                         `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Direction    *ListPipelineTriggersParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+	PipelineSlug *Slug                                `form:"pipeline_slug,omitempty" json:"pipeline_slug,omitempty"`
+	Enabled      *bool                                `form:"enabled,omitempty" json:"enabled,omitempty"`
 }
+
+// ListPipelineTriggersParamsDirection defines parameters for ListPipelineTriggers.
+type ListPipelineTriggersParamsDirection string
 
 // ListPipelineWebhookDeliveriesParams defines parameters for ListPipelineWebhookDeliveries.
 type ListPipelineWebhookDeliveriesParams struct {
@@ -14629,9 +14827,13 @@ type GetPipelineRunProgressParams struct {
 
 // ListPipelineCreationProposalsParams defines parameters for ListPipelineCreationProposals.
 type ListPipelineCreationProposalsParams struct {
-	Limit  *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *Slug       `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit     *LimitParam                                   `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor    *CursorParam                                  `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Direction *ListPipelineCreationProposalsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
+
+// ListPipelineCreationProposalsParamsDirection defines parameters for ListPipelineCreationProposals.
+type ListPipelineCreationProposalsParamsDirection string
 
 // ListPipelinesParams defines parameters for ListPipelines.
 type ListPipelinesParams struct {
@@ -14657,6 +14859,16 @@ type PublishPipelineDraft409JSONResponseBody struct {
 type DeleteDataSourceBindingParams struct {
 	ProtectedEnvironmentConfirmation *ProtectedEnvironmentConfirmationParam `form:"protected_environment_confirmation,omitempty" json:"protected_environment_confirmation,omitempty"`
 }
+
+// ListPipelineVersionsParams defines parameters for ListPipelineVersions.
+type ListPipelineVersionsParams struct {
+	Limit     *LimitParam                          `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor    *CursorParam                         `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Direction *ListPipelineVersionsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// ListPipelineVersionsParamsDirection defines parameters for ListPipelineVersions.
+type ListPipelineVersionsParamsDirection string
 
 // CompilePipelineVersionParams defines parameters for CompilePipelineVersion.
 type CompilePipelineVersionParams struct {
@@ -22892,7 +23104,7 @@ type ClientInterface interface {
 	RotateAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRoleGrants performs a GET /organizations/{slug}/authorization/grants (the `ListRoleGrants` operationId) request.
-	ListRoleGrants(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListRoleGrants(ctx context.Context, slug SlugParam, params *ListRoleGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateRoleGrantWithBody performs a POST /organizations/{slug}/authorization/grants (the `CreateRoleGrant` operationId) request,
 	// with any type of body and a specified content type.
@@ -23309,7 +23521,7 @@ type ClientInterface interface {
 	ListDataSourceBindings(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListDataSourceBindingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListPipelineDeployments performs a GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments (the `ListPipelineDeployments` operationId) request.
-	ListPipelineDeployments(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListPipelineDeployments(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListPipelineDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListPipelineTriggers performs a GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers (the `ListPipelineTriggers` operationId) request.
 	ListPipelineTriggers(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListPipelineTriggersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -23563,7 +23775,7 @@ type ClientInterface interface {
 	UpsertDataSourceBinding(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, environmentSlug EnvironmentSlugParam, dataSourceRefSlug DataSourceRefSlugParam, body UpsertDataSourceBindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListPipelineVersions performs a GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions (the `ListPipelineVersions` operationId) request.
-	ListPipelineVersions(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListPipelineVersions(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListPipelineVersionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPipelineVersion performs a GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash} (the `GetPipelineVersion` operationId) request.
 	GetPipelineVersion(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash PipelineVersionIdParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -24180,8 +24392,8 @@ func (c *Client) RotateAPIKey(ctx context.Context, slug SlugParam, apiKeySlug AP
 }
 
 // ListRoleGrants performs a GET /organizations/{slug}/authorization/grants (the `ListRoleGrants` operationId) request.
-func (c *Client) ListRoleGrants(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListRoleGrantsRequest(c.Server, slug)
+func (c *Client) ListRoleGrants(ctx context.Context, slug SlugParam, params *ListRoleGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRoleGrantsRequest(c.Server, slug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -25807,8 +26019,8 @@ func (c *Client) ListDataSourceBindings(ctx context.Context, slug SlugParam, pro
 }
 
 // ListPipelineDeployments performs a GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments (the `ListPipelineDeployments` operationId) request.
-func (c *Client) ListPipelineDeployments(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListPipelineDeploymentsRequest(c.Server, slug, projectSlug, environmentSlug)
+func (c *Client) ListPipelineDeployments(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListPipelineDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPipelineDeploymentsRequest(c.Server, slug, projectSlug, environmentSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -26781,8 +26993,8 @@ func (c *Client) UpsertDataSourceBinding(ctx context.Context, slug SlugParam, pr
 }
 
 // ListPipelineVersions performs a GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions (the `ListPipelineVersions` operationId) request.
-func (c *Client) ListPipelineVersions(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListPipelineVersionsRequest(c.Server, slug, projectSlug, pipelineSlug)
+func (c *Client) ListPipelineVersions(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListPipelineVersionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPipelineVersionsRequest(c.Server, slug, projectSlug, pipelineSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -28926,7 +29138,7 @@ func NewRotateAPIKeyRequest(server string, slug SlugParam, apiKeySlug APIKeySlug
 }
 
 // NewListRoleGrantsRequest constructs an http.Request for the ListRoleGrants method
-func NewListRoleGrantsRequest(server string, slug SlugParam) (*http.Request, error) {
+func NewListRoleGrantsRequest(server string, slug SlugParam, params *ListRoleGrantsParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -28949,6 +29161,81 @@ func NewListRoleGrantsRequest(server string, slug SlugParam) (*http.Request, err
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SubjectKind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "subject_kind", *params.SubjectKind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SubjectSlug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "subject_slug", *params.SubjectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -34425,6 +34712,18 @@ func NewListDataSourceRefsRequest(server string, slug SlugParam, projectSlug Pro
 
 		}
 
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -34928,6 +35227,18 @@ func NewListDataSourceBindingsRequest(server string, slug SlugParam, projectSlug
 
 		}
 
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -34943,7 +35254,7 @@ func NewListDataSourceBindingsRequest(server string, slug SlugParam, projectSlug
 }
 
 // NewListPipelineDeploymentsRequest constructs an http.Request for the ListPipelineDeployments method
-func NewListPipelineDeploymentsRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam) (*http.Request, error) {
+func NewListPipelineDeploymentsRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListPipelineDeploymentsParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -34980,6 +35291,57 @@ func NewListPipelineDeploymentsRequest(server string, slug SlugParam, projectSlu
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -35054,6 +35416,42 @@ func NewListPipelineTriggersRequest(server string, slug SlugParam, projectSlug P
 		if params.Cursor != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PipelineSlug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pipeline_slug", *params.PipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Enabled != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "enabled", *params.Enabled, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -37334,6 +37732,18 @@ func NewListPipelineCreationProposalsRequest(server string, slug SlugParam, proj
 
 		}
 
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -38438,7 +38848,7 @@ func NewUpsertDataSourceBindingRequestWithBody(server string, slug SlugParam, pr
 }
 
 // NewListPipelineVersionsRequest constructs an http.Request for the ListPipelineVersions method
-func NewListPipelineVersionsRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam) (*http.Request, error) {
+func NewListPipelineVersionsRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListPipelineVersionsParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -38475,6 +38885,57 @@ func NewListPipelineVersionsRequest(server string, slug SlugParam, projectSlug P
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -40506,7 +40967,7 @@ type ClientWithResponsesInterface interface {
 	// ListRoleGrantsWithResponse performs a GET /organizations/{slug}/authorization/grants (the `ListRoleGrants` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	ListRoleGrantsWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*ListRoleGrantsResponse, error)
+	ListRoleGrantsWithResponse(ctx context.Context, slug SlugParam, params *ListRoleGrantsParams, reqEditors ...RequestEditorFn) (*ListRoleGrantsResponse, error)
 
 	// CreateRoleGrantWithBodyWithResponse performs a POST /organizations/{slug}/authorization/grants (the `CreateRoleGrant` operationId) request,
 	// with any type of body and a specified content type.
@@ -41111,7 +41572,7 @@ type ClientWithResponsesInterface interface {
 	// ListPipelineDeploymentsWithResponse performs a GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments (the `ListPipelineDeployments` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	ListPipelineDeploymentsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reqEditors ...RequestEditorFn) (*ListPipelineDeploymentsResponse, error)
+	ListPipelineDeploymentsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListPipelineDeploymentsParams, reqEditors ...RequestEditorFn) (*ListPipelineDeploymentsResponse, error)
 
 	// ListPipelineTriggersWithResponse performs a GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers (the `ListPipelineTriggers` operationId) request.
 	//
@@ -41471,7 +41932,7 @@ type ClientWithResponsesInterface interface {
 	// ListPipelineVersionsWithResponse performs a GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions (the `ListPipelineVersions` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	ListPipelineVersionsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*ListPipelineVersionsResponse, error)
+	ListPipelineVersionsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListPipelineVersionsParams, reqEditors ...RequestEditorFn) (*ListPipelineVersionsResponse, error)
 
 	// GetPipelineVersionWithResponse performs a GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash} (the `GetPipelineVersion` operationId) request.
 	//
@@ -42011,6 +42472,10 @@ type ListAlertDeliveryAttemptsResponse struct {
 	JSON200 *AlertDeliveryAttemptListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -42021,6 +42486,16 @@ func (r ListAlertDeliveryAttemptsResponse) GetJSON200() *AlertDeliveryAttemptLis
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListAlertDeliveryAttemptsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListAlertDeliveryAttemptsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListAlertDeliveryAttemptsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -43019,11 +43494,18 @@ type ListRoleGrantsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *RoleGrantList
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListRoleGrantsResponse) GetJSON200() *RoleGrantList {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListRoleGrantsResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
 }
 
 // GetBody returns the raw response body bytes
@@ -44298,6 +44780,8 @@ type ListQueriesResponse struct {
 	JSON200 *QueryListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -44310,6 +44794,11 @@ func (r ListQueriesResponse) GetJSON200() *QueryListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListQueriesResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListQueriesResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -44413,6 +44902,10 @@ type DeleteQueryResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -44420,6 +44913,16 @@ type DeleteQueryResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r DeleteQueryResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteQueryResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteQueryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -44463,6 +44966,8 @@ type GetQueryResponse struct {
 	JSON200 *Query
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -44475,6 +44980,11 @@ func (r GetQueryResponse) GetJSON200() *Query {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetQueryResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetQueryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -44642,6 +45152,10 @@ type ListQueryExecutionsResponse struct {
 	JSON200 *QueryExecutionListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -44654,6 +45168,16 @@ func (r ListQueryExecutionsResponse) GetJSON200() *QueryExecutionListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListQueryExecutionsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListQueryExecutionsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListQueryExecutionsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -44697,6 +45221,10 @@ type GetQueryExecutionResponse struct {
 	JSON200 *QueryExecutionRecord
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -44709,6 +45237,16 @@ func (r GetQueryExecutionResponse) GetJSON200() *QueryExecutionRecord {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetQueryExecutionResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetQueryExecutionResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetQueryExecutionResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -44805,6 +45343,10 @@ type RestoreQueryResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -44812,6 +45354,16 @@ type RestoreQueryResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r RestoreQueryResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RestoreQueryResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RestoreQueryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -45775,6 +46327,8 @@ type ListEventsResponse struct {
 	JSON200 *EventListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 }
@@ -45787,6 +46341,11 @@ func (r ListEventsResponse) GetJSON200() *EventListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListEventsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListEventsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -45917,6 +46476,10 @@ type GetMemberInvitationResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *MemberInvitation
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -45924,6 +46487,16 @@ type GetMemberInvitationResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetMemberInvitationResponse) GetJSON200() *MemberInvitation {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetMemberInvitationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetMemberInvitationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -46013,6 +46586,12 @@ type RevokeMemberInvitationResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *MemberInvitation
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -46020,6 +46599,21 @@ type RevokeMemberInvitationResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r RevokeMemberInvitationResponse) GetJSON200() *MemberInvitation {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RevokeMemberInvitationResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RevokeMemberInvitationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RevokeMemberInvitationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -46148,8 +46742,29 @@ func (r CreateMemberResponse) ContentType() string {
 type RemoveMemberResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RemoveMemberResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RemoveMemberResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RemoveMemberResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -46580,6 +47195,10 @@ type ListNotificationsResponse struct {
 	JSON200 *NotificationListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -46590,6 +47209,16 @@ func (r ListNotificationsResponse) GetJSON200() *NotificationListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListNotificationsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListNotificationsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListNotificationsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -46766,6 +47395,10 @@ type ListNotificationDeliveryAttemptsResponse struct {
 	JSON200 *AlertDeliveryAttemptListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -46778,6 +47411,16 @@ func (r ListNotificationDeliveryAttemptsResponse) GetJSON200() *AlertDeliveryAtt
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListNotificationDeliveryAttemptsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListNotificationDeliveryAttemptsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListNotificationDeliveryAttemptsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -48032,6 +48675,10 @@ type ListDataSourceRefsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DataSourceRefListResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -48039,6 +48686,16 @@ type ListDataSourceRefsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListDataSourceRefsResponse) GetJSON200() *DataSourceRefListResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListDataSourceRefsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListDataSourceRefsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -48348,6 +49005,10 @@ type ListDataSourceBindingsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DataSourceBindingListResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -48355,6 +49016,16 @@ type ListDataSourceBindingsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListDataSourceBindingsResponse) GetJSON200() *DataSourceBindingListResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListDataSourceBindingsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListDataSourceBindingsResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -48396,6 +49067,8 @@ type ListPipelineDeploymentsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PipelineDeploymentListResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -48405,6 +49078,11 @@ type ListPipelineDeploymentsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListPipelineDeploymentsResponse) GetJSON200() *PipelineDeploymentListResponse {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListPipelineDeploymentsResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -48451,6 +49129,8 @@ type ListPipelineTriggersResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PipelineTriggerListResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
@@ -48462,6 +49142,11 @@ type ListPipelineTriggersResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListPipelineTriggersResponse) GetJSON200() *PipelineTriggerListResponse {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListPipelineTriggersResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -48593,6 +49278,8 @@ type DeletePipelineTriggerResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -48608,6 +49295,11 @@ func (r DeletePipelineTriggerResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeletePipelineTriggerResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeletePipelineTriggerResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -49177,6 +49869,8 @@ type ListPipelineValidationResultsResponse struct {
 	JSON200 *PipelineValidationResultListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 }
@@ -49189,6 +49883,11 @@ func (r ListPipelineValidationResultsResponse) GetJSON200() *PipelineValidationR
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListPipelineValidationResultsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListPipelineValidationResultsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -49230,6 +49929,8 @@ type GetPipelineValidationResultResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PipelineValidationResultRecord
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -49239,6 +49940,11 @@ type GetPipelineValidationResultResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetPipelineValidationResultResponse) GetJSON200() *PipelineValidationResultRecord {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetPipelineValidationResultResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -51008,6 +51714,10 @@ type CreateDataSourceRefResponse struct {
 	HTTPResponse *http.Response
 	// JSON201 the response for an HTTP 201 `application/json` response
 	JSON201 *DataSourceRef
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -51017,6 +51727,16 @@ type CreateDataSourceRefResponse struct {
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
 func (r CreateDataSourceRefResponse) GetJSON201() *DataSourceRef {
 	return r.JSON201
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateDataSourceRefResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateDataSourceRefResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -51063,6 +51783,10 @@ type DeleteDataSourceRefResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -51070,6 +51794,16 @@ type DeleteDataSourceRefResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r DeleteDataSourceRefResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteDataSourceRefResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteDataSourceRefResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -51111,6 +51845,10 @@ type GetDataSourceRefResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DataSourceRef
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -51118,6 +51856,16 @@ type GetDataSourceRefResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetDataSourceRefResponse) GetJSON200() *DataSourceRef {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetDataSourceRefResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetDataSourceRefResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -51161,6 +51909,10 @@ type UpdateDataSourceRefResponse struct {
 	JSON200 *DataSourceRef
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -51173,6 +51925,16 @@ func (r UpdateDataSourceRefResponse) GetJSON200() *DataSourceRef {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UpdateDataSourceRefResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateDataSourceRefResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateDataSourceRefResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -51531,6 +52293,10 @@ type DeleteDataSourceBindingResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -51538,6 +52304,16 @@ type DeleteDataSourceBindingResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r DeleteDataSourceBindingResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteDataSourceBindingResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteDataSourceBindingResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -51579,6 +52355,10 @@ type GetDataSourceBindingResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DataSourceBinding
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -51586,6 +52366,16 @@ type GetDataSourceBindingResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetDataSourceBindingResponse) GetJSON200() *DataSourceBinding {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetDataSourceBindingResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetDataSourceBindingResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -51629,6 +52419,10 @@ type UpsertDataSourceBindingResponse struct {
 	JSON200 *DataSourceBinding
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
@@ -51643,6 +52437,16 @@ func (r UpsertDataSourceBindingResponse) GetJSON200() *DataSourceBinding {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UpsertDataSourceBindingResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpsertDataSourceBindingResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpsertDataSourceBindingResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -51689,6 +52493,8 @@ type ListPipelineVersionsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PipelineVersionListResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -51698,6 +52504,11 @@ type ListPipelineVersionsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListPipelineVersionsResponse) GetJSON200() *PipelineVersionListResponse {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListPipelineVersionsResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -52070,12 +52881,16 @@ type AbandonProjectRepositorySetupResponse struct {
 	JSON200 *ProjectRepositorySetup
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -52086,6 +52901,11 @@ func (r AbandonProjectRepositorySetupResponse) GetJSON200() *ProjectRepositorySe
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r AbandonProjectRepositorySetupResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r AbandonProjectRepositorySetupResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -52101,6 +52921,11 @@ func (r AbandonProjectRepositorySetupResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r AbandonProjectRepositorySetupResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r AbandonProjectRepositorySetupResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetBody returns the raw response body bytes
@@ -52373,6 +53198,10 @@ type GetQueryExecutionSummaryResponse struct {
 	JSON200 *QueryExecutionSummary
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -52383,6 +53212,16 @@ func (r GetQueryExecutionSummaryResponse) GetJSON200() *QueryExecutionSummary {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetQueryExecutionSummaryResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetQueryExecutionSummaryResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetQueryExecutionSummaryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -52419,6 +53258,8 @@ type GetOrganizationRetentionPolicyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *OrganizationRetentionPolicy
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -52428,6 +53269,11 @@ type GetOrganizationRetentionPolicyResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetOrganizationRetentionPolicyResponse) GetJSON200() *OrganizationRetentionPolicy {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetOrganizationRetentionPolicyResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -52476,6 +53322,8 @@ type UpdateOrganizationRetentionPolicyResponse struct {
 	JSON200 *OrganizationRetentionPolicy
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -52490,6 +53338,11 @@ func (r UpdateOrganizationRetentionPolicyResponse) GetJSON200() *OrganizationRet
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UpdateOrganizationRetentionPolicyResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateOrganizationRetentionPolicyResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -52536,6 +53389,8 @@ type ListOrganizationRetentionRunsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *OrganizationRetentionRunList
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -52545,6 +53400,11 @@ type ListOrganizationRetentionRunsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListOrganizationRetentionRunsResponse) GetJSON200() *OrganizationRetentionRunList {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListOrganizationRetentionRunsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -52853,6 +53713,8 @@ type ListSecurityAuditEventsResponse struct {
 	JSON200 *EventListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 }
@@ -52865,6 +53727,11 @@ func (r ListSecurityAuditEventsResponse) GetJSON200() *EventListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListSecurityAuditEventsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListSecurityAuditEventsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -53773,8 +54640,8 @@ func (c *ClientWithResponses) RotateAPIKeyWithResponse(ctx context.Context, slug
 // ListRoleGrantsWithResponse performs a GET /organizations/{slug}/authorization/grants (the `ListRoleGrants` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ListRoleGrantsWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*ListRoleGrantsResponse, error) {
-	rsp, err := c.ListRoleGrants(ctx, slug, reqEditors...)
+func (c *ClientWithResponses) ListRoleGrantsWithResponse(ctx context.Context, slug SlugParam, params *ListRoleGrantsParams, reqEditors ...RequestEditorFn) (*ListRoleGrantsResponse, error) {
+	rsp, err := c.ListRoleGrants(ctx, slug, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -55104,8 +55971,8 @@ func (c *ClientWithResponses) ListDataSourceBindingsWithResponse(ctx context.Con
 // ListPipelineDeploymentsWithResponse performs a GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments (the `ListPipelineDeployments` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ListPipelineDeploymentsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reqEditors ...RequestEditorFn) (*ListPipelineDeploymentsResponse, error) {
-	rsp, err := c.ListPipelineDeployments(ctx, slug, projectSlug, environmentSlug, reqEditors...)
+func (c *ClientWithResponses) ListPipelineDeploymentsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListPipelineDeploymentsParams, reqEditors ...RequestEditorFn) (*ListPipelineDeploymentsResponse, error) {
+	rsp, err := c.ListPipelineDeployments(ctx, slug, projectSlug, environmentSlug, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -55896,8 +56763,8 @@ func (c *ClientWithResponses) UpsertDataSourceBindingWithResponse(ctx context.Co
 // ListPipelineVersionsWithResponse performs a GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions (the `ListPipelineVersions` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ListPipelineVersionsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*ListPipelineVersionsResponse, error) {
-	rsp, err := c.ListPipelineVersions(ctx, slug, projectSlug, pipelineSlug, reqEditors...)
+func (c *ClientWithResponses) ListPipelineVersionsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListPipelineVersionsParams, reqEditors ...RequestEditorFn) (*ListPipelineVersionsResponse, error) {
+	rsp, err := c.ListPipelineVersions(ctx, slug, projectSlug, pipelineSlug, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -56617,6 +57484,20 @@ func ParseListAlertDeliveryAttemptsResponse(rsp *http.Response) (*ListAlertDeliv
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	}
 
@@ -57344,6 +58225,13 @@ func ParseListRoleGrantsResponse(rsp *http.Response) (*ListRoleGrantsResponse, e
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case rsp.StatusCode == 403:
 		break // No content-type
@@ -58315,6 +59203,13 @@ func ParseListQueriesResponse(rsp *http.Response) (*ListQueriesResponse, error) 
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -58398,6 +59293,20 @@ func ParseDeleteQueryResponse(rsp *http.Response) (*DeleteQueryResponse, error) 
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -58437,6 +59346,13 @@ func ParseGetQueryResponse(rsp *http.Response) (*GetQueryResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -58572,6 +59488,20 @@ func ParseListQueryExecutionsResponse(rsp *http.Response) (*ListQueryExecutionsR
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -58611,6 +59541,20 @@ func ParseGetQueryExecutionResponse(rsp *http.Response) (*GetQueryExecutionRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -58690,6 +59634,20 @@ func ParseRestoreQueryResponse(rsp *http.Response) (*RestoreQueryResponse, error
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -59399,6 +60357,13 @@ func ParseListEventsResponse(rsp *http.Response) (*ListEventsResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -59491,6 +60456,20 @@ func ParseGetMemberInvitationResponse(rsp *http.Response) (*GetMemberInvitationR
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -59556,6 +60535,27 @@ func ParseRevokeMemberInvitationResponse(rsp *http.Response) (*RevokeMemberInvit
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -59644,6 +60644,27 @@ func ParseRemoveMemberResponse(rsp *http.Response) (*RemoveMemberResponse, error
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -60000,6 +61021,20 @@ func ParseListNotificationsResponse(rsp *http.Response) (*ListNotificationsRespo
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	}
 
 	return response, nil
@@ -60140,6 +61175,20 @@ func ParseListNotificationDeliveryAttemptsResponse(rsp *http.Response) (*ListNot
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -61105,6 +62154,20 @@ func ParseListDataSourceRefsResponse(rsp *http.Response) (*ListDataSourceRefsRes
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -61334,6 +62397,20 @@ func ParseListDataSourceBindingsResponse(rsp *http.Response) (*ListDataSourceBin
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -61366,6 +62443,13 @@ func ParseListPipelineDeploymentsResponse(rsp *http.Response) (*ListPipelineDepl
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
@@ -61406,6 +62490,13 @@ func ParseListPipelineTriggersResponse(rsp *http.Response) (*ListPipelineTrigger
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ErrorResponse
@@ -61531,6 +62622,13 @@ func ParseDeletePipelineTriggerResponse(rsp *http.Response) (*DeletePipelineTrig
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 
@@ -61976,6 +63074,13 @@ func ParseListPipelineValidationResultsResponse(rsp *http.Response) (*ListPipeli
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -62008,6 +63113,13 @@ func ParseGetPipelineValidationResultResponse(rsp *http.Response) (*GetPipelineV
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
@@ -63382,6 +64494,20 @@ func ParseCreateDataSourceRefResponse(rsp *http.Response) (*CreateDataSourceRefR
 		}
 		response.JSON201 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -63425,6 +64551,20 @@ func ParseDeleteDataSourceRefResponse(rsp *http.Response) (*DeleteDataSourceRefR
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -63457,6 +64597,20 @@ func ParseGetDataSourceRefResponse(rsp *http.Response) (*GetDataSourceRefRespons
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -63497,6 +64651,20 @@ func ParseUpdateDataSourceRefResponse(rsp *http.Response) (*UpdateDataSourceRefR
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -63779,6 +64947,20 @@ func ParseDeleteDataSourceBindingResponse(rsp *http.Response) (*DeleteDataSource
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -63811,6 +64993,20 @@ func ParseGetDataSourceBindingResponse(rsp *http.Response) (*GetDataSourceBindin
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -63852,6 +65048,20 @@ func ParseUpsertDataSourceBindingResponse(rsp *http.Response) (*UpsertDataSource
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -63891,6 +65101,13 @@ func ParseListPipelineVersionsResponse(rsp *http.Response) (*ListPipelineVersion
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
@@ -64197,6 +65414,13 @@ func ParseAbandonProjectRepositorySetupResponse(rsp *http.Response) (*AbandonPro
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -64217,6 +65441,13 @@ func ParseAbandonProjectRepositorySetupResponse(rsp *http.Response) (*AbandonPro
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	}
 
@@ -64425,6 +65656,20 @@ func ParseGetQueryExecutionSummaryResponse(rsp *http.Response) (*GetQueryExecuti
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	}
 
 	return response, nil
@@ -64450,6 +65695,13 @@ func ParseGetOrganizationRetentionPolicyResponse(rsp *http.Response) (*GetOrgani
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
@@ -64498,6 +65750,13 @@ func ParseUpdateOrganizationRetentionPolicyResponse(rsp *http.Response) (*Update
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -64537,6 +65796,13 @@ func ParseListOrganizationRetentionRunsResponse(rsp *http.Response) (*ListOrgani
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
@@ -64763,6 +66029,13 @@ func ParseListSecurityAuditEventsResponse(rsp *http.Response) (*ListSecurityAudi
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

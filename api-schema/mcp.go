@@ -28,11 +28,11 @@ func exportObject(components map[string]map[string]any, name string) (json.RawMe
 	if root["type"] != "object" || root["nullable"] == true {
 		return nil, xerror.Unexpected().Detailf("expected Core object component %q", name)
 	}
-	return exportMCPSchema(components, root, false)
+	return exportMCPSchema(components, root, false, false)
 }
 
-func exportMCPSchema(components map[string]map[string]any, root map[string]any, internal bool) (json.RawMessage, error) {
-	export := schemaExport{components: components, defs: map[string]any{}, internal: internal}
+func exportMCPSchema(components map[string]map[string]any, root map[string]any, internal, result bool) (json.RawMessage, error) {
+	export := schemaExport{components: components, defs: map[string]any{}, internal: internal, result: result}
 	object, err := export.convert(root)
 	if err != nil {
 		return nil, err
@@ -52,6 +52,7 @@ type schemaExport struct {
 	components map[string]map[string]any
 	defs       map[string]any
 	internal   bool
+	result     bool
 }
 
 func (e schemaExport) convert(raw any) (map[string]any, error) {
@@ -62,6 +63,13 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 	out := map[string]any{}
 	for key, value := range src {
 		switch key {
+		case "x-go-type", "x-go-type-skip-optional-pointer": // Generator hints do not change the JSON contract.
+		case "x-mcp-scalar":
+			if value != true || src["type"] != nil || src["nullable"] == true ||
+				src["allOf"] != nil || src["oneOf"] != nil || src["anyOf"] != nil {
+				return nil, xerror.Unexpected().Detail("invalid MCP scalar schema")
+			}
+			out["type"] = []string{"string", "boolean", "number"}
 		case "$ref":
 			ref, _ := value.(string)
 			name, local := strings.CutPrefix(ref, "#/components/schemas/")
@@ -138,6 +146,11 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 			if !mcpLocalDiscriminator(src, value) {
 				return nil, xerror.Unexpected().Detailf("unsupported OpenAPI discriminator")
 			}
+		case "readOnly":
+			if _, ok := value.(bool); !ok || !e.result {
+				return nil, xerror.Unexpected().Detail(`unsupported Core schema keyword "readOnly"`)
+			}
+			out[key] = value
 		case "type", "description", "title", "default", "enum", "required", "minimum", "maximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties":
 			out[key] = value
 		case "x-internal":
@@ -150,7 +163,7 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 		}
 	}
 	// Core rejects null for an untyped 3.0 schema unless a composition admits it.
-	if src["type"] == nil && src["$ref"] == nil && src["allOf"] == nil && src["oneOf"] == nil && src["anyOf"] == nil {
+	if out["type"] == nil && src["$ref"] == nil && src["allOf"] == nil && src["oneOf"] == nil && src["anyOf"] == nil {
 		out["type"] = []string{"object", "array", "string", "number", "boolean"}
 	}
 	if src["nullable"] == true {

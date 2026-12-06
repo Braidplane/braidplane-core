@@ -129,7 +129,7 @@ func (s *service) ListDataSourceRefs(
 	)
 	return model.ListResponse[model.DataSourceRef]{
 		Items:      refs,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -153,7 +153,7 @@ func (s *service) UpdateDataSourceRef(
 		if err := s.repo.LockDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
 			return err
 		}
-		protections, err := s.repo.ListProtectedBindingEnvironmentsForDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)
+		protections, err := s.repo.LockProtectedBindingEnvironmentsForDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)
 		if err != nil {
 			return err
 		}
@@ -214,11 +214,14 @@ func (s *service) DeleteDataSourceRef(
 	actor model.EventActor,
 ) error {
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if err := s.repo.LockDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
+			return err
+		}
 		ref, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)
 		if err != nil {
 			return err
 		}
-		protectedBindings, err := s.repo.ListProtectedBindingEnvironmentsForDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)
+		protectedBindings, err := s.repo.LockProtectedBindingEnvironmentsForDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug)
 		if err != nil {
 			return err
 		}
@@ -349,7 +352,7 @@ func (s *service) ListEnvironmentBindings(
 	)
 	return model.ListResponse[model.DataSourceBinding]{
 		Items:      bindings,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -362,7 +365,7 @@ func (s *service) DeleteEnvironmentBinding(
 	actor model.EventActor,
 ) error {
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		protection, protectionErr := s.repo.FindProjectEnvironmentProtection(ctx, tx, orgSlug, projectSlug, environmentSlug)
+		protection, protectionErr := s.repo.LockBindingEnvironmentProtection(ctx, tx, orgSlug, projectSlug, environmentSlug)
 		if protectionErr != nil {
 			return protectionErr
 		}

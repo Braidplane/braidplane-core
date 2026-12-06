@@ -397,7 +397,7 @@ func (s *service) ListRoles(
 
 	return model.ListResponse[model.OrgRole]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

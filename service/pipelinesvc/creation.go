@@ -24,7 +24,7 @@ import (
 )
 
 type creationRepository interface {
-	List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int) ([]*pipelinecreations.Row, error)
+	List(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) ([]*pipelinecreations.Row, error)
 	Create(context.Context, postgres.DBTX, slug.Slug, slug.Slug, *pipelinecreations.Row) (bool, error)
 	Get(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error)
 	Find(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug) (*pipelinecreations.Row, error)
@@ -66,24 +66,30 @@ type CreationService struct {
 	events        workerproducer.EventProducer
 }
 
-type CreationProposalPage struct {
-	Items   []*CreationProposal
-	HasMore bool
-}
+type CreationProposalPage = model.ListResponse[*CreationProposal]
 
-func (s *CreationService) List(ctx context.Context, org, project, owner, after slug.Slug, limit int) (*CreationProposalPage, error) {
-	if limit < 1 || limit > 100 {
+func (s *CreationService) List(ctx context.Context, org, project, owner slug.Slug, req model.ListRequest) (*CreationProposalPage, error) {
+	if req.Limit < 1 || req.Limit > 100 {
 		return nil, xerror.ValidationFailed().Detail("proposal page limit must be between 1 and 100")
 	}
+	if req.Cursor != "" {
+		if _, err := slug.New(req.Cursor); err != nil {
+			return nil, xerror.InvalidInput(xerror.Cursor).Detail("invalid creation cursor")
+		}
+	}
+	normalized, query := model.PrepareListQuery(req, "")
 	rows, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) ([]*pipelinecreations.Row, error) {
-		return s.repo.List(ctx, db, org, project, owner, after, limit+1)
+		return s.repo.List(ctx, db, org, project, owner, query)
 	})
 	if err != nil {
 		return nil, err
 	}
-	page := &CreationProposalPage{Items: make([]*CreationProposal, 0, min(len(rows), limit)), HasMore: len(rows) > limit}
-	if page.HasMore {
-		rows = rows[:limit]
+	rows, overflow := model.FinalizePage(rows, normalized)
+	next, prev := model.PageCursors(rows, normalized, overflow, func(row *pipelinecreations.Row) *string {
+		return new(row.Slug.String())
+	})
+	page := &CreationProposalPage{
+		Items: make([]*CreationProposal, 0, len(rows)), HasMore: next != nil, NextCursor: next, PrevCursor: prev,
 	}
 	for _, row := range rows {
 		proposal, err := creationDetail(project, row)

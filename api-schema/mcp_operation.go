@@ -18,6 +18,7 @@ type mcpDocument struct {
 		Parameters    map[string]mcpParameter
 		RequestBodies map[string]mcpRequestBody `yaml:"requestBodies"`
 		Responses     map[string]mcpResponse
+		Examples      map[string]mcpExample
 	}
 	internal bool
 }
@@ -68,8 +69,22 @@ type mcpResponse struct {
 }
 
 type mcpMedia struct {
-	Schema  map[string]any
-	Example any
+	Schema   map[string]any
+	Example  any
+	Examples map[string]mcpExample
+}
+
+type mcpExample struct {
+	Ref         string `yaml:"$ref"`
+	ExternalURL string `yaml:"externalValue"`
+	Summary     string
+	Value       yaml.Node
+}
+
+type MCPNamedExample struct {
+	Name    string `json:"name"`
+	Summary string `json:"summary,omitempty"`
+	Value   any    `json:"value"`
 }
 
 type MCPOperationContract struct {
@@ -79,20 +94,23 @@ type MCPOperationContract struct {
 	InputSchema  json.RawMessage       `json:"inputSchema"`
 	OutputSchema json.RawMessage       `json:"outputSchema"`
 	BodyExample  any                   `json:"bodyExample,omitempty"`
+	BodyExamples []MCPNamedExample     `json:"bodyExamples,omitempty"`
 	Responses    []MCPResponseContract `json:"responses"`
 }
 
 type MCPResponseContract struct {
-	Status      string   `json:"status"`
-	Description string   `json:"description"`
-	MediaTypes  []string `json:"mediaTypes,omitempty"`
-	Example     any      `json:"example,omitempty"`
+	Status      string            `json:"status"`
+	Description string            `json:"description"`
+	MediaTypes  []string          `json:"mediaTypes,omitempty"`
+	Example     any               `json:"example,omitempty"`
+	Examples    []MCPNamedExample `json:"examples,omitempty"`
 }
 
 // MCPFieldOmission removes an optional field from the delegated contract.
 type MCPFieldOmission struct {
 	Component, Property string
 	FromInput           bool
+	QueryParameter      string
 }
 
 // MCPOperationSchema projects one reviewed tenant operation from the public
@@ -111,7 +129,16 @@ func MCPArrayOperationSchema(operationID, successStatus, field string) (MCPOpera
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	return projector.operation(operationID, successStatus, field, nil)
+	return projector.operation(operationID, successStatus, field, false, nil)
+}
+
+// MCPOptionalOperationResult projects a REST object response and an explicitly mapped empty 204.
+func MCPOptionalOperationResult(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
+	projector, err := mcpSource()
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+	return projector.operation(operationID, successStatus, "", true, omissions)
 }
 
 // NewMCPProjector binds the conversion to a supplied OpenAPI document. An
@@ -167,10 +194,10 @@ func newMCPProjector(source []byte, includeInternal bool) (*MCPProjector, error)
 
 // Operation projects a selected operation with its reviewed schema omissions.
 func (p *MCPProjector) Operation(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
-	return p.operation(operationID, successStatus, "", omissions)
+	return p.operation(operationID, successStatus, "", false, omissions)
 }
 
-func (p *MCPProjector) operation(operationID, successStatus, arrayField string, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (p *MCPProjector) operation(operationID, successStatus, arrayField string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	location, found := p.operations[operationID]
 	if !p.includeInternal && (!found || location.internal) {
 		return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
@@ -190,7 +217,7 @@ func (p *MCPProjector) operation(operationID, successStatus, arrayField string, 
 	}
 	doc := p.doc
 	doc.internal = location.internal
-	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, arrayField, omissions)
+	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, arrayField, optionalResult, omissions)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
 	}
@@ -198,7 +225,7 @@ func (p *MCPProjector) operation(operationID, successStatus, arrayField string, 
 	return contract, nil
 }
 
-func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus, arrayField string, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus, arrayField string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	parameters := map[string]mcpParameter{}
 	for _, group := range [][]mcpParameter{inherited, operation.Parameters} {
 		seen := map[string]bool{}
@@ -213,6 +240,18 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			}
 			seen[key], parameters[key] = true, p
 		}
+	}
+
+	for _, omission := range omissions {
+		if omission.QueryParameter == "" {
+			continue
+		}
+		key := "query." + omission.QueryParameter
+		parameter, ok := parameters[key]
+		if !ok || parameter.Required {
+			return MCPOperationContract{}, xerror.Unexpected().Detailf("cannot omit optional MCP query parameter %q", omission.QueryParameter)
+		}
+		delete(parameters, key)
 	}
 
 	contract := MCPOperationContract{Description: operation.Description}
@@ -266,6 +305,10 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			return MCPOperationContract{}, xerror.Unexpected().Detailf("request requires a reviewed media mapping")
 		}
 		fields["body"], contract.BodyExample = media.Schema, media.Example
+		contract.BodyExamples, err = doc.namedMCPExamples(media)
+		if err != nil {
+			return MCPOperationContract{}, err
+		}
 		if body.Required {
 			required = append(required, "body")
 		}
@@ -274,7 +317,7 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required), doc.internal)
+	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required), doc.internal, false)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("input schema: %w", err)
 	}
@@ -284,6 +327,7 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		return MCPOperationContract{}, err
 	}
 
+	emptyResponse := false
 	for _, status := range slices.Sorted(maps.Keys(operation.Responses)) {
 		value := operation.Responses[status]
 		response, err := resolveMCPRef(value, value.Ref, "responses", doc.Components.Responses)
@@ -291,10 +335,19 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			return MCPOperationContract{}, err
 		}
 		media := response.Content["application/json"]
+		examples, err := doc.namedMCPExamples(media)
+		if err != nil {
+			return MCPOperationContract{}, err
+		}
 		contract.Responses = append(contract.Responses, MCPResponseContract{
 			Status: status, Description: response.Description, MediaTypes: slices.Sorted(maps.Keys(response.Content)), Example: media.Example,
+			Examples: examples,
 		})
 		if !strings.HasPrefix(status, "2") {
+			continue
+		}
+		if optionalResult && status == "204" && status != successStatus && len(response.Content) == 0 {
+			emptyResponse = true
 			continue
 		}
 		if status != successStatus {
@@ -308,6 +361,9 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s requires a reviewed media mapping", status)
 		}
 		if ref, ok := schema["$ref"].(string); ok {
+			if len(schema) != 1 {
+				return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s has a schema reference with siblings", status)
+			}
 			schema, err = resolveMCPRef(schema, ref, "schemas", outputComponents)
 			if err != nil {
 				return MCPOperationContract{}, err
@@ -329,10 +385,16 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		if schema["type"] != "object" || schema["nullable"] == true {
 			return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s requires a reviewed MCP result object", status)
 		}
-		contract.OutputSchema, err = exportMCPSchema(outputComponents, schema, doc.internal)
+		if optionalResult {
+			schema = map[string]any{"type": "object", "anyOf": []any{schema, mcpObject(map[string]any{}, nil)}}
+		}
+		contract.OutputSchema, err = exportMCPSchema(outputComponents, schema, doc.internal, true)
 		if err != nil {
 			return MCPOperationContract{}, xerror.Wrapf("output schema: %w", err)
 		}
+	}
+	if optionalResult && !emptyResponse {
+		return MCPOperationContract{}, xerror.Unexpected().Detail("MCP empty result requires a separate content-free 204 response")
 	}
 	if contract.OutputSchema == nil {
 		return MCPOperationContract{}, xerror.Unexpected().Detailf("missing success response %s", successStatus)
@@ -340,6 +402,28 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 	return contract, nil
 }
 
+func (doc mcpDocument) namedMCPExamples(media mcpMedia) ([]MCPNamedExample, error) {
+	var examples []MCPNamedExample
+	for _, name := range slices.Sorted(maps.Keys(media.Examples)) {
+		value := media.Examples[name]
+		example, err := resolveMCPRef(value, value.Ref, "examples", doc.Components.Examples)
+		if err != nil {
+			return nil, err
+		}
+		if example.Ref != "" || example.ExternalURL != "" || example.Value.Kind == 0 {
+			return nil, xerror.Unexpected().Detailf("MCP example %q requires an inline value", name)
+		}
+		var payload any
+		if err := example.Value.Decode(&payload); err != nil {
+			return nil, xerror.Wrapf("read MCP example %s: %w", name, err)
+		}
+		examples = append(examples, MCPNamedExample{Name: name, Summary: example.Summary, Value: payload})
+	}
+	return examples, nil
+}
+
+// MCP requires an explicit object root. The OpenAPI composition may already
+// imply that type. Keep its original branch constraints in the projection.
 func mcpComposedObject(schema map[string]any, components map[string]map[string]any) bool {
 	object := func(raw any) bool {
 		branch, _ := raw.(map[string]any)
@@ -366,6 +450,9 @@ func (doc mcpDocument) mcpComponents(omissions []MCPFieldOmission, fromInput boo
 	}
 	components := maps.Clone(doc.Components.Schemas)
 	for _, omission := range omissions {
+		if omission.QueryParameter != "" {
+			continue
+		}
 		if omission.FromInput != fromInput {
 			continue
 		}

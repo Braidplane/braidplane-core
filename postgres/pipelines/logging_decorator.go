@@ -669,7 +669,7 @@ func (_d RepositoryWithLogging) List(ctx context.Context, tx postgres.DBTX, orgS
 }
 
 // ListDeployments implements Repository.
-func (_d RepositoryWithLogging) ListDeployments(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug) (ppa1 []*PipelineDeployment, err error) {
+func (_d RepositoryWithLogging) ListDeployments(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug, req model.ListRequest) (ppa1 []*PipelineDeployment, err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -693,7 +693,7 @@ func (_d RepositoryWithLogging) ListDeployments(ctx context.Context, tx postgres
 			Err:         err,
 		})
 	}()
-	ppa1, err = _d._base.ListDeployments(_ctx, tx, orgSlug, projectSlug, environmentSlug)
+	ppa1, err = _d._base.ListDeployments(_ctx, tx, orgSlug, projectSlug, environmentSlug, req)
 	return
 }
 
@@ -727,7 +727,7 @@ func (_d RepositoryWithLogging) ListSpecs(ctx context.Context, tx postgres.DBTX,
 }
 
 // ListVersions implements Repository.
-func (_d RepositoryWithLogging) ListVersions(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug) (ppa1 []*PipelineVersion, err error) {
+func (_d RepositoryWithLogging) ListVersions(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug, req model.ListRequest) (ppa1 []*PipelineVersion, err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
@@ -751,7 +751,7 @@ func (_d RepositoryWithLogging) ListVersions(ctx context.Context, tx postgres.DB
 			Err:         err,
 		})
 	}()
-	ppa1, err = _d._base.ListVersions(_ctx, tx, orgSlug, projectSlug, pipelineSlug)
+	ppa1, err = _d._base.ListVersions(_ctx, tx, orgSlug, projectSlug, pipelineSlug, req)
 	return
 }
 

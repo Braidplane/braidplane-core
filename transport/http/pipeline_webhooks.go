@@ -49,22 +49,30 @@ func (s *server) ListPipelineWebhookDeliveries(c fiber.Ctx, slugParam api.SlugPa
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelineTriggers); err != nil {
 		return err
 	}
-	target := routeAuthorizationTarget(c, model.ResourcePipelineTriggers)
-	includeHistory, err := optionalAuthorizationResult(s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelineTriggers, target, false, "delivery_history"))
+	result, err := s.listPipelineWebhookDeliveries(c.Context(), s.restRelatedReadAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, triggerSlug, params)
 	if err != nil {
 		return err
 	}
-	response, err := s.pipelineWebhookService.ListDeliveries(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, includeHistory, model.ListRequest{
+	return c.JSON(result)
+}
+
+func (s *server) listPipelineWebhookDeliveries(ctx context.Context, access relatedReadAccess, org, project, env, trigger slug.Slug, params api.ListPipelineWebhookDeliveriesParams) (api.PipelineWebhookDeliveryListResponse, error) {
+	target := model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: project, EnvironmentSlug: env, Slug: trigger}
+	includeHistory, err := optionalAuthorizationResult(ctx, access.check(ctx, model.ResourcePipelineTriggers, target, "delivery_history", ""))
+	if err != nil {
+		return api.PipelineWebhookDeliveryListResponse{}, err
+	}
+	response, err := s.pipelineWebhookService.ListDeliveries(ctx, org, project, env, trigger, includeHistory, model.ListRequest{
 		Limit: int(valueOrZero(params.Limit)), Cursor: valueOrZero(params.Cursor), Direction: string(valueOrZero(params.Direction)),
 	})
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineWebhookDeliveryListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.PipelineWebhookDelivery, len(response.Items))
 	for i := range response.Items {
 		items[i] = pipelineWebhookDeliveryToAPI(response.Items[i])
 	}
-	return c.JSON(api.PipelineWebhookDeliveryListResponse{Deliveries: items, HasMore: response.HasMore, NextCursor: response.NextCursor, PrevCursor: response.PrevCursor})
+	return api.PipelineWebhookDeliveryListResponse{Deliveries: items, HasMore: response.HasMore, NextCursor: response.NextCursor, PrevCursor: response.PrevCursor}, nil
 }
 
 func (s *server) GetPipelineWebhookDelivery(c fiber.Ctx, slugParam api.SlugParam, projectSlugParam api.ProjectSlugParam, environmentSlugParam api.EnvironmentSlugParam, triggerSlugParam api.PipelineTriggerSlugParam, deliveryID api.PipelineWebhookDeliveryIDParam) error {
@@ -75,11 +83,19 @@ func (s *server) GetPipelineWebhookDelivery(c fiber.Ctx, slugParam api.SlugParam
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelineTriggers); err != nil {
 		return err
 	}
-	delivery, err := s.pipelineWebhookService.GetDelivery(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, deliveryID)
+	result, err := s.getPipelineWebhookDelivery(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, deliveryID)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(pipelineWebhookDeliveryToAPI(delivery))
+	return c.JSON(result)
+}
+
+func (s *server) getPipelineWebhookDelivery(ctx context.Context, org, project, env, trigger slug.Slug, deliveryID string) (api.PipelineWebhookDelivery, error) {
+	delivery, err := s.pipelineWebhookService.GetDelivery(ctx, org, project, env, trigger, deliveryID)
+	if err != nil {
+		return api.PipelineWebhookDelivery{}, err
+	}
+	return pipelineWebhookDeliveryToAPI(delivery), nil
 }
 
 func (s *server) ReplayPipelineWebhookDelivery(c fiber.Ctx, slugParam api.SlugParam, projectSlugParam api.ProjectSlugParam, environmentSlugParam api.EnvironmentSlugParam, triggerSlugParam api.PipelineTriggerSlugParam, deliveryID api.PipelineWebhookDeliveryIDParam) error {
@@ -114,7 +130,7 @@ func pipelineWebhookDeliveryToAPI(delivery pipelinewebhooksvc.DeliveryDiagnostic
 		ReceiverId: delivery.ReceiverID, DeliveryId: delivery.DeliveryID, PayloadDigest: delivery.PayloadDigest,
 		PayloadSizeBytes: delivery.PayloadSizeBytes, TriggerSlug: api.Slug(delivery.TriggerSlug), TriggerRevision: delivery.TriggerRevision,
 		PipelineSlug: api.Slug(delivery.PipelineSlug), Status: api.PipelineWebhookDeliveryStatus(delivery.Status),
-		MappedInputNames: append([]string(nil), delivery.MappedInputNames...), LinkedRunSlug: nullableSlug(delivery.LinkedRunSlug),
+		MappedInputNames: append([]string{}, delivery.MappedInputNames...), LinkedRunSlug: nullableSlug(delivery.LinkedRunSlug),
 		AttemptNumber: delivery.AttemptNumber, DuplicateCount: delivery.DuplicateCount,
 		FailureKind: failureKind, FailureReason: delivery.FailureReason, NextRetryAt: nullableTimestamp(delivery.NextRetryAt),
 		ReceivedAt: delivery.ReceivedAt, StartedAt: nullableTimestamp(delivery.StartedAt), CompletedAt: nullableTimestamp(delivery.CompletedAt),

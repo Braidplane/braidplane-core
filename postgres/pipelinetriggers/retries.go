@@ -284,15 +284,16 @@ func retryAttemptFromExecutionRow(row dbgen.LoadTriggerRetryAttemptForExecutionR
 	}
 
 	return TriggerRetryAttempt{
-		AttemptSlug:     slug.FromString(row.AttemptSlug),
-		Status:          status,
-		DecisionReason:  nullableTextValue(row.DecisionReason),
-		OrgSlug:         row.OrgSlug,
-		ProjectSlug:     row.ProjectSlug,
-		EnvironmentSlug: row.EnvironmentSlug,
-		TriggerSlug:     row.TriggerSlug,
-		TriggerRevision: row.TriggerRevision,
-		PipelineSlug:    slug.FromString(row.PipelineSlug),
+		AttemptSlug:       slug.FromString(row.AttemptSlug),
+		Status:            status,
+		DecisionReason:    nullableTextValue(row.DecisionReason),
+		OrgSlug:           row.OrgSlug,
+		ProjectSlug:       row.ProjectSlug,
+		EnvironmentSlug:   row.EnvironmentSlug,
+		TriggerSlug:       row.TriggerSlug,
+		TriggerRevision:   row.TriggerRevision,
+		StandingDelegated: row.StandingDelegated,
+		PipelineSlug:      slug.FromString(row.PipelineSlug),
 		VersionPolicy: model.PipelineTriggerVersionPolicy{
 			Mode:              versionPolicyMode,
 			PinnedVersionHash: optionalTextString(row.PinnedVersionHash),
@@ -561,4 +562,16 @@ func (r *repository) ListPendingRunFinalizationsForSystem(ctx context.Context, t
 		result = append(result, PendingRunFinalization{OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug, EnvironmentSlug: row.EnvironmentSlug, TriggerSlug: row.TriggerSlug, TriggerRevision: row.TriggerRevision, ScheduledAt: row.ScheduledAt.Time, RetryAttemptSlug: row.RetryAttemptSlug, ReceiverID: row.ReceiverID, DeliveryID: row.DeliveryID, AttemptNumber: int(row.AttemptNumber), DelegatedReplay: row.DelegatedReplay})
 	}
 	return result, nil
+}
+
+// ExcludeRefusedStandingRetryObligations ends a refused retry chain without
+// creating a terminal outcome that could start downstream runs.
+func (r *repository) ExcludeRefusedStandingRetryObligations(ctx context.Context, tx postgres.DBTX, org, project, environment, attempt slug.Slug) error {
+	err := dbgen.New(tx).ExcludeRefusedStandingRetryObligations(ctx, dbgen.ExcludeRefusedStandingRetryObligationsParams{
+		OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, AttemptSlug: attempt.String(),
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
 }

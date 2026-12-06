@@ -85,6 +85,21 @@ func TestMCPClassificationRequiresDelegatedToolPolicy(t *testing.T) {
 	}
 }
 
+func TestMCPClassificationRejectsCredentialBoundaryForDelegatedPolicy(t *testing.T) {
+	rows := [][]string{{"newAction", "credential_boundary", "Core security", "write", "", "Verify scope"}}
+	for _, principal := range []string{"session", "delegated user", "delegated machine"} {
+		t.Run(principal, func(t *testing.T) {
+			policy := map[string]binding{"newAction": {Method: "POST", Principals: []string{principal}}}
+			_, err := classify(policy, rows, nil)
+			if principal == "session" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "credential boundary has delegated policy")
+		})
+	}
+}
+
 func TestMCPCatalogRejectsMalformedInputs(t *testing.T) {
 	require.Equal(t, "/projects/{slug}:deploy/plan:latest", openAPIPath(`/projects/:slug\:deploy/plan\:latest`))
 	_, err := readRows("coverage.csv", strings.NewReader("one,two,three,four,five\na,b,c,d,e\n"), coverageCSVHeader)
@@ -109,6 +124,28 @@ paths:
 	rest[0][2] = "/projects"
 	_, err = publicOperationPolicy(doc, rest)
 	require.ErrorContains(t, err, "Core policy path /projects does not match OpenAPI path /projects/{project_slug}")
+}
+
+func TestPartialToolRecordsMissingVariantAndFailsCompleteCheck(t *testing.T) {
+	tools, err := corehttp.PublicMCPToolContracts()
+	require.NoError(t, err)
+	require.NotEmpty(t, tools)
+	tool := tools[0]
+	policy := map[string]binding{tool.Operation: {
+		Method: tool.Contract.Method, Path: tool.Contract.Path, Principals: []string{"delegated user"},
+		Scope: "tenant", Selectors: []string{"pipelines:update=pipelines"},
+	}}
+	rows := [][]string{{tool.Operation, "partial_tool", "", "", "", ""}}
+	_, err = classify(policy, rows, tools[:1])
+	require.ErrorContains(t, err, "missing pending variant")
+	rows[0][5] = "Standing authorization remains unavailable."
+	entries, err := classify(policy, rows, tools[:1])
+	require.NoError(t, err)
+	require.Equal(t, tool.Name, entries[0].Tool)
+	require.Equal(t, rows[0][5], entries[0].PendingVariant)
+	require.ErrorContains(t, requireCompleteCoverage(entries), "1 have pending variants")
+	entries[0].Status = "tool"
+	require.NoError(t, requireCompleteCoverage(entries))
 }
 
 func TestMCPCatalogOmitsRetiredUIRoutes(t *testing.T) {

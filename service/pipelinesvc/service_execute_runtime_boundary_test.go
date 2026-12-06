@@ -1455,7 +1455,7 @@ func TestValidateRunSourceSummary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := validateRunSourceSummary(tt.source)
+			got, err := validateRunSourceSummary(tt.source, false)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
@@ -2014,6 +2014,7 @@ func (s *runtimeBoundaryPipelineStore) ListVersions(
 	slug.Slug,
 	slug.Slug,
 	slug.Slug,
+	model.ListRequest,
 ) ([]*pipelinesrepo.PipelineVersion, error) {
 	return nil, errFakeRepositoryMethodNotUsed
 }
@@ -2078,6 +2079,7 @@ func (s *runtimeBoundaryPipelineStore) ListDeployments(
 	slug.Slug,
 	slug.Slug,
 	slug.Slug,
+	model.ListRequest,
 ) ([]*pipelinesrepo.PipelineDeployment, error) {
 	return nil, errFakeRepositoryMethodNotUsed
 }

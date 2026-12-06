@@ -52,7 +52,11 @@ func (r *Router) handleODCSCatalog(c fiber.Ctx) error {
 	}
 	switch {
 	case data.Contract == "":
-		resp, err := r.apiClient.ListODCSContractsWithResponse(c.Context(), data.Org, data.Project, &api.ListODCSContractsParams{Limit: &limit, Cursor: cursor}, editor)
+		params := &api.ListODCSContractsParams{Limit: &limit, Cursor: cursor}
+		if direction := api.ListODCSContractsParamsDirection(c.Query("direction")); direction.Valid() {
+			params.Direction = &direction
+		}
+		resp, err := r.apiClient.ListODCSContractsWithResponse(c.Context(), data.Org, data.Project, params, editor)
 		if err != nil || resp.JSON200 == nil {
 			if err == nil && resp.StatusCode() >= http.StatusBadRequest {
 				c.Status(resp.StatusCode())
@@ -62,10 +66,14 @@ func (r *Router) handleODCSCatalog(c fiber.Ctx) error {
 			data.Error = "Contracts could not be loaded. Check project access and try again."
 		} else {
 			data.Contracts = resp.JSON200.Contracts
-			data.NextContracts = resp.JSON200.NextCursor
+			data.PrevCursor, data.NextCursor = resp.JSON200.PrevCursor, resp.JSON200.NextCursor
 		}
 	case data.Revision == "":
-		resp, err := r.apiClient.ListODCSRevisionsWithResponse(c.Context(), data.Org, data.Project, data.Contract, &api.ListODCSRevisionsParams{Limit: &limit, Cursor: cursor}, editor)
+		params := &api.ListODCSRevisionsParams{Limit: &limit, Cursor: cursor}
+		if direction := api.ListODCSRevisionsParamsDirection(c.Query("direction")); direction.Valid() {
+			params.Direction = &direction
+		}
+		resp, err := r.apiClient.ListODCSRevisionsWithResponse(c.Context(), data.Org, data.Project, data.Contract, params, editor)
 		if err != nil || resp.JSON200 == nil {
 			if err == nil && resp.StatusCode() >= http.StatusBadRequest {
 				c.Status(resp.StatusCode())
@@ -75,7 +83,7 @@ func (r *Router) handleODCSCatalog(c fiber.Ctx) error {
 			data.Error = "Revisions could not be loaded. Check project access and try again."
 		} else {
 			data.Revisions = resp.JSON200.Revisions
-			data.NextRevisions = resp.JSON200.NextCursor
+			data.PrevCursor, data.NextCursor = resp.JSON200.PrevCursor, resp.JSON200.NextCursor
 		}
 	default:
 		resp, err := r.apiClient.GetODCSRevisionWithResponse(c.Context(), data.Org, data.Project, data.Contract, data.Revision, editor)

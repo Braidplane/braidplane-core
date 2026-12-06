@@ -1,9 +1,11 @@
 package apischema
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/apischema"
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
@@ -128,6 +130,63 @@ func TestMCPOperationSchemaExamples(t *testing.T) {
 	require.ErrorContains(t, err, "unknown public OpenAPI operation")
 }
 
+func TestMCPQueryParameterOmissionLeavesRESTSourceIntact(t *testing.T) {
+	rest, err := MCPOperationSchema("listSecurityAuditEvents", "200")
+	require.NoError(t, err)
+	require.Contains(t, string(rest.InputSchema), `"request_id"`)
+	projected, err := MCPOperationSchema("listSecurityAuditEvents", "200", MCPFieldOmission{QueryParameter: "request_id"})
+	require.NoError(t, err)
+	require.NotContains(t, string(projected.InputSchema), `"request_id"`)
+	require.Contains(t, string(projected.InputSchema), `"entity_slug"`)
+	_, err = MCPOperationSchema("listSecurityAuditEvents", "200", MCPFieldOmission{QueryParameter: "fixture-absent"})
+	require.ErrorContains(t, err, "cannot omit optional MCP query parameter")
+}
+
+func TestMCPCachedSchemaRetainsDiscriminatedResult(t *testing.T) {
+	contract, err := MCPOperationSchema("introspectDataSourceSchema", "200")
+	require.NoError(t, err)
+	output := compileExport(t, contract.OutputSchema)
+	require.Len(t, contract.Responses[0].Examples, 3)
+	for _, example := range contract.Responses[0].Examples {
+		require.NotEmpty(t, example.Summary)
+		require.NoError(t, output.Validate(example.Value), example.Name)
+	}
+	require.Error(t, output.Validate(map[string]any{"schema_type": "sql", "operations": []any{}}))
+	require.Error(t, output.Validate(nil))
+}
+
+func TestMCPNamedExampleRequiresValue(t *testing.T) {
+	doc := mcpDocument{}
+	var media mcpMedia
+	require.NoError(t, yaml.Unmarshal([]byte("examples: {nullExample: {value: null}}"), &media))
+	examples, err := doc.namedMCPExamples(media)
+	require.NoError(t, err)
+	require.Equal(t, []MCPNamedExample{{Name: "nullExample", Value: nil}}, examples)
+
+	var missingValue mcpMedia
+	require.NoError(t, yaml.Unmarshal([]byte("examples: {summaryOnly: {summary: Example}}"), &missingValue))
+	_, err = doc.namedMCPExamples(missingValue)
+	require.ErrorContains(t, err, `MCP example "summaryOnly" requires an inline value`)
+}
+
+func TestMCPHTTPAcknowledgementRequiresScalarValue(t *testing.T) {
+	raw, err := MCPObjectSchema("HTTPAcknowledgementCheck")
+	require.NoError(t, err)
+	schema := compileExport(t, raw)
+	for _, value := range []any{"ok", true, 1.5, json.Number("1e309")} {
+		require.NoError(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+	for _, value := range []any{nil, map[string]any{}, []any{}} {
+		require.Error(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+
+	rest, err := openapi3.NewLoader().LoadFromData(Source())
+	require.NoError(t, err)
+	require.NoError(t, rest.Components.Schemas["HTTPAcknowledgementCheck"].Value.VisitJSON(map[string]any{
+		"path": "status", "equals": json.Number("1e309"),
+	}))
+}
+
 func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	doc := mcpDocument{}
 	doc.Components.Parameters = map[string]mcpParameter{
@@ -146,7 +205,7 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 			"404": {Description: "Missing", Content: map[string]mcpMedia{"text/plain": {}}},
 		},
 	}
-	contract, err := doc.projectMCPOperation(operation, nil, "204", "", nil)
+	contract, err := doc.projectMCPOperation(operation, nil, "204", "", false, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"text/plain"}, contract.Responses[1].MediaTypes)
 	schema := compileExport(t, contract.InputSchema)
@@ -158,14 +217,14 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	require.Error(t, schema.Validate(map[string]any{"selector": "collapsed"}))
 
 	operation.Parameters = append(operation.Parameters, operation.Parameters[0])
-	_, err = doc.projectMCPOperation(operation, nil, "204", "", nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", "", false, nil)
 	require.ErrorContains(t, err, "duplicate parameter")
 	operation.Parameters = operation.Parameters[:2]
 	operation.Responses["200"] = mcpResponse{Content: map[string]mcpMedia{"text/csv": {}}}
-	_, err = doc.projectMCPOperation(operation, nil, "204", "", nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", "", false, nil)
 	require.ErrorContains(t, err, "unmapped success response")
 	delete(operation.Responses, "204")
-	_, err = doc.projectMCPOperation(operation, nil, "200", "", nil)
+	_, err = doc.projectMCPOperation(operation, nil, "200", "", false, nil)
 	require.ErrorContains(t, err, "reviewed media mapping")
 }
 
@@ -179,4 +238,30 @@ func TestMCPArrayOperationSchema(t *testing.T) {
 	require.Contains(t, string(contract.OutputSchema), `"type":"array"`)
 	_, err = MCPArrayOperationSchema("listProjects", "200", "connections")
 	require.ErrorContains(t, err, "no longer matches the reviewed array result")
+}
+
+func TestMCPDriftImpactValuesAcceptIntegersAndFractions(t *testing.T) {
+	contract, err := MCPOperationSchema("getDriftImpactReport", "200")
+	require.NoError(t, err)
+	var output map[string]any
+	require.NoError(t, json.Unmarshal(contract.OutputSchema, &output))
+	valueSchema := map[string]any{"$defs": output["$defs"], "$ref": "#/$defs/DriftImpactValue"}
+	raw, err := json.Marshal(valueSchema)
+	require.NoError(t, err)
+	value := compileExport(t, raw)
+	require.NoError(t, value.Validate(json.Number("42")))
+	require.NoError(t, value.Validate(json.Number("4.2")))
+}
+
+func TestMCPOptionalOperationResult(t *testing.T) {
+	_, err := MCPOperationSchema("getProjectRepositorySetup", "200")
+	require.ErrorContains(t, err, "unmapped success response 204")
+
+	contract, err := MCPOptionalOperationResult("getProjectRepositorySetup", "200",
+		MCPFieldOmission{Component: "ProjectRepositorySetup", Property: "authorization_url"})
+	require.NoError(t, err)
+	require.Contains(t, string(contract.OutputSchema), `"anyOf"`)
+	require.NotContains(t, string(contract.OutputSchema), `"authorization_url"`)
+	_, err = MCPOptionalOperationResult("listProjects", "200")
+	require.ErrorContains(t, err, "requires a separate content-free 204 response")
 }

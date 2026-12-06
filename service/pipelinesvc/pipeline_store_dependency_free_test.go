@@ -95,7 +95,7 @@ func TestPipelineStore_ReadMethodsUseRepositoryContracts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, pipelineSlug, specs[0].Slug)
 
-	versions, err := store.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug)
+	versions, err := store.ListVersions(ctx, orgSlug, defaultProjectSlug, pipelineSlug, model.ListRequest{})
 	require.NoError(t, err)
 	require.Equal(t, []*pipelinesrepo.PipelineVersion{version}, versions)
 

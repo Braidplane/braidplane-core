@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
@@ -32,6 +33,7 @@ const maxStructuralChecks = 4096
 // checkJournal writes through the existing run store so access, retention and
 // deletion stay identical to run history. It never stores evaluated values.
 type checkJournal struct {
+	runRowWrites      sync.Mutex
 	runner            *Runner
 	request           RunRequest
 	pipeline          *pipelinespec.Pipeline
@@ -265,6 +267,8 @@ func (j *checkJournal) persist(ctx context.Context) error {
 		ReplayOfRunSlug: j.request.ReplayOfRunSlug, ReplayFromStep: j.request.ReplayFromStep,
 	}, Timeline: *j.timeline, IncrementalDiagnostics: emptyIncrementalRunDiagnostics()}
 	redactRunResultSecrets(result, j.redactor)
+	j.runRowWrites.Lock()
+	defer j.runRowWrites.Unlock()
 	if err := j.runner.store.PersistRun(ctx, j.request.OrgSlug, j.request.ProjectSlug, j.request.EnvironmentSlug, j.pipeline, result); err != nil {
 		j.timeline.Revision--
 		return errCheckPersistence.With(err)
