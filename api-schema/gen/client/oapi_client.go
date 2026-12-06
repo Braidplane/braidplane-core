@@ -20418,6 +20418,9 @@ type EventOccurredFromFilterParam = time.Time
 // EventRequestIdFilterParam defines model for EventRequestIdFilterParam.
 type EventRequestIdFilterParam = string
 
+// FixedOrderCursorParam Example: 2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc
+type FixedOrderCursorParam = string
+
 // InventoryCursorParam defines model for InventoryCursorParam.
 type InventoryCursorParam = string
 
@@ -21368,8 +21371,8 @@ type ListDataSourceRefsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass the previous page's next_cursor unchanged.
+	Cursor *FixedOrderCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListDriftImpactReportsParams defines parameters for ListDriftImpactReports.
@@ -21419,8 +21422,8 @@ type ListDataSourceBindingsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass the previous page's next_cursor unchanged.
+	Cursor *FixedOrderCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListPipelineTriggersParams defines parameters for ListPipelineTriggers.

@@ -3038,7 +3038,7 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/FixedOrderCursorParam'
       responses:
         '200':
           description: List of data source refs
@@ -3153,7 +3153,7 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/FixedOrderCursorParam'
       responses:
         '200':
           description: List of environment data source bindings
@@ -10397,6 +10397,15 @@ components:
       name: cursor
       in: query
       description: Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+      required: false
+      schema:
+        type: string
+        example: "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+
+    FixedOrderCursorParam:
+      name: cursor
+      in: query
+      description: Pass the previous page's next_cursor unchanged.
       required: false
       schema:
         type: string

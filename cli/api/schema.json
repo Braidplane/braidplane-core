@@ -266,6 +266,15 @@
           "type": "string"
         }
       },
+      "FixedOrderCursorParam": {
+        "description": "",
+        "in": "query",
+        "name": "cursor",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
       "InvitationSlugParam": {
         "description": "",
         "in": "path",
@@ -27433,7 +27442,7 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "$ref": "#/components/parameters/CursorParam"
+            "$ref": "#/components/parameters/FixedOrderCursorParam"
           }
         ],
         "responses": {
@@ -27809,7 +27818,7 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "$ref": "#/components/parameters/CursorParam"
+            "$ref": "#/components/parameters/FixedOrderCursorParam"
           }
         ],
         "responses": {

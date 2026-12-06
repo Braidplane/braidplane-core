@@ -7749,7 +7749,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Pass the previous page's next_cursor unchanged."
                 },
                 "limit": {
                   "allOf": [
@@ -8012,7 +8012,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Pass the previous page's next_cursor unchanged."
                 },
                 "limit": {
                   "allOf": [

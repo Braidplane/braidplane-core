@@ -13977,6 +13977,9 @@ type EventOccurredFromFilterParam = time.Time
 // EventRequestIdFilterParam defines model for EventRequestIdFilterParam.
 type EventRequestIdFilterParam = string
 
+// FixedOrderCursorParam defines model for FixedOrderCursorParam.
+type FixedOrderCursorParam = string
+
 // InvitationSlugParam defines model for InvitationSlugParam.
 type InvitationSlugParam = Slug
 
@@ -14523,8 +14526,8 @@ type InspectODCSRevisionParams struct {
 
 // ListDataSourceRefsParams defines parameters for ListDataSourceRefs.
 type ListDataSourceRefsParams struct {
-	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *LimitParam            `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *FixedOrderCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListDriftImpactReportsParams defines parameters for ListDriftImpactReports.
@@ -14561,8 +14564,8 @@ type DisableProjectEnvironmentParams struct {
 
 // ListDataSourceBindingsParams defines parameters for ListDataSourceBindings.
 type ListDataSourceBindingsParams struct {
-	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *LimitParam            `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *FixedOrderCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListPipelineTriggersParams defines parameters for ListPipelineTriggers.
