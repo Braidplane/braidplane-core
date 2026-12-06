@@ -31,7 +31,7 @@ import (
 const (
 	MCPCatalogVersion         = "1"
 	mcpCatalogPageSize        = 8
-	mcpMaxToolDefinitionBytes = 24 * 1024
+	mcpMaxToolDefinitionBytes = 32 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
 	mcpEnvelopeAllowance      = 1024
 )
@@ -51,17 +51,19 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
-	Action           model.Action
-	Resource         model.Resource
-	Target           model.AuthorizationTarget
-	AdditionalChecks []MCPAdditionalCheck
-	Execute          func(context.Context, slug.Slug) (any, error)
+	Action              model.Action
+	Resource            model.Resource
+	Target              model.AuthorizationTarget
+	CheckWriteAdmission bool
+	AdditionalChecks    []MCPAdditionalCheck
+	Execute             func(context.Context, slug.Slug) (any, error)
 }
 
-// MCPAdditionalCheck checks another target for the same action and resource.
+// MCPAdditionalCheck checks another target. An omitted action uses the primary action.
 type MCPAdditionalCheck struct {
 	Target  model.AuthorizationTarget
 	Purpose string
+	Action  model.Action
 }
 
 type mcpCatalogEntry struct {
@@ -308,13 +310,21 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
 		Resource: invocation.Resource, Target: invocation.Target,
 	}
-	ctx, err = s.authorizeRequest(ctx, policyInput, invocation.Action != model.Read)
+	writeAdmission := invocation.Action != model.Read || invocation.CheckWriteAdmission
+	if writeAdmission && s.admissionService == nil {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
+	}
+	ctx, err = s.authorizeRequest(ctx, policyInput, writeAdmission)
 	if err != nil {
 		return safeMCPToolError(err)
 	}
 	for _, check := range invocation.AdditionalChecks {
-		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
-		ctx, err = s.authorizeRequest(ctx, policyInput, false)
+		input := policyInput
+		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Action != model.Unknown {
+			input.Action = check.Action
+		}
+		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
 		if err != nil {
 			return safeMCPToolError(err)
 		}
