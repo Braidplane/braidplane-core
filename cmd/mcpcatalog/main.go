@@ -335,7 +335,7 @@ func renderReference(catalog catalog) string {
 	out.WriteString("MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.\n")
 	out.WriteString("Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.\n")
 	out.WriteString("Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.\n")
-	out.WriteString("Send one JSON-RPC message per POST. The complete JSON body can be up to 65,536 bytes. Larger requests return HTTP 413.\n\n")
+	out.WriteString("Send one JSON-RPC message per POST. The standard request limit is 65,536 bytes. The `create_odcs_revision` tool allows a 2 MiB request body for a document up to 1 MiB. Requests over the applicable limit return HTTP 413.\n\n")
 	out.WriteString("For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values. Use an organization-bound grant with permission to read that organization. Let your HTTP client set the body length.\n\n")
 	out.WriteString("```http\n" + `
 POST /api/mcp HTTP/1.1
