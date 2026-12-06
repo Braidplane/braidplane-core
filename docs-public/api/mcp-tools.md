@@ -100,7 +100,7 @@ REST responses
 
 ## `update_disabled_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers must set enabled to false, and must set completion.execution_grant_enabled to false when updating a completion trigger.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
