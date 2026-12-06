@@ -158,6 +158,27 @@ func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetry
 	if runErr == nil {
 		return xerror.Unexpected().Detail("standing schedule retry completed without a run")
 	}
+	if xerror.Is(runErr, pipelinesvc.ErrExecutionPaused) || xerror.Is(runErr, pipelinesvc.ErrExecutionControlRevision) {
+		var requeued bool
+		err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			_, _, err := authorization.CheckStandingScheduleRetry(ctx, tx, target, attempt.AttemptSlug, attempt.RunSlug, workerJobID)
+			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+				return s.cancelStandingRetry(ctx, tx, attempt, workerJobID)
+			}
+			if err != nil {
+				return err
+			}
+			if err := authorization.RequeueStandingScheduleRetry(ctx, tx, attempt.AttemptSlug, attempt.RunSlug, workerJobID); err != nil {
+				return err
+			}
+			requeued = true
+			return nil
+		})
+		if err != nil || !requeued {
+			return err
+		}
+		return runErr
+	}
 	retained, err := s.executor.GetRun(ctx, target.Org, target.Project, target.Environment, attempt.RunSlug.String())
 	if err != nil && !xerror.Is(err, pipelinesvc.ErrPipelineRunNotFound) {
 		return xerror.Join(runErr, err)

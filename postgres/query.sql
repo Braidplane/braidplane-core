@@ -15435,6 +15435,29 @@ WHERE owner.organization_slug = sqlc.arg('org_slug') AND owner.project_slug = sq
     AND owner.attempt_slug = sqlc.arg('attempt_slug') AND owner.run_slug = sqlc.arg('run_slug')
     AND owner.job_id = sqlc.arg('job_id')::bigint;
 
+-- name: RequeueOwnedUnstartedStandingScheduleRetry :execrows
+WITH unstarted AS (
+    UPDATE pipeline_runs run
+    SET status = 'queued',
+        started_at = (run.timeline #>> '{events,0,at}')::timestamptz,
+        timeline = jsonb_set(run.timeline, '{status}', '"queued"'::jsonb) #- '{events,-1}'
+    FROM standing_schedule_retry_owners owner
+    WHERE run.id = owner.run_id AND owner.job_id = sqlc.arg('job_id')::bigint
+        AND owner.attempt_slug = sqlc.arg('attempt_slug') AND owner.run_slug = sqlc.arg('run_slug')
+        AND owner.attempt_status = 'running' AND run.status = 'running'
+        AND run.pipeline_version_id IS NULL AND run.deployment_id IS NULL
+        AND COALESCE(run.timeline->'revision', '0'::jsonb) = '0'::jsonb
+        AND run.timeline #>> '{events,0,type}' = 'run_queued'
+        AND run.timeline #>> '{events,-1,type}' = 'run_started'
+        AND pg_input_is_valid(run.timeline #>> '{events,0,at}', 'timestamp with time zone')
+    RETURNING owner.project_environment_id, owner.attempt_slug
+)
+UPDATE pipeline_trigger_retry_attempts attempt
+SET status = 'queued', started_at = NULL, updated_at = NOW()
+FROM unstarted
+WHERE (attempt.project_environment_id, attempt.attempt_slug) = (unstarted.project_environment_id, unstarted.attempt_slug)
+    AND attempt.status = 'running';
+
 -- name: ExcludeRefusedStandingRetryObligations :exec
 WITH refused AS (
     SELECT o.id AS organization_id, attempt.project_environment_id, attempt.root_run_slug

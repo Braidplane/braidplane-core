@@ -33410,6 +33410,44 @@ func (q *Queries) ReplayPipelineWebhookDelivery(ctx context.Context, arg ReplayP
 	return i, err
 }
 
+const requeueOwnedUnstartedStandingScheduleRetry = `-- name: RequeueOwnedUnstartedStandingScheduleRetry :execrows
+WITH unstarted AS (
+    UPDATE pipeline_runs run
+    SET status = 'queued',
+        started_at = (run.timeline #>> '{events,0,at}')::timestamptz,
+        timeline = jsonb_set(run.timeline, '{status}', '"queued"'::jsonb) #- '{events,-1}'
+    FROM standing_schedule_retry_owners owner
+    WHERE run.id = owner.run_id AND owner.job_id = $1::bigint
+        AND owner.attempt_slug = $2 AND owner.run_slug = $3
+        AND owner.attempt_status = 'running' AND run.status = 'running'
+        AND run.pipeline_version_id IS NULL AND run.deployment_id IS NULL
+        AND COALESCE(run.timeline->'revision', '0'::jsonb) = '0'::jsonb
+        AND run.timeline #>> '{events,0,type}' = 'run_queued'
+        AND run.timeline #>> '{events,-1,type}' = 'run_started'
+        AND pg_input_is_valid(run.timeline #>> '{events,0,at}', 'timestamp with time zone')
+    RETURNING owner.project_environment_id, owner.attempt_slug
+)
+UPDATE pipeline_trigger_retry_attempts attempt
+SET status = 'queued', started_at = NULL, updated_at = NOW()
+FROM unstarted
+WHERE (attempt.project_environment_id, attempt.attempt_slug) = (unstarted.project_environment_id, unstarted.attempt_slug)
+    AND attempt.status = 'running'
+`
+
+type RequeueOwnedUnstartedStandingScheduleRetryParams struct {
+	JobID       int64
+	AttemptSlug string
+	RunSlug     string
+}
+
+func (q *Queries) RequeueOwnedUnstartedStandingScheduleRetry(ctx context.Context, arg RequeueOwnedUnstartedStandingScheduleRetryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requeueOwnedUnstartedStandingScheduleRetry, arg.JobID, arg.AttemptSlug, arg.RunSlug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const requeuePipelineCreationProposal = `-- name: RequeuePipelineCreationProposal :execrows
 UPDATE pipeline_creation_proposals c
 SET status='publish_queued', result=NULL, failure_code='', request=$1,

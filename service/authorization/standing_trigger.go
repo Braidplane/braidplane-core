@@ -142,6 +142,20 @@ func CheckStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, target St
 	}, nil
 }
 
+// RequeueStandingScheduleRetry releases an owning worker before capture or provider execution began.
+func RequeueStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, attempt, run slug.Slug, jobID int64) error {
+	updated, err := dbgen.New(tx).RequeueOwnedUnstartedStandingScheduleRetry(ctx, dbgen.RequeueOwnedUnstartedStandingScheduleRetryParams{
+		AttemptSlug: attempt.String(), RunSlug: run.String(), JobID: jobID,
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if updated != 1 {
+		return xerror.Unexpected().Detail("standing schedule retry is no longer an unstarted owned attempt")
+	}
+	return nil
+}
+
 // SaveStandingTriggerDelegation binds the exact revision in its activation transaction.
 func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, operation string) error {
 	input := QueuedActorInput(Input{Operation: operation, OrgSlug: &target.Org}, DelegatedActor(ctx))

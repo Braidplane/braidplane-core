@@ -599,6 +599,22 @@ WHERE queue=$2 AND kind='pipeline_trigger_retry_execution' AND args->>'organizat
 			ResolutionDigest: &newDigest, DeployedByActorType: "system",
 		})
 		require.NoError(t, err)
+		// Model a pause reported after the retry is claimed but before runtime admits it.
+		_, err = pool.Exec(ctx, `
+CREATE FUNCTION pause_standing_retry_admission() RETURNS trigger LANGUAGE plpgsql
+AS $$ BEGIN RAISE EXCEPTION USING ERRCODE = 'BP278', MESSAGE = 'synthetic execution pause'; END; $$;
+CREATE TRIGGER pause_standing_retry_admission BEFORE UPDATE OF pipeline_version_id ON pipeline_runs
+FOR EACH ROW WHEN (OLD.pipeline_version_id IS NULL AND NEW.pipeline_version_id IS NOT NULL AND NEW.source_attempt_number = 2)
+EXECUTE FUNCTION pause_standing_retry_admission();`)
+		require.NoError(t, err)
+		paused := restarted.ExecuteTriggerRetryAttempt(ctx, retry)
+		_, err = pool.Exec(ctx, `DROP TRIGGER pause_standing_retry_admission ON pipeline_runs; DROP FUNCTION pause_standing_retry_admission()`)
+		require.NoError(t, err)
+		require.ErrorIs(t, paused, pipelinesvc.ErrExecutionPaused)
+		queuedRun, err = pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, retryRunSlug.String())
+		require.NoError(t, err)
+		require.Equal(t, "queued", queuedRun.Metadata.Status)
+		require.Equal(t, before+1, queryExecutor.Snapshot())
 		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, retry))
 		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, retry))
 		require.Equal(t, before+2, queryExecutor.Snapshot())
