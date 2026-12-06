@@ -73,8 +73,8 @@ tests. No package or test-name allowlist is maintained. CI distributes the compl
 suite over four standard shards with twenty-minute job budgets and a separate
 delegated-authorization shard with a twenty-five-minute job budget. The
 delegated package has a seventeen-minute test timeout; others keep twelve
-minutes. Packages run sequentially with fresh executions and package-owned fixtures. Each package
-has a twelve-minute timeout. The gate requires every
+minutes. Packages run sequentially with fresh executions and package-owned fixtures.
+The gate requires every
 discovered package to finish successfully with passing tests, and rejects any
 skip, test failure, empty discovery or missing package result.
 
