@@ -1,0 +1,40 @@
+metadata:
+  slug: local-inventory
+  name: Local inventory
+steps:
+  - kind: query
+    slug: read-csv
+    query:
+      data_source_ref: fixture-input
+      operation_type: git
+      operation_inline:
+        type: git
+        operation: read
+        path: input.csv
+        format: csv
+        has_header: true
+      output_contract:
+        representation: rows
+        fields:
+          - {name: sku, type: string, required: true}
+          - {name: label, type: string, required: true}
+  - kind: transform
+    slug: transform-label
+    transform:
+      inputs:
+        input: read-csv
+      sql: SELECT sku, label FROM input
+      output_kind: rows
+      output_contract:
+        representation: rows
+        fields:
+          - {name: sku, type: string, required: true}
+          - {name: label, type: string, required: true}
+  - kind: sink
+    slug: upsert-inventory
+    sink:
+      input: transform-label
+      data_source_ref: fixture-output
+      operation_type: sql
+      operation_ref: upsert-fixture-rows
+      idempotency_class: naturally_idempotent

@@ -199,6 +199,67 @@ Browser and connector E2E fixtures have separate requirements; see
 [frontend E2E](frontend/e2e/README.md). Starting the application alone does not
 qualify those journeys.
 
+## Run a pipeline fixture from a folder
+
+Use this source-checkout command on a disposable local instance you own.
+It uses Docker Compose 2.24.4 or newer, Git, and the OpenSSH client tools.
+Start the API and worker with the existing local connector settings:
+
+```sh
+ALLOW_PRIVATE_DATA_SOURCE_HOSTS=true ALLOW_PLAINTEXT_CONNECTORS=true task dev
+```
+
+In another shell, run the checked-in synthetic example. If you changed
+`COMPOSE_PROJECT_NAME` or `SERVER_PORT`, export the same values in this shell.
+
+```sh
+task pipeline-fixture -- examples/pipelines/local-fixture
+```
+
+The command creates a synthetic organization and development project and starts
+loopback Git and MySQL fixtures. It sets up the connections and binds the
+pipeline's two logical data-source references. It imports the snapshot, deploys
+it to `dev`, and waits for the run. The output shows the full `version`,
+`fixture_ref`, `run_id` and terminal status. An unchanged rerun reports
+`snapshot=reused` and `deployment=reused` and still starts a fresh run.
+
+Copy the [example folder](examples/pipelines/local-fixture/fixture.json) to
+experiment. Its manifest names a pipeline, CSV and transform SQL file by
+relative path. Keep the pipeline slug stable. In the generated spec, the
+command sets the inline Git read's path and branch, and loads the transform's
+SQL from the declared file. It leaves the original files untouched. The
+transform must produce `sku` and `label` for the `upsert-fixture-rows` sink.
+The sink upserts into MySQL's `fixture_rows` by `sku`. Rows whose keys are
+absent from a new version remain in the table.
+
+Read the example's two rows using the `compose_project` value from the run:
+
+```sh
+docker exec -e MYSQL_PWD=braidplanepass COMPOSE_PROJECT-mysql-connector-test \
+  mysql -u braidplane braidplane -e 'SELECT sku, label FROM fixture_rows ORDER BY sku'
+```
+
+The example produces `ALPHA, ALPHA` and `BETA, BETA`.
+
+Change the CSV and SQL, then rerun the same command. To reproduce an earlier
+run, pass its full version hash using the same folder path:
+
+```sh
+task pipeline-fixture -- --version FULL_SPEC_HASH examples/pipelines/local-fixture
+```
+
+This deploys the selected version and reads its original CSV from its write-once
+branch. Keep the scratch Compose project, its volumes, and
+`.worktree/pipeline-fixtures` together with the local application state. The
+scratch project name appears as `compose_project` in the output.
+
+The command owns this scratch project. Use the command to change its deployment.
+
+A failure names its stage, such as `import` or `run`. Fix an import error in
+your folder and rerun. If submission or waiting fails, look up the reported run
+ID in Core. If the run exists, wait for a terminal status before starting
+another run, including a different version.
+
 ## CI and artifacts
 
 The [CI trust boundary](doc/CI_TRUST_BOUNDARY.md) describes validation isolation,

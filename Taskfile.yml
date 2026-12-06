@@ -24,6 +24,10 @@ tasks:
     desc: Build and run the local application with retained keys and database
     cmds:
       - python3 scripts/dev.py
+  pipeline-fixture:
+    desc: Run a local CSV-to-MySQL pipeline fixture through Community Core
+    cmds:
+      - bash scripts/go-toolchain.sh run ./cmd/pipeline-fixture {{.CLI_ARGS}}
   build:
     desc: Build the Community backend, administrator tool, frontend, migrator, CLI and CSS
     cmds:
