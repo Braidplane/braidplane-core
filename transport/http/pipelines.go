@@ -48,29 +48,34 @@ func (s *server) ListPipelines(
 		return err
 	}
 
-	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-	listReq := toPipelinesListRequest(params)
-	response, err := s.pipelinesService.List(c.Context(), orgSlug, projectSlug, userSlug, listReq)
+	response, err := s.listPipelines(c.Context(), orgSlug, projectSlug, reqctx.GetUserSlug(c, s.sessionStore), params)
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listPipelines(ctx context.Context, org, project, user slug.Slug, params api.ListPipelinesParams) (api.PipelineListResponse, error) {
+	response, err := s.pipelinesService.List(ctx, org, project, user, toPipelinesListRequest(params))
+	if err != nil {
+		return api.PipelineListResponse{}, mapServiceErrorContext(ctx, err)
+	}
 	pipelinesResponse := make([]api.PipelineRef, len(response.Items))
 	for i, item := range response.Items {
 		apiPipeline, mapErr := toAPIPipelineRef(item)
 		if mapErr != nil {
 			slog.Error("failed to map pipeline list item", logging.ErrorAttr(mapErr))
-			return apierror.InternalServerError()
+			return api.PipelineListResponse{}, apierror.InternalServerError()
 		}
 		pipelinesResponse[i] = apiPipeline
 	}
 
-	return c.JSON(api.PipelineListResponse{
+	return api.PipelineListResponse{
 		Pipelines:  pipelinesResponse,
 		HasMore:    response.HasMore,
 		NextCursor: response.NextCursor,
 		PrevCursor: response.PrevCursor,
-	})
+	}, nil
 }
 
 // GetPipeline returns a persisted pipeline definition by slug.
@@ -93,24 +98,29 @@ func (s *server) GetPipeline(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-
-	pipeline, err := s.pipelinesService.Get(c.Context(), orgSlug, projectSlug, pipelineSlug, userSlug)
+	response, err := s.getPipeline(c.Context(), orgSlug, projectSlug, pipelineSlug, reqctx.GetUserSlug(c, s.sessionStore))
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
+	return c.JSON(response)
+}
 
-	apiPipeline, err := toAPIPipeline(orgSlug, pipeline)
+func (s *server) getPipeline(ctx context.Context, org, project, identity, user slug.Slug) (api.Pipeline, error) {
+	pipeline, err := s.pipelinesService.Get(ctx, org, project, identity, user)
+	if err != nil {
+		return api.Pipeline{}, mapServiceErrorContext(ctx, err)
+	}
+	apiPipeline, err := toAPIPipeline(org, pipeline)
 	if err != nil {
 		slog.Error("failed to map pipeline", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+		return api.Pipeline{}, apierror.InternalServerError()
 	}
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(ctx) != "" {
 		apiPipeline.HasPendingSpec = new(apiPipeline.Draft != nil)
 		redactPipelineDraftDiagnostics(apiPipeline.Draft)
 	}
 
-	return c.JSON(apiPipeline)
+	return apiPipeline, nil
 }
 
 // UpdatePipeline queues a Git proposal for an existing materialized pipeline.
@@ -633,20 +643,26 @@ func (s *server) FormatPipelineSpec(
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	if !req.Format.Valid() {
-		return apierror.ValidationFailed("Invalid pipeline spec format: expected json or yaml")
+	response, err := formatPipelineSpec(c.Context(), req)
+	if err != nil {
+		return err
 	}
+	return c.JSON(response)
+}
 
+func formatPipelineSpec(ctx context.Context, req api.PipelineSpecFormatRequest) (api.PipelineSpecFormatResponse, error) {
+	if !req.Format.Valid() {
+		return api.PipelineSpecFormatResponse{}, apierror.ValidationFailed("Invalid pipeline spec format: expected json or yaml")
+	}
 	formattedData, diagnostics, err := pipelineformat.FormatData(string(req.Format), []byte(req.Data))
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineSpecFormatResponse{}, mapServiceErrorContext(ctx, err)
 	}
-
-	return c.JSON(api.PipelineSpecFormatResponse{
+	return api.PipelineSpecFormatResponse{
 		Format:      api.PipelineSpecFormatResponseFormat(req.Format),
 		Data:        string(formattedData),
 		Diagnostics: toAPIPipelineSpecFormatDiagnostics(diagnostics),
-	})
+	}, nil
 }
 
 // GetPipelineDraft returns a persisted draft definition by pipeline slug.
@@ -671,21 +687,28 @@ func (s *server) GetPipelineDraft(
 		return err
 	}
 
-	draft, err := s.pipelinesService.GetDraft(c.Context(), orgSlug, projectSlug, pipelineSlug, userSlug)
+	response, err := s.getPipelineDraft(c.Context(), orgSlug, projectSlug, pipelineSlug, userSlug)
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
+	return c.JSON(response)
+}
 
+func (s *server) getPipelineDraft(ctx context.Context, org, project, pipeline, user slug.Slug) (api.PipelineDraftResponse, error) {
+	draft, err := s.pipelinesService.GetDraft(ctx, org, project, pipeline, user)
+	if err != nil {
+		return api.PipelineDraftResponse{}, mapServiceErrorContext(ctx, err)
+	}
 	apiDraft, err := toAPIPipelineDraft(draft)
 	if err != nil {
 		slog.Error("failed to map pipeline draft", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+		return api.PipelineDraftResponse{}, apierror.InternalServerError()
 	}
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(ctx) != "" {
 		redactPipelineDraftDiagnostics(&apiDraft)
 	}
 
-	return c.JSON(api.PipelineDraftResponse{Draft: apiDraft})
+	return api.PipelineDraftResponse{Draft: apiDraft}, nil
 }
 
 // SavePipelineDraft stores or updates mutable draft content for a pipeline.
@@ -902,17 +925,24 @@ func (s *server) ListPipelineVersions(
 		return err
 	}
 
-	items, err := s.pipelinesService.ListVersions(c.Context(), orgSlug, projectSlug, pipelineSlug)
+	response, err := s.listPipelineVersions(c.Context(), orgSlug, projectSlug, pipelineSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listPipelineVersions(ctx context.Context, org, project, pipeline slug.Slug) (api.PipelineVersionListResponse, error) {
+	items, err := s.pipelinesService.ListVersions(ctx, org, project, pipeline)
+	if err != nil {
+		return api.PipelineVersionListResponse{}, err
+	}
 	response := make([]api.PipelineVersionRef, len(items))
 	for i, item := range items {
 		response[i] = toAPIPipelineVersionRef(item)
 	}
 
-	return c.JSON(api.PipelineVersionListResponse{Versions: response})
+	return api.PipelineVersionListResponse{Versions: response}, nil
 }
 
 // GetPipelineVersion returns one persisted immutable pipeline version snapshot.
@@ -937,26 +967,27 @@ func (s *server) GetPipelineVersion(
 		return err
 	}
 
-	version, err := s.pipelinesService.GetVersion(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		pipelineSlug,
-		specHashParam,
-	)
+	response, err := s.getPipelineVersion(c.Context(), orgSlug, projectSlug, pipelineSlug, specHashParam)
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(response)
+}
 
+func (s *server) getPipelineVersion(ctx context.Context, org, project, pipeline slug.Slug, specHash string) (api.PipelineVersion, error) {
+	version, err := s.pipelinesService.GetVersion(ctx, org, project, pipeline, specHash)
+	if err != nil {
+		return api.PipelineVersion{}, mapServiceErrorContext(ctx, err)
+	}
 	apiVersion, err := toAPIPipelineVersion(version)
 	if err != nil {
 		slog.Error("failed to map pipeline version", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+		return api.PipelineVersion{}, apierror.InternalServerError()
 	}
 
 	apiVersion.CompositionAdmissionEnabled = true
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.JSON(apiVersion)
+	return apiVersion, nil
 }
 
 // ListPipelineDeployments returns deployed pipeline versions for an environment.
@@ -979,22 +1010,24 @@ func (s *server) ListPipelineDeployments(
 		return err
 	}
 
-	deployments, err := s.pipelinesService.ListDeployments(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-	)
+	response, err := s.listPipelineDeployments(c.Context(), orgSlug, projectSlug, environmentSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listPipelineDeployments(ctx context.Context, org, project, environment slug.Slug) (api.PipelineDeploymentListResponse, error) {
+	deployments, err := s.pipelinesService.ListDeployments(ctx, org, project, environment)
+	if err != nil {
+		return api.PipelineDeploymentListResponse{}, err
+	}
 	response := make([]api.PipelineDeployment, len(deployments))
 	for i, deployment := range deployments {
 		response[i] = toAPIPipelineDeployment(deployment)
 	}
 
-	return c.JSON(api.PipelineDeploymentListResponse{Deployments: response})
+	return api.PipelineDeploymentListResponse{Deployments: response}, nil
 }
 
 // GetPipelineDeployment returns one environment-scoped deployment pointer.
@@ -1019,18 +1052,19 @@ func (s *server) GetPipelineDeployment(
 		return err
 	}
 
-	deployment, err := s.pipelinesService.GetDeployment(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		pipelineSlug,
-	)
+	response, err := s.getPipelineDeployment(c.Context(), orgSlug, projectSlug, environmentSlug, pipelineSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
-	return c.JSON(toAPIPipelineDeployment(deployment))
+func (s *server) getPipelineDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug) (api.PipelineDeployment, error) {
+	deployment, err := s.pipelinesService.GetDeployment(ctx, org, project, environment, pipeline)
+	if err != nil {
+		return api.PipelineDeployment{}, err
+	}
+	return toAPIPipelineDeployment(deployment), nil
 }
 
 // ComparePipelineDeployment checks a candidate against the observed deployment revision.

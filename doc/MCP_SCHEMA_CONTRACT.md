@@ -112,6 +112,8 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   backward-compatible text copy. Numeric JSON literals are limited to 1024 bytes,
   with exponents between -1024 and 1024. Each tool definition is capped at
   48 KiB. A catalog page holds up to eight definitions within the response budget.
+  If the server rejects a cursor after the visible catalog changes, restart
+  `tools/list` without a cursor.
 - The MCP server identity carries the binary's Go module version when available.
   A development build can report its source revision. Protocol dates and the
   numeric catalog format version are separate from that product identity.
@@ -136,6 +138,7 @@ If `list_queries` returns `MCP_RESULT_TOO_LARGE`, retry with a smaller
 result at 96 KiB. If a single definition exceeds the cap, read it through the
 authorized REST endpoint `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
 
+CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
 
