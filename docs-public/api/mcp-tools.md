@@ -697,6 +697,62 @@ REST responses
 }
 ```
 
+## `create_project`
+
+Creates a new project in the organization. Project slugs are unique within the organization.
+
+OpenAPI operation `createProject` uses `POST /organizations/{slug}/projects`.
+
+REST responses
+
+- `201` Project created
+- `404` Organization not found
+- `409` Project slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations",
+    "slug": "operations"
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2026-05-12T10:30:00Z",
+  "name": "Operations",
+  "pipeline_backend": null,
+  "slug": "operations",
+  "updated_at": "2026-05-12T10:30:00Z"
+}
+```
+
+## `update_project`
+
+Updates a project identified by organization slug and project slug. Full replacement of mutable fields.
+
+OpenAPI operation `updateProject` uses `PUT /organizations/{slug}/projects/{project_slug}`.
+
+REST responses
+
+- `200` Project updated
+- `404` Organization or project not found
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations workspace"
+  }
+}
+```
+
 ## `get_project`
 
 Returns a project identified by organization slug and project slug.
@@ -719,6 +775,18 @@ REST responses
   "updated_at": "2026-05-12T10:30:00Z"
 }
 ```
+
+## `get_effective_permissions`
+
+Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
+
+OpenAPI operation `getEffectivePermissions` uses `GET /organizations/{slug}/authorization/permissions`.
+
+REST responses
+
+- `200` Allowed Core resource and action pairs for this target. Missing targets and denied access both return an empty list.
+- `400` Invalid selector or permission
+- `401` Authentication required
 
 ## `list_connector_descriptors`
 

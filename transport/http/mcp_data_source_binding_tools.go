@@ -44,7 +44,7 @@ func parseMCPBindingArgs[Body, Query any](raw json.RawMessage) (mcpBindingArgs[B
 
 func (path mcpBindingPath) invocation(action model.Action, execute func(context.Context, slug.Slug) (any, error)) MCPInvocation {
 	return MCPInvocation{
-		Action: action, Resource: model.ResourceDataSources, ProjectDataSourceBindings: true,
+		Action: action, Resource: model.ResourceDataSources, projectDataSourceBindings: true,
 		Target:  dataSourceBindingTarget(path.Project, path.Pipeline, path.Environment, path.Ref, action == model.Update),
 		Execute: execute,
 	}
@@ -181,6 +181,7 @@ func (s *server) prepareMCPUpsertDataSourceBinding(raw json.RawMessage) (MCPInvo
 		}
 		return dataSourceBindingToAPI(binding), nil
 	})
+	invocation.CheckWriteAdmission = true
 	invocation.AdditionalChecks = []MCPAdditionalCheck{{Action: model.Read, Target: model.AuthorizationTarget{Kind: "datasources", Slug: source}}}
 	return invocation, nil
 }
