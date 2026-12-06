@@ -201,6 +201,42 @@ func TestSSHCredentialPathsSurviveDestinationPinning(t *testing.T) {
 	require.Contains(t, lines, "hostkeyalias 127.0.0.1")
 }
 
+func TestSSHAskpassReturnsPassphraseAndRemovesPrivateFile(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	const passphrase = `-n 'fixture' \ $HOME`
+	env, cleanup, err := sshAskpassEnv(passphrase)
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+	var askpass, passphraseFile string
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		switch key {
+		case "SSH_ASKPASS":
+			askpass = value
+		case repostore.SSHPassphraseFileEnv:
+			passphraseFile = value
+		}
+	}
+	require.NotEmpty(t, askpass)
+	privateFile := passphraseFile
+	if privateFile == "" {
+		privateFile = askpass
+	}
+	info, err := os.Stat(privateFile)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0o077)
+	require.NotContains(t, strings.Join(env, "\n"), passphrase)
+	// #nosec G204 -- Execute the helper selected by Core for these synthetic credentials.
+	command := exec.CommandContext(t.Context(), askpass, "Passphrase for fixture")
+	command.Env = env
+	output, err := command.Output()
+	require.NoError(t, err)
+	require.Equal(t, passphrase+"\n", string(output))
+	cleanup()
+	_, err = os.Stat(privateFile)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
 func TestAuthEnv_InvalidAuthType(t *testing.T) {
 	t.Parallel()
 

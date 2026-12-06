@@ -16,6 +16,7 @@ import (
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
@@ -1067,7 +1068,7 @@ func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult,
 		WorkspaceFile *result.FileResult         `json:"workspace_file,omitempty"`
 	}{}
 
-	if err := json.Unmarshal(raw, &stored); err != nil {
+	if err := jsonvalue.Unmarshal(raw, &stored); err != nil {
 		return apiResult, xerror.Unexpected().With(err)
 	}
 
@@ -1158,13 +1159,6 @@ func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult,
 			return apiResult, xerror.Unexpected().Detail("stored HTTP result payload is nil")
 		}
 
-		var body any
-		if len(stored.HTTP.Body) > 0 {
-			if err := json.Unmarshal(stored.HTTP.Body, &body); err != nil {
-				body = string(stored.HTTP.Body)
-			}
-		}
-
 		httpResult := api.HTTPExecutionResult{
 			ResultType: api.HTTPExecutionResultResultTypeHttp,
 			Type:       vendorType,
@@ -1176,7 +1170,7 @@ func storedExecutionResultToHTTP(raw json.RawMessage) (api.QueryExecutionResult,
 			}{
 				StatusCode: stored.HTTP.StatusCode,
 				Headers:    &stored.HTTP.Headers,
-				Body:       body,
+				Body:       queryHTTPResultBody(stored.HTTP.Body),
 				File:       filePayloadMetadataToAPI(stored.HTTP.File),
 			},
 			DurationMs: int(stored.DurationMs),
@@ -1634,6 +1628,39 @@ func apiParamsToService(apiParams *[]api.QueryParameter) []*queriessvc.QueryPara
 	return result
 }
 
+func queryHTTPResultBody(raw []byte) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var body any
+	if err := jsonvalue.Unmarshal(raw, &body); err != nil || !httpResultNumbersFitFloat64(body) {
+		return string(raw)
+	}
+	return body
+}
+
+// Generated API clients decode arbitrary HTTP response bodies into float64.
+func httpResultNumbersFitFloat64(value any) bool {
+	switch value := value.(type) {
+	case json.Number:
+		_, err := value.Float64()
+		return err == nil
+	case []any:
+		for _, item := range value {
+			if !httpResultNumbersFitFloat64(item) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, item := range value {
+			if !httpResultNumbersFitFloat64(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // executionResultToHTTP converts a connector ExecutionResult to the API QueryExecutionResult type.
 func executionResultToHTTP(r *result.ExecutionResult) (api.QueryExecutionResult, error) {
 	var apiResult api.QueryExecutionResult
@@ -1716,14 +1743,6 @@ func executionResultToHTTP(r *result.ExecutionResult) (api.QueryExecutionResult,
 			return apiResult, xerror.Unexpected().Detail("invalid HTTP result type")
 		}
 
-		// Unmarshal the JSON body to interface{} for the API response
-		var body any
-		if len(httpData.Body) > 0 {
-			if err := json.Unmarshal(httpData.Body, &body); err != nil {
-				body = string(httpData.Body) // Fallback to string if not valid JSON
-			}
-		}
-
 		result := api.HTTPExecutionResult{
 			ResultType: api.HTTPExecutionResultResultTypeHttp,
 			Type:       r.VendorType(),
@@ -1735,7 +1754,7 @@ func executionResultToHTTP(r *result.ExecutionResult) (api.QueryExecutionResult,
 			}{
 				StatusCode: httpData.StatusCode,
 				Headers:    &httpData.Headers,
-				Body:       body,
+				Body:       queryHTTPResultBody(httpData.Body),
 				File:       filePayloadMetadataToAPI(httpData.File),
 			},
 			DurationMs: int(r.DurationMs()),

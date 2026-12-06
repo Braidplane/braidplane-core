@@ -2026,7 +2026,7 @@ func toAPIIncrementalSummary(
 		CheckpointStatus:    api.PipelineRunCheckpointStatus(summary.CheckpointStatus),
 		SourceStepSlug:      summary.SourceStepSlug,
 		BlockedReason:       summary.BlockedReason,
-		ReplaySafetyStatus:  api.PipelineRunReplaySafetyStatus(summary.ReplaySafetyStatus),
+		ReplaySafetyStatus:  runReplaySafetyStatus(summary.ReplaySafetyStatus),
 		ReplayBlockedReason: summary.ReplayBlockedReason,
 		BackfillSeriesSlug:  summary.BackfillSeriesSlug,
 		BackfillChunkIndex:  summary.BackfillChunkIndex,
@@ -2051,11 +2051,19 @@ func toAPIIncrementalDiagnostics(
 	return api.PipelineRunIncrementalDiagnostics{
 		Sources: sources,
 		ReplaySafety: api.PipelineRunReplaySafety{
-			Status:        api.PipelineRunReplaySafetyStatus(diagnostics.ReplaySafety.Status),
+			Status:        runReplaySafetyStatus(diagnostics.ReplaySafety.Status),
 			BlockedSink:   diagnostics.ReplaySafety.BlockedSink,
 			BlockedReason: diagnostics.ReplaySafety.BlockedReason,
 		},
 	}
+}
+
+func runReplaySafetyStatus(status string) api.PipelineRunReplaySafetyStatus {
+	if status == "" {
+		// Historical attempts without recorded evidence cannot establish safe replay.
+		return api.PipelineRunReplaySafetyStatusBlocked
+	}
+	return api.PipelineRunReplaySafetyStatus(status)
 }
 
 func toAPICheckpointSummary(

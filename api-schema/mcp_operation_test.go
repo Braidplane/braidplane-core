@@ -4,9 +4,110 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/apischema"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
+
+func TestMCPProjectorUsesComposedOpenAPIWithoutChangingPublicContracts(t *testing.T) {
+	var core, distribution map[string]any
+	require.NoError(t, yaml.Unmarshal(Source(), &core))
+	require.NoError(t, yaml.Unmarshal([]byte(`
+paths:
+  /organizations/{slug}/fixture-report:
+    x-internal: true
+    parameters:
+      - name: slug
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: distributionReport
+      description: Distribution report fixture
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Synthetic report
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DistributionReport'}
+              example: {state: ready, note: null}
+components:
+  schemas:
+    DistributionReport:
+      x-internal: true
+      type: object
+      required: [state, note]
+      additionalProperties: false
+      properties:
+        state: {type: string, enum: [ready]}
+        note: {type: string, nullable: true}
+`), &distribution))
+	require.NoError(t, apischema.MergeManaged(core, distribution))
+	composed, err := yaml.Marshal(core)
+	require.NoError(t, err)
+	projector, err := NewMCPProjector(composed)
+	require.NoError(t, err)
+	contract, err := projector.Operation("distributionReport", "200")
+	require.NoError(t, err)
+	require.Equal(t, "GET", contract.Method)
+	require.Equal(t, "/organizations/{slug}/fixture-report", contract.Path)
+	require.Equal(t, "Distribution report fixture", contract.Description)
+	input := compileExport(t, contract.InputSchema)
+	require.NoError(t, input.Validate(map[string]any{"query": map[string]any{"cursor": "fixture"}}))
+	require.Error(t, input.Validate(map[string]any{"path": map[string]any{"slug": "tenant"}}))
+	output := compileExport(t, contract.OutputSchema)
+	require.NoError(t, output.Validate(contract.Responses[0].Example))
+	require.Error(t, output.Validate(map[string]any{"state": "ready"}))
+	require.NotContains(t, string(contract.OutputSchema), "x-internal")
+
+	public, err := MCPOperationSchema("getProject", "200")
+	require.NoError(t, err)
+	composedPublic, err := projector.Operation("getProject", "200")
+	require.NoError(t, err)
+	require.Equal(t, public, composedPublic)
+	_, err = MCPOperationSchema("distributionReport", "200")
+	require.ErrorContains(t, err, "unknown public OpenAPI operation")
+	publicOnly, err := newMCPProjector(composed, false)
+	require.NoError(t, err)
+	_, err = publicOnly.Operation("distributionReport", "200")
+	require.ErrorContains(t, err, "unknown public OpenAPI operation")
+
+	paths := core["paths"].(map[string]any)
+	paths["/duplicate-fixture"] = paths["/organizations/{slug}/fixture-report"]
+	duplicate, err := yaml.Marshal(core)
+	require.NoError(t, err)
+	_, err = NewMCPProjector(duplicate)
+	require.ErrorContains(t, err, `duplicate OpenAPI operation ID "distributionReport"`)
+}
+
+func TestMCPProjectorRejectsInternalSchemaUnderPublicOperation(t *testing.T) {
+	projector, err := NewMCPProjector([]byte(`
+openapi: 3.0.4
+paths:
+  /fixture-report:
+    get:
+      operationId: publicReport
+      responses:
+        '200':
+          description: Synthetic report
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DistributionReport'}
+components:
+  schemas:
+    DistributionReport:
+      x-internal: true
+      type: object
+`))
+	require.NoError(t, err)
+	_, err = projector.Operation("publicReport", "200")
+	require.ErrorContains(t, err, "internal MCP schema requires an explicit internal operation")
+}
 
 func TestMCPOperationSchemaExamples(t *testing.T) {
 	project, err := MCPOperationSchema("getProject", "200")

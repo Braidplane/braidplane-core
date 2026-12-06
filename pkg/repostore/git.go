@@ -366,6 +366,7 @@ var gitEnvBlocklist = map[string]struct{}{
 	"GIT_NO_REPLACE_OBJECTS":           {},
 	"GIT_REPLACE_REF_BASE":             {},
 	"GIT_SHALLOW_FILE":                 {},
+	SSHPassphraseFileEnv:               {},
 }
 
 var gitEnvPrefixBlocklist = []string{
