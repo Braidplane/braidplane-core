@@ -5810,11 +5810,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions:
     get:
       summary: List query executions
-      description: List execution history for a specific query
+      description: >-
+        Lists retained executions of one saved query. If MCP returns
+        `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller
+        `limit`. Use the authorized REST endpoint if a single execution still
+        exceeds the MCP limit.
       tags:
         - queries
       operationId: listQueryExecutions
@@ -5840,6 +5856,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Query or organization not found
           content:
@@ -5850,7 +5878,9 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug}:
     get:
       summary: Get query execution
-      description: Retrieve details of a specific query execution
+      description: >-
+        Retrieves details for one retained query execution. If MCP returns
+        `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
       tags:
         - queries
       operationId: getQueryExecution
@@ -5868,6 +5898,18 @@ paths:
                 $ref: '#/components/schemas/QueryExecutionRecord'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
           content:
             application/json:
               schema:
@@ -6164,6 +6206,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -6190,6 +6238,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineValidationResultRecord'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -17498,7 +17552,7 @@ components:
           example: true
         default_value:
           type: string
-          description: Default value for the parameter (JSON-encoded)
+          description: Default value supplied as text in the parameter's data type.
           example: "100"
         description:
           type: string
@@ -25048,7 +25102,9 @@ components:
               $ref: '#/components/schemas/FilePayloadMetadata'
             rows:
               type: array
-              description: Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.
               items:
                 type: object
                 additionalProperties: true
@@ -25065,7 +25121,8 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names (optional metadata)
+              nullable: true
+              description: Column names, or null when the result has no column metadata.
               items:
                 type: string
               example: ["id", "email", "last_login_at"]
@@ -25113,11 +25170,12 @@ components:
             operation_type:
               type: string
               description: MongoDB operation that was executed
-              enum: [find, aggregate, count_documents, insert_one, update_one, delete_one, update_many, delete_many]
+              enum: [find, aggregate, count_documents, insert_one, insert_many, update_one, delete_one, update_many, delete_many]
               example: "find"
             documents:
               type: array
-              description: Result documents (for find/aggregate operations)
+              nullable: true
+              description: Result documents for find or aggregate operations, or null when no document array was returned.
               items:
                 type: object
                 additionalProperties: true
@@ -25268,7 +25326,9 @@ components:
               example: search
             rows:
               type: array
-              description: Normalized result rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Normalized result rows, or null when the result has no row array.
               items:
                 type: object
                 additionalProperties: true
@@ -25285,7 +25345,9 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names present in the rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Column names present in the rows, or null when the result has no column metadata.
               items:
                 type: string
               example: [hs_object_id, email, firstname]
@@ -25358,7 +25420,8 @@ components:
               example: "/exports/users-2026-03-21.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25457,7 +25520,8 @@ components:
               example: "data/2026-04-01/users.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25556,7 +25620,8 @@ components:
               example: "exports/users-2026-03-21.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25658,7 +25723,8 @@ components:
               example: "file-id"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true

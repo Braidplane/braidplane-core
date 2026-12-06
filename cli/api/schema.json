@@ -4304,6 +4304,7 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "sheet": {
@@ -4759,6 +4760,7 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "sheet": {
@@ -6637,6 +6639,7 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "inserted_id": {
@@ -6659,6 +6662,7 @@
                   "aggregate",
                   "count_documents",
                   "insert_one",
+                  "insert_many",
                   "update_one",
                   "delete_one",
                   "update_many",
@@ -8931,7 +8935,9 @@
                 "items": {
                   "type": "string"
                 },
-                "type": "array"
+                "nullable": true,
+                "type": "array",
+                "x-go-type-skip-optional-pointer": true
               },
               "has_more": {
                 "description": "",
@@ -8965,7 +8971,9 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
-                "type": "array"
+                "nullable": true,
+                "type": "array",
+                "x-go-type-skip-optional-pointer": true
               }
             },
             "required": [
@@ -18615,6 +18623,7 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "sheet": {
@@ -18851,6 +18860,7 @@
                 "items": {
                   "type": "string"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "file": {
@@ -18866,7 +18876,9 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
-                "type": "array"
+                "nullable": true,
+                "type": "array",
+                "x-go-type-skip-optional-pointer": true
               }
             },
             "required": [
@@ -21109,6 +21121,7 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
+                "nullable": true,
                 "type": "array"
               },
               "target_path": {
@@ -24132,6 +24145,26 @@
             },
             "description": ""
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "404": {
             "content": {
               "application/json": {
@@ -24175,6 +24208,26 @@
             "description": ""
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -29141,6 +29194,16 @@
             },
             "description": ""
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "403": {
             "content": {
               "application/json": {
@@ -29178,6 +29241,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PipelineValidationResultRecord"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -32645,6 +32718,26 @@
             "description": ""
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {

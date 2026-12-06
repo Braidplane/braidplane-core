@@ -69,6 +69,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
+	{"get_pipeline_validation_result", "getPipelineValidationResult", "200", "reads the status of one retained validation result", "exact result scope and redacted diagnostics", nil},
 	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
 	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
@@ -137,6 +139,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"create_project", "createProject", "201", "creates a project with the installation's usual defaults", "organization scope, project admission and actor attribution", nil},
 	{"update_project", "updateProject", "200", "updates the name of the selected project", "exact project scope, write consent and actor attribution", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
+	{"get_query_execution", "getQueryExecution", "200", "reads a retained execution using delegated result redaction", "exact execution scope and result parity", nil},
+	{"get_query_execution_summary", "getQueryExecutionSummary", "200", "reads the latest successful saved-query execution identity", "organization scope and identity parity", nil},
 	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
 	{"create_query", "createQuery", "201", "saves a query definition for one data source", "exact source create authority and saved definition parity", nil},
 	{"update_query", "updateQuery", "200", "replaces a saved query definition", "exact query update authority and replacement parity", nil},
@@ -156,6 +160,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_project_environments", "listProjectEnvironments", "200", "lists environments enabled for one project", "project scope and environment discovery", nil},
 	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
+	{"list_query_executions", "listQueryExecutions", "200", "lists retained executions using delegated result redaction", "query scope, pagination and result parity", nil},
 	{"list_queries", "listQueries", "200", "lists saved query definitions for one source", "source scope and separate restore permission for deleted definitions", nil},
 	{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
@@ -205,15 +210,20 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
 		"listDataSources":                     {s.prepareMCPListDataSources, dataSourcesAvailable},
+		"getQueryExecution":                   {s.prepareMCPGetQueryExecution, queriesAvailable},
+		"getQueryExecutionSummary":            {s.prepareMCPQueryExecutionSummary, queriesAvailable},
 		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
 		"createQuery":                         {s.prepareMCPCreateQuery, queryWritesAvailable},
 		"updateQuery":                         {s.prepareMCPUpdateQuery, queryWritesAvailable},
+		"listQueryExecutions":                 {s.prepareMCPListQueryExecutions, queriesAvailable},
 		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
 		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
+		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},
+		"getPipelineValidationResult":        {s.prepareMCPGetPipelineValidationResult, pipelinesAvailable},
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},

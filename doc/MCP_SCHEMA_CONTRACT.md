@@ -122,8 +122,8 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   with exponents between -1024 and 1024. Each tool definition is capped at
   48 KiB. A catalog page holds up to eight definitions within the response
   budget. The saved-query create and update tools return the query and data
-  source slugs as a receipt. Use the authorized query read to retrieve the
-  saved definition.
+  source slugs as a receipt. Retrieve the definition with `get_query`. If it
+  returns `MCP_RESULT_TOO_LARGE`, use the authorized REST query detail endpoint.
   If the server rejects a cursor after the visible catalog changes, restart
   `tools/list` without a cursor.
 - The MCP server identity carries the binary's Go module version when available.

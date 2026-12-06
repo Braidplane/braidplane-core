@@ -33,7 +33,7 @@ func (s *server) prepareMCPListQueries(raw json.RawMessage) (MCPInvocation, erro
 	params.Limit = (*api.LimitParam)(args.Query.Limit)
 	invocation := MCPInvocation{
 		Action: model.Read, Resource: model.ResourceQueries,
-		Target: model.AuthorizationTarget{Kind: "datasources", Slug: source},
+		Target: queryAuthorizationTarget(source, "", ""),
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			return s.listQueries(ctx, org, source, params)
 		},
@@ -64,7 +64,7 @@ func (s *server) prepareMCPGetQuery(raw json.RawMessage) (MCPInvocation, error) 
 	}
 	return MCPInvocation{
 		Action: model.Read, Resource: model.ResourceQueries,
-		Target: model.AuthorizationTarget{Kind: "queries", DataSourceSlug: source, Slug: query},
+		Target: queryAuthorizationTarget(source, query, ""),
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			return s.getQuery(ctx, org, source, query)
 		},
@@ -129,7 +129,7 @@ func (s *server) prepareMCPUpdateQuery(raw json.RawMessage) (MCPInvocation, erro
 	}
 	return MCPInvocation{
 		Action: model.Update, Resource: model.ResourceQueries,
-		Target: model.AuthorizationTarget{Kind: "queries", DataSourceSlug: source, Slug: query},
+		Target: queryAuthorizationTarget(source, query, ""),
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			saved, err := s.updateQueryDefinition(ctx, org, source, query, reqctx.AuditActor(ctx), body, args.Body)
 			return mcpQueryWriteReceipt{DataSourceSlug: saved.DataSourceSlug, Slug: saved.Slug}, err
@@ -157,4 +157,76 @@ func decodeMCPQueryWriteBody(raw json.RawMessage, target any) error {
 		return err
 	}
 	return json.Unmarshal(encoded, target)
+}
+
+type mcpQueryExecutionPath struct {
+	Source    string `json:"ds_slug"`
+	Query     string `json:"query_slug"`
+	Execution string `json:"execution_slug"`
+}
+
+func (p mcpQueryExecutionPath) querySlugs() (slug.Slug, slug.Slug, error) {
+	source, err := slug.New(p.Source)
+	if err != nil {
+		return "", "", err
+	}
+	query, err := slug.New(p.Query)
+	return source, query, err
+}
+
+func (s *server) prepareMCPListQueryExecutions(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path  mcpQueryExecutionPath `json:"path"`
+		Query struct {
+			api.ListQueryExecutionsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	source, query, err := args.Path.querySlugs()
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	params := args.Query.ListQueryExecutionsParams
+	params.Limit = (*api.LimitParam)(args.Query.Limit)
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceQueries, Target: queryAuthorizationTarget(source, query, ""),
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.listQueryExecutions(ctx, org, source, query, params)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPGetQueryExecution(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path mcpQueryExecutionPath `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	source, query, err := args.Path.querySlugs()
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	execution, err := slug.New(args.Path.Execution)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceQueries, Target: queryAuthorizationTarget(source, query, execution),
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getQueryExecution(ctx, org, source, query, execution)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPQueryExecutionSummary(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceQueries,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getQueryExecutionSummary(ctx, org)
+		},
+	}, nil
 }
