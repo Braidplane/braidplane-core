@@ -96,10 +96,11 @@ func (s *server) ListPipelineTriggers(
 }
 
 func (s *server) listPipelineTriggers(ctx context.Context, access relatedReadAccess, org, project, env slug.Slug, params api.ListPipelineTriggersParams) (api.PipelineTriggerListResponse, error) {
-	response, err := s.pipelineTriggersService.ListPipelineTriggers(
-		ctx, org, project, env,
-		listRequestFromPipelineTriggerParams(params),
-	)
+	req, err := listRequestFromPipelineTriggerParams(params)
+	if err != nil {
+		return api.PipelineTriggerListResponse{}, err
+	}
+	response, err := s.pipelineTriggersService.ListPipelineTriggers(ctx, org, project, env, req)
 	if err != nil {
 		return api.PipelineTriggerListResponse{}, mapServiceErrorContext(ctx, err)
 	}
@@ -692,11 +693,21 @@ func pipelineSchedulePreflightToAPI(preflight *model.PipelineSchedulePreflight) 
 	}
 }
 
-func listRequestFromPipelineTriggerParams(params api.ListPipelineTriggersParams) model.ListRequest {
-	return model.ListRequest{
-		Limit:  int(ptr.Value(params.Limit)),
-		Cursor: ptr.Value(params.Cursor),
+func listRequestFromPipelineTriggerParams(params api.ListPipelineTriggersParams) (model.PipelineTriggerListRequest, error) {
+	req := model.PipelineTriggerListRequest{
+		ListRequest: model.ListRequest{
+			Limit: int(ptr.Value(params.Limit)), Cursor: ptr.Value(params.Cursor), Direction: string(ptr.Value(params.Direction)),
+		},
+		Enabled: params.Enabled,
 	}
+	if params.PipelineSlug != nil {
+		pipeline, err := slug.New(*params.PipelineSlug)
+		if err != nil {
+			return req, apierror.ValidationFailed("Invalid pipeline slug")
+		}
+		req.PipelineSlug = pipeline
+	}
+	return req, nil
 }
 
 // listRequestFromPipelineScheduleFireParams maps fire-history paging parameters to the shared list request.

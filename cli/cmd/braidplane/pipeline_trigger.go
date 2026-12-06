@@ -27,10 +27,9 @@ type triggerPipelineCommand struct {
 
 type listPipelineTriggersCommand struct {
 	apiPipelineFlags
+	pageFlags
 
 	Environment string `help:"Project environment slug." name:"environment" env:"BRAIDPLANE_ENVIRONMENT"`
-	Limit       int32  `help:"Maximum number of triggers to return." name:"limit"`
-	Cursor      string `help:"Pagination cursor from a previous list response." name:"cursor"`
 }
 
 // Run lists environment-scoped pipeline trigger definitions.
@@ -44,7 +43,8 @@ func (c *listPipelineTriggersCommand) Run(output *cliOutput, runtime *cliRuntime
 		return err
 	}
 
-	params, err := listPipelineTriggersParams(c.Limit, c.Cursor)
+	params := &api.ListPipelineTriggersParams{}
+	err = applyPageFlags(c.pageFlags, &params.Limit, &params.Cursor, &params.Direction)
 	if err != nil {
 		return err
 	}
@@ -603,13 +603,4 @@ func pipelineTriggerRetryFailureKinds(rawKinds []string) ([]api.PipelineTriggerR
 		return kinds[left] < kinds[right]
 	})
 	return kinds, nil
-}
-
-// listPipelineTriggersParams validates pagination flags for trigger list commands.
-func listPipelineTriggersParams(limit int32, cursor string) (*api.ListPipelineTriggersParams, error) {
-	params := &api.ListPipelineTriggersParams{}
-	if err := applyLimitCursor(limit, cursor, &params.Limit, &params.Cursor); err != nil {
-		return nil, err
-	}
-	return params, nil
 }

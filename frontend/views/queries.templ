@@ -619,20 +619,7 @@ templ QueriesPageContent(dataSources []api.DataSource, selectedDataSource string
 				</section>
 			}
 		}
-		if prevCursor != "" || hasMore {
-			<div class="mt-6 flex items-center justify-end gap-2">
-				if prevCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL(QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, prevCursor)) } hx-get={ QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, prevCursor) } hx-target="#queries-workspace" hx-select="#queries-workspace" hx-swap="outerHTML show:none focus-scroll:false" hx-push-url="true" data-preserve-scroll>Previous</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-				}
-				if hasMore && nextCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL(QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, nextCursor)) } hx-get={ QueriesListCursorHref(orgSlug, selectedDataSource, showDeleted, nextCursor) } hx-target="#queries-workspace" hx-select="#queries-workspace" hx-swap="outerHTML show:none focus-scroll:false" hx-push-url="true" data-preserve-scroll>Next</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-				}
-			</div>
-		}
+		@PageNavigation("Query pages", listPageHref(QueriesListHref(orgSlug, selectedDataSource, "", showDeleted), "cursor", "direction", prevCursor, "prev"), listPageHref(QueriesListHref(orgSlug, selectedDataSource, "", showDeleted), "cursor", "direction", nextCursor, "next"), "#queries-workspace")
 	</div>
 	<script src={ versionedAssetPath("/assets/js/query_param_editor.js") }></script>
 }
