@@ -1,6 +1,8 @@
 package httpsecurity
 
 import (
+	"bufio"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,25 +27,39 @@ func TestMCPRequestBodyLimitBeforeRouting(t *testing.T) {
 		require.NoError(t, app.ShutdownWithTimeout(time.Second))
 		require.NoError(t, <-done)
 	})
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 
 	for _, tc := range []struct {
 		path          string
 		bytes, status int
 		chunked       bool
 	}{
-		{path: MCPResourcePath, bytes: MCPMaxRequestBytes, status: http.StatusNoContent},
-		{path: MCPResourcePath, bytes: MCPMaxRequestBytes + 1, status: http.StatusRequestEntityTooLarge},
-		{path: MCPResourcePath, bytes: MCPMaxRequestBytes + 1, status: http.StatusRequestEntityTooLarge, chunked: true},
-		{path: "/other", bytes: MCPMaxRequestBytes + 1, status: http.StatusNoContent},
+		{path: MCPResourcePath, bytes: MCPMaxEnvelopeBytes, status: http.StatusNoContent},
+		{path: MCPResourcePath, bytes: MCPMaxEnvelopeBytes + 1, status: http.StatusRequestEntityTooLarge},
+		{path: MCPResourcePath, bytes: MCPMaxEnvelopeBytes + 1, status: http.StatusRequestEntityTooLarge, chunked: true},
+		{path: "/other", bytes: MCPMaxEnvelopeBytes + 1, status: http.StatusNoContent},
 	} {
+		if tc.status == http.StatusRequestEntityTooLarge {
+			// Supply the known size without racing to write the rejected body.
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", listener.Addr().String())
+			require.NoError(t, err)
+			require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+			if tc.chunked {
+				_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n%x\r\n", tc.path, tc.bytes)
+			} else {
+				_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: local\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", tc.path, tc.bytes)
+			}
+			require.NoError(t, err)
+			response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.status, response.StatusCode)
+			require.NoError(t, response.Body.Close())
+			require.NoError(t, conn.Close())
+			continue
+		}
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+listener.Addr().String()+tc.path,
 			strings.NewReader(strings.Repeat("x", tc.bytes)))
 		require.NoError(t, err)
-		if tc.chunked {
-			request.ContentLength = -1
-			request.TransferEncoding = []string{"chunked"}
-		}
 		response, err := client.Do(request)
 		require.NoError(t, err)
 		require.NoError(t, response.Body.Close())

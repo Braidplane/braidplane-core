@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -832,6 +833,8 @@ WHERE c.organization_id=10 AND c.project_id=11 AND c.slug='read-orders'`,
 		digest := fmt.Sprintf("sha256:%x", sha256.Sum256(original))
 		valid := path("artifact-orders", "v1", legacyRepo, "contracts/orders.json")
 		store("contracts/orders.json", "v1", digest, original)
+		largeArtifact := []byte(document + strings.Repeat(" ", odcs.MaxDocumentBytes-len(document)))
+		store("contracts/large.json", "v1", fmt.Sprintf("sha256:%x", sha256.Sum256(largeArtifact)), largeArtifact)
 		store("contracts/damaged.json", "v1", "sha256:invalid-fixture", original)
 		changed := []byte(strings.Replace(document, `"version":"1"`, `"version":"2"`, 1))
 		store("contracts/mismatched.json", "v1", fmt.Sprintf("sha256:%x", sha256.Sum256(changed)), changed)
@@ -881,8 +884,21 @@ WHERE c.organization_id=10 AND c.project_id=12 AND c.slug='artifact-orders';
 				args := artifactArgs("artifact-orders", "v1", legacyRepo, file)
 				reply := call(token, "get_odcs_artifact", args, http.StatusOK)
 				require.Contains(t, reply, "INTERNAL_SERVER_ERROR")
+				require.NotContains(t, reply, `"original"`)
+				require.NotContains(t, reply, base64.StdEncoding.EncodeToString(original))
 				require.NotContains(t, reply, "synthetic-private")
 			}
+		}
+		legacyCall := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		args := artifactArgs("artifact-orders", "v1", legacyRepo, "contracts/large.json")
+		for _, fixture := range []struct {
+			token string
+			call  func(string, string, string, int) string
+		}{{readOnly.AccessToken, call}, {machineToken, legacyCall}} {
+			var artifact model.ODCSArtifact
+			reply := fixture.call(fixture.token, "get_odcs_artifact", args, http.StatusOK)
+			require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, reply)), &artifact))
+			require.Equal(t, sha256.Sum256(largeArtifact), sha256.Sum256(artifact.Original))
 		}
 		exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys =
 ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getODCSArtifact:%')
@@ -1057,6 +1073,29 @@ VALUES ('odcs-write-user-project',10,19,NULL,1964,'project','projects',11),
 			mcpStructuredResult(t, writeMCP(subject.token, "update_odcs_contract", "visible", identity, archive))
 			require.Contains(t, writeMCP(subject.token, "create_odcs_revision", "visible", identity, revision(identity, "v2")), "CONFLICT")
 		}
+		legacyCall := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		for _, fixture := range []struct {
+			token, version string
+			call           func(string, string, string, int) string
+		}{{userToken, "large-modern", call}, {machineToken, "large-legacy", legacyCall}} {
+			const documentTemplate = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"orders","version":%q,"description":{"purpose":%q},"schema":[]}`
+			padding := odcs.MaxDocumentBytes - len(fmt.Sprintf(documentTemplate, fixture.version, ""))
+			document := fmt.Sprintf(documentTemplate, fixture.version, strings.Repeat("x", padding))
+			require.Len(t, document, odcs.MaxDocumentBytes)
+			body := fmt.Sprintf(`{"slug":%q,"document":%s}`, fixture.version, document)
+			args := mcpODCSArguments(t, "visible", "orders", "", body, nil)
+			created := mcpStructuredResult(t, fixture.call(fixture.token, "create_odcs_revision", args, http.StatusOK))
+			args = mcpODCSArguments(t, "visible", "orders", fixture.version, "", nil)
+			retrieved := mcpStructuredResult(t, fixture.call(fixture.token, "get_odcs_revision", args, http.StatusOK))
+			require.Equal(t, sha256.Sum256([]byte(created)), sha256.Sum256([]byte(retrieved)))
+			var revision api.ODCSRevision
+			require.NoError(t, json.Unmarshal([]byte(retrieved), &revision))
+			require.Len(t, revision.Document, odcs.MaxDocumentBytes)
+			var inspection api.ODCSRevisionInspection
+			inspected := mcpStructuredResult(t, fixture.call(fixture.token, "inspect_odcs_revision", args, http.StatusOK))
+			require.NoError(t, json.Unmarshal([]byte(inspected), &inspection))
+			require.Equal(t, sha256.Sum256(revision.Document), sha256.Sum256(inspection.Revision.Document))
+		}
 
 		_, err = db.Exec(t.Context(), `
 INSERT INTO authorization_scoped_grants (slug,organization_id,member_id,role_id,scope,target_kind,target_id)
@@ -1079,13 +1118,16 @@ WHERE rp.role_id=1964 AND rp.permission_id=p.id AND (p.resource,p.action)=('proj
 		_, err = db.Exec(t.Context(), `INSERT INTO role_permissions (role_id,permission_id)
 SELECT 1964,id FROM permissions WHERE (resource,action)=('projects','update')`)
 		require.NoError(t, err)
+		mcpWriteChecks := 0
 		admission.afterWriteCheck = func(ctx context.Context) error {
+			mcpWriteChecks++
 			_, err := db.Exec(ctx, `DELETE FROM role_permissions rp USING permissions p
 WHERE rp.role_id=1964 AND rp.permission_id=p.id AND (p.resource,p.action)=('projects','update')`)
 			return err
 		}
 		require.Contains(t, writeMCP(userToken, "update_odcs_contract", "hidden", "orders", archive), "AUTH_FORBIDDEN")
 		admission.afterWriteCheck = nil
+		require.Equal(t, 1, mcpWriteChecks)
 		stored, err = contracts.GetContract(t.Context(), "first", "hidden", "orders")
 		require.NoError(t, err)
 		require.Equal(t, "active", stored.Status)

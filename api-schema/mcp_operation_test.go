@@ -140,6 +140,24 @@ func TestMCPArtifactSchemaValidatesBase64(t *testing.T) {
 	require.NoError(t, output.Validate(value))
 	value["original"] = "raw bytes, not base64"
 	require.Error(t, output.Validate(value))
+	value["original"] = "AA=="
+	require.NoError(t, output.Validate(value))
+	value["original"] = "AB=="
+	require.Error(t, output.Validate(value))
+}
+
+func TestMCPDriftImpactValuesAllowIntegersAndFractions(t *testing.T) {
+	schema, err := MCPObjectSchema("DriftImpactReportPreview")
+	require.NoError(t, err)
+	validate := compileExport(t, schema)
+	change := map[string]any{
+		"kind": "changed", "path": "quantity", "before": 1, "after": 1.5,
+		"severity": "warning", "reason_code": "synthetic_change",
+	}
+	require.NoError(t, validate.Validate(map[string]any{
+		"severity": "warning", "summary": "Synthetic report",
+		"changes": []any{change}, "impacts": []any{},
+	}))
 }
 
 func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {

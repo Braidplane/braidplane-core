@@ -11,6 +11,13 @@ import (
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 )
 
+const (
+	mcpCreateODCSRevisionTool  = "create_odcs_revision"
+	mcpGetODCSRevisionTool     = "get_odcs_revision"
+	mcpInspectODCSRevisionTool = "inspect_odcs_revision"
+	mcpGetODCSArtifactTool     = "get_odcs_artifact"
+)
+
 type mcpODCSPath struct {
 	Project  slug.Slug `json:"project_slug"`
 	Contract slug.Slug `json:"contract_slug"`

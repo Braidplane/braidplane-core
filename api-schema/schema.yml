@@ -9873,7 +9873,11 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - name: cursor
+          in: query
+          description: Pass next_cursor with direction=next or prev_cursor with direction=prev.
+          schema:
+            type: string
         - $ref: '#/components/parameters/OrderParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
@@ -10064,7 +10068,11 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/ContractSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - name: cursor
+          in: query
+          description: Pass next_cursor with direction=next or prev_cursor with direction=prev.
+          schema:
+            type: string
         - $ref: '#/components/parameters/OrderParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
@@ -10153,8 +10161,8 @@ paths:
 
   /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}:
     get:
-      summary: getODCSRevision
-      description: Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+      summary: Read an immutable ODCS revision
+      description: Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
       tags: [contracts]
       operationId: getODCSRevision
       parameters:
@@ -10197,7 +10205,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection:
     get:
       summary: Inspect an immutable ODCS document and declaration coverage
-      description: Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+      description: Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
       tags: [contracts]
       operationId: inspectODCSRevision
       parameters:
@@ -10245,7 +10253,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact:
     post:
       summary: Preview ODCS revision impact
-      description: Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+      description: Requires read access to the selected contract and project-wide pipeline consumer read access. Shows which persisted pipelines may be affected by a contract revision change, excluding member drafts. Impact on external consumers is unknown.
       tags: [contracts]
       operationId: previewODCSRevisionImpact
       parameters:
@@ -19062,7 +19070,7 @@ components:
 
     DriftImpactValue:
       nullable: true
-      oneOf:
+      anyOf:
         - type: string
         - type: integer
         - type: number

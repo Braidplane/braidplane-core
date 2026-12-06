@@ -21275,8 +21275,8 @@ type ListODCSContractsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass next_cursor with direction=next or prev_cursor with direction=prev.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListODCSContractsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
@@ -21316,8 +21316,8 @@ type ListODCSRevisionsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass next_cursor with direction=next or prev_cursor with direction=prev.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Order Sort order (asc for ascending, desc for descending)
 	Order *ListODCSRevisionsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
@@ -30560,7 +30560,7 @@ type ServerInterface interface {
 	// CreateODCSRevision createODCSRevision
 	// (POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions)
 	CreateODCSRevision(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam) error
-	// GetODCSRevision getODCSRevision
+	// GetODCSRevision Read an immutable ODCS revision
 	// (GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug})
 	GetODCSRevision(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, contractSlug ContractSlugParam, revisionSlug RevisionSlugParam) error
 	// GetODCSArtifact getODCSArtifact
@@ -55078,7 +55078,7 @@ type StrictServerInterface interface {
 	// CreateODCSRevision createODCSRevision
 	// (POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions)
 	CreateODCSRevision(ctx context.Context, request CreateODCSRevisionRequestObject) (CreateODCSRevisionResponseObject, error)
-	// GetODCSRevision getODCSRevision
+	// GetODCSRevision Read an immutable ODCS revision
 	// (GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug})
 	GetODCSRevision(ctx context.Context, request GetODCSRevisionRequestObject) (GetODCSRevisionResponseObject, error)
 	// GetODCSArtifact getODCSArtifact

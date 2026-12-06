@@ -268,7 +268,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
 	}
-	if req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 {
+	budget := mcpBudgetForTool(entry.Name)
+	if len(raw) > budget.request || req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
 	if err := validateRawMCPODCSBody(entry.PolicyOperation, raw); err != nil {
@@ -327,10 +328,10 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(response)
-	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
+	if err != nil || len(output) > budget.result || !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
-	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
+	return mcpStructuredResult(output, req.ID, budget.response)
 }
 
 func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.CallToolResult {

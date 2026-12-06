@@ -44,6 +44,27 @@ type mcpPrincipalKey struct{}
 
 type mcpInboundContextKey struct{}
 
+type mcpWireBudget struct{ request, result, response int }
+
+func mcpBudgetForTool(name string) mcpWireBudget {
+	budget := mcpWireBudget{httpsecurity.MCPMaxRequestBytes, mcpMaxToolResultBytes, mcpMaxResultBytes}
+	switch name {
+	case mcpCreateODCSRevisionTool:
+		budget.request = httpsecurity.MCPMaxEnvelopeBytes
+	case mcpGetODCSRevisionTool, mcpInspectODCSRevisionTool, mcpGetODCSArtifactTool:
+	default:
+		return budget
+	}
+	// Artifact bytes are base64 encoded, and the protocol may also carry an escaped text copy.
+	budget.result, budget.response = 2*1024*1024, 8*1024*1024
+	return budget
+}
+
+type mcpWireRequest struct {
+	id            json.RawMessage
+	responseLimit int
+}
+
 func (s *server) RegisterMCPEndpoint(app *fiber.App, authority string, tokens *mcpauthsvc.TokenService,
 	limiter httpsecurity.AbuseLimiter, requestLimit int, requestWindow time.Duration, extra []MCPToolRegistration,
 ) error {
@@ -66,7 +87,7 @@ func (s *server) RegisterMCPEndpoint(app *fiber.App, authority string, tokens *m
 
 func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 	streamable := mcp.NewStreamableHTTPHandler(func(*nethttp.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
-		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: httpsecurity.MCPMaxRequestBytes,
+		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: httpsecurity.MCPMaxEnvelopeBytes,
 		DisableLocalhostProtection:   true, // The fixed HTTPS ingress guard already validates Host and Origin.
 		PropagateRequestCancellation: true,
 	})
@@ -88,7 +109,7 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 			c.Set(fiber.HeaderAllow, fiber.MethodPost)
 			return c.SendStatus(fiber.StatusMethodNotAllowed)
 		}
-		if len(c.BodyRaw()) > httpsecurity.MCPMaxRequestBytes {
+		if len(c.BodyRaw()) > httpsecurity.MCPMaxEnvelopeBytes {
 			return c.SendStatus(fiber.StatusRequestEntityTooLarge)
 		}
 		media, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType))
@@ -130,14 +151,14 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 		}
 		ctx = context.WithValue(ctx, mcpInboundContextKey{}, inbound)
 		c.SetContext(context.WithValue(ctx, mcpPrincipalKey{}, principal))
-		id, proceed, err := validateMCPWireRequest(c)
+		wire, proceed, err := validateMCPWireRequest(c)
 		if !proceed {
 			return err
 		}
 		if err := handle(c); err != nil {
 			return err
 		}
-		return sanitizeMCPWireResponse(c, id)
+		return sanitizeMCPWireResponse(c, wire.id, wire.responseLimit)
 	}
 }
 
@@ -153,37 +174,40 @@ func mcpBearer(c fiber.Ctx) (string, bool) {
 	return parts[1], true
 }
 
-func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
+func validateMCPWireRequest(c fiber.Ctx) (mcpWireRequest, bool, error) {
 	fields, ok := readMCPMessage(c.BodyRaw())
 	if !ok {
-		if json.Valid(c.BodyRaw()) {
-			return nil, false, mcpRPCError(c, 400, nil, -32600, "Invalid JSON-RPC request", nil)
+		if len(c.BodyRaw()) > httpsecurity.MCPMaxRequestBytes {
+			return mcpWireRequest{}, false, c.SendStatus(fiber.StatusRequestEntityTooLarge)
 		}
-		return nil, false, mcpRPCError(c, 400, nil, -32700, "Invalid JSON-RPC message", nil)
+		if json.Valid(c.BodyRaw()) {
+			return mcpWireRequest{}, false, mcpRPCError(c, 400, nil, -32600, "Invalid JSON-RPC request", nil)
+		}
+		return mcpWireRequest{}, false, mcpRPCError(c, 400, nil, -32700, "Invalid JSON-RPC message", nil)
 	}
 	var method, rpc string
 	id := fields["id"]
 	if !validMCPRequestID(id) {
-		return nil, false, mcpRPCError(c, 400, nil, -32600, "Invalid JSON-RPC request", nil)
+		return mcpWireRequest{}, false, mcpRPCError(c, 400, nil, -32600, "Invalid JSON-RPC request", nil)
 	}
 	if json.Unmarshal(fields["method"], &method) != nil || method == "" ||
 		json.Unmarshal(fields["jsonrpc"], &rpc) != nil || rpc != "2.0" {
-		return id, false, mcpRPCError(c, 400, id, -32600, "Invalid JSON-RPC request", nil)
+		return mcpWireRequest{}, false, mcpRPCError(c, 400, id, -32600, "Invalid JSON-RPC request", nil)
 	}
 	for _, name := range []string{mcpVersionHeader, "Mcp-Method", "Mcp-Name"} {
 		if len(c.Request().Header.PeekAll(name)) > 1 {
-			return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+			return mcpWireRequest{}, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
 		}
 	}
 	version := c.Get(mcpVersionHeader)
 	if version != "" && version != mcpLegacy && version != mcpModern {
-		return id, false, unsupportedMCPVersion(c, id, version)
+		return mcpWireRequest{}, false, unsupportedMCPVersion(c, id, version)
 	}
 	if version == "" && method != "initialize" {
-		return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP-Protocol-Version is required", nil)
+		return mcpWireRequest{}, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP-Protocol-Version is required", nil)
 	}
 	if header := c.Get("Mcp-Method"); version == mcpModern && (id != nil || header != "") && header != method {
-		return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+		return mcpWireRequest{}, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
 	}
 	var params struct {
 		Meta map[string]json.RawMessage `json:"_meta"`
@@ -193,6 +217,14 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 	var metaVersion string
 	if json.Unmarshal(fields["params"], &params) == nil {
 		_ = json.Unmarshal(params.Meta[mcp.MetaKeyProtocolVersion], &metaVersion)
+	}
+	var name string
+	if method == "tools/call" && id != nil {
+		_ = json.Unmarshal(params.Name, &name)
+	}
+	budget := mcpBudgetForTool(name)
+	if len(c.BodyRaw()) > budget.request {
+		return mcpWireRequest{}, false, c.SendStatus(fiber.StatusRequestEntityTooLarge)
 	}
 	if version == mcpModern && id != nil {
 		// Apply the same name mirror rules before rejecting an unsupported method.
@@ -204,27 +236,27 @@ func validateMCPWireRequest(c fiber.Ctx) (json.RawMessage, bool, error) {
 			}
 			name := c.Request().Header.PeekAll("Mcp-Name")
 			if len(name) != 1 || !matchesMCPName(string(name[0]), nameValue) {
-				return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+				return mcpWireRequest{}, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
 			}
 		}
 	}
 	switch {
 	case (metaVersion != "" || (version == mcpModern && id != nil)) && metaVersion != version:
-		return id, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
+		return mcpWireRequest{}, false, mcpRPCError(c, 400, id, mcp.CodeHeaderMismatch, "MCP request headers do not match the message", nil)
 	case version == mcpModern && id != nil:
 		capabilities := params.Meta[mcp.MetaKeyClientCapabilities]
 		if len(capabilities) == 0 || capabilities[0] != '{' {
-			return id, false, mcpRPCError(c, 400, id, -32602, "MCP client capabilities metadata is required", nil)
+			return mcpWireRequest{}, false, mcpRPCError(c, 400, id, -32602, "MCP client capabilities metadata is required", nil)
 		}
 	}
 	switch method {
 	case "initialize", "notifications/initialized", "notifications/cancelled", "server/discover", "ping", "tools/list", "tools/call":
-		return id, true, nil
+		return mcpWireRequest{id, budget.response}, true, nil
 	default:
 		if id == nil {
-			return nil, false, c.Status(fiber.StatusAccepted).Send(nil)
+			return mcpWireRequest{}, false, c.Status(fiber.StatusAccepted).Send(nil)
 		}
-		return id, false, mcpRPCError(c, 404, id, -32601, "Method not found", nil)
+		return mcpWireRequest{}, false, mcpRPCError(c, 404, id, -32601, "Method not found", nil)
 	}
 }
 
@@ -321,10 +353,10 @@ func unsupportedMCPVersion(c fiber.Ctx, id json.RawMessage, requested string) er
 		mcp.UnsupportedProtocolVersionData{Supported: mcpProtocolVersions, Requested: requested})
 }
 
-func sanitizeMCPWireResponse(c fiber.Ctx, id json.RawMessage) error {
+func sanitizeMCPWireResponse(c fiber.Ctx, id json.RawMessage, limit int) error {
 	status := c.Response().StatusCode()
 	body := c.Response().Body()
-	if len(body) > mcpMaxResultBytes {
+	if len(body) > limit {
 		return mcpRPCError(c, 500, id, -32603, "MCP response exceeded the size limit", nil)
 	}
 	if status == fiber.StatusAccepted && len(body) == 0 {

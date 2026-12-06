@@ -152,7 +152,7 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 		}
 	}
 	if src["format"] == "byte" {
-		const base64Pattern = "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+		const base64Pattern = "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$"
 		branches, _ := out["allOf"].([]any)
 		out["allOf"] = append(branches, map[string]any{"pattern": base64Pattern})
 	}

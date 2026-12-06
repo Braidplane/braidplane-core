@@ -3652,8 +3652,7 @@
         ]
       },
       "DriftImpactValue": {
-        "nullable": true,
-        "oneOf": [
+        "anyOf": [
           {
             "type": "string"
           },
@@ -3675,7 +3674,8 @@
             "items": {},
             "type": "array"
           }
-        ]
+        ],
+        "nullable": true
       },
       "Email": {
         "format": "email",
@@ -26484,7 +26484,12 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "$ref": "#/components/parameters/CursorParam"
+            "description": "",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "$ref": "#/components/parameters/OrderParam"
@@ -27009,7 +27014,12 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "$ref": "#/components/parameters/CursorParam"
+            "description": "",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "$ref": "#/components/parameters/OrderParam"

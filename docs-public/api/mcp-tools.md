@@ -137,7 +137,7 @@ REST responses
 
 ## `get_odcs_revision`
 
-Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
 
 OpenAPI operation `getODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}`.
 
@@ -151,7 +151,7 @@ REST responses
 
 ## `inspect_odcs_revision`
 
-Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
 
 OpenAPI operation `inspectODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection`.
 
@@ -179,7 +179,7 @@ REST responses
 
 ## `preview_odcs_revision_impact`
 
-Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+Requires read access to the selected contract and project-wide pipeline consumer read access. Shows which persisted pipelines may be affected by a contract revision change, excluding member drafts. Impact on external consumers is unknown.
 
 OpenAPI operation `previewODCSRevisionImpact` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact`.
 
