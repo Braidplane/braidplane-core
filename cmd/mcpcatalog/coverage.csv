@@ -214,7 +214,7 @@ listRolePermissionCatalog,tool,,read,,
 listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-prepareDataSourceSetup,tool,,,returns a first-party setup link without receiving connection settings or credentials,
+prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 previewODCSRevisionImpact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 previewPipelineDeployment,tool,,,,

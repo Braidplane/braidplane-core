@@ -5001,7 +5001,6 @@
       "id": "prepareDataSourceSetup",
       "status": "tool",
       "effects": "returns the first-party form link without passing credentials",
-      "sensitiveChannel": "returns a first-party setup link without receiving connection settings or credentials",
       "acceptance": "organization create permission and an available connector with independent browser authentication",
       "tool": "prepare_data_source_setup",
       "policy": {
