@@ -15,10 +15,13 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
-func checkProofReceiptCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkProofReceiptCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/catalog-qa/proof-receipts"
 	const receiptPath = path + "/delegated-proof"
+	const getTool, listTool = "get_proof_receipt", "list_proof_receipts"
+	const getArgs = `{"path":{"project_slug":"visible","environment_slug":"catalog-qa","receipt_slug":"delegated-proof"}}`
+	const listArgs = `{"path":{"project_slug":"visible","environment_slug":"catalog-qa"},"query":{"limit":1e0}}`
 	exec := func(statement string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), statement, args...)
@@ -107,6 +110,8 @@ WHERE r.organization_id=10 AND r.slug='delegated-proof';
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, receiptPath, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, path, token, "", http.StatusForbidden)
+		require.Contains(t, call(token, getTool, getArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, call(token, listTool, listArgs, http.StatusOK), "AUTH_FORBIDDEN")
 	}
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -118,13 +123,14 @@ VALUES (10,19,NULL,192,'resource','datasources',191),(10,NULL,15,192,'resource',
 	} {
 		token := subject.token
 		result := request(t, http.MethodGet, receiptPath, token, "", http.StatusOK)
+		require.JSONEq(t, result, mcpStructuredResult(t, call(token, getTool, getArgs, http.StatusOK)))
 		var audited int
 		require.NoError(t, db.QueryRow(t.Context(), `
 SELECT count(*) FROM events
 WHERE organization_id=10 AND event_class='security_audit' AND action='read'
 AND metadata->>'accepted'='true' AND metadata->>'proof_receipt_slug'='delegated-proof'
 AND actor_type=$1 AND actor_slug=$2`, subject.actorType, subject.actorSlug).Scan(&audited))
-		require.Equal(t, 1, audited)
+		require.Equal(t, 2, audited)
 		require.Contains(t, result, `"aggregate_verdict":"unverified"`)
 		require.Contains(t, result, `"provider_connection_slug":"proof-repository"`)
 		require.Contains(t, result, "/steps/read/source")
@@ -132,6 +138,7 @@ AND actor_type=$1 AND actor_slug=$2`, subject.actorType, subject.actorSlug).Scan
 		require.NotContains(t, result, "second-proof")
 		request(t, http.MethodGet, path+"/second-proof", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, path, token, "", http.StatusForbidden)
+		require.Contains(t, call(token, listTool, listArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		request(t, http.MethodGet, strings.Replace(receiptPath, "/first/", "/second/", 1), token, "", http.StatusUnauthorized)
 	}
 	exec(`
@@ -143,10 +150,38 @@ VALUES (10,19,NULL,192,'organization','organizations',10),(10,NULL,15,192,'organ
 		require.Contains(t, list, "delegated-proof")
 		require.Contains(t, list, `"has_more":true`)
 		require.NotContains(t, list, "fixture-private")
+		require.JSONEq(t, list, mcpStructuredResult(t, call(token, listTool, listArgs, http.StatusOK)))
 	}
+	t.Run("audit failure withholds the receipt and list", func(t *testing.T) {
+		exec(`
+CREATE FUNCTION reject_proof_receipt_audit() RETURNS trigger LANGUAGE plpgsql
+AS $$ BEGIN RAISE EXCEPTION 'synthetic proof receipt audit failure'; END; $$;
+CREATE TRIGGER reject_proof_receipt_audit BEFORE INSERT ON events FOR EACH ROW
+WHEN (NEW.metadata->>'proof_receipt_slug' = 'delegated-proof') EXECUTE FUNCTION reject_proof_receipt_audit();
+`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DROP TRIGGER reject_proof_receipt_audit ON events; DROP FUNCTION reject_proof_receipt_audit()`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{user, machine} {
+			for _, entry := range []struct{ path, tool, args string }{
+				{receiptPath, getTool, getArgs},
+				{path + "?limit=1", listTool, listArgs},
+			} {
+				response := request(t, http.MethodGet, entry.path, token, "", http.StatusServiceUnavailable)
+				require.Contains(t, response, "PROOF_OBSERVATION_AUDIT_UNAVAILABLE")
+				require.NotContains(t, response, "proof-repository")
+				response = call(token, entry.tool, entry.args, http.StatusOK)
+				require.Contains(t, response, "PROOF_OBSERVATION_AUDIT_UNAVAILABLE")
+				require.NotContains(t, response, "structuredContent")
+				require.NotContains(t, response, "proof-repository")
+			}
+		}
+	})
 	exec(`UPDATE data_sources SET config='{"repository":{"id":"77"}}' WHERE id=191;`)
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, receiptPath, token, "", http.StatusForbidden)
+		require.Contains(t, call(token, getTool, getArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		require.NotContains(t, request(t, http.MethodGet, path, token, "", http.StatusOK), "delegated-proof")
 	}
 	exec(`
@@ -156,10 +191,12 @@ VALUES (193,10,193,'proof-repository','Replacement source','github','{"repositor
 `)
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, receiptPath, token, "", http.StatusForbidden)
+		require.Contains(t, call(token, getTool, getArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		later := request(t, http.MethodGet, path+"?limit=1", token, "", http.StatusOK)
 		require.Contains(t, later, "second-proof")
 		require.Contains(t, later, `"has_more":false`)
 		require.NotContains(t, later, "delegated-proof")
+		require.JSONEq(t, later, mcpStructuredResult(t, call(token, listTool, listArgs, http.StatusOK)))
 	}
 	nativeResult := request(t, http.MethodGet, receiptPath, native, "", http.StatusOK)
 	require.Contains(t, nativeResult, "fixture-private-diagnostic")

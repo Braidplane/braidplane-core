@@ -126,6 +126,13 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   returns `MCP_RESULT_TOO_LARGE`, use the authorized REST query detail endpoint.
   If the server rejects a cursor after the visible catalog changes, restart
   `tools/list` without a cursor.
+- ODCS revision creation allows a 2 MiB request envelope for a document up to
+  the existing 1 MiB product limit. Creation, revision retrieval and listing,
+  inspection, and artifact reads allow 2 MiB plus 8 KiB of structured output
+  and an 8 MiB response envelope. For larger inspections, use
+  `get_odcs_revision` for the canonical document or the authorized REST
+  inspection endpoint for complete coverage. Reduce the limit for large
+  revision lists.
 - The MCP server identity carries the binary's Go module version when available.
   A development build can report its source revision. Protocol dates and the
   numeric catalog format version are separate from that product identity.

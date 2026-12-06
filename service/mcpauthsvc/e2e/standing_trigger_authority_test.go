@@ -207,6 +207,29 @@ VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', $1, 'env', 'queued
 	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 	execArgs("UPDATE river_job SET args = jsonb_set(args, '{scheduled_fire_at}', to_jsonb($2::text)) WHERE id=$1", jobID, now.Format(time.RFC3339Nano))
 
+	retryAt := now.Add(time.Second)
+	retryRoot, err := repo.ClaimScheduleFire(ctx, tx, pipelinetriggers.ScheduleFireClaim{
+		OrgSlug: fireRef.OrgSlug, ProjectSlug: fireRef.ProjectSlug, EnvironmentSlug: fireRef.EnvironmentSlug,
+		TriggerSlug: fireRef.TriggerSlug, TriggerRevision: fireRef.TriggerRevision,
+		ScheduledFireAt: retryAt, ActualFireAt: retryAt, MisfireResult: model.PipelineTriggerScheduleMisfireResultOnTime,
+	})
+	require.NoError(t, err)
+	require.True(t, retryRoot.Claimed)
+	const captureDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	var deploymentID int64
+	require.NoError(t, tx.QueryRow(ctx, `
+SELECT id FROM pipeline_deployments WHERE project_environment_id=81200 AND pipeline_slug='pipe'`).Scan(&deploymentID))
+	execArgs(`
+INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
+    api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
+    source_type, source_root_run_slug, source_schedule_trigger_slug, source_schedule_trigger_revision,
+    source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, deployment_id, deployment_revision, deployment_resolution_digest)
+VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', $1, 'env', 'failed', 0, '', '{}',
+    'schedule', $1, 'machine-schedule', 2, $2, $2, $3, 1, $4);
+`, retryRoot.FireSlug, retryAt, deploymentID, captureDigest)
+	execArgs(`UPDATE pipeline_schedule_fires SET status='failed', run_slug=fire_slug
+WHERE project_environment_id=81200 AND fire_slug=$1`, retryRoot.FireSlug)
+
 	var retryJobID int64
 	require.NoError(t, tx.QueryRow(ctx, `
 INSERT INTO river_job (kind, queue, args, state, attempt, max_attempts, attempted_at)
@@ -221,30 +244,61 @@ INSERT INTO pipeline_trigger_retry_attempts (project_environment_id, pipeline_tr
     source_schedule_actual_fire_at, root_run_slug, retry_of_run_slug, run_slug, attempt_number, scheduled_at)
 SELECT 81200, id, 'retry-attempt', 'queued', 2, 'pipe', 'latest_deployed', 'fixture-version', 'schedule',
     'synthetic schedule retry', 'schedule', 'system', $2, $2, $1, $1, 'retry-run', 2, $2
-FROM pipeline_triggers WHERE project_environment_id = 81200 AND slug = 'machine-schedule'`, fireClaim.FireSlug, now)
+FROM pipeline_triggers WHERE project_environment_id = 81200 AND slug = 'machine-schedule'`, retryRoot.FireSlug, retryAt)
 	execArgs(`
 INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
     api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
     source_type, source_attempt_number, source_root_run_slug, source_retry_of_run_slug, source_schedule_trigger_slug,
     source_schedule_trigger_revision, source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id)
 VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', 'retry-run', 'env', 'queued', 0, '', '{}',
-    'schedule', 2, $1, $1, 'machine-schedule', 2, $2, $2, $3)`, fireClaim.FireSlug, now, retryJobID)
-	principal, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+    'schedule', 2, $1, $1, 'machine-schedule', 2, $2, $2, $3)`, retryRoot.FireSlug, retryAt, retryJobID)
+	checkRetry := func(job int64) (authorization.DelegatedPrincipal, authorization.StandingScheduleDeployment, error) {
+		return authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", job)
+	}
+	principal, capture, err := checkRetry(retryJobID)
 	require.NoError(t, err)
 	require.Equal(t, machinePrincipal, principal)
-	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", jobID)
+	require.Equal(t, authorization.StandingScheduleDeployment{ID: deploymentID, Revision: 1, ResolutionDigest: captureDigest}, capture)
+
+	// A later deployment cannot change the captured resolution of an existing retry.
+	execArgs("UPDATE pipeline_deployments SET revision=2 WHERE id=$1", deploymentID)
+	_, redeployed, err := checkRetry(retryJobID)
+	require.NoError(t, err)
+	require.Equal(t, capture, redeployed)
+	execArgs("UPDATE pipeline_deployments SET revision=1 WHERE id=$1", deploymentID)
+
+	// The correct owner can only cancel its retry if the failed occurrence link is lost.
+	execArgs("UPDATE pipeline_schedule_fires SET run_slug=NULL WHERE project_environment_id=81200 AND fire_slug=$1", retryRoot.FireSlug)
+	_, refusedCapture, err := checkRetry(retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	require.Equal(t, authorization.StandingScheduleDeployment{}, refusedCapture)
+	execArgs("UPDATE pipeline_schedule_fires SET run_slug=fire_slug WHERE project_environment_id=81200 AND fire_slug=$1", retryRoot.FireSlug)
+
+	exec("UPDATE pipeline_trigger_retry_attempts SET pipeline_version_spec_hash='different-version' WHERE attempt_slug='retry-attempt'")
+	_, _, err = checkRetry(retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	exec("UPDATE pipeline_trigger_retry_attempts SET pipeline_version_spec_hash='fixture-version' WHERE attempt_slug='retry-attempt'")
+	_, _, err = checkRetry(jobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 	execArgs("UPDATE river_job SET args = args || '{\"finalize_only\":true}'::jsonb WHERE id=$1", retryJobID)
-	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	_, _, err = checkRetry(retryJobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 	execArgs("UPDATE river_job SET args = args - 'finalize_only' WHERE id=$1", retryJobID)
 	execArgs("UPDATE pipeline_runs SET source_retry_of_run_slug = 'different-run' WHERE project_environment_id=81200 AND run_slug='retry-run'")
-	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	_, _, err = checkRetry(retryJobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
-	execArgs("UPDATE pipeline_runs SET source_retry_of_run_slug = $1 WHERE project_environment_id=81200 AND run_slug='retry-run'", fireClaim.FireSlug)
+	exec("UPDATE pipeline_trigger_retry_attempts SET retry_of_run_slug='different-run' WHERE attempt_slug='retry-attempt'")
+	_, _, err = checkRetry(retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	execArgs("UPDATE pipeline_trigger_retry_attempts SET retry_of_run_slug=$1 WHERE attempt_slug='retry-attempt'", retryRoot.FireSlug)
+	execArgs("UPDATE pipeline_runs SET source_retry_of_run_slug = $1 WHERE project_environment_id=81200 AND run_slug='retry-run'", retryRoot.FireSlug)
 
 	// A machine belongs to its registration, so losing a short-lived access grant does not end the schedule.
 	exec("DELETE FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'")
+	principal, renewed, err := checkRetry(retryJobID)
+	require.NoError(t, err)
+	require.Equal(t, machinePrincipal, principal)
+	require.Equal(t, capture, renewed)
 	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
 	require.NoError(t, err)
 	require.Equal(t, "standing-key", machine.ApiKeySlug)
@@ -336,7 +390,7 @@ WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pip
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
-	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	_, _, err = checkRetry(retryJobID)
 	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 	published = false
 	require.ErrorIs(t, authorization.RunQueuedPublication(publication, txManager, publish), authorization.ErrQueuedAuthorityLost)

@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -41,13 +43,17 @@ func (s *server) GetODCSArtifact(c fiber.Ctx, orgParam api.SlugParam, projectPar
 	if err != nil {
 		return apierror.ValidationFailed("Invalid revision slug")
 	}
-	get := s.odcsArtifactImporter.Get
-	if authorization.DelegatedSource(c.Context()) != "" {
-		get = s.odcsArtifactImporter.GetVerified
-	}
-	result, err := get(c.Context(), org, project, contract, revision, params.SourceRepo, params.Commit, params.Path)
+	result, err := s.getODCSArtifact(c.Context(), org, project, contract, revision, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	return c.JSON(result)
+}
+
+func (s *server) getODCSArtifact(ctx context.Context, org, project, contract, revision slug.Slug, params api.GetODCSArtifactParams) (*model.ODCSArtifact, error) {
+	get := s.odcsArtifactImporter.Get
+	if authorization.DelegatedSource(ctx) != "" {
+		get = s.odcsArtifactImporter.GetVerified
+	}
+	return get(ctx, org, project, contract, revision, params.SourceRepo, params.Commit, params.Path)
 }
