@@ -47,6 +47,7 @@ rotateAPIKey,POST,/organizations/:slug/api-keys/:api_key_slug/rotate,tenant,"ses
 getEffectivePermissions,GET,/organizations/:slug/authorization/permissions,tenant,"session, PAT, API key, delegated user, delegated machine",,Current principal and operation scope,self=granted_operations
 listConnectorDescriptors,GET,/organizations/:slug/connector-descriptors,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,Installation metadata only. No configured data source credentials.,datasources:read=organization
 listDataSources,GET,/organizations/:slug/data-sources,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=organization
+prepareDataSourceSetup,GET,/organizations/:slug/data-source-setup,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:create,Returns a first-party setup link without processing credentials or contacting a provider,datasources:create=organization
 createDataSource,POST,/organizations/:slug/data-sources,tenant,"session, PAT, API key",datasources:create,,datasources:create=organization
 testDataSourceConnection,POST,/organizations/:slug/data-sources/test-connection,tenant,"session, PAT, API key",datasources:create,,datasources:create=organization
 deleteDataSource,DELETE,/organizations/:slug/data-sources/:ds_slug,tenant,"session, PAT, API key",datasources:delete,,datasources:delete=datasources
@@ -112,7 +113,7 @@ resendMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_
 revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key, delegated user, delegated machine",members:delete,Revokes a pending invitation or records its expiration and audits the actor,members:delete=member_invitations
 listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,,members:read=organization
 createMember,POST,/organizations/:slug/members,tenant,"session, PAT, API key",members:create,,members:create=organization
-removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:delete,,members:delete=members
+removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key, delegated user, delegated machine",members:delete,Removes the selected membership and its delegated grants; protects the last administrator,members:delete=members
 updateMember,PUT,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:update,,members:update=members
 listNotificationConnections,GET,/organizations/:slug/notification-connections,tenant,"session, PAT, API key, delegated user, delegated machine",alert_destinations:read,,alert_destinations:read=organization
 createNotificationConnection,POST,/organizations/:slug/notification-connections,tenant,"session, PAT, API key",alert_destinations:create,,alert_destinations:create=organization

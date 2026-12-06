@@ -3,6 +3,9 @@ package roles
 import (
 	"context"
 	"database/sql"
+	"strconv"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -37,14 +40,33 @@ func (r *repository) CreateRoleGrant(ctx context.Context, tx postgres.DBTX, orgS
 	return &model.RoleGrant{Slug: id, NewRoleGrant: grant}, nil
 }
 
-func (r *repository) ListRoleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug) ([]model.RoleGrant, error) {
-	rows, err := dbgen.New(tx).ListRoleGrants(ctx, orgSlug)
+type RoleGrantRow struct {
+	model.RoleGrant
+	ID int
+}
+
+func (r *repository) ListRoleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.RoleGrantListRequest) ([]RoleGrantRow, error) {
+	params := dbgen.ListRoleGrantsParams{
+		OrgSlug: orgSlug, SubjectKind: req.SubjectKind, SubjectSlug: req.SubjectSlug.String(),
+	}
+	if req.Page != nil {
+		params.Backward = req.Page.Direction == model.ListDirectionPrev
+		params.PageLimit = pgtype.Int8{Int64: int64(req.Page.Limit), Valid: true}
+		if req.Page.Cursor != "" {
+			id, err := strconv.ParseInt(req.Page.Cursor, 10, 64)
+			if err != nil || id < 1 {
+				return nil, xerror.InvalidInput(xerror.Cursor).Detail("invalid role grant cursor boundary")
+			}
+			params.CursorID = pgtype.Int8{Int64: id, Valid: true}
+		}
+	}
+	rows, err := dbgen.New(tx).ListRoleGrants(ctx, params)
 	if err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}
-	grants := make([]model.RoleGrant, 0, len(rows))
+	grants := make([]RoleGrantRow, 0, len(rows))
 	for _, row := range rows {
-		grants = append(grants, model.RoleGrant{
+		grants = append(grants, RoleGrantRow{ID: row.ID, RoleGrant: model.RoleGrant{
 			Slug: row.Slug,
 			NewRoleGrant: model.NewRoleGrant{
 				Scope:       row.Scope,
@@ -60,7 +82,7 @@ func (r *repository) ListRoleGrants(ctx context.Context, tx postgres.DBTX, orgSl
 					ParentSlug:      slug.Slug(row.ParentSlug),
 				},
 			},
-		})
+		}})
 	}
 	return grants, nil
 }

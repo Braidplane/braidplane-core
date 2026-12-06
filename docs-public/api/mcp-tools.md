@@ -48,6 +48,8 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
+
 ## `revoke_member_invitation`
 
 Revokes a pending invitation so its acceptance link can no longer grant membership.
@@ -68,11 +70,98 @@ OpenAPI operation `getMemberInvitation` uses `GET /organizations/{slug}/member-i
 REST responses
 
 - `200` Invitation details
+- `401` Authentication required or delegated credential outside its organization
+- `403` Invitation access or delegated consent denied
 - `404` Invitation not found
+
+## `remove_member`
+
+Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
+
+OpenAPI operation `removeMember` uses `DELETE /organizations/{slug}/members/{user_slug}`.
+
+REST responses
+
+- `204` Member removed
+- `400` Invalid member selector or attempted removal of the last administrator
+- `401` Authentication required or credential is bound to another organization
+- `403` The caller lacks permission or write consent
+- `404` Member not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `get_role`
+
+Returns the role identified by its slug.
+
+OpenAPI operation `getRole` uses `GET /organizations/{slug}/roles/{role_slug}`.
+
+REST responses
+
+- `200` Role details
+- `404` Role not found
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2025-10-04T10:30:00Z",
+  "deleted_at": null,
+  "is_default": false,
+  "name": "Editor",
+  "permissions": [
+    {
+      "action": "read",
+      "resource": "members"
+    }
+  ],
+  "slug": "editor",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
+## `list_role_permission_catalog`
+
+List permissions that can be assigned to organization roles
+
+OpenAPI operation `listRolePermissionCatalog` uses `GET /organizations/{slug}/authorization/permission-catalog`.
+
+REST responses
+
+- `200` Grantable permissions with display labels
+- `401` Authentication required
+- `403` Organization role read permission required
+
+## `get_project_repository_setup`
+
+Inspect resumable project repository setup
+
+OpenAPI operation `getProjectRepositorySetup` uses `GET /organizations/{slug}/projects/{project_slug}/repository-setup`.
+
+REST responses
+
+- `200` Durable setup progress without provider credentials
+- `204` No repository setup has started
+- `404` Project not found
+
+## `get_project_repository_setup_attempt`
+
+Inspect an exact current or abandoned repository setup attempt
+
+OpenAPI operation `getProjectRepositorySetupAttempt` uses `GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}`.
+
+REST responses
+
+- `200` Safe attempt details scoped to this project
+- `404` Attempt not found in this project
 
 ## `list_pipeline_creation_proposals`
 
-Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 
 OpenAPI operation `listPipelineCreationProposals` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
 
@@ -93,6 +182,131 @@ REST responses
 - `200` Safe saved proposal metadata
 - `403` Pipeline read permission required
 - `404` Creation proposal not found in this project
+
+## `list_pipeline_triggers`
+
+Lists environment-scoped pipeline trigger definitions without secret values.
+
+OpenAPI operation `listPipelineTriggers` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
+
+REST responses
+
+- `200` List of pipeline triggers
+- `400` Invalid pagination parameters or cursor
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, or environment not found
+
+## `get_pipeline_trigger`
+
+Returns one environment-scoped pipeline trigger definition without secret values.
+
+OpenAPI operation `getPipelineTrigger` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+REST responses
+
+- `200` Pipeline trigger details
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `list_pipeline_schedule_fires`
+
+Lists persisted schedule-fire diagnostics for one environment-scoped pipeline trigger.
+
+OpenAPI operation `listPipelineScheduleFires` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/fires`.
+
+REST responses
+
+- `200` List of pipeline schedule fires
+- `400` Invalid pagination or request parameters
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `list_pipeline_webhook_deliveries`
+
+Lists operator-safe delivery diagnostics for one environment-scoped webhook trigger.
+
+OpenAPI operation `listPipelineWebhookDeliveries` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries`.
+
+REST responses
+
+- `200` List of safe pipeline webhook delivery diagnostics
+- `400` Invalid pagination parameters
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+
+## `get_pipeline_webhook_delivery`
+
+Returns one operator-safe delivery diagnostic without request or mapped values.
+
+OpenAPI operation `getPipelineWebhookDelivery` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}`.
+
+REST responses
+
+- `200` Safe pipeline webhook delivery diagnostic
+- `400` Invalid delivery identity
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, or delivery not found
+
+## `get_pipeline_run`
+
+Retrieve run metadata and diagnostics timeline for a persisted environment-scoped pipeline run
+
+OpenAPI operation `getPipelineRun` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}`.
+
+REST responses
+
+- `200` Pipeline run details
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden - the run could not be resolved in the requested scope or the caller lacks access
+- `404` Pipeline run not found
+
+## `get_pipeline_run_completion`
+
+Returns persisted logical-root evidence and immutable completion dispatch selections. Each causal endpoint is independently authorized; inaccessible links are omitted without identifiers or counts. Current trigger configuration is separate from this historical evidence. Reading never dispatches or reselects a deployment.
+
+OpenAPI operation `getPipelineRunCompletion` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/completion`.
+
+REST responses
+
+- `200` Authoritative logical-root and causal evidence
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Run not found
+
+## `get_pipeline_run_connected`
+
+Returns persisted logical-root evidence and immutable completion dispatch selections. Each causal endpoint is independently authorized; inaccessible links are omitted without identifiers or counts. Current trigger configuration is separate from this historical evidence. Reading never dispatches or reselects a deployment.
+
+OpenAPI operation `getPipelineRunConnected` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/connected`.
+
+REST responses
+
+- `200` Authoritative logical-root and causal evidence
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Run not found
+
+## `list_pipeline_run_trigger_retry_attempts`
+
+Returns durable trigger retry decisions and execution handoff diagnostics for the run retry group.
+
+OpenAPI operation `listPipelineRunTriggerRetryAttempts` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/trigger-retry-attempts`.
+
+REST responses
+
+- `200` Trigger retry attempts for the run retry group
+- `400` Bad request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Pipeline run not found
 
 ## `list_pipelines`
 
@@ -132,13 +346,14 @@ REST responses
 
 ## `list_pipeline_versions`
 
-Lists persisted versions for a pipeline, newest first.
+Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineVersions` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions`.
 
 REST responses
 
 - `200` List of pipeline versions
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Pipeline not found
 
@@ -157,13 +372,14 @@ REST responses
 
 ## `list_pipeline_deployments`
 
-Lists deployed pipeline version pointers for one project environment.
+Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineDeployments` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments`.
 
 REST responses
 
 - `200` Pipeline deployments in the environment
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Environment not found
 
@@ -443,6 +659,62 @@ REST responses
 }
 ```
 
+## `create_project`
+
+Creates a new project in the organization. Project slugs are unique within the organization.
+
+OpenAPI operation `createProject` uses `POST /organizations/{slug}/projects`.
+
+REST responses
+
+- `201` Project created
+- `404` Organization not found
+- `409` Project slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations",
+    "slug": "operations"
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2026-05-12T10:30:00Z",
+  "name": "Operations",
+  "pipeline_backend": null,
+  "slug": "operations",
+  "updated_at": "2026-05-12T10:30:00Z"
+}
+```
+
+## `update_project`
+
+Updates a project identified by organization slug and project slug. Full replacement of mutable fields.
+
+OpenAPI operation `updateProject` uses `PUT /organizations/{slug}/projects/{project_slug}`.
+
+REST responses
+
+- `200` Project updated
+- `404` Organization or project not found
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations workspace"
+  }
+}
+```
+
 ## `get_project`
 
 Returns a project identified by organization slug and project slug.
@@ -466,6 +738,18 @@ REST responses
 }
 ```
 
+## `get_effective_permissions`
+
+Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
+
+OpenAPI operation `getEffectivePermissions` uses `GET /organizations/{slug}/authorization/permissions`.
+
+REST responses
+
+- `200` Allowed Core resource and action pairs for this target. Missing targets and denied access both return an empty list.
+- `400` Invalid selector or permission
+- `401` Authentication required
+
 ## `list_connector_descriptors`
 
 Lists connection methods and connector operations supported by this installation.
@@ -476,6 +760,19 @@ REST responses
 
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
+
+## `prepare_data_source_setup`
+
+Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+
+OpenAPI operation `prepareDataSourceSetup` uses `GET /organizations/{slug}/data-source-setup`.
+
+REST responses
+
+- `200` Setup information for the authorized organization
+- `401` Authentication required
+- `403` Data source create permission is required
+- `503` Data source setup is unavailable on this installation
 
 ## `list_environment_runtime_variables`
 

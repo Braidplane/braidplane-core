@@ -127,6 +127,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename the organization"
 		case "revokeMemberInvitation":
 			operation = "Revoke a pending member invitation"
+		case "removeMember":
+			operation = "Remove an organization member"
 		case "listProjects":
 			operation = "List projects"
 		case "getProject":
@@ -227,6 +229,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View an organization role and its permissions"
 		case "getPipelineOperationalCapabilities":
 			operation = "View pipeline operational capabilities"
+		case "prepareDataSourceSetup":
+			operation = "Open browser setup for testing and creating a data source"
 		case "formatPipelineSpec":
 			operation = "Format a submitted pipeline specification"
 		case "listPipelines":

@@ -567,7 +567,7 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 							if updateFormData.Type == "registered" {
 								@RegisteredConnectorFields("registered_secret_", updateFormData.RegisteredSecrets, nil, "", true)
 							} else if updateFormData.Type == "http" {
-								@HTTPAuthenticationFields(HTTPAuthFormData{}, "", true)
+								@HTTPAuthenticationFields(HTTPAuthFormData{}, "", true, true)
 							} else if updateFormData.Type == "stripe" {
 								<label class="form-control w-full">
 									<span class="label-text text-xs">Restricted API key</span>

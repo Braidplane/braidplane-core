@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -2431,10 +2432,12 @@ func TestRunWithArgsPipelineVersionListUsesSavedLoginAndPrintsVersions(t *testin
 	var gotAuth string
 	var gotPath string
 	var gotMethod string
+	var gotQuery string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		gotPath = r.URL.Path
 		gotMethod = r.Method
+		gotQuery = r.URL.RawQuery
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"versions": [
@@ -2474,6 +2477,7 @@ func TestRunWithArgsPipelineVersionListUsesSavedLoginAndPrintsVersions(t *testin
 	require.NoError(t, err)
 	require.Empty(t, stderr.String())
 	require.Equal(t, http.MethodGet, gotMethod)
+	require.Empty(t, gotQuery)
 	require.Equal(t, "Bearer xto_saved_token", gotAuth)
 	require.Equal(t, "/api/organizations/acme/projects/data-pipelines/pipelines/acme-users-sync/versions", gotPath)
 	require.Contains(t, stdout.String(), "short_spec_hash")
@@ -2482,6 +2486,18 @@ func TestRunWithArgsPipelineVersionListUsesSavedLoginAndPrintsVersions(t *testin
 	require.Contains(t, stdout.String(), "def5678fffff")
 	require.Contains(t, stdout.String(), "def5678fffff000000000000000000000000000000000000000000000000000")
 	require.Contains(t, stdout.String(), "abc123def456")
+
+	stdout.Reset()
+	err = runWithRuntime(
+		[]string{"braidplane", "pipeline", "version", "list", "acme-users-sync", "--project", "data-pipelines", "--limit", "1", "--cursor", "boundary+cursor", "--direction", "prev"},
+		&stdout,
+		&stderr,
+		cliRuntime{configPath: configPath},
+	)
+	require.NoError(t, err)
+	query, err := url.ParseQuery(gotQuery)
+	require.NoError(t, err)
+	require.Equal(t, url.Values{"cursor": {"boundary+cursor"}, "direction": {"prev"}, "limit": {"1"}}, query)
 }
 
 func TestRunWithArgsPipelineVersionListMapsStructuredAPIError(t *testing.T) {

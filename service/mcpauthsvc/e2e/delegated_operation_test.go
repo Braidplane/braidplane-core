@@ -160,9 +160,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	require.NoError(t, err)
 	tokens, err := mcpauthsvc.NewTokenService(deployment, txm)
 	require.NoError(t, err)
-	issueUserToken := func(t *testing.T, org slug.Slug, decision mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair {
+	issueBrowserToken := func(t *testing.T, user, org slug.Slug, decision mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair {
 		t.Helper()
-		browser := mcpauthsvc.BrowserIdentity{User: "member", Organization: org, SessionID: "synthetic-session", AuthenticationVersion: 1}
+		browser := mcpauthsvc.BrowserIdentity{User: user, Organization: org, SessionID: "synthetic-session", AuthenticationVersion: 1}
 		prompt, err := tokens.BeginUserConsent(t.Context(), mcpauthsvc.AuthorizationRequest{
 			ClientID: clientID, RedirectURI: redirect, Resource: resource, ResponseType: "code",
 			Challenge: oauthflow.S256Challenge(verifier), ChallengeMethod: oauthflow.PKCES256,
@@ -194,6 +194,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		})
 		require.NoError(t, err)
 		return pair
+	}
+	issueUserToken := func(t *testing.T, org slug.Slug, decision mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair {
+		t.Helper()
+		return issueBrowserToken(t, "member", org, decision)
 	}
 	userToken, accountToken := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken, issueUserToken(t, "", mcpauthsvc.ConsentReadOnly).AccessToken
 	machine, err := tokens.RegisterMachineClient(t.Context(), "first", "worker")
@@ -317,7 +321,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
-		"", "", false, false, nil)
+		"https://api.example.test", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
@@ -385,12 +389,69 @@ WHERE credential_hash = ANY($1)`, []string{
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("first-party data source setup", func(t *testing.T) {
+		const path = "/data-source-setup"
+		const tool = "prepare_data_source_setup"
+		const settings = `"type":"postgres","config":{"host":"db.example.test","port":5432,"database":"app","ssl_mode":"verify-full"},"credentials":{"username":"fixture","password":"synthetic-setup-value"}`
+		enabled, err := connector.NewRegistry([]string{"postgres"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(enabled)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		_, err = db.Exec(t.Context(), `
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6177,10,'Data source creator','source-setup-creator');
+INSERT INTO permissions (resource,action) VALUES ('datasources','create') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 6177,id FROM permissions WHERE (resource,action)=('datasources','create');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'organization','organizations',10);
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=6177`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{writer, machineToken} {
+			setup := request(t, http.MethodGet, first+path, token, "", http.StatusOK)
+			require.JSONEq(t, `{"setup_url":"https://api.example.test/orgs/first/data-sources?create=true#create-data-source"}`, setup)
+			require.JSONEq(t, setup, mcpStructuredResult(t, modern(token, tool, "{}", http.StatusOK)))
+			require.JSONEq(t, setup, mcpStructuredResult(t, legacy(token, tool, "{}", http.StatusOK)))
+			request(t, http.MethodGet, second+path, token, "", http.StatusUnauthorized)
+			request(t, http.MethodPost, first+"/data-sources/test-connection", token, "{"+settings+"}", http.StatusForbidden)
+			request(t, http.MethodPost, first+"/data-sources", token, `{"slug":"setup-fixture","name":"Setup fixture",`+settings+"}", http.StatusForbidden)
+		}
+		require.Contains(t, modern(reader, tool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, request(t, http.MethodGet, first+path, nativeKey, "", http.StatusOK), `"connectors"`)
+		var count int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM data_sources WHERE organization_id=10 AND slug='setup-fixture'`).Scan(&count))
+		require.Zero(t, count)
+		server.WithConnectorRegistry(nil)
+		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		request(t, http.MethodGet, first+path, writer, "", http.StatusServiceUnavailable)
+	})
 	t.Run("invitation reads and revocation use exact delegated scope", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		modern := newMCPFixtureCall(t, server, tokens)
 		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		checkInvitationCatalog(t, db, invitationAudit, readOnly, writer, machineToken, nativeKey, request, func(token, name, args string, status int) string {
+			if token == machineToken {
+				return legacy(token, name, args, status)
+			}
+			return modern(token, name, args, status)
+		})
+	})
+	t.Run("member removal revokes the exact membership and its grant", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		checkMemberRemoval(t, db, invitationAudit, readOnly, writer, machineToken, func(t *testing.T) string {
+			return issueBrowserToken(t, "member-to-remove", "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		}, request, func(token, name, args string, status int) string {
 			if token == machineToken {
 				return legacy(token, name, args, status)
 			}
@@ -404,6 +465,9 @@ WHERE credential_hash = ANY($1)`, []string{
 	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
 		const discovery = "/authorization/permissions"
 		const target = discovery + "?target_kind=projects&target_slug="
+		const tool = "get_effective_permissions"
+		const args = `{"query":{"target_kind":"projects","target_slug":"visible"}}`
+		call := newMCPFixtureCall(t, server, tokens)
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		for _, token := range []string{readOnly, userToken, machineToken} {
 			raw := request(t, http.MethodGet, first+target+"visible", token, "", http.StatusOK)
@@ -414,27 +478,46 @@ WHERE credential_hash = ANY($1)`, []string{
 				expected = append(expected, api.Permission{Resource: "projects", Action: "update"})
 			}
 			require.ElementsMatch(t, expected, permissions.Permissions)
+			require.JSONEq(t, raw, mcpStructuredResult(t, call(token, tool, args, http.StatusOK)))
 			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"hidden", token, "", http.StatusOK))
 			require.JSONEq(t, `{"permissions":[]}`, request(t, http.MethodGet, first+target+"missing", token, "", http.StatusOK))
+			for _, selector := range []string{"hidden", "missing"} {
+				require.JSONEq(t, `{"permissions":[]}`, mcpStructuredResult(t, call(token, tool, strings.Replace(args, "visible", selector, 1), http.StatusOK)))
+			}
 			require.JSONEq(t, `{"permissions":[{"resource":"organizations","action":"read"}]}`,
 				request(t, http.MethodGet, first+discovery, token, "", http.StatusOK))
+			require.JSONEq(t, `{"permissions":[{"resource":"organizations","action":"read"}]}`,
+				mcpStructuredResult(t, call(token, tool, "{}", http.StatusOK)))
 			request(t, http.MethodGet, second+target+"visible", token, "", http.StatusUnauthorized)
 			request(t, http.MethodGet, first+target+"policy-unavailable", token, "", http.StatusInternalServerError)
+			unavailable := call(token, tool, strings.Replace(args, "visible", "policy-unavailable", 1), http.StatusOK)
+			require.Contains(t, unavailable, "INTERNAL_SERVER_ERROR")
+			require.NotContains(t, unavailable, "synthetic policy facts error")
 		}
 		request(t, http.MethodGet, first+discovery, accountToken, "", http.StatusUnauthorized)
-		beforeResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
+		call(accountToken, tool, args, http.StatusUnauthorized)
+		require.Contains(t, call(readOnly, tool, `{"path":{"org_slug":"second"}}`, http.StatusOK), "VALIDATION_FAILED")
+		require.Contains(t, call(readOnly, tool, `{"query":{"target_kind":"projects"}}`, http.StatusOK), "VALIDATION_FAILED")
+		grantToRevoke := readOnly
+		revokeInspectionScope := func(ctx context.Context, target model.AuthorizationTarget) error {
 			if target.Slug != "visible" {
 				return xerror.Unexpected().Detailf("expected visible project, got %q", target.Slug)
 			}
 			_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants g SET operation_scope_keys =
 ARRAY(SELECT key FROM unnest(g.operation_scope_keys) key WHERE key NOT LIKE 'getEffectivePermissions:%')
-FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(readOnly))
+FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$1`, oauthflow.HashState(grantToRevoke))
 			return err
 		}
 		t.Cleanup(func() { beforeResolve = nil })
+		beforeResolve = revokeInspectionScope
 		require.Contains(t, request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden), "MCP_DELEGATION_CHANGED")
 		beforeResolve = nil
 		request(t, http.MethodGet, first+target+"visible", readOnly, "", http.StatusForbidden)
+		require.Contains(t, call(readOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		mcpReadOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		grantToRevoke = mcpReadOnly
+		beforeResolve = revokeInspectionScope
+		require.Contains(t, call(mcpReadOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	})
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
@@ -442,7 +525,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
 		require.Equal(t, []model.EventActor{model.UserEventActor("member")}, setupAudit.actors)
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
@@ -1094,6 +1177,10 @@ VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','project
 `)
 		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		mcpCall := newMCPFixtureCall(t, server, tokens)
+		const createTool, updateTool = "create_project", "update_project"
+		const createArgs = `{"body":{"name":"Unapproved project"}}`
+		const updateArgs = `{"path":{"project_slug":"visible"},"body":{"name":"Unapproved project"}}`
 		const retentionPath = "/retention"
 		const retentionPolicy = `{"query_execution_retention_days":26,"replay_checkpoint_retention_days":27,"run_history_retention_days":28,"event_log_retention_days":29}`
 		for _, token := range []string{writeUser, machineToken} {
@@ -1101,6 +1188,8 @@ VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','project
 			request(t, http.MethodPost, first+"/projects", token, `{"name":"Unapproved project"}`, http.StatusForbidden)
 			request(t, http.MethodPost, first+"/environments", token, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
 			request(t, http.MethodPut, first+retentionPath, token, retentionPolicy, http.StatusForbidden)
+			require.Contains(t, mcpCall(token, createTool, createArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			require.Contains(t, mcpCall(token, updateTool, strings.Replace(updateArgs, "visible", "hidden", 1), http.StatusOK), "AUTH_FORBIDDEN")
 		}
 		require.Len(t, audit.actors, 2)
 		exec(`
@@ -1110,6 +1199,8 @@ VALUES (10,19,NULL,57,'organization','organizations',10),(10,NULL,15,57,'organiz
 		request(t, http.MethodPut, first, readOnly, `{"name":"Unapproved name"}`, http.StatusForbidden)
 		request(t, http.MethodPost, first+"/projects", readOnly, `{"name":"Unapproved project"}`, http.StatusForbidden)
 		request(t, http.MethodPost, first+"/environments", readOnly, `{"name":"Unapproved environment","color":"blue"}`, http.StatusForbidden)
+		require.Contains(t, mcpCall(readOnly, createTool, createArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, mcpCall(readOnly, updateTool, updateArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		for _, subject := range []struct{ token, project, environment string }{
 			{writeUser, "created-by-user", "dev"}, {machineToken, "created-by-machine", "sandbox"},
 		} {
@@ -1148,7 +1239,6 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			require.JSONEq(t, retentionPolicy, updated)
 			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[priorAuditCount:])
 		}
-		mcpCall := newMCPFixtureCall(t, server, tokens)
 		require.Contains(t, mcpCall(readOnly, "update_organization", `{"body":{"name":"Denied MCP write"}}`, http.StatusOK), "AUTH_FORBIDDEN")
 		for _, subject := range []struct {
 			token, name string
@@ -1160,6 +1250,31 @@ WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('created-by-user','
 			require.Contains(t, mcpCall(subject.token, "get_organization", `{}`, http.StatusOK), subject.name)
 			require.Equal(t, []model.EventActor{subject.actor}, audit.actors[before:])
 		}
+		exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 57,id FROM permissions WHERE (resource,action)=('projects','read')`)
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,15,14,'resource','projects',11)`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants
+WHERE organization_id=10 AND api_key_id=15 AND role_id=14 AND target_kind='projects' AND target_id=11`)
+			require.NoError(t, err)
+		})
+		for _, subject := range []struct {
+			token, slug string
+			actor       model.EventActor
+		}{{writeUser, "mcp-user-project", model.UserEventActor("member")}, {machineToken, "mcp-machine-project", model.APIKeyEventActor("worker")}} {
+			before := len(audit.actors)
+			create := fmt.Sprintf(`{"body":{"name":%q,"slug":%q}}`, subject.slug, subject.slug)
+			created := mcpStructuredResult(t, mcpCall(subject.token, createTool, create, http.StatusOK))
+			require.JSONEq(t, request(t, http.MethodGet, first+"/projects/"+subject.slug, subject.token, "", http.StatusOK), created)
+			updated := mcpStructuredResult(t, mcpCall(subject.token, updateTool, strings.Replace(updateArgs, "Unapproved project", subject.slug+"-rename", 1), http.StatusOK))
+			require.JSONEq(t, request(t, http.MethodGet, first+projectPath, subject.token, "", http.StatusOK), updated)
+			require.Equal(t, []model.EventActor{subject.actor, subject.actor}, audit.actors[before:])
+		}
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM project_environments pe
+JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id
+WHERE pe.organization_id=10 AND pe.is_default AND p.slug IN ('mcp-user-project','mcp-machine-project') AND e.slug='dev'`).Scan(&defaultCount))
+		require.Equal(t, 2, defaultCount)
+		require.Contains(t, mcpCall(writeUser, createTool, `{"body":{"name":"Rejected","pipeline_backend_data_source_slug":"legacy"}}`, http.StatusOK), "VALIDATION_FAILED")
 		mcpRevocation := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		admission.afterWriteCheck = func(ctx context.Context) error {
 			return tokens.RevokeUserToken(postgres.WithoutTransactionChecks(ctx), mcpRevocation, clientID, resource)
@@ -1687,7 +1802,28 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		const (
 			rolePath = "/roles/editor"
 			archived = "/roles?include_deleted=true"
+			roleArgs = `{"path":{"role_slug":"editor"}}`
 		)
+		calls := []func(string, string, string, int) string{
+			newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28"),
+			newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"),
+		}
+		parity := func(token, name, args, rest string) {
+			t.Helper()
+			if token != nativeKey {
+				for _, call := range calls {
+					require.JSONEq(t, rest, mcpStructuredResult(t, call(token, name, args, http.StatusOK)))
+				}
+			}
+		}
+		denied := func(token, name, args string) {
+			t.Helper()
+			if token != nativeKey {
+				for _, call := range calls {
+					require.Contains(t, call(token, name, args, http.StatusOK), "AUTH_FORBIDDEN")
+				}
+			}
+		}
 		exec := func(sql string) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql)
@@ -1697,6 +1833,8 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
 			request(t, http.MethodGet, first+"/members", token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+rolePath, token, "", http.StatusForbidden)
+			denied(token, "get_role", roleArgs)
+			denied(token, "list_role_permission_catalog", "{}")
 			require.Contains(t, request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK), "query_execution_retention_days")
 		}
 		exec(`
@@ -1713,7 +1851,11 @@ INSERT INTO organization_retention_runs (organization_id,slug,source_job_id,atte
     (20,'foreign-run',78502,1,'failed','maintenance_failed',now(),now());
 `)
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
-			require.Contains(t, request(t, http.MethodGet, first+rolePath, token, "", http.StatusOK), "Project editor")
+			role := request(t, http.MethodGet, first+rolePath, token, "", http.StatusOK)
+			require.Contains(t, role, "Project editor")
+			parity(token, "get_role", roleArgs, role)
+			denied(token, "get_role", `{"path":{"role_slug":"visitor"}}`)
+			denied(token, "list_role_permission_catalog", "{}")
 			for _, path := range []string{"/roles/visitor", "/roles", "/authorization/permission-catalog", "/authorization/grants", "/members"} {
 				request(t, http.MethodGet, first+path, token, "", http.StatusForbidden)
 			}
@@ -1724,7 +1866,9 @@ VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organiz
 `)
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
 			require.Contains(t, request(t, http.MethodGet, first+"/members", token, "", http.StatusOK), "member@example.test")
-			require.Contains(t, request(t, http.MethodGet, first+"/authorization/permission-catalog", token, "", http.StatusOK), `"permissions"`)
+			permissions := request(t, http.MethodGet, first+"/authorization/permission-catalog", token, "", http.StatusOK)
+			require.Contains(t, permissions, `"permissions"`)
+			parity(token, "list_role_permission_catalog", "{}", permissions)
 			require.Contains(t, request(t, http.MethodGet, first+"/authorization/grants", token, "", http.StatusOK), `"role_slug":"administration-reader"`)
 			require.NotContains(t, request(t, http.MethodGet, first+"/roles", token, "", http.StatusOK), "Archived fixture")
 			request(t, http.MethodGet, first+archived, token, "", http.StatusForbidden)
@@ -1746,6 +1890,9 @@ DELETE FROM organization_members WHERE id=19;
 INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (197,10,18,59);
 `)
 		request(t, http.MethodGet, first+"/members", readOnly.AccessToken, "", http.StatusUnauthorized)
+		for _, call := range calls {
+			call(readOnly.AccessToken, "get_role", roleArgs, http.StatusUnauthorized)
+		}
 		request(t, http.MethodGet, first+"/members", issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken, "", http.StatusOK)
 		request(t, http.MethodGet, first+"/members", machineToken, "", http.StatusOK)
 	})

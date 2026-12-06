@@ -526,7 +526,8 @@ test.describe("production frontend with isolated API replies", () => {
             await activate(page.getByRole("link", { name: "Receipt history", exact: true }));
             await expect(history).toBeVisible();
 
-            await activate(page.getByRole("link", { name: "Older receipts", exact: true }));
+            const pages = page.getByRole("navigation", { name: "Receipt history pages" });
+            await activate(pages.getByRole("link", { name: "Next", exact: true }));
             const olderPage = `${historyURL}?cursor=older&direction=next&environment_slug=prod`;
             await expect(page).toHaveURL(olderPage);
             const staleReceipt = history.getByRole("link").first();
@@ -536,7 +537,7 @@ test.describe("production frontend with isolated API replies", () => {
             await expect(page.getByRole("heading", { name: "Evaluated candidate" })).toBeVisible();
             await activate(page.getByRole("link", { name: "Receipt history", exact: true }));
             await expect(page).toHaveURL(olderPage);
-            await activate(page.getByRole("link", { name: "Newer receipts", exact: true }));
+            await activate(pages.getByRole("link", { name: "Previous", exact: true }));
             await expect(page).toHaveURL(`${historyURL}?cursor=newer&direction=prev&environment_slug=prod`);
             await expect(history.getByRole("link").first()).toHaveAttribute("href", /\/metadata\?/);
 
