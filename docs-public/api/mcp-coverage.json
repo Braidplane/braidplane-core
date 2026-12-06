@@ -36870,6 +36870,41 @@
             },
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
               "properties": {
                 "acknowledgement": {
                   "$ref": "#/$defs/HTTPAcknowledgement"
@@ -38846,6 +38881,41 @@
             },
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
               "properties": {
                 "acknowledgement": {
                   "$ref": "#/$defs/HTTPAcknowledgement"
@@ -43827,7 +43897,7 @@
               "description": "FTP file operation statement with {{paramName}} placeholders",
               "properties": {
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -43953,7 +44023,7 @@
                   "type": "string"
                 },
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -44972,6 +45042,41 @@
             },
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
               "properties": {
                 "acknowledgement": {
                   "$ref": "#/$defs/HTTPAcknowledgement"
@@ -46350,7 +46455,7 @@
                   "$ref": "#/$defs/PipelineODCSContractRef"
                 }
               ],
-              "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled."
+              "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
             },
             "name": {
               "description": "Human-readable name of the query",
@@ -46373,7 +46478,7 @@
                   "$ref": "#/$defs/PipelineODCSContractRef"
                 }
               ],
-              "description": "Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition."
+              "description": "Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
             },
             "parameters": {
               "description": "Parameter definitions for the query",
@@ -47168,7 +47273,7 @@
               "description": "FTP file operation statement with {{paramName}} placeholders",
               "properties": {
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -47294,7 +47399,7 @@
                   "type": "string"
                 },
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -48313,6 +48418,41 @@
             },
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
               "properties": {
                 "acknowledgement": {
                   "$ref": "#/$defs/HTTPAcknowledgement"
@@ -49063,7 +49203,7 @@
                       "$ref": "#/$defs/PipelineODCSContractRef"
                     }
                   ],
-                  "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled."
+                  "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
                 },
                 "name": {
                   "description": "Human-readable name of the query",
@@ -49088,7 +49228,7 @@
                       "$ref": "#/$defs/PipelineODCSContractRef"
                     }
                   ],
-                  "description": "Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition."
+                  "description": "Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
                 },
                 "parameters": {
                   "default": [],
@@ -50231,7 +50371,7 @@
               "description": "FTP file operation statement with {{paramName}} placeholders",
               "properties": {
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -50357,7 +50497,7 @@
                   "type": "string"
                 },
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -51376,6 +51516,41 @@
             },
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
               "properties": {
                 "acknowledgement": {
                   "$ref": "#/$defs/HTTPAcknowledgement"
@@ -52855,7 +53030,7 @@
                       "$ref": "#/$defs/PipelineODCSContractRef"
                     }
                   ],
-                  "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled."
+                  "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
                 },
                 "name": {
                   "description": "Human-readable name of the query",
@@ -52880,7 +53055,7 @@
                       "$ref": "#/$defs/PipelineODCSContractRef"
                     }
                   ],
-                  "description": "Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition."
+                  "description": "Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
                 },
                 "parameters": {
                   "description": "Parameter definitions for the query",
@@ -57084,6 +57259,41 @@
             },
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
               "properties": {
                 "acknowledgement": {
                   "$ref": "#/$defs/HTTPAcknowledgement"
@@ -65078,7 +65288,7 @@
               "description": "FTP file operation statement with {{paramName}} placeholders",
               "properties": {
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -65204,7 +65414,7 @@
                   "type": "string"
                 },
                 "content": {
-                  "description": "Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+                  "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
                   "examples": [
                     [
                       {
@@ -66223,6 +66433,41 @@
             },
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
               "properties": {
                 "acknowledgement": {
                   "$ref": "#/$defs/HTTPAcknowledgement"
@@ -67182,7 +67427,7 @@
                       "$ref": "#/$defs/PipelineODCSContractRef"
                     }
                   ],
-                  "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled."
+                  "description": "Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
                 },
                 "name": {
                   "description": "Human-readable name of the query",
@@ -67205,7 +67450,7 @@
                       "$ref": "#/$defs/PipelineODCSContractRef"
                     }
                   ],
-                  "description": "Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition."
+                  "description": "Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project."
                 },
                 "parameters": {
                   "description": "Parameter definitions for the query",

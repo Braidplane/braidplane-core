@@ -4366,7 +4366,7 @@
         "description": "",
         "properties": {
           "content": {
-            "description": "Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+            "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
             "example": [
               {
                 "email": "alice@example.com",
@@ -4864,7 +4864,7 @@
             "type": "string"
           },
           "content": {
-            "description": "Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.",
+            "description": "Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.",
             "example": [
               {
                 "email": "alice@example.com",
@@ -5976,6 +5976,20 @@
       },
       "HTTPStatement": {
         "description": "",
+        "not": {
+          "properties": {
+            "method": {
+              "not": {
+                "enum": [
+                  "GET"
+                ]
+              }
+            }
+          },
+          "required": [
+            "pagination"
+          ]
+        },
         "properties": {
           "acknowledgement": {
             "$ref": "#/components/schemas/HTTPAcknowledgement"

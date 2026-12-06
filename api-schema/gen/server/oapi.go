@@ -10783,7 +10783,7 @@ type FTPExecutionResultResultType string
 
 // FTPStatement FTP file operation statement with {{paramName}} placeholders
 type FTPStatement struct {
-	// Content Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+	// Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 	//
 	// Example: [{"email":"alice@example.com","id":1}]
 	Content *FTPStatement_Content `json:"content,omitempty"`
@@ -10841,7 +10841,7 @@ type FTPStatementContent1 = []map[string]interface{}
 // FTPStatementContent2 defines model for FTPStatement.Content.2.
 type FTPStatementContent2 = string
 
-// FTPStatement_Content Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+// FTPStatement_Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 //
 // Example: [{"email":"alice@example.com","id":1}]
 type FTPStatement_Content struct {
@@ -11217,7 +11217,7 @@ type GitStatement struct {
 	// Example: main
 	Branch *string `json:"branch,omitempty"`
 
-	// Content Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+	// Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 	//
 	// Example: [{"email":"alice@example.com","id":1},{"email":"bob@example.com","id":2}]
 	Content *GitStatement_Content `json:"content,omitempty"`
@@ -11275,7 +11275,7 @@ type GitStatementContent1 = []map[string]interface{}
 // GitStatementContent2 defines model for GitStatement.Content.2.
 type GitStatementContent2 = string
 
-// GitStatement_Content Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+// GitStatement_Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 //
 // Example: [{"email":"alice@example.com","id":1},{"email":"bob@example.com","id":2}]
 type GitStatement_Content struct {
@@ -12741,7 +12741,7 @@ type NewQuery struct {
 	// ExpectedInputContract Optional expected input payload contract for using this saved query as a sink operation.
 	ExpectedInputContract *PipelineSchemaContract `json:"expected_input_contract,omitempty"`
 
-	// ExpectedInputContractRef Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled.
+	// ExpectedInputContractRef Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
 	ExpectedInputContractRef *PipelineODCSContractRef `json:"expected_input_contract_ref,omitempty"`
 
 	// Name Human-readable name of the query
@@ -12752,7 +12752,7 @@ type NewQuery struct {
 	// OutputContract Optional saved query output promise, checked after execution independently of the step promise. Requires contract composition.
 	OutputContract *PipelineSchemaContract `json:"output_contract,omitempty"`
 
-	// OutputContractRef Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition.
+	// OutputContractRef Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
 	OutputContractRef *PipelineODCSContractRef `json:"output_contract_ref,omitempty"`
 
 	// Parameters Parameter definitions for the query
@@ -18443,7 +18443,7 @@ type Query struct {
 	// ExpectedInputContract Optional expected input payload contract for using this saved query as a sink operation.
 	ExpectedInputContract *PipelineSchemaContract `json:"expected_input_contract,omitempty"`
 
-	// ExpectedInputContractRef Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled.
+	// ExpectedInputContractRef Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
 	ExpectedInputContractRef *PipelineODCSContractRef `json:"expected_input_contract_ref,omitempty"`
 
 	// Name Human-readable name of the query
@@ -18454,7 +18454,7 @@ type Query struct {
 	// OutputContract Optional saved query output promise, checked after execution independently of the step promise. Requires contract composition.
 	OutputContract *PipelineSchemaContract `json:"output_contract,omitempty"`
 
-	// OutputContractRef Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition.
+	// OutputContractRef Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
 	OutputContractRef *PipelineODCSContractRef `json:"output_contract_ref,omitempty"`
 
 	// Parameters Parameter definitions for the query
@@ -20178,7 +20178,7 @@ type UpdateQuery struct {
 	// ExpectedInputContract Optional expected input payload contract for using this saved query as a sink operation.
 	ExpectedInputContract *PipelineSchemaContract `json:"expected_input_contract,omitempty"`
 
-	// ExpectedInputContractRef Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled.
+	// ExpectedInputContractRef Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
 	ExpectedInputContractRef *PipelineODCSContractRef `json:"expected_input_contract_ref,omitempty"`
 
 	// Name Human-readable name of the query
@@ -20189,7 +20189,7 @@ type UpdateQuery struct {
 	// OutputContract Optional saved query output promise, checked after execution independently of the step promise. Requires contract composition.
 	OutputContract *PipelineSchemaContract `json:"output_contract,omitempty"`
 
-	// OutputContractRef Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition.
+	// OutputContractRef Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
 	OutputContractRef *PipelineODCSContractRef `json:"output_contract_ref,omitempty"`
 
 	// Parameters Parameter definitions for the query

@@ -17109,6 +17109,12 @@ components:
     HTTPStatement:
       type: object
       description: HTTP API request statement with {{paramName}} placeholders
+      not:
+        required: [pagination]
+        properties:
+          method:
+            not:
+              enum: [GET]
       properties:
         type:
           type: string
@@ -17518,7 +17524,7 @@ components:
           description: Optional spreadsheet A1 range within the selected sheet. Sheet names must be supplied through `sheet`.
           example: "A1:D200"
         content:
-          description: Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+          description: Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
           oneOf:
             - type: object
               additionalProperties: true
@@ -17595,7 +17601,7 @@ components:
           description: Optional spreadsheet A1 range within the selected sheet. Sheet names must be supplied through `sheet`.
           example: "A1:D200"
         content:
-          description: Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+          description: Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
           oneOf:
             - type: object
               additionalProperties: true
@@ -17874,7 +17880,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/PipelineSchemaContract'
         expected_input_contract_ref:
-          description: Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled.
+          description: Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
           allOf:
             - $ref: '#/components/schemas/PipelineODCSContractRef'
         output_contract:
@@ -17882,7 +17888,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/PipelineSchemaContract'
         output_contract_ref:
-          description: Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition.
+          description: Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
           allOf:
             - $ref: '#/components/schemas/PipelineODCSContractRef'
       required:
@@ -17959,7 +17965,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/PipelineSchemaContract'
         expected_input_contract_ref:
-          description: Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled.
+          description: Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
           allOf:
             - $ref: '#/components/schemas/PipelineODCSContractRef'
         output_contract:
@@ -17967,7 +17973,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/PipelineSchemaContract'
         output_contract_ref:
-          description: Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition.
+          description: Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
           allOf:
             - $ref: '#/components/schemas/PipelineODCSContractRef'
       required:
@@ -18028,7 +18034,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/PipelineSchemaContract'
         expected_input_contract_ref:
-          description: Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Resolved in the consuming pipeline project when composition is enabled.
+          description: Optional exact ODCS sink input requirement, exclusive with expected_input_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
           allOf:
             - $ref: '#/components/schemas/PipelineODCSContractRef'
         output_contract:
@@ -18036,7 +18042,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/PipelineSchemaContract'
         output_contract_ref:
-          description: Optional exact ODCS output promise, exclusive with output_contract. Requires contract composition.
+          description: Optional exact ODCS output promise, exclusive with output_contract. Saving stores the reference. Composition resolves it in the consuming pipeline project.
           allOf:
             - $ref: '#/components/schemas/PipelineODCSContractRef'
         created_at:

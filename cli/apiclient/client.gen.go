@@ -9285,7 +9285,7 @@ type FTPExecutionResultResultType string
 
 // FTPStatement defines model for FTPStatement.
 type FTPStatement struct {
-	// Content Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+	// Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 	//
 	// Example: [{"email":"alice@example.com","id":1}]
 	Content   *FTPStatement_Content  `json:"content,omitempty"`
@@ -9309,7 +9309,7 @@ type FTPStatementContent1 = []map[string]interface{}
 // FTPStatementContent2 defines model for FTPStatement.Content.2.
 type FTPStatementContent2 = string
 
-// FTPStatement_Content Content to write when operation is write. Supports JSON values, arrays, objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+// FTPStatement_Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 //
 // Example: [{"email":"alice@example.com","id":1}]
 type FTPStatement_Content struct {
@@ -9442,7 +9442,7 @@ type GitLabRepositoryConfig struct {
 type GitStatement struct {
 	Branch *string `json:"branch,omitempty"`
 
-	// Content Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+	// Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 	//
 	// Example: [{"email":"alice@example.com","id":1},{"email":"bob@example.com","id":2}]
 	Content   *GitStatement_Content  `json:"content,omitempty"`
@@ -9466,7 +9466,7 @@ type GitStatementContent1 = []map[string]interface{}
 // GitStatementContent2 defines model for GitStatement.Content.2.
 type GitStatementContent2 = string
 
-// GitStatement_Content Content to write when operation is write. Supports JSON values, arrays of objects, raw CSV string, spreadsheet rows, or raw file content when format is file.
+// GitStatement_Content Content to write when operation is write. Supports JSON objects or arrays of objects, raw CSV strings, spreadsheet rows, or raw file content when format is file.
 //
 // Example: [{"email":"alice@example.com","id":1},{"email":"bob@example.com","id":2}]
 type GitStatement_Content struct {

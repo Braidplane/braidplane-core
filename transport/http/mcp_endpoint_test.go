@@ -102,6 +102,7 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 				{`{"type":"google_workspace","resource":"spreadsheet","operation":"read","spreadsheet_id":"synthetic-sheet","worksheet_id":1.0,"range":"A1:B2"}`, []string{`"worksheet_id":1`}},
 				{`{"type":"mongodb","collection":"fixture","operation":"find","filter":{"limit":1.0},"projection":{"rank":1e0}}`, []string{`"limit":1.0`, `"rank":1`}},
 				{`{"type":"http","method":"POST","path":"/fixture","acknowledgement":{"status_codes":[2e2],"success":[{"path":"count","equals":1.0}]}}`, []string{`"status_codes":[200]`, `"equals":1.0`}},
+				{`{"type":"http","method":"GET","path":"/fixture","pagination":{"records_path":"items","cursor_param":"cursor","next_cursor_path":"next","max_pages":2.0,"timeout_seconds":3.0}}`, []string{`"max_pages":2`, `"timeout_seconds":3`}},
 			} {
 				raw := fmt.Appendf(nil, `{"path":%s,"body":{"name":"Fixture","query_statement":%s}}`, path, test.statement)
 				bound, err := mcpToolArguments(schema, raw, true)
@@ -118,6 +119,10 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 					require.Regexp(t, regexp.QuoteMeta(field)+`[,}]`, saved.Statement)
 				}
 			}
+			postPage := `{"type":"http","method":"POST","path":"/fixture","pagination":{"records_path":"items","cursor_param":"cursor","next_cursor_path":"next","max_pages":2,"timeout_seconds":3}}`
+			invalid := fmt.Appendf(nil, `{"path":%s,"body":{"name":"Fixture","query_statement":%s}}`, path, postPage)
+			_, err = mcpToolArguments(schema, invalid, true)
+			require.Error(t, err)
 		})
 	}
 }
