@@ -129,7 +129,7 @@ getPipelineDeployment,tool,,,,
 getPipelineDraft,tool,,,owned draft with delegated redaction,
 getPipelineExecutionControl,tool,,,,
 getPipelineOperationalCapabilities,tool,,,,
-getPipelineReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineReadiness,tool,,read,,
 getPipelineRun,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineRunCompletion,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineRunConnected,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -139,7 +139,7 @@ getPipelineValidationResult,tool,,read,,
 getPipelineVersion,tool,,,immutable authored spec,
 getPipelineWebhookDelivery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProject,tool,,,,
-getProjectReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getProjectReadiness,tool,,read,,
 getProjectRepositorySetup,tool,,,project-scoped status without provider authorization links,
 getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider authorization links,
 getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

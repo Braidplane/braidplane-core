@@ -2908,9 +2908,10 @@
     },
     {
       "id": "getPipelineReadiness",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "evaluates readiness of one saved pipeline across its project’s environments",
+      "acceptance": "exact pipeline scope and independent access to related saved operations",
+      "tool": "get_pipeline_readiness",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness",
@@ -3186,9 +3187,10 @@
     },
     {
       "id": "getProjectReadiness",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "evaluates readiness of saved pipelines across a project’s environments",
+      "acceptance": "project scope and independent access to related saved operations",
+      "tool": "get_project_readiness",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/readiness",
@@ -6662,6 +6664,711 @@
     }
   ],
   "tools": [
+    {
+      "name": "get_project_readiness",
+      "operation": "getProjectReadiness",
+      "successStatus": "200",
+      "effect": "evaluates readiness of saved pipelines across a project’s environments",
+      "acceptance": "project scope and independent access to related saved operations",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/readiness",
+        "description": "Evaluates persisted project requirements across enabled project environments.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "ReadinessDiagnostic": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "field_path": {
+                  "type": "string"
+                },
+                "next_action": {
+                  "description": "Machine-readable action to address this diagnostic.",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirement_key": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "informational"
+                  ],
+                  "type": "string"
+                },
+                "step_slug": {
+                  "description": "Step containing the requirement, or an empty string for a pipeline-level requirement.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "environment_slug",
+                "pipeline_slug",
+                "step_slug",
+                "requirement_key",
+                "field_path",
+                "next_action"
+              ],
+              "type": "object"
+            },
+            "ReadinessEnvironment": {
+              "properties": {
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirements": {
+                  "description": "Present on pipeline readiness responses. Each row groups the authored usages of one requirement in this environment.",
+                  "items": {
+                    "$ref": "#/$defs/ReadinessRequirement"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "status",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "ReadinessRequirement": {
+              "properties": {
+                "capability": {
+                  "$ref": "#/$defs/DataSourceRefCapability"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "data_source_ref",
+                    "runtime_variable",
+                    "saved_operation"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                },
+                "target": {
+                  "$ref": "#/$defs/ReadinessTarget"
+                },
+                "usages": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessUsage"
+                  },
+                  "type": "array"
+                },
+                "variable": {
+                  "$ref": "#/$defs/ReadinessVariable"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "status",
+                "usages"
+              ],
+              "type": "object"
+            },
+            "ReadinessStatus": {
+              "enum": [
+                "ready",
+                "blocked",
+                "warning",
+                "informational"
+              ],
+              "type": "string"
+            },
+            "ReadinessTarget": {
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "supports_capability": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "$ref": "#/$defs/DataSourceType"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "type",
+                "active",
+                "read_only",
+                "supports_capability"
+              ],
+              "type": "object"
+            },
+            "ReadinessUsage": {
+              "properties": {
+                "field_path": {
+                  "type": "string"
+                },
+                "step_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_slug",
+                "field_path"
+              ],
+              "type": "object"
+            },
+            "ReadinessVariable": {
+              "properties": {
+                "present": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "enum": [
+                    "override",
+                    "default",
+                    "missing"
+                  ],
+                  "type": "string"
+                },
+                "type_mismatch": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source",
+                "present",
+                "type_mismatch"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "environments": {
+              "items": {
+                "$ref": "#/$defs/ReadinessEnvironment"
+              },
+              "type": "array"
+            },
+            "status": {
+              "$ref": "#/$defs/ReadinessStatus"
+            }
+          },
+          "required": [
+            "status",
+            "environments"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment readiness report",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid path parameter",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized - user not authenticated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_pipeline_readiness",
+      "operation": "getPipelineReadiness",
+      "successStatus": "200",
+      "effect": "evaluates readiness of one saved pipeline across its project’s environments",
+      "acceptance": "exact pipeline scope and independent access to related saved operations",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness",
+        "description": "Evaluates persisted pipeline requirements across enabled project environments.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "ReadinessDiagnostic": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "field_path": {
+                  "type": "string"
+                },
+                "next_action": {
+                  "description": "Machine-readable action to address this diagnostic.",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirement_key": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "informational"
+                  ],
+                  "type": "string"
+                },
+                "step_slug": {
+                  "description": "Step containing the requirement, or an empty string for a pipeline-level requirement.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "environment_slug",
+                "pipeline_slug",
+                "step_slug",
+                "requirement_key",
+                "field_path",
+                "next_action"
+              ],
+              "type": "object"
+            },
+            "ReadinessEnvironment": {
+              "properties": {
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirements": {
+                  "description": "Present on pipeline readiness responses. Each row groups the authored usages of one requirement in this environment.",
+                  "items": {
+                    "$ref": "#/$defs/ReadinessRequirement"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "status",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "ReadinessRequirement": {
+              "properties": {
+                "capability": {
+                  "$ref": "#/$defs/DataSourceRefCapability"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "data_source_ref",
+                    "runtime_variable",
+                    "saved_operation"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                },
+                "target": {
+                  "$ref": "#/$defs/ReadinessTarget"
+                },
+                "usages": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessUsage"
+                  },
+                  "type": "array"
+                },
+                "variable": {
+                  "$ref": "#/$defs/ReadinessVariable"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "status",
+                "usages"
+              ],
+              "type": "object"
+            },
+            "ReadinessStatus": {
+              "enum": [
+                "ready",
+                "blocked",
+                "warning",
+                "informational"
+              ],
+              "type": "string"
+            },
+            "ReadinessTarget": {
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "supports_capability": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "$ref": "#/$defs/DataSourceType"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "type",
+                "active",
+                "read_only",
+                "supports_capability"
+              ],
+              "type": "object"
+            },
+            "ReadinessUsage": {
+              "properties": {
+                "field_path": {
+                  "type": "string"
+                },
+                "step_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_slug",
+                "field_path"
+              ],
+              "type": "object"
+            },
+            "ReadinessVariable": {
+              "properties": {
+                "present": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "enum": [
+                    "override",
+                    "default",
+                    "missing"
+                  ],
+                  "type": "string"
+                },
+                "type_mismatch": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source",
+                "present",
+                "type_mismatch"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "environments": {
+              "items": {
+                "$ref": "#/$defs/ReadinessEnvironment"
+              },
+              "type": "array"
+            },
+            "status": {
+              "$ref": "#/$defs/ReadinessStatus"
+            }
+          },
+          "required": [
+            "status",
+            "environments"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Environment readiness report",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid path parameter",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized - user not authenticated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "list_pipeline_validation_results",
       "operation": "listPipelineValidationResults",

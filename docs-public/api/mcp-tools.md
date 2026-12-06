@@ -48,6 +48,34 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `get_project_readiness`
+
+Evaluates persisted project requirements across enabled project environments.
+
+OpenAPI operation `getProjectReadiness` uses `GET /organizations/{slug}/projects/{project_slug}/readiness`.
+
+REST responses
+
+- `200` Environment readiness report
+- `400` Invalid path parameter
+- `401` Unauthorized - user not authenticated
+- `403` Forbidden
+- `404` Project not found
+
+## `get_pipeline_readiness`
+
+Evaluates persisted pipeline requirements across enabled project environments.
+
+OpenAPI operation `getPipelineReadiness` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness`.
+
+REST responses
+
+- `200` Environment readiness report
+- `400` Invalid path parameter
+- `401` Unauthorized - user not authenticated
+- `403` Forbidden
+- `404` Pipeline not found
+
 ## `list_pipeline_validation_results`
 
 Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.
