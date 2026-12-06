@@ -253,19 +253,10 @@ func (s *service) ListPipelineScheduleFires(
 		return ScheduleFireList{}, err
 	}
 
-	fires, hasMore := model.FinalizePage(fires, normalized)
-	nextCursor, prevCursor := model.BuildBoundaryCursors(
-		fires,
-		normalized,
-		hasMore,
-		func(item model.PipelineScheduleFire, _ string) (string, string) {
-			return item.ScheduledFireAt.Format(time.RFC3339Nano), item.FireSlug.String()
-		},
-	)
 	return ScheduleFireList{
-		ListResponse: model.ListResponse[model.PipelineScheduleFire]{
-			Items: fires, HasMore: hasMore, NextCursor: nextCursor, PrevCursor: prevCursor,
-		},
+		ListResponse: model.DirectionalListPage(fires, normalized, func(item model.PipelineScheduleFire, _ string) (string, string) {
+			return item.ScheduledFireAt.Format(time.RFC3339Nano), item.FireSlug.String()
+		}),
 		UpcomingPreflights: preflights,
 	}, nil
 }

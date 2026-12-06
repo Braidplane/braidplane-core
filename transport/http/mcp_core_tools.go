@@ -44,6 +44,11 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
+	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
+	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
+	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
+	{"get_pipeline_webhook_delivery", "getPipelineWebhookDelivery", "200", "reads one authorized webhook delivery diagnostic", "recorded revision scope and payload isolation", nil},
 	{
 		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs", "exact run scope and retained evidence redaction",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
@@ -101,6 +106,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
+	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
@@ -109,6 +116,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
+		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
+		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},
+		"listPipelineWebhookDeliveries":       {s.prepareMCPListPipelineWebhookDeliveries, webhooksAvailable},
+		"getPipelineWebhookDelivery":          {s.prepareMCPGetPipelineWebhookDelivery, webhooksAvailable},
 		"getPipelineRun":                      {s.prepareMCPGetPipelineRun, runEvidenceAvailable},
 		"getPipelineRunCompletion":            {s.prepareMCPGetPipelineRunCompletion, runEvidenceAvailable},
 		"getPipelineRunConnected":             {s.prepareMCPGetPipelineRunConnected, runEvidenceAvailable},

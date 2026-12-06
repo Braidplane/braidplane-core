@@ -127,6 +127,23 @@ func BuildBoundaryCursors[T any](
 	return nextCursor, prevCursor
 }
 
+// DirectionalListPage builds forward and backward cursors for a bounded scan.
+func DirectionalListPage[T any](items []T, normalized ListRequest, cursorParts func(item T, sortBy string) (string, string)) ListResponse[T] {
+	items, more := FinalizePage(items, normalized)
+	next, prev := BuildBoundaryCursors(items, normalized, more, cursorParts)
+	if normalized.Direction == ListDirectionPrev {
+		next = nil
+		if normalized.Cursor != "" && len(items) > 0 {
+			value, name := cursorParts(items[len(items)-1], normalized.SortBy)
+			next = EncodeCursor(value, name)
+		}
+		if !more {
+			prev = nil
+		}
+	}
+	return ListResponse[T]{Items: items, HasMore: next != nil, NextCursor: next, PrevCursor: prev}
+}
+
 func EncodeCursor(value, slug string) *string {
 	encoded := value + "_" + slug
 	return &encoded

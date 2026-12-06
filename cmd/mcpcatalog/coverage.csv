@@ -134,10 +134,10 @@ getPipelineRun,tool,,,delegated run diagnostics with authorized artifact handoff
 getPipelineRunCompletion,tool,,,independently authorized retained relationships,
 getPipelineRunConnected,tool,,,independently authorized retained relationships,
 getPipelineRunProgress,tool,,,,
-getPipelineTrigger,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineTrigger,tool,,,trigger definition and completion endpoint authority,
 getPipelineValidationResult,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getPipelineVersion,tool,,,immutable authored spec,
-getPipelineWebhookDelivery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineWebhookDelivery,tool,,,delivery status without payload or credentials,
 getProject,tool,,,,
 getProjectReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProjectRepositorySetup,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -197,11 +197,11 @@ listPipelineCreationProposals,pending_adapter,,read,,Verify exact target and RES
 listPipelineDeployments,tool,,,,
 listPipelineRunTriggerRetryAttempts,tool,,,independently authorized trigger and run history,
 listPipelineRuns,tool,,,,
-listPipelineScheduleFires,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listPipelineTriggers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineScheduleFires,tool,,,retained status without raw diagnostics,
+listPipelineTriggers,tool,,,environment and completion endpoint authority,
 listPipelineValidationResults,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listPipelineVersions,tool,,,,
-listPipelineWebhookDeliveries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineWebhookDeliveries,tool,,,revision-scoped delivery status without payload or credentials,
 listPipelines,tool,,,,
 listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
