@@ -106,6 +106,15 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 	}
 	version := versions + "/" + strings.Repeat("a", 64)
 	versionArgs := withPath(pipelineArgs, "spec_hash", strings.Repeat("a", 64))
+	reportArgs := withPath(projectArgs, "report_slug", "local-drift")
+	filteredReports := strings.TrimSuffix(projectArgs, "}") + `,"query":{"pipeline_slug":"catalog","limit":1.0}}`
+	legacyDrift := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+	callDrift := func(token, name, args string) string {
+		if token == machine {
+			return legacyDrift(token, name, args, http.StatusOK)
+		}
+		return invoke(token, name, args)
+	}
 	exec := func(t *testing.T, sql string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql, args...)
@@ -234,6 +243,8 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 			denied(t, token, "get_successful_run_recency", strings.Replace(deploymentArgs, "catalog-qa", "catalog-staging", 1))
 			denied(t, token, "get_pipeline_operational_capabilities", "{}")
 			denied(t, token, "format_pipeline_spec", `{"body":`+string(formatRequest)+`}`)
+			require.Contains(t, callDrift(token, "list_drift_impact_reports", filteredReports), "AUTH_FORBIDDEN")
+			require.Contains(t, callDrift(token, "get_drift_impact_report", reportArgs), "AUTH_FORBIDDEN")
 		}
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "catalog-qa", "catalog-staging", 1)+"/successful-run-recency", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, deploymentList, token, "", http.StatusForbidden)
@@ -328,20 +339,57 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 	exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);
+INSERT INTO pipeline_specs (project_id,slug,name,spec_jsonb,source_path,source_ref,last_applied_commit)
+VALUES (11,'another-drift-pipeline','Other visible project pipeline','{}','pipelines/other.json','refs/heads/main',repeat('c',40));
+INSERT INTO drift_impact_reports (pipeline_spec_id,slug,report_type,status,severity,summary,changes,impacts,created_at)
+SELECT id,'different-pipeline-drift','contract_impact','open','safe','Other pipeline drift','[]','[]','2026-02-01T04:00:00Z'
+FROM pipeline_specs WHERE project_id=11 AND slug='another-drift-pipeline';
+INSERT INTO drift_impact_reports (pipeline_spec_id,slug,report_type,status,severity,summary,changes,impacts,created_at)
+VALUES (71,'earlier-catalog-drift','contract_impact','open','safe','Earlier catalog drift','[]','[]','2026-02-01T01:00:00Z');
+UPDATE drift_impact_reports SET created_at='2026-02-01T02:00:00Z' WHERE pipeline_spec_id=71 AND slug='local-drift';
 `)
+	assertReportSlugs := func(raw string, want ...string) {
+		t.Helper()
+		var response api.DriftImpactReportListResponse
+		require.NoError(t, json.Unmarshal([]byte(raw), &response))
+		actual := make([]string, 0, len(response.Reports))
+		for _, item := range response.Reports {
+			actual = append(actual, item.Slug)
+		}
+		require.Equal(t, want, actual)
+	}
 	for _, token := range []string{user, machine, native} {
-		for _, path := range []string{reports + "?pipeline_slug=catalog", report} {
+		allFiltered := request(t, http.MethodGet, reports+"?pipeline_slug=catalog", token, "", http.StatusOK)
+		assertReportSlugs(allFiltered, "local-drift", "earlier-catalog-drift")
+		if token != native {
+			allArgs := strings.Replace(filteredReports, `,"limit":1.0`, "", 1)
+			assertReportSlugs(mcpStructuredResult(t, callDrift(token, "list_drift_impact_reports", allArgs)), "local-drift", "earlier-catalog-drift")
+		}
+		for _, path := range []string{reports + "?pipeline_slug=catalog&limit=1", report} {
 			detail := request(t, http.MethodGet, path, token, "", http.StatusOK)
 			require.Contains(t, detail, "local-drift")
 			require.NotContains(t, detail, "foreign-drift")
+			if path != report {
+				assertReportSlugs(detail, "local-drift")
+			}
 			if token == native {
 				require.Contains(t, detail, "synthetic-private-drift")
 			} else {
 				require.NotContains(t, detail, "synthetic-private-")
+				name, args := "list_drift_impact_reports", filteredReports
+				if path == report {
+					name, args = "get_drift_impact_report", reportArgs
+				}
+				require.JSONEq(t, detail, mcpStructuredResult(t, callDrift(token, name, args)))
 			}
 		}
 		request(t, http.MethodGet, reports, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, reports+"?pipeline_slug=missing", token, "", http.StatusForbidden)
+		if token != native {
+			require.Contains(t, callDrift(token, "list_drift_impact_reports", projectArgs), "AUTH_FORBIDDEN")
+			require.Contains(t, callDrift(token, "list_drift_impact_reports", strings.Replace(filteredReports, `"pipeline_slug":"catalog"`, `"pipeline_slug":"missing"`, 1)), "AUTH_FORBIDDEN")
+			require.Contains(t, callDrift(token, "get_drift_impact_report", withPath(strings.Replace(projectArgs, `"project_slug":"visible"`, `"project_slug":"hidden"`, 1), "report_slug", "hidden-drift")), "AUTH_FORBIDDEN")
+		}
 		request(t, http.MethodGet, strings.Replace(reports, "/visible/", "/hidden/", 1)+"/hidden-drift", token, "", http.StatusForbidden)
 		status := request(t, http.MethodGet, validation, token, "", http.StatusOK)
 		require.Contains(t, status, `"valid":false`)
@@ -354,7 +402,9 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 	}
 	request(t, http.MethodGet, strings.Replace(reports, "/first/", "/second/", 1)+"/foreign-drift", machine, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, strings.Replace(validations, "/first/", "/second/", 1)+"/foreign-validation", machine, "", http.StatusUnauthorized)
-	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=129`)
+	exec(t, `DELETE FROM authorization_scoped_grants WHERE role_id=129;
+DELETE FROM drift_impact_reports WHERE pipeline_spec_id=71 AND slug='earlier-catalog-drift';
+DELETE FROM pipeline_specs WHERE project_id=11 AND slug='another-drift-pipeline';`)
 	for _, token := range []string{user, machine} {
 		pipelineDetail := request(t, http.MethodGet, visible+pipeline, token, "", http.StatusOK)
 		require.Contains(t, pipelineDetail, `"has_pending_spec":false`)

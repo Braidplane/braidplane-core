@@ -2347,9 +2347,10 @@
     },
     {
       "id": "getDriftImpactReport",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads the status of one retained drift or impact report",
+      "acceptance": "exact report target, tenant isolation and redacted report details",
+      "tool": "get_drift_impact_report",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/drift-impact-reports/{report_slug}",
@@ -3965,9 +3966,10 @@
     },
     {
       "id": "listDriftImpactReports",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists persisted schema drift and contract impact reports",
+      "acceptance": "exact project or pipeline-filter scope and separate data-source authorization",
+      "tool": "list_drift_impact_reports",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/drift-impact-reports",
@@ -6778,6 +6780,711 @@
     }
   ],
   "tools": [
+    {
+      "name": "list_drift_impact_reports",
+      "operation": "listDriftImpactReports",
+      "successStatus": "200",
+      "effect": "lists persisted schema drift and contract impact reports",
+      "acceptance": "exact project or pipeline-filter scope and separate data-source authorization",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/drift-impact-reports",
+        "description": "Lists persisted schema drift and contract impact reports for one project.\nWith pipeline_slug, the request requires pipelines:read on that pipeline.\nWithout it, the request requires pipelines:read on the project.\nBoth requests require organization-wide datasources:read.\n",
+        "inputSchema": {
+          "$defs": {
+            "DriftImpactReportSeverity": {
+              "enum": [
+                "safe",
+                "warning",
+                "breaking"
+              ],
+              "type": "string"
+            },
+            "DriftImpactReportStatus": {
+              "enum": [
+                "open",
+                "superseded"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "limit": {
+                  "default": 50,
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "status": {
+                  "$ref": "#/$defs/DriftImpactReportStatus"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DriftImpactChange": {
+              "properties": {
+                "after": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "before": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "reason_code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                }
+              },
+              "required": [
+                "kind",
+                "path",
+                "before",
+                "after",
+                "severity",
+                "reason_code"
+              ],
+              "type": "object"
+            },
+            "DriftImpactImpact": {
+              "properties": {
+                "edge_slug": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "pipeline",
+                    "step",
+                    "edge",
+                    "sink",
+                    "run",
+                    "unknown_consumer"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "step_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "kind",
+                "severity",
+                "message"
+              ],
+              "type": "object"
+            },
+            "DriftImpactReport": {
+              "description": "Persisted schema drift or contract impact report.",
+              "oneOf": [
+                {
+                  "required": [
+                    "pipeline_slug"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "data_source_slug"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "changes": {
+                  "items": {
+                    "$ref": "#/$defs/DriftImpactChange"
+                  },
+                  "type": "array"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "impacts": {
+                  "items": {
+                    "$ref": "#/$defs/DriftImpactImpact"
+                  },
+                  "type": "array"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "report_type": {
+                  "enum": [
+                    "contract_impact",
+                    "source_schema"
+                  ],
+                  "type": "string"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "$ref": "#/$defs/DriftImpactReportStatus"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "superseded_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "slug",
+                "report_type",
+                "status",
+                "severity",
+                "summary",
+                "changes",
+                "impacts",
+                "project_slug",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "DriftImpactReportSeverity": {
+              "enum": [
+                "safe",
+                "warning",
+                "breaking"
+              ],
+              "type": "string"
+            },
+            "DriftImpactReportStatus": {
+              "enum": [
+                "open",
+                "superseded"
+              ],
+              "type": "string"
+            },
+            "DriftImpactValue": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "format": "double",
+                      "not": {
+                        "type": "integer"
+                      },
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "reports": {
+              "items": {
+                "$ref": "#/$defs/DriftImpactReport"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "reports"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Drift and impact reports",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_drift_impact_report",
+      "operation": "getDriftImpactReport",
+      "successStatus": "200",
+      "effect": "reads the status of one retained drift or impact report",
+      "acceptance": "exact report target, tenant isolation and redacted report details",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/drift-impact-reports/{report_slug}",
+        "description": "Fetches one persisted schema drift or contract impact report.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "report_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "project_slug",
+                "report_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DriftImpactChange": {
+              "properties": {
+                "after": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "before": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "reason_code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                }
+              },
+              "required": [
+                "kind",
+                "path",
+                "before",
+                "after",
+                "severity",
+                "reason_code"
+              ],
+              "type": "object"
+            },
+            "DriftImpactImpact": {
+              "properties": {
+                "edge_slug": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "pipeline",
+                    "step",
+                    "edge",
+                    "sink",
+                    "run",
+                    "unknown_consumer"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "step_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "kind",
+                "severity",
+                "message"
+              ],
+              "type": "object"
+            },
+            "DriftImpactReportSeverity": {
+              "enum": [
+                "safe",
+                "warning",
+                "breaking"
+              ],
+              "type": "string"
+            },
+            "DriftImpactReportStatus": {
+              "enum": [
+                "open",
+                "superseded"
+              ],
+              "type": "string"
+            },
+            "DriftImpactValue": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "format": "double",
+                      "not": {
+                        "type": "integer"
+                      },
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Persisted schema drift or contract impact report.",
+          "oneOf": [
+            {
+              "required": [
+                "pipeline_slug"
+              ],
+              "type": [
+                "object",
+                "array",
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            {
+              "required": [
+                "data_source_slug"
+              ],
+              "type": [
+                "object",
+                "array",
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          ],
+          "properties": {
+            "changes": {
+              "items": {
+                "$ref": "#/$defs/DriftImpactChange"
+              },
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "impacts": {
+              "items": {
+                "$ref": "#/$defs/DriftImpactImpact"
+              },
+              "type": "array"
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "report_type": {
+              "enum": [
+                "contract_impact",
+                "source_schema"
+              ],
+              "type": "string"
+            },
+            "severity": {
+              "$ref": "#/$defs/DriftImpactReportSeverity"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "$ref": "#/$defs/DriftImpactReportStatus"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "superseded_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "slug",
+            "report_type",
+            "status",
+            "severity",
+            "summary",
+            "changes",
+            "impacts",
+            "project_slug",
+            "created_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Drift or impact report",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Report not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "list_events",
       "operation": "listEvents",

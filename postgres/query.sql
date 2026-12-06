@@ -14384,7 +14384,7 @@ SELECT claimed_proposal_authorization(sqlc.arg('request_id')::uuid,sqlc.arg('cla
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
         github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
-SELECT req.id, q.job_id, run.id, source.id, sqlc.arg('config_digest')::text,
+SELECT req.id, origin.job_id, run.id, source.id, sqlc.arg('config_digest')::text,
     source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
     sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint, sqlc.narg('github_token_expires_at')::timestamptz,
     sqlc.narg('gitlab_account_id')::text, sqlc.narg('bigquery_account_id')::text
@@ -14392,9 +14392,8 @@ FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
-JOIN queued_delegated_authorizations q ON q.job_id = sqlc.arg('job_id')::bigint
-JOIN delegated_pipeline_connector_attempts attempt ON attempt.job_id = q.job_id
-JOIN pipeline_runs run ON run.id = attempt.run_id
+JOIN live_pipeline_connector_origins origin ON origin.job_id = sqlc.arg('job_id')::bigint
+JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
 WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
     AND ((req.kind IN ('delegated_pipeline_connector', 'delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
@@ -14426,7 +14425,8 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
                     AND oauth.access_token_expires_at > clock_timestamp()
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
-    AND q.organization_id = req.organization_id::text AND q.project_id = run.project_id::text
+    AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
+    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update'), false) = sqlc.arg('standing_schedule')::boolean
     AND run.status = 'running'
     AND source.slug = sqlc.arg('source_slug') AND source.type = sqlc.arg('source_type')
     AND source.is_active AND source.deleted_at IS NULL AND source.read_only = sqlc.arg('read_only')
@@ -15351,35 +15351,11 @@ WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.
 
 -- name: HasOwnedStandingScheduleRun :one
 SELECT EXISTS (
-    SELECT 1
-    FROM pipeline_runs run
-    JOIN river_job job ON job.id = run.worker_job_id
-    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
-    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
-    JOIN organizations o ON o.id = pe.organization_id
-    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
-    JOIN pipeline_schedule_fires fire ON (fire.project_environment_id, fire.fire_slug) =
-        (run.project_environment_id, run.run_slug)
-        AND fire.pipeline_slug = run.pipeline_slug
-    JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id) =
-        (fire.pipeline_trigger_id, fire.project_environment_id)
-    JOIN pipeline_trigger_delegations standing ON (standing.pipeline_trigger_id, standing.trigger_revision) =
-        (trigger.id, fire.trigger_revision)
-    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
-        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
-        AND trigger.slug = sqlc.arg('trigger_slug') AND trigger.trigger_type = 'schedule'
-        AND fire.trigger_revision = sqlc.arg('trigger_revision') AND fire.status IN ('claimed', 'running')
-        AND run.run_slug = sqlc.arg('run_slug') AND run.pipeline_slug = sqlc.arg('pipeline_slug')
-        AND run.source_type = 'schedule' AND run.source_attempt_number = 1 AND run.source_root_run_slug = run.run_slug
-        AND run.source_schedule_trigger_slug = trigger.slug AND run.source_schedule_trigger_revision = fire.trigger_revision
-        AND run.source_schedule_scheduled_fire_at = fire.scheduled_fire_at AND run.status IN ('queued', 'running')
-        AND job.id = sqlc.arg('job_id')::bigint AND job.kind = 'pipeline_schedule_fire_execution'
-        AND job.queue = 'pipeline_schedule' AND job.state = 'running'
-        AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
-            'environment_slug', e.slug, 'trigger_slug', trigger.slug, 'trigger_revision', fire.trigger_revision)
-        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
-        AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
-            THEN (job.args->>'scheduled_fire_at')::timestamptz = fire.scheduled_fire_at ELSE false END
+    SELECT 1 FROM standing_schedule_run_owners owner
+    WHERE owner.organization_slug = sqlc.arg('org_slug') AND owner.project_slug = sqlc.arg('project_slug')
+        AND owner.environment_slug = sqlc.arg('environment_slug') AND owner.trigger_slug = sqlc.arg('trigger_slug')
+        AND owner.trigger_revision = sqlc.arg('trigger_revision') AND owner.pipeline_slug = sqlc.arg('pipeline_slug')
+        AND owner.run_slug = sqlc.arg('run_slug') AND owner.job_id = sqlc.arg('job_id')::bigint
 );
 
 -- name: HasOwnedStandingScheduleRetry :one
