@@ -10089,6 +10089,10 @@ SELECT
     pt.slug AS trigger_slug,
     pt.revision AS trigger_revision,
     pt.enabled,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pt.revision)
+    ) AS standing_delegated,
     ps.slug AS pipeline_slug,
     pt.version_policy,
     pinned.spec_hash AS pinned_version_hash,
@@ -10173,7 +10177,11 @@ SELECT
     pinned.spec_hash AS pinned_version_hash,
     pf.pipeline_version_hash,
     pf.resolution_digest,
-    pf.schema_refreshes
+    pf.schema_refreshes,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pf.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers pt ON pt.id = pf.pipeline_trigger_id AND pt.revision = pf.trigger_revision
 JOIN project_environments pe ON pe.id = pt.project_environment_id
@@ -10360,6 +10368,10 @@ SELECT
     psf.fire_slug,
     psf.status,
     psf.trigger_revision,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, psf.trigger_revision)
+    ) AS standing_delegated,
     psf.pipeline_slug,
     psf.version_policy,
     psf.pinned_version_hash,
@@ -10736,7 +10748,11 @@ SELECT
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
-    pt.slug AS trigger_slug
+    pt.slug AS trigger_slug,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, ptra.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_trigger_retry_attempts ptra
 JOIN pipeline_triggers pt ON pt.id = ptra.pipeline_trigger_id
     AND pt.project_environment_id = ptra.project_environment_id

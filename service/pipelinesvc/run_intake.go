@@ -158,6 +158,14 @@ func (s *service) FailUnadmittedRun(ctx context.Context, org, project, environme
 }
 
 func (s *service) CancelRefusedReplayRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, cause error) error {
+	return s.cancelRefusedTriggerRun(ctx, org, project, environment, run, workerJobID, model.PipelineRunSourceTypeWebhook, cause)
+}
+
+func (s *service) CancelRefusedScheduleRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, cause error) error {
+	return s.cancelRefusedTriggerRun(ctx, org, project, environment, run, workerJobID, model.PipelineRunSourceTypeSchedule, cause)
+}
+
+func (s *service) cancelRefusedTriggerRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, source model.PipelineRunSourceType, cause error) error {
 	return s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		row, err := s.runRepo.FindRunBySlug(ctx, db, org, project, environment, run.String())
 		if xerror.Is(err, pipelineruns.ErrRunNotFound) {
@@ -166,7 +174,7 @@ func (s *service) CancelRefusedReplayRun(ctx context.Context, org, project, envi
 		if err != nil {
 			return err
 		}
-		if row.Source.Type != model.PipelineRunSourceTypeWebhook || row.WorkerJobID == nil || *row.WorkerJobID != workerJobID ||
+		if row.Source.Type != source || row.WorkerJobID == nil || *row.WorkerJobID != workerJobID ||
 			(row.Status != pipelineRunStatusQueued && row.Status != pipelineRunStatusRunning) {
 			return nil
 		}

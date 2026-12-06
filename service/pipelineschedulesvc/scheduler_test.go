@@ -1867,6 +1867,7 @@ func (p *recordingNotificationProducer) EnqueueCandidate(
 }
 
 type recordingPipelineExecutor struct {
+	standingCanceled   []slug.Slug
 	unadmittedFailures []slug.Slug
 	reconcileErr       error
 	calls              []pipelineExecuteCall
@@ -2110,6 +2111,11 @@ func (e *recordingPipelineExecutor) ReconcileInterruptedRuns(context.Context, ti
 
 func (e *recordingPipelineExecutor) FailUnadmittedRun(_ context.Context, _, _, _, run slug.Slug) error {
 	e.unadmittedFailures = append(e.unadmittedFailures, run)
+	return nil
+}
+
+func (e *recordingPipelineExecutor) CancelRefusedScheduleRun(_ context.Context, _, _, _, run slug.Slug, _ int64, _ error) error {
+	e.standingCanceled = append(e.standingCanceled, run)
 	return nil
 }
 

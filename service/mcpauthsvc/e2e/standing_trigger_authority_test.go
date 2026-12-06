@@ -3,13 +3,17 @@ package e2e
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
@@ -142,6 +146,24 @@ VALUES ($1,$2,'access','','',now()+interval '1 minute'), ($3,$4,'access','','',n
 	require.NoError(t, err)
 	require.False(t, user.CurrentRevision.Bool)
 
+	repo := pipelinetriggers.NewRepository()
+	due, err := repo.ListDueScheduleTriggersForSystem(ctx, tx)
+	require.NoError(t, err)
+	require.Contains(t, standingDueTriggerSlugs(due), machineTarget.Trigger)
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	fireRef := pipelinetriggers.ScheduleFireExecutionRef{
+		OrgSlug: machineTarget.Org, ProjectSlug: machineTarget.Project, EnvironmentSlug: machineTarget.Environment,
+		TriggerSlug: machineTarget.Trigger, TriggerRevision: machineTarget.Revision, ScheduledFireAt: now,
+	}
+	fireClaim, err := repo.ClaimScheduleFire(ctx, tx, pipelinetriggers.ScheduleFireClaim{
+		OrgSlug: fireRef.OrgSlug, ProjectSlug: fireRef.ProjectSlug, EnvironmentSlug: fireRef.EnvironmentSlug,
+		TriggerSlug: fireRef.TriggerSlug, TriggerRevision: fireRef.TriggerRevision,
+		ScheduledFireAt: now, ActualFireAt: now, MisfireResult: model.PipelineTriggerScheduleMisfireResultOnTime,
+	})
+	require.NoError(t, err)
+	require.True(t, fireClaim.Claimed)
+
 	// A machine belongs to its registration, so losing a short-lived access grant does not end the schedule.
 	exec("DELETE FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'")
 	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
@@ -181,4 +203,18 @@ SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute')
 	machineLookup.TriggerRevision = 3
 	_, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
+	fire, err := repo.LoadClaimedScheduleFire(ctx, tx, fireRef)
+	require.NoError(t, err)
+	require.Equal(t, fireClaim.FireSlug, fire.FireSlug)
+	require.True(t, fire.Trigger.StandingDelegated)
+}
+
+func standingDueTriggerSlugs(triggers []pipelinetriggers.DueScheduleTrigger) []slug.Slug {
+	var slugs []slug.Slug
+	for _, trigger := range triggers {
+		if trigger.OrgSlug == "standing-fixture" && trigger.StandingDelegated {
+			slugs = append(slugs, trigger.TriggerSlug)
+		}
+	}
+	return slugs
 }

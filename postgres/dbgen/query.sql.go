@@ -21324,6 +21324,10 @@ SELECT
     pt.slug AS trigger_slug,
     pt.revision AS trigger_revision,
     pt.enabled,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pt.revision)
+    ) AS standing_delegated,
     ps.slug AS pipeline_slug,
     pt.version_policy,
     pinned.spec_hash AS pinned_version_hash,
@@ -21388,6 +21392,7 @@ type ListDueScheduleTriggersRow struct {
 	TriggerSlug                  slug.Slug
 	TriggerRevision              int64
 	Enabled                      bool
+	StandingDelegated            bool
 	PipelineSlug                 slug.Slug
 	VersionPolicy                string
 	PinnedVersionHash            pgtype.Text
@@ -21426,6 +21431,7 @@ func (q *Queries) ListDueScheduleTriggers(ctx context.Context) ([]ListDueSchedul
 			&i.TriggerSlug,
 			&i.TriggerRevision,
 			&i.Enabled,
+			&i.StandingDelegated,
 			&i.PipelineSlug,
 			&i.VersionPolicy,
 			&i.PinnedVersionHash,
@@ -27837,6 +27843,10 @@ SELECT
     psf.fire_slug,
     psf.status,
     psf.trigger_revision,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, psf.trigger_revision)
+    ) AS standing_delegated,
     psf.pipeline_slug,
     psf.version_policy,
     psf.pinned_version_hash,
@@ -27895,6 +27905,7 @@ type LoadClaimedScheduleFireRow struct {
 	FireSlug                 string
 	Status                   string
 	TriggerRevision          int64
+	StandingDelegated        bool
 	PipelineSlug             string
 	VersionPolicy            string
 	PinnedVersionHash        pgtype.Text
@@ -27934,6 +27945,7 @@ func (q *Queries) LoadClaimedScheduleFire(ctx context.Context, arg LoadClaimedSc
 		&i.FireSlug,
 		&i.Status,
 		&i.TriggerRevision,
+		&i.StandingDelegated,
 		&i.PipelineSlug,
 		&i.VersionPolicy,
 		&i.PinnedVersionHash,
@@ -27964,7 +27976,11 @@ SELECT
     pinned.spec_hash AS pinned_version_hash,
     pf.pipeline_version_hash,
     pf.resolution_digest,
-    pf.schema_refreshes
+    pf.schema_refreshes,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pf.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers pt ON pt.id = pf.pipeline_trigger_id AND pt.revision = pf.trigger_revision
 JOIN project_environments pe ON pe.id = pt.project_environment_id
@@ -28003,6 +28019,7 @@ type LoadPendingSchedulePreflightRow struct {
 	PipelineVersionHash pgtype.Text
 	ResolutionDigest    pgtype.Text
 	SchemaRefreshes     []byte
+	StandingDelegated   bool
 }
 
 func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPendingSchedulePreflightParams) (LoadPendingSchedulePreflightRow, error) {
@@ -28022,6 +28039,7 @@ func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPend
 		&i.PipelineVersionHash,
 		&i.ResolutionDigest,
 		&i.SchemaRefreshes,
+		&i.StandingDelegated,
 	)
 	return i, err
 }
@@ -28324,7 +28342,11 @@ SELECT
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
-    pt.slug AS trigger_slug
+    pt.slug AS trigger_slug,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations d
+        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, ptra.trigger_revision)
+    ) AS standing_delegated
 FROM pipeline_trigger_retry_attempts ptra
 JOIN pipeline_triggers pt ON pt.id = ptra.pipeline_trigger_id
     AND pt.project_environment_id = ptra.project_environment_id
@@ -28410,6 +28432,7 @@ type LoadTriggerRetryAttemptForExecutionRow struct {
 	ProjectSlug                   slug.Slug
 	EnvironmentSlug               slug.Slug
 	TriggerSlug                   slug.Slug
+	StandingDelegated             bool
 }
 
 func (q *Queries) LoadTriggerRetryAttemptForExecution(ctx context.Context, arg LoadTriggerRetryAttemptForExecutionParams) (LoadTriggerRetryAttemptForExecutionRow, error) {
@@ -28475,6 +28498,7 @@ func (q *Queries) LoadTriggerRetryAttemptForExecution(ctx context.Context, arg L
 		&i.ProjectSlug,
 		&i.EnvironmentSlug,
 		&i.TriggerSlug,
+		&i.StandingDelegated,
 	)
 	return i, err
 }

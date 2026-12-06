@@ -52,6 +52,7 @@ type DispatchResult struct {
 	Enqueued           int
 	SkippedInvalid     int
 	SkippedDisabled    int
+	SkippedStanding    int
 	SkippedMisfire     int
 	AlreadyClaimed     int
 	PreflightsEnqueued int
@@ -140,6 +141,7 @@ type NotificationProducer = notificationsvc.CandidateProducer
 // PipelineExecutor is the existing pipeline run entrypoint used by the scheduler.
 type PipelineExecutor interface {
 	FailUnadmittedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error
+	CancelRefusedScheduleRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int64, error) error
 	ReconcileInterruptedRuns(context.Context, time.Time) error
 	AcceptQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error
 	EnsureQueuedTriggerRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinerun.RunSourceSummary, time.Time, int64) error
@@ -331,8 +333,11 @@ func (s *Service) ExecuteClaimedScheduleFire(
 		return err
 	}
 
-	if args.FinalizeOnly && !fire.Resuming {
+	if args.FinalizeOnly && (!fire.Resuming || fire.Trigger.StandingDelegated) {
 		return nil
+	}
+	if fire.Trigger.StandingDelegated {
+		return s.refuseStandingFire(ctx, fire, args.WorkerJobID)
 	}
 	if !fire.Resuming {
 		at := s.clock.Now().UTC()
@@ -423,8 +428,11 @@ func (s *Service) ExecuteTriggerRetryAttempt(
 		return err
 	}
 
-	if args.FinalizeOnly && attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
+	if args.FinalizeOnly && (attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning || attempt.StandingDelegated) {
 		return nil
+	}
+	if attempt.StandingDelegated {
+		return s.refuseStandingRetry(ctx, attempt, args.WorkerJobID)
 	}
 	if attempt.Status != model.PipelineTriggerRetryAttemptStatusRunning {
 		at := s.clock.Now().UTC()
@@ -602,6 +610,10 @@ func (s *Service) claimDueTrigger(
 		return claimedScheduleFire{}, false, nil //nolint:nilerr // A malformed trigger must not roll back the dispatch transaction.
 	}
 	if !due {
+		return claimedScheduleFire{}, false, nil
+	}
+	if trigger.StandingDelegated {
+		result.SkippedStanding++
 		return claimedScheduleFire{}, false, nil
 	}
 

@@ -284,15 +284,16 @@ func retryAttemptFromExecutionRow(row dbgen.LoadTriggerRetryAttemptForExecutionR
 	}
 
 	return TriggerRetryAttempt{
-		AttemptSlug:     slug.FromString(row.AttemptSlug),
-		Status:          status,
-		DecisionReason:  nullableTextValue(row.DecisionReason),
-		OrgSlug:         row.OrgSlug,
-		ProjectSlug:     row.ProjectSlug,
-		EnvironmentSlug: row.EnvironmentSlug,
-		TriggerSlug:     row.TriggerSlug,
-		TriggerRevision: row.TriggerRevision,
-		PipelineSlug:    slug.FromString(row.PipelineSlug),
+		AttemptSlug:       slug.FromString(row.AttemptSlug),
+		Status:            status,
+		DecisionReason:    nullableTextValue(row.DecisionReason),
+		OrgSlug:           row.OrgSlug,
+		ProjectSlug:       row.ProjectSlug,
+		EnvironmentSlug:   row.EnvironmentSlug,
+		TriggerSlug:       row.TriggerSlug,
+		TriggerRevision:   row.TriggerRevision,
+		StandingDelegated: row.StandingDelegated,
+		PipelineSlug:      slug.FromString(row.PipelineSlug),
 		VersionPolicy: model.PipelineTriggerVersionPolicy{
 			Mode:              versionPolicyMode,
 			PinnedVersionHash: optionalTextString(row.PinnedVersionHash),
