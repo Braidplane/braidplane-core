@@ -296,9 +296,13 @@ WHERE credential_hash = ANY($1)`, []string{
 		Action model.EventAction
 	}
 	var notificationEvents []lifecycleEvent
+	var notificationAuditErrors []error
 	notificationAudit := notificationsvc.LifecycleEventProducerFunc(func(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, event eventrecorder.Event) {
 		record, err := event.EventRecord()
-		require.NoError(t, err)
+		if err != nil {
+			notificationAuditErrors = append(notificationAuditErrors, err)
+			return
+		}
 		notificationEvents = append(notificationEvents, lifecycleEvent{actor, record.Action})
 	})
 	notificationService := newNotificationCatalog(txm, enqueuer, slackTest.adapter, notificationAudit)
@@ -593,6 +597,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens))
+		require.Empty(t, notificationAuditErrors)
 		require.Equal(t, []lifecycleEvent{
 			{model.UserEventActor("member"), model.EventActionAcknowledge},
 			{model.APIKeyEventActor("worker"), model.EventActionResolve},
