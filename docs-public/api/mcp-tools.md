@@ -194,6 +194,173 @@ REST responses
 - `403` Not authorized to update notifications
 - `404` Organization or notification not found
 
+## `list_pipelines`
+
+Lists persisted pipelines for a project.
+
+OpenAPI operation `listPipelines` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines`.
+
+REST responses
+
+- `200` Paginated list of pipelines
+- `403` Forbidden
+
+## `get_pipeline`
+
+Retrieves a project-scoped pipeline definition by slug.
+
+OpenAPI operation `getPipeline` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}`.
+
+REST responses
+
+- `200` Pipeline details
+- `403` Forbidden
+- `404` Pipeline not found
+
+## `get_pipeline_draft`
+
+Retrieves the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+
+OpenAPI operation `getPipelineDraft` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft`.
+
+REST responses
+
+- `200` Pipeline draft details
+- `400` Invalid input (validation error, malformed slug)
+- `403` Forbidden
+- `404` Pipeline draft not found
+
+## `list_pipeline_versions`
+
+Lists persisted versions for a pipeline, newest first.
+
+OpenAPI operation `listPipelineVersions` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions`.
+
+REST responses
+
+- `200` List of pipeline versions
+- `403` Forbidden
+- `404` Pipeline not found
+
+## `get_pipeline_version`
+
+Retrieves an immutable pipeline version snapshot by full spec hash or an unambiguous short hash prefix.
+
+OpenAPI operation `getPipelineVersion` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}`.
+
+REST responses
+
+- `200` Pipeline version details
+- `400` Bad request
+- `403` Forbidden
+- `404` Pipeline version not found
+
+## `list_pipeline_deployments`
+
+Lists deployed pipeline version pointers for one project environment.
+
+OpenAPI operation `listPipelineDeployments` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments`.
+
+REST responses
+
+- `200` Pipeline deployments in the environment
+- `403` Forbidden
+- `404` Environment not found
+
+## `get_pipeline_deployment`
+
+Retrieves the current deployed pipeline version for one environment.
+
+OpenAPI operation `getPipelineDeployment` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment`.
+
+REST responses
+
+- `200` Pipeline deployment
+- `403` Forbidden
+- `404` Pipeline deployment not found
+
+## `get_pipeline_execution_control`
+
+Returns exact attempt counts and up to 50 attempts per phase for this pipeline and environment.
+
+OpenAPI operation `getPipelineExecutionControl` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/execution-control`.
+
+REST responses
+
+- `200` Pipeline execution state
+- `400` Invalid request
+- `403` Forbidden
+- `404` Target unavailable
+
+## `set_pipeline_execution_control`
+
+Uses the last observed revision. Repeating the effective state leaves the revision and audit history unchanged. Delegated callers can pause execution.
+
+OpenAPI operation `setPipelineExecutionControl` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/execution-control`.
+
+REST responses
+
+- `200` Pipeline execution state
+- `400` Invalid request
+- `403` Forbidden
+- `404` Target unavailable
+- `409` Execution control revision changed
+
+## `get_pipeline_compiled_plan`
+
+Read only the selected digest, independently of current authoring and bindings.
+
+OpenAPI operation `getPipelineCompiledPlan` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/compiled-plans/{digest}`.
+
+REST responses
+
+- `200` Safe retained identity summary, excluding authored bodies and template values.
+- `400` Malformed compiled plan digest
+- `403` Forbidden
+- `404` Requested retained identity not found
+
+## `get_successful_run_recency`
+
+Read current calculated state and the latest 20 immutable breach/recovery episodes, including disabled expectations. This is successful-run recency, not payload data freshness or an SLA.
+
+OpenAPI operation `getSuccessfulRunRecency` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency`.
+
+REST responses
+
+- `200` Successful-run recency inspection
+- `400` Invalid request
+- `403` Forbidden
+- `404` Organization, project, environment, or pipeline not found
+
+## `get_pipeline_operational_capabilities`
+
+Shared availability metadata for API, CLI and UI discovery. Availability never grants permission.
+
+OpenAPI operation `getPipelineOperationalCapabilities` uses `GET /organizations/{slug}/pipeline-operational-capabilities`.
+
+REST responses
+
+- `200` Operational capability availability
+- `400` Invalid request
+- `403` Forbidden
+- `404` Organization not found
+
+## `format_pipeline_spec`
+
+Formats syntactically valid JSON or YAML pipeline spec data into canonical ordering for editor,
+builder, preview, and CLI workflows. Callers must send the explicit input format; formatting uses
+only spec-local structure and does not resolve
+organization or project resources, inspect connector schemas, or run runtime contract validation.
+
+
+OpenAPI operation `formatPipelineSpec` uses `POST /organizations/{slug}/pipeline-spec:format`.
+
+REST responses
+
+- `200` Pipeline spec formatted
+- `400` Invalid input (malformed JSON or malformed slug)
+- `403` Forbidden
+
 ## `compare_deployment_candidate`
 
 Read-only semantic comparison against the immutable authored spec selected by the deployment at lookup time. Values are omitted from findings. The response does not assess environment bindings or runtime compatibility. Delegated callers also need read permission on the authored pipeline.

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -160,19 +161,27 @@ func (s *server) GetPipelineCompiledPlan(c fiber.Ctx, orgParam api.SlugParam, pr
 	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	stored, err := s.compiledPlansService.Get(c.Context(), org, project, pipeline, digest)
+	response, err := s.getPipelineCompiledPlan(c.Context(), org, project, pipeline, digest)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	if authorization.DelegatedSource(c.Context()) != "" {
+	return c.JSON(response)
+}
+
+func (s *server) getPipelineCompiledPlan(ctx context.Context, org, project, pipeline slug.Slug, digest string) (api.PipelineCompiledPlan, error) {
+	stored, err := s.compiledPlansService.Get(ctx, org, project, pipeline, digest)
+	if err != nil {
+		return api.PipelineCompiledPlan{}, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
 		// Retained plans do not bind catalog references to stable authorization IDs.
-		return c.JSON(toAPICompiledPlan(&contractplansvc.Summary{
+		return toAPICompiledPlan(&contractplansvc.Summary{
 			PipelineSlug: stored.PipelineSlug, Digest: stored.Digest, SpecHash: stored.SpecHash,
 			Status: stored.Status, AdmissionEnabled: stored.AdmissionEnabled, CompilerID: stored.CompilerID,
 			StructuralPolicyID: stored.StructuralPolicyID,
-		}))
+		}), nil
 	}
-	return c.JSON(toAPICompiledPlan(stored))
+	return toAPICompiledPlan(stored), nil
 }
 
 func toAPICompiledPlan(summary *contractplansvc.Summary) api.PipelineCompiledPlan {

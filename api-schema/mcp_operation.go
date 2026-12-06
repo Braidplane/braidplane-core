@@ -313,6 +313,10 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 				return MCPOperationContract{}, err
 			}
 		}
+		if schema["type"] == nil && mcpComposedObject(schema, outputComponents) {
+			schema = maps.Clone(schema)
+			schema["type"] = "object"
+		}
 		if arrayField != "" {
 			if schema["type"] != "array" || schema["nullable"] == true {
 				return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s no longer matches the reviewed array result", status)
@@ -334,6 +338,26 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		return MCPOperationContract{}, xerror.Unexpected().Detailf("missing success response %s", successStatus)
 	}
 	return contract, nil
+}
+
+func mcpComposedObject(schema map[string]any, components map[string]map[string]any) bool {
+	object := func(raw any) bool {
+		branch, _ := raw.(map[string]any)
+		if ref, ok := branch["$ref"].(string); ok && len(branch) == 1 {
+			branch, _ = resolveMCPRef(branch, ref, "schemas", components)
+		}
+		return branch["type"] == "object" && branch["nullable"] != true
+	}
+	if branches, ok := schema["allOf"].([]any); ok && slices.ContainsFunc(branches, object) {
+		return true
+	}
+	for _, keyword := range []string{"oneOf", "anyOf"} {
+		branches, _ := schema[keyword].([]any)
+		if len(branches) > 0 && !slices.ContainsFunc(branches, func(raw any) bool { return !object(raw) }) {
+			return true
+		}
+	}
+	return false
 }
 
 func (doc mcpDocument) mcpComponents(omissions []MCPFieldOmission, fromInput bool) (map[string]map[string]any, error) {
