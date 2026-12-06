@@ -57,7 +57,7 @@ createODCSRevision,pending_adapter,,product state change,,Verify exact target an
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
-createPipelineTrigger,partial_tool,,creates a disabled schedule or completion definition without issuing credentials,,Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
+createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule retains its originating authorization,,Schedule retries and preflight need exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
@@ -129,7 +129,7 @@ getPipelineDeployment,tool,,,,
 getPipelineDraft,tool,,,owned draft with delegated redaction,
 getPipelineExecutionControl,tool,,,,
 getPipelineOperationalCapabilities,tool,,,,
-getPipelineReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineReadiness,tool,,read,,
 getPipelineRun,tool,,,delegated run diagnostics with authorized artifact handoffs,
 getPipelineRunCompletion,tool,,,independently authorized retained relationships,
 getPipelineRunConnected,tool,,,independently authorized retained relationships,
@@ -139,7 +139,7 @@ getPipelineValidationResult,tool,,read,,
 getPipelineVersion,tool,,,immutable authored spec,
 getPipelineWebhookDelivery,tool,,,delivery status without payload or credentials,
 getProject,tool,,,,
-getProjectReadiness,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getProjectReadiness,tool,,read,,
 getProjectRepositorySetup,tool,,,project-scoped status without provider authorization links,
 getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider authorization links,
 getProofObservation,tool,,,,
@@ -174,7 +174,7 @@ listDriftImpactReports,tool,,read,,
 listEnvironmentRuntimeVariables,tool,,,,
 listEnvironmentSecrets,tool,,,metadata only; existing Core secret entry,
 listEnvironments,tool,,,,
-listEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listEvents,tool,,read,,
 listGoogleWorkspaceFiles,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 listInventoryDataSources,pending_policy,,read,,Define and verify separate instance authority
 listInventoryDeployments,pending_policy,,read,,Define and verify separate instance authority
@@ -213,7 +213,7 @@ listQueryExecutions,tool,,,delegated retained results,
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRolePermissionCatalog,tool,,read,,
 listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -273,7 +273,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and keeps it disabled,,Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
+updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds an enabled schedule revision to its originating authorization,,Schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.
 updateProject,tool,,,exact project metadata update,
 updateQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

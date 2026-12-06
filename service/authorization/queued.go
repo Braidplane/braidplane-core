@@ -116,8 +116,13 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication); ok {
 		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-			if _, err := CheckStandingScheduleRun(ctx, tx, standing.target, standing.run, standing.jobID); err != nil {
+			principal, err := CheckStandingScheduleRun(ctx, tx, standing.target, standing.run, standing.jobID)
+			if err != nil {
 				return err
+			}
+			actor := principal.EventActor()
+			if ptr.Value(actor.Slug) == "" || actor.Type != standing.actor.Type || ptr.Value(actor.Slug) != ptr.Value(standing.actor.Slug) {
+				return ErrQueuedDelegationDenied
 			}
 			return write(ctx, tx)
 		})
@@ -141,13 +146,7 @@ func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, 
 // DelegatedActor returns the authenticated actor for a job admitted by the OAuth adapter.
 func DelegatedActor(ctx context.Context) model.EventActor {
 	identity, _ := ctx.Value(delegatedPrincipalKey{}).(delegatedIdentity)
-	if identity.principal.User != "" {
-		return model.UserEventActor(identity.principal.User)
-	}
-	if identity.principal.APIKey != "" {
-		return model.APIKeyEventActor(identity.principal.APIKey)
-	}
-	return model.SystemEventActor()
+	return identity.principal.EventActor()
 }
 
 // WithDelegatedCredential attaches the verified grant and one-way access credential

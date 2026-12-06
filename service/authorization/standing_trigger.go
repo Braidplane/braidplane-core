@@ -25,11 +25,18 @@ type standingSchedulePublication struct {
 	target StandingTriggerTarget
 	run    slug.Slug
 	jobID  int64
+	actor  model.EventActor
 }
 
 // WithStandingSchedulePublication binds result writes and provider calls to a standing occurrence.
-func WithStandingSchedulePublication(ctx context.Context, target StandingTriggerTarget, run slug.Slug, jobID int64) context.Context {
-	return context.WithValue(ctx, queuedPublicationKey{}, standingSchedulePublication{target: target, run: run, jobID: jobID})
+func WithStandingSchedulePublication(ctx context.Context, target StandingTriggerTarget, run slug.Slug, jobID int64, actor model.EventActor) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, standingSchedulePublication{target: target, run: run, jobID: jobID, actor: actor})
+}
+
+// StandingSchedulePublication identifies the scope and retained run owned by a scheduled worker.
+func StandingSchedulePublication(ctx context.Context) (StandingTriggerTarget, slug.Slug, model.EventActor, bool) {
+	value, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication)
+	return value.target, value.run, value.actor, ok
 }
 
 // CheckStandingScheduleRun requires the exact claimed occurrence as well as its current grant.
@@ -47,6 +54,44 @@ func CheckStandingScheduleRun(ctx context.Context, tx postgres.DBTX, target Stan
 		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
 	}
 	return CheckStandingTriggerDelegation(ctx, tx, target)
+}
+
+// StandingScheduleDeployment is the captured deployment selected by the enabled trigger revision.
+type StandingScheduleDeployment struct {
+	ID, Revision     int64
+	ResolutionDigest string
+}
+
+// FindStandingSchedulePin reads the captured deployment for the exact owned occurrence.
+// A latest-deployed schedule has no capture and continues to use the current deployment.
+func FindStandingSchedulePin(ctx context.Context, tx postgres.DBTX, versionHash string) (StandingScheduleDeployment, error) {
+	standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication)
+	if !ok {
+		return StandingScheduleDeployment{}, ErrQueuedDelegationDenied
+	}
+	target := standing.target
+	row, err := dbgen.New(tx).FindOwnedStandingSchedulePin(ctx, dbgen.FindOwnedStandingSchedulePinParams{
+		OrgSlug: target.Org.String(), ProjectSlug: target.Project.String(), EnvironmentSlug: target.Environment.String(),
+		TriggerSlug: target.Trigger.String(), TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
+		RunSlug: standing.run.String(), JobID: standing.jobID,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return StandingScheduleDeployment{}, ErrQueuedDelegationDenied
+	}
+	if err != nil {
+		return StandingScheduleDeployment{}, xerror.Unexpected().With(err)
+	}
+	if !row.PinnedVersionHash.Valid {
+		return StandingScheduleDeployment{}, nil
+	}
+	if row.PinnedVersionHash.String != versionHash || !row.PinnedDeploymentID.Valid ||
+		!row.PinnedDeploymentRevision.Valid || !row.PinnedResolutionDigest.Valid {
+		return StandingScheduleDeployment{}, ErrQueuedAuthorityLost
+	}
+	return StandingScheduleDeployment{
+		ID: row.PinnedDeploymentID.Int64, Revision: row.PinnedDeploymentRevision.Int64,
+		ResolutionDigest: row.PinnedResolutionDigest.String,
+	}, nil
 }
 
 // CheckStandingScheduleRetry requires the exact retained retry attempt and its active owning job.

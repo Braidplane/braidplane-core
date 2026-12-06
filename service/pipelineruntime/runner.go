@@ -1157,6 +1157,9 @@ func (r *Runner) Replay(
 	if timeline == nil || timeline.ExecutionContext == nil {
 		return nil, ErrReplayUnsupportedMode.Detail("recovery requires retained execution context; legacy runs cannot recalculate it")
 	}
+	if timeline.Status == "queued" || timeline.Status == "running" || timeline.Status == "canceled" {
+		return nil, ErrReplayUnsafe.WithPublicDetail("Recovery requires a completed source run with durable provider outcomes. Reconcile unresolved effects before retrying.")
+	}
 	workerLoss := timeline.Failure != nil && timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeWorkerOwnershipLost
 	{
 		recoveryContext := *timeline.ExecutionContext
@@ -2842,6 +2845,16 @@ func (r *Runner) Run(
 	runResult.Timeline.Revision++
 	runResult.Timeline.DeploymentResolutionDigest = req.DeploymentResolutionDigest
 	runResult.Timeline.Admissions = deploymentplan.Admissions(ctx)
+	_, _, _, standing := authorization.StandingSchedulePublication(ctx)
+	if standing {
+		// Once terminal, this run no longer owns the worker's publication authority.
+		if err := saveCheckpoint(ctx, nil); err != nil {
+			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+				return nil, xerror.Join(err, runErr)
+			}
+			logging.LogError(ctx, "save checkpoint", err)
+		}
+	}
 	persistTerminal := func() error {
 		runResult.Metadata.Incremental, runResult.IncrementalDiagnostics = incrementalRunVisibility(
 			req.Pipeline, req.Incremental, incrementalInputs, incrementalObservations, transitions,
@@ -2879,8 +2892,10 @@ func (r *Runner) Run(
 	if persistErr != nil {
 		return runResult, xerror.Wrapf("persist pipeline run: %w", persistErr)
 	}
-	if err := saveCheckpoint(ctx, nil); err != nil {
-		logging.LogError(ctx, "save checkpoint", err)
+	if !standing {
+		if err := saveCheckpoint(ctx, nil); err != nil {
+			logging.LogError(ctx, "save checkpoint", err)
+		}
 	}
 	return runResult, runErr
 }
