@@ -4011,7 +4011,6 @@
       "id": "listEvents",
       "status": "tool",
       "effects": "lists durable organization events",
-      "sensitiveChannel": "delegated event fields only",
       "acceptance": "organization scope and event field redaction",
       "tool": "list_events",
       "policy": {
@@ -4952,7 +4951,6 @@
       "id": "listSecurityAuditEvents",
       "status": "tool",
       "effects": "lists retained security audit events",
-      "sensitiveChannel": "delegated audit fields only",
       "acceptance": "strict audit class and redaction",
       "tool": "list_security_audit_events",
       "policy": {
