@@ -256,10 +256,10 @@ func (b *Broker) ExecuteConnector(
 
 	kind := kindQuery
 	preparationKind := kindPrepareS3Write
-	queuedJob, webhookReplay := authorization.QueuedConnectorJob(ctx)
-	if request.QueuedSource != nil || queuedJob > 0 {
+	queuedJob, webhookReplay, standingSchedule := authorization.QueuedConnectorJob(ctx)
+	if request.QueuedSource != nil || queuedJob > 0 || standingSchedule {
 		if queuedJob <= 0 || request.QueuedSource == nil || request.QueuedSource.JobID != queuedJob || request.QueuedSource.WebhookReplay != webhookReplay || request.DelegatedQuery != nil ||
-			authorization.DelegatedSource(ctx) != "" {
+			request.QueuedSource.StandingSchedule != standingSchedule || authorization.DelegatedSource(ctx) != "" {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 		kind, preparationKind = queuedPipelineConnectorKind(request.DataSourceType), kindDelegatedPipelineS3Preparation

@@ -21,12 +21,23 @@ type StandingTriggerTarget struct {
 	Revision                                     int64
 }
 
+type standingSchedulePublication struct {
+	target StandingTriggerTarget
+	run    slug.Slug
+	jobID  int64
+}
+
+// WithStandingSchedulePublication binds result writes and provider calls to a standing occurrence.
+func WithStandingSchedulePublication(ctx context.Context, target StandingTriggerTarget, run slug.Slug, jobID int64) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, standingSchedulePublication{target: target, run: run, jobID: jobID})
+}
+
 // CheckStandingScheduleRun requires the exact claimed occurrence as well as its current grant.
 // Callers use the same consistent database snapshot for both checks and their protected work.
 func CheckStandingScheduleRun(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, run slug.Slug, jobID int64) (DelegatedPrincipal, error) {
 	owned, err := dbgen.New(tx).HasOwnedStandingScheduleRun(ctx, dbgen.HasOwnedStandingScheduleRunParams{
-		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
-		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
+		OrgSlug: target.Org.String(), ProjectSlug: target.Project.String(), EnvironmentSlug: target.Environment.String(),
+		TriggerSlug: target.Trigger.String(), TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
 		RunSlug: run.String(), JobID: jobID,
 	})
 	if err != nil {

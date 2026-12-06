@@ -86,8 +86,12 @@ func WithQueuedPublication(ctx context.Context, publication QueuedPublication) c
 
 // HasQueuedPublication identifies runtime work bound to an original delegated job.
 func HasQueuedPublication(ctx context.Context) bool {
-	_, ok := ctx.Value(queuedPublicationKey{}).(QueuedPublication)
-	return ok
+	switch ctx.Value(queuedPublicationKey{}).(type) {
+	case QueuedPublication, standingSchedulePublication:
+		return true
+	default:
+		return false
+	}
 }
 
 // QueuedPublicationJob returns the original job for the given operation.
@@ -99,14 +103,25 @@ func QueuedPublicationJob(ctx context.Context, operation string) int64 {
 	return publication.JobID
 }
 
-func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay bool) {
-	if id := QueuedPublicationJob(ctx, "replayPipelineWebhookDelivery"); id > 0 {
-		return id, true
+func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standingSchedule bool) {
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication); ok {
+		return standing.jobID, false, true
 	}
-	return QueuedPublicationJob(ctx, "executePipeline"), false
+	if id := QueuedPublicationJob(ctx, "replayPipelineWebhookDelivery"); id > 0 {
+		return id, true, false
+	}
+	return QueuedPublicationJob(ctx, "executePipeline"), false, false
 }
 
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication); ok {
+		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			if _, err := CheckStandingScheduleRun(ctx, tx, standing.target, standing.run, standing.jobID); err != nil {
+				return err
+			}
+			return write(ctx, tx)
+		})
+	}
 	publication, ok := ctx.Value(queuedPublicationKey{}).(QueuedPublication)
 	if !ok {
 		return txm.RunInTx(ctx, write)

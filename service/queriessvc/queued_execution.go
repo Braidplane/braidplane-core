@@ -19,6 +19,7 @@ import (
 type QueuedConnectorSource struct {
 	JobID              int64                                `json:"job_id"`
 	WebhookReplay      bool                                 `json:"webhook_replay,omitempty"`
+	StandingSchedule   bool                                 `json:"standing_schedule,omitempty"`
 	SavedConfigDigest  string                               `json:"saved_config_digest"`
 	ConnectionRevision int64                                `json:"connection_revision"`
 	GitHub             *datasourcessvc.GitHubFileReadAccess `json:"github,omitempty"`
@@ -27,12 +28,13 @@ type QueuedConnectorSource struct {
 }
 
 func queuedConnectorSource(ctx context.Context, source *datasourcessvc.DataSource) *QueuedConnectorSource {
-	id, replay := authorization.QueuedConnectorJob(ctx)
+	id, replay, standing := authorization.QueuedConnectorJob(ctx)
 	if id <= 0 {
 		return nil
 	}
 	return &QueuedConnectorSource{
-		JobID: id, WebhookReplay: replay, SavedConfigDigest: jsonPayloadVersion(source.Config), ConnectionRevision: source.ConnectionRevision,
+		JobID: id, WebhookReplay: replay, StandingSchedule: standing,
+		SavedConfigDigest: jsonPayloadVersion(source.Config), ConnectionRevision: source.ConnectionRevision,
 	}
 }
 
