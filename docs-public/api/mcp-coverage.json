@@ -7382,7 +7382,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-creations",
-        "description": "Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.",
+        "description": "Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -7420,7 +7420,28 @@
               "additionalProperties": false,
               "properties": {
                 "cursor": {
-                  "$ref": "#/$defs/Slug"
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -8619,13 +8640,16 @@
               "type": "boolean"
             },
             "next_cursor": {
-              "$ref": "#/$defs/Slug"
+              "type": "string"
             },
             "pipeline_creations": {
               "items": {
                 "$ref": "#/$defs/PipelineCreationProposal"
               },
               "type": "array"
+            },
+            "prev_cursor": {
+              "type": "string"
             }
           },
           "required": [
@@ -9953,13 +9977,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -9975,7 +9996,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -13407,7 +13428,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions",
-        "description": "Lists persisted versions for a pipeline, newest first.",
+        "description": "Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -13448,6 +13469,51 @@
                 "pipeline_slug",
                 "project_slug"
               ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
               "type": "object"
             }
           },
@@ -13525,6 +13591,18 @@
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "description": "List of persisted versions for a pipeline.",
           "properties": {
+            "has_more": {
+              "description": "Whether there is a next page. Present for paged requests.",
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next page, when available.",
+              "type": "string"
+            },
+            "prev_cursor": {
+              "description": "Opaque cursor for the previous page, when available.",
+              "type": "string"
+            },
             "versions": {
               "items": {
                 "$ref": "#/$defs/PipelineVersionRef"
@@ -13541,6 +13619,13 @@
           {
             "status": "200",
             "description": "List of pipeline versions",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters or cursor",
             "mediaTypes": [
               "application/json"
             ]
@@ -14862,7 +14947,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments",
-        "description": "Lists deployed pipeline version pointers for one project environment.",
+        "description": "Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -14903,6 +14988,51 @@
                 "environment_slug",
                 "project_slug"
               ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
               "type": "object"
             }
           },
@@ -15298,6 +15428,18 @@
                 "$ref": "#/$defs/PipelineDeployment"
               },
               "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there is a next page. Present for paged requests.",
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next page, when available.",
+              "type": "string"
+            },
+            "prev_cursor": {
+              "description": "Opaque cursor for the previous page, when available.",
+              "type": "string"
             }
           },
           "required": [
@@ -15309,6 +15451,13 @@
           {
             "status": "200",
             "description": "Pipeline deployments in the environment",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters or cursor",
             "mediaTypes": [
               "application/json"
             ]
@@ -21305,13 +21454,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -21327,7 +21473,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -21589,13 +21735,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -21611,7 +21754,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -21818,13 +21961,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -21840,7 +21980,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "include_deleted": {
                   "allOf": [
@@ -22203,13 +22343,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -22225,7 +22362,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -22729,13 +22866,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -22751,7 +22885,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -23007,13 +23141,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -23029,7 +23160,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [

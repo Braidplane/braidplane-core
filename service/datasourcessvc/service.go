@@ -1108,7 +1108,7 @@ func (s *service) ListByOrg(
 
 	return model.ListResponse[DataSource]{
 		Items:      result,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

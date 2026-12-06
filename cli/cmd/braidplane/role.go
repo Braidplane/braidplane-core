@@ -24,14 +24,21 @@ type roleGrantCommand struct {
 	Revoke revokeRoleGrantCommand `cmd:"" help:"Revoke a scoped grant and keep the primary role and other grants (PAT only)."`
 }
 
-type listRoleGrantsCommand struct{ apiAuthFlags }
+type listRoleGrantsCommand struct {
+	apiAuthFlags
+	pageFlags
+}
 
 func (c *listRoleGrantsCommand) Run(output *cliOutput, runtime *cliRuntime) error {
 	client, err := newAPIClient(c.apiAuthFlags, runtime)
 	if err != nil {
 		return err
 	}
-	grants, err := client.listRoleGrants(context.Background())
+	params := &api.ListRoleGrantsParams{}
+	if err := applyPageFlags(c.pageFlags, &params.Limit, &params.Cursor, &params.Direction); err != nil {
+		return err
+	}
+	grants, err := client.listRoleGrants(context.Background(), params)
 	if err != nil {
 		return err
 	}

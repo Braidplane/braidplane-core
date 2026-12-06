@@ -6,10 +6,11 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
-func (s *server) ListRoleGrants(c fiber.Ctx, slugParam api.SlugParam) error {
+func (s *server) ListRoleGrants(c fiber.Ctx, slugParam api.SlugParam, params api.ListRoleGrantsParams) error {
 	org, err := slug.New(slugParam)
 	if err != nil {
 		return apierror.ValidationFailed("Invalid organization slug")
@@ -17,12 +18,27 @@ func (s *server) ListRoleGrants(c fiber.Ctx, slugParam api.SlugParam) error {
 	if err := s.canOrg(c, org, model.Read, model.ResourceRoles); err != nil {
 		return err
 	}
-	grants, err := s.rolesService.ListRoleGrants(c.Context(), org)
+	req := model.RoleGrantListRequest{
+		Page:        optionalPageRequest(params.Limit, params.Cursor, params.Direction),
+		SubjectKind: string(ptr.Value(params.SubjectKind)),
+	}
+	if params.SubjectSlug != nil {
+		req.SubjectSlug, err = slug.New(*params.SubjectSlug)
+		if err != nil {
+			return apierror.ValidationFailed("Invalid role grant subject slug")
+		}
+	}
+	page, err := s.rolesService.ListRoleGrants(c.Context(), org, req)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	result := api.RoleGrantList{Grants: make([]api.RoleGrant, 0, len(grants))}
-	for _, grant := range grants {
+	result := api.RoleGrantList{
+		Grants: make([]api.RoleGrant, 0, len(page.Items)), NextCursor: page.NextCursor, PrevCursor: page.PrevCursor,
+	}
+	if req.Page != nil {
+		result.HasMore = &page.HasMore
+	}
+	for _, grant := range page.Items {
 		result.Grants = append(result.Grants, roleGrantToHTTP(grant))
 	}
 	return c.JSON(result)

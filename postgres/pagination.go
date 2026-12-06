@@ -23,8 +23,11 @@ func BuildCursorValues(
 	}
 
 	separator := strings.LastIndex(cursor, "_")
+	timestampSort := false
 	switch sortBy {
-	case model.ListSortCreatedAt, model.ListSortUpdatedAt, model.ListSortExecutedAt, model.ListSortOccurredAt, model.ListSortScheduledAt, model.ListSortLastSeenAt:
+	case model.ListSortCreatedAt, model.ListSortUpdatedAt, model.ListSortExecutedAt, model.ListSortOccurredAt,
+		model.ListSortExpiresAt, model.ListSortScheduledAt, model.ListSortLastSeenAt:
+		timestampSort = true
 		separator = strings.Index(cursor, "_")
 	}
 	if separator <= 0 || separator >= len(cursor)-1 {
@@ -33,26 +36,16 @@ func BuildCursorValues(
 	}
 
 	value := cursor[:separator]
-	slug := cursor[separator+1:]
-	cursorSlug = pgtype.Text{String: slug, Valid: true}
-
-	switch sortBy {
-	case model.ListSortCreatedAt, model.ListSortUpdatedAt, model.ListSortExecutedAt, model.ListSortOccurredAt, model.ListSortExpiresAt, model.ListSortScheduledAt, model.ListSortLastSeenAt:
+	if timestampSort {
 		parsed, err := time.Parse(time.RFC3339Nano, value)
 		if err != nil {
-			return pgtype.Text{
-					Valid: false,
-				}, pgtype.Timestamptz{
-					Valid: false,
-				}, pgtype.Text{
-					Valid: false,
-				}, xerror.InvalidInput(xerror.Cursor).
-					Detailf("cursor timestamp is invalid: %w", err)
+			return cursorSlug, cursorTimestamp, cursorText, xerror.InvalidInput(xerror.Cursor).
+				Detailf("cursor timestamp is invalid: %w", err)
 		}
 		cursorTimestamp = pgtype.Timestamptz{Time: parsed, Valid: true}
-	default:
+	} else {
 		cursorText = pgtype.Text{String: value, Valid: true}
 	}
-
+	cursorSlug = pgtype.Text{String: cursor[separator+1:], Valid: true}
 	return cursorSlug, cursorTimestamp, cursorText, nil
 }

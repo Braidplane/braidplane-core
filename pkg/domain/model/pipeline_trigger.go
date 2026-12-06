@@ -17,6 +17,12 @@ import (
 )
 
 // PipelineTriggerType identifies how a persisted trigger requests a pipeline run.
+type PipelineTriggerListRequest struct {
+	ListRequest
+	PipelineSlug slug.Slug
+	Enabled      *bool
+}
+
 type PipelineTriggerType int
 
 const (

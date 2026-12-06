@@ -58,7 +58,7 @@ func (s *service) ListAlertDestinations(
 
 	return model.ListResponse[*model.AlertDestination]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -296,7 +296,7 @@ func (s *service) ListAlertPolicies(
 
 	return model.ListResponse[*model.AlertPolicy]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
