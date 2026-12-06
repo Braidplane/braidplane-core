@@ -73,8 +73,12 @@ func TestGuardedGitSSHClone(t *testing.T) {
 			if tc.encrypted {
 				key = fixture.EncryptedKey
 				ask := filepath.Join(dir, "askpass fixture")
-				require.NoError(t, os.WriteFile(ask, []byte("#!/bin/sh\necho "+gitsshfixture.Passphrase+"\n"), 0o700))
-				env = append(env, "SSH_ASKPASS="+ask)
+				helper, err := os.ReadFile(filepath.Join("..", "..", "connector", "git", "ssh-askpass.sh"))
+				require.NoError(t, err)
+				require.NoError(t, os.WriteFile(ask, helper, 0o700))
+				passphraseFile := filepath.Join(dir, "passphrase file")
+				require.NoError(t, os.WriteFile(passphraseFile, []byte(gitsshfixture.Passphrase+"\n"), 0o600))
+				env = append(env, "SSH_ASKPASS="+ask, SSHPassphraseFileEnv+"="+passphraseFile)
 			}
 			if tc.change == "host" {
 				knownHosts = fixture.WrongKnownHosts
