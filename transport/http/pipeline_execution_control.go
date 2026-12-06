@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -16,11 +18,19 @@ func (s *server) GetPipelineExecutionControl(c fiber.Ctx, orgParam api.SlugParam
 	if err := s.canOrg(c, org, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
-	state, err := s.pipelinesService.GetExecutionControl(c.Context(), pipelinesvc.ExecutionScope{Org: org, Project: project, Environment: environment, Pipeline: pipeline})
+	response, err := s.getExecutionControl(c.Context(), pipelinesvc.ExecutionScope{Org: org, Project: project, Environment: environment, Pipeline: pipeline})
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(toAPIExecutionControl(state))
+	return c.JSON(response)
+}
+
+func (s *server) getExecutionControl(ctx context.Context, scope pipelinesvc.ExecutionScope) (api.PipelineExecutionControl, error) {
+	state, err := s.pipelinesService.GetExecutionControl(ctx, scope)
+	if err != nil {
+		return api.PipelineExecutionControl{}, err
+	}
+	return toAPIExecutionControl(state), nil
 }
 
 func (s *server) SetPipelineExecutionControl(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, envParam api.EnvironmentSlugParam, pipelineParam api.PipelineSlugParam) error {
@@ -41,11 +51,19 @@ func (s *server) SetPipelineExecutionControl(c fiber.Ctx, orgParam api.SlugParam
 	if err := c.Bind().Body(&req); err != nil || req.Paused == nil || req.ExpectedRevision == nil {
 		return apierror.InvalidRequestBody()
 	}
-	state, err := s.pipelinesService.SetExecutionControl(c.Context(), pipelinesvc.ExecutionScope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}, *req.ExpectedRevision, *req.Paused, s.eventActor(c))
+	response, err := s.setExecutionControl(c.Context(), pipelinesvc.ExecutionScope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}, *req.ExpectedRevision, *req.Paused, s.eventActor(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(toAPIExecutionControl(state))
+	return c.JSON(response)
+}
+
+func (s *server) setExecutionControl(ctx context.Context, scope pipelinesvc.ExecutionScope, revision int64, pause bool, actor model.EventActor) (api.PipelineExecutionControl, error) {
+	state, err := s.pipelinesService.SetExecutionControl(ctx, scope, revision, pause, actor)
+	if err != nil {
+		return api.PipelineExecutionControl{}, err
+	}
+	return toAPIExecutionControl(state), nil
 }
 
 func toAPIExecutionControl(state *pipelinesvc.ExecutionControl) api.PipelineExecutionControl {

@@ -57,6 +57,20 @@ func checkMCPResource(t *testing.T, server *transport.Server, tokens *mcpauthsvc
 	}
 }
 
+func mcpStructuredResult(t *testing.T, raw string) string {
+	t.Helper()
+	var reply struct {
+		Result struct {
+			Structured json.RawMessage `json:"structuredContent"`
+			IsError    bool            `json:"isError"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+	require.False(t, reply.Result.IsError, "%s", raw)
+	require.NotEmpty(t, reply.Result.Structured, "%s", raw)
+	return string(reply.Result.Structured)
+}
+
 func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService) func(string, string, string, int) string {
 	t.Helper()
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware(), TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
