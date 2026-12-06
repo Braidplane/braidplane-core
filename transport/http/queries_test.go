@@ -1881,6 +1881,13 @@ func TestExecutionResultToHTTP_HTTP(t *testing.T) {
 			},
 		},
 		{
+			name: "JSONBodyWithNumberOutsideClientRange",
+			body: json.RawMessage(`{"nested":[{"value":1e309}]}`),
+			wantCheck: func(t *testing.T, httpResp api.HTTPExecutionResult) {
+				assert.Equal(t, `{"nested":[{"value":1e309}]}`, httpResp.Payload.Body)
+			},
+		},
+		{
 			name: "NullBody",
 			body: json.RawMessage(`null`),
 			wantCheck: func(t *testing.T, httpResp api.HTTPExecutionResult) {

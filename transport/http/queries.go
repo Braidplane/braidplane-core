@@ -1620,10 +1620,32 @@ func queryHTTPResultBody(raw []byte) any {
 		return nil
 	}
 	var body any
-	if err := jsonvalue.Unmarshal(raw, &body); err != nil {
+	if err := jsonvalue.Unmarshal(raw, &body); err != nil || !httpResultNumbersFitFloat64(body) {
 		return string(raw)
 	}
 	return body
+}
+
+// Generated API clients decode arbitrary HTTP response bodies into float64.
+func httpResultNumbersFitFloat64(value any) bool {
+	switch value := value.(type) {
+	case json.Number:
+		_, err := value.Float64()
+		return err == nil
+	case []any:
+		for _, item := range value {
+			if !httpResultNumbersFitFloat64(item) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, item := range value {
+			if !httpResultNumbersFitFloat64(item) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // executionResultToHTTP converts a connector ExecutionResult to the API QueryExecutionResult type.
