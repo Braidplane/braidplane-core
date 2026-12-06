@@ -135,7 +135,7 @@ getPipelineRunCompletion,tool,,,independently authorized retained relationships,
 getPipelineRunConnected,tool,,,independently authorized retained relationships,
 getPipelineRunProgress,tool,,,,
 getPipelineTrigger,tool,,,trigger definition and completion endpoint authority,
-getPipelineValidationResult,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getPipelineValidationResult,tool,,read,,
 getPipelineVersion,tool,,,immutable authored spec,
 getPipelineWebhookDelivery,tool,,,delivery status without payload or credentials,
 getProject,tool,,,,
@@ -146,8 +146,8 @@ getProofObservation,tool,,,,
 getProofObservationPolicy,tool,,,,
 getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQuery,tool,,,authorized saved statement,
-getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getQueryExecution,tool,,,delegated retained result,
+getQueryExecutionSummary,tool,,,retained execution identity only,
 getRole,tool,,read,,
 getSnowflakeOnboarding,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getSuccessfulRunRecency,tool,,,,
@@ -200,7 +200,7 @@ listPipelineRunTriggerRetryAttempts,tool,,,independently authorized trigger and 
 listPipelineRuns,tool,,,,
 listPipelineScheduleFires,tool,,,retained status without raw diagnostics,
 listPipelineTriggers,tool,,,environment and completion endpoint authority,
-listPipelineValidationResults,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listPipelineValidationResults,tool,,read,,
 listPipelineVersions,tool,,,,
 listPipelineWebhookDeliveries,tool,,,revision-scoped delivery status without payload or credentials,
 listPipelines,tool,,,,
@@ -209,7 +209,7 @@ listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listQueries,tool,,,authorized saved statements,
-listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listQueryExecutions,tool,,,delegated retained results,
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRolePermissionCatalog,tool,,read,,
 listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

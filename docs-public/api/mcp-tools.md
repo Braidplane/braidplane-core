@@ -50,35 +50,32 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
 
-## `get_proof_observation_policy`
+## `list_pipeline_validation_results`
 
-Requires an authenticated user with environment read permission. Unavailable unless live observations are enabled.
+Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.
 
-OpenAPI operation `getProofObservationPolicy` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
 
-REST responses
-
-- `200` Observation control result
-- `400` Invalid request
-- `401` Authenticated user required
-- `403` Observation not authorized
-- `404` Observation control or selected resource not found
-- `503` Required observation access audit could not be recorded
-
-## `get_proof_observation`
-
-Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.
-
-OpenAPI operation `getProofObservation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}`.
+OpenAPI operation `listPipelineValidationResults` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation-results`.
 
 REST responses
 
-- `200` Protected observation control result
-- `400` Invalid request
-- `401` Authenticated user required
-- `403` Observation not authorized or evidence no longer usable
-- `404` Control or scoped resource not found
-- `503` Required observation access audit could not be recorded
+- `200` List of pipeline validation results
+- `400` Invalid validation result list request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+
+## `get_pipeline_validation_result`
+
+Returns one durable non-run pipeline validation result for operator triage.
+
+OpenAPI operation `getPipelineValidationResult` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation-results/{validation_slug}`.
+
+REST responses
+
+- `200` Pipeline validation result
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Validation result not found
 
 ## `list_drift_impact_reports`
 
@@ -1013,6 +1010,33 @@ REST responses
 }
 ```
 
+## `get_query_execution`
+
+Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
+
+OpenAPI operation `getQueryExecution` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug}`.
+
+REST responses
+
+- `200` Query execution details
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+- `404` Query execution, query, or organization not found
+
+## `get_query_execution_summary`
+
+Returns the latest recorded successful saved-query execution in the organization without result payloads. An empty summary does not prove that no query has ever run. Recorded executions do not certify read-only provider behavior or distinguish every pipeline reuse from direct execution.
+
+OpenAPI operation `getQueryExecutionSummary` uses `GET /organizations/{slug}/query-execution-summary`.
+
+REST responses
+
+- `200` Latest recorded successful saved-query execution
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+
 ## `get_query`
 
 Retrieve details of a specific query including parameter definitions
@@ -1025,6 +1049,36 @@ REST responses
 - `400` Bad request
 - `403` Not authorized to read the selected query
 - `404` Query or organization not found
+
+## `get_proof_observation_policy`
+
+Requires an authenticated user with environment read permission. Unavailable unless live observations are enabled.
+
+OpenAPI operation `getProofObservationPolicy` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Required observation access audit could not be recorded
+
+## `get_proof_observation`
+
+Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.
+
+OpenAPI operation `getProofObservation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Required observation access audit could not be recorded
 
 ## `get_effective_permissions`
 
@@ -1237,6 +1291,20 @@ REST responses
   ]
 }
 ```
+
+## `list_query_executions`
+
+Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+
+OpenAPI operation `listQueryExecutions` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions`.
+
+REST responses
+
+- `200` List of query executions
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+- `404` Query or organization not found
 
 ## `list_queries`
 
