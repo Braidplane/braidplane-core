@@ -802,7 +802,7 @@ func (s *service) ListExecutions(
 
 	return model.ListResponse[*QueryExecution]{
 		Items:      executions,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

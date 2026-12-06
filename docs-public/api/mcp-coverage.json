@@ -470,9 +470,11 @@
     },
     {
       "id": "acceptMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation acceptance",
+      "effects": "accepts an offered organization membership",
+      "sensitiveChannel": "verified recipient and emailed invitation token",
+      "acceptance": "Verify a delegated credential cannot accept an invitation or gain membership",
       "policy": {
         "method": "POST",
         "path": "/member-invitations/accept",
@@ -492,9 +494,11 @@
     },
     {
       "id": "acceptMyMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation acceptance",
+      "effects": "accepts an offered organization membership",
+      "sensitiveChannel": "verified recipient and their pending invitations",
+      "acceptance": "Verify a delegated credential cannot accept an invitation or gain membership",
       "policy": {
         "method": "POST",
         "path": "/member-invitations/{slug}/{invitation_slug}/accept",
@@ -964,10 +968,11 @@
     },
     {
       "id": "createDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source setup",
+      "effects": "creates a source from its configuration and credentials",
+      "sensitiveChannel": "Core data-source form",
+      "acceptance": "Verify organization create permission and deny direct delegated credential submission",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources",
@@ -1060,9 +1065,11 @@
     },
     {
       "id": "createMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation management",
+      "effects": "offers organization membership and queues email",
+      "sensitiveChannel": "Core member management and recipient email",
+      "acceptance": "Verify a delegated credential cannot create an offer or queue its delivery",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations",
@@ -1790,9 +1797,11 @@
     },
     {
       "id": "deleteRevokedAPIKey",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "API key security",
+      "effects": "deletes an already revoked API key record",
+      "sensitiveChannel": "authenticated Core session",
+      "acceptance": "Verify a delegated credential cannot delete the retained key record",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}/delete",
@@ -1810,10 +1819,11 @@
     },
     {
       "id": "deleteRevokedPersonalAccessToken",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account security",
+      "effects": "deletes an already revoked personal access token record",
+      "sensitiveChannel": "authenticated Core session",
+      "acceptance": "Verify a delegated credential cannot delete the retained token record",
       "policy": {
         "method": "POST",
         "path": "/users/profile/personal-access-tokens/{pat_slug}/delete",
@@ -2938,9 +2948,11 @@
     },
     {
       "id": "getPipelineRun",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details",
+      "sensitiveChannel": "delegated run diagnostics with authorized artifact handoffs",
+      "acceptance": "exact run scope and retained evidence redaction",
+      "tool": "get_pipeline_run",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}",
@@ -2969,9 +2981,11 @@
     },
     {
       "id": "getPipelineRunCompletion",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads completion and retry outcomes for a retained run within the MCP response limit",
+      "sensitiveChannel": "independently authorized retained relationships",
+      "acceptance": "exact attempt and stored trigger scopes",
+      "tool": "get_pipeline_run_completion",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/completion",
@@ -3000,9 +3014,11 @@
     },
     {
       "id": "getPipelineRunConnected",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run",
+      "sensitiveChannel": "independently authorized retained relationships",
+      "acceptance": "graph excludes unauthorized retained relationships",
+      "tool": "get_pipeline_run_connected",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/connected",
@@ -4516,9 +4532,11 @@
     },
     {
       "id": "listPipelineRunTriggerRetryAttempts",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists durable trigger retry attempts for one run",
+      "sensitiveChannel": "independently authorized trigger and run history",
+      "acceptance": "stored trigger revision and related run scope",
+      "tool": "list_pipeline_run_trigger_retry_attempts",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/trigger-retry-attempts",
@@ -5342,9 +5360,11 @@
     },
     {
       "id": "requestAccountDeletion",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account deletion",
+      "effects": "requests permanent removal of the signed-in account",
+      "sensitiveChannel": "authenticated Core session and explicit confirmation",
+      "acceptance": "Verify a delegated credential cannot request account deletion",
       "policy": {
         "method": "POST",
         "path": "/users/profile/deletion",
@@ -5379,9 +5399,11 @@
     },
     {
       "id": "resendMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Invitation management",
+      "effects": "rotates the pending invitation token and queues email",
+      "sensitiveChannel": "Core member management and recipient email",
+      "acceptance": "Verify a delegated credential cannot rotate the token or queue another invitation",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations/{invitation_slug}/resend",
@@ -5644,10 +5666,11 @@
     },
     {
       "id": "rotateDataSourceProviderGrant",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Provider grant rotation",
+      "effects": "starts replacement provider consent",
+      "sensitiveChannel": "Core and the provider consent page",
+      "acceptance": "Verify exact source update permission and keep the active grant until replacement consent completes",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/rotate",
@@ -5976,10 +5999,11 @@
     },
     {
       "id": "testDataSourceConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source setup",
+      "effects": "tests draft connection settings without creating a source",
+      "sensitiveChannel": "Core data-source form",
+      "acceptance": "Verify a draft test keeps credentials in the authorized setup path and creates no source",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/test-connection",
@@ -6115,10 +6139,11 @@
     },
     {
       "id": "updateDataSourceCredentials",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Data source credential replacement",
+      "effects": "stores replacement credentials for the selected source",
+      "sensitiveChannel": "Core credential form",
+      "acceptance": "Verify exact source update permission and deny direct delegated credential submission",
       "policy": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/credentials",
@@ -6454,9 +6479,11 @@
     },
     {
       "id": "updateUserPassword",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "credential_boundary",
+      "workflow": "Account security",
+      "effects": "changes the password and invalidates prior sessions",
+      "sensitiveChannel": "authenticated Core session and current password",
+      "acceptance": "Verify a delegated credential cannot change the password",
       "policy": {
         "method": "PUT",
         "path": "/users/profile/password",
@@ -7367,7 +7394,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-creations",
-        "description": "Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.",
+        "description": "Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -7405,7 +7432,28 @@
               "additionalProperties": false,
               "properties": {
                 "cursor": {
-                  "$ref": "#/$defs/Slug"
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -8604,13 +8652,16 @@
               "type": "boolean"
             },
             "next_cursor": {
-              "$ref": "#/$defs/Slug"
+              "type": "string"
             },
             "pipeline_creations": {
               "items": {
                 "$ref": "#/$defs/PipelineCreationProposal"
               },
               "type": "array"
+            },
+            "prev_cursor": {
+              "type": "string"
             }
           },
           "required": [
@@ -9890,6 +9941,3505 @@
       }
     },
     {
+      "name": "get_pipeline_run",
+      "operation": "getPipelineRun",
+      "successStatus": "200",
+      "effect": "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details",
+      "acceptance": "exact run scope and retained evidence redaction",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}",
+        "description": "Retrieve run metadata and diagnostics timeline for a persisted environment-scoped pipeline run",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "run_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Run slug of the pipeline execution"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug",
+                "run_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "FilePayloadMetadata": {
+              "description": "Safe metadata for native file/blob payloads. Raw bytes are never included in API responses, run metadata, or diagnostics.",
+              "properties": {
+                "digest": {
+                  "description": "Hex-encoded digest of the file payload bytes.",
+                  "examples": [
+                    "9b74c9897bac770ffc029102a200c5de"
+                  ],
+                  "type": "string"
+                },
+                "digest_algorithm": {
+                  "description": "Digest algorithm used for the digest value.",
+                  "examples": [
+                    "sha256"
+                  ],
+                  "type": "string"
+                },
+                "filename": {
+                  "description": "Best-effort file name without path context, when supplied by the source.",
+                  "examples": [
+                    "users.pdf"
+                  ],
+                  "type": "string"
+                },
+                "mime_type": {
+                  "description": "Normalized media type for the file payload.",
+                  "examples": [
+                    "application/pdf"
+                  ],
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "description": "Exact file payload size in bytes.",
+                  "examples": [
+                    2048
+                  ],
+                  "format": "int64",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "mime_type",
+                "size_bytes",
+                "digest_algorithm",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineArtifactDeliveryEvidence": {
+              "additionalProperties": false,
+              "description": "Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.",
+              "properties": {
+                "basename": {
+                  "type": "string"
+                },
+                "confirmed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "historical_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "producer_attempt_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "producer_deployment_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "producer_resolution_digest": {
+                  "type": "string"
+                },
+                "producer_version_hash": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "receipt_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "sink_step_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "size_bytes": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "source_config_digest": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "not_dispatched",
+                    "in_progress",
+                    "uncertain",
+                    "confirmed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "receipt_id",
+                "producer_attempt_slug",
+                "sink_step_slug",
+                "producer_version_hash",
+                "producer_resolution_digest",
+                "status"
+              ],
+              "type": "object"
+            },
+            "PipelineCompletionCondition": {
+              "description": "Authoritative logical-root outcome after automatic retries.",
+              "enum": [
+                "success",
+                "final_failure"
+              ],
+              "type": "string"
+            },
+            "PipelineCompletionDecision": {
+              "additionalProperties": false,
+              "description": "Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.",
+              "properties": {
+                "artifact_delivery": {
+                  "$ref": "#/$defs/PipelineArtifactDeliveryEvidence"
+                },
+                "child_artifact_failure_reason": {
+                  "description": "Fixed artifact failure code from the recorded final child attempt, or from the initial attempt while the root remains open.",
+                  "type": "string"
+                },
+                "child_final_attempt_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "child_outcome": {
+                  "anyOf": [
+                    {
+                      "description": "Authoritative child logical closure outcome, absent until its root closes.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "child_run_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "child_status": {
+                  "anyOf": [
+                    {
+                      "description": "Initial accepted child attempt status; a failed attempt can still be waiting for retry.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "condition": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineCompletionCondition"
+                        }
+                      ],
+                      "description": "Captured condition, null after historical configuration retention."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "decision_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "downstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "final_attempt_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "root_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "selected_deployment_revision": {
+                  "anyOf": [
+                    {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "selected_resolution_digest": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "selected_version_hash": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "description": "Persisted dispatch state; separate from child outcome.",
+                  "type": "string"
+                },
+                "trigger_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "trigger_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "upstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "trigger_slug",
+                "trigger_revision",
+                "upstream_pipeline_slug",
+                "root_run_slug",
+                "final_attempt_run_slug",
+                "downstream_pipeline_slug",
+                "condition",
+                "state",
+                "decision_reason",
+                "child_run_slug",
+                "child_status",
+                "child_outcome",
+                "selected_version_hash",
+                "selected_deployment_revision",
+                "selected_resolution_digest"
+              ],
+              "type": "object"
+            },
+            "PipelineContractPinInspection": {
+              "properties": {
+                "compiler_id": {
+                  "type": "string"
+                },
+                "contract_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "digest": {
+                  "type": "string"
+                },
+                "origin": {
+                  "enum": [
+                    "step",
+                    "operation"
+                  ],
+                  "type": "string"
+                },
+                "port": {
+                  "type": "string"
+                },
+                "representation": {
+                  "type": "string"
+                },
+                "revision_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "root_shape": {
+                  "type": "string"
+                },
+                "schema_object_id": {
+                  "type": "string"
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "step",
+                "port",
+                "origin",
+                "contract_slug",
+                "revision_slug",
+                "schema_object_id",
+                "digest",
+                "compiler_id",
+                "representation",
+                "root_shape"
+              ],
+              "type": "object"
+            },
+            "PipelineOperationInspection": {
+              "properties": {
+                "digest": {
+                  "type": "string"
+                },
+                "operation_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "resource_scope": {
+                  "$ref": "#/$defs/PipelineResourceScopeInspection"
+                },
+                "revision": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "step",
+                "role",
+                "operation_slug",
+                "revision",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "PipelineResourceScopeInspection": {
+              "description": "Retained scope identity only. Endpoint, region, bucket, prefix and selector values are omitted.",
+              "properties": {
+                "contract": {
+                  "type": "string"
+                },
+                "data_source": {
+                  "type": "string"
+                },
+                "object_id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "type": "string"
+                },
+                "policy_id": {
+                  "type": "string"
+                },
+                "representation": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "policy_id",
+                "data_source",
+                "operation",
+                "contract",
+                "revision",
+                "object_id",
+                "representation"
+              ],
+              "type": "object"
+            },
+            "PipelineRunCheckEvidence": {
+              "properties": {
+                "batch_scope": {
+                  "enum": [
+                    "observed_batch_completeness_unknown",
+                    "truncated_batch"
+                  ],
+                  "type": "string"
+                },
+                "duration_ms": {
+                  "format": "int64",
+                  "maximum": 86400000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "empty": {
+                  "type": "boolean"
+                },
+                "rows": {
+                  "maximum": 1000000000,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rows",
+                "duration_ms",
+                "empty",
+                "batch_scope"
+              ],
+              "type": "object"
+            },
+            "PipelineRunCheckWindow": {
+              "description": "Links the run source window without exposing cursor values. Batch checks do not establish table completeness or freshness.",
+              "properties": {
+                "backfill_chunk_index": {
+                  "type": "integer"
+                },
+                "backfill_series_slug": {
+                  "type": "string"
+                },
+                "has_lower_bound": {
+                  "type": "boolean"
+                },
+                "has_upper_bound": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "full",
+                    "incremental",
+                    "backfill"
+                  ],
+                  "type": "string"
+                },
+                "source_steps": {
+                  "description": "Source observations in this exact run attempt; cursor values stay in protected runtime storage.",
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "has_lower_bound",
+                "has_upper_bound",
+                "source_steps"
+              ],
+              "type": "object"
+            },
+            "PipelineRunCheckpointCommitResult": {
+              "description": "Checkpoint commit outcome for one incremental source.",
+              "properties": {
+                "blocked_by_step": {
+                  "examples": [
+                    "persist-users"
+                  ],
+                  "type": "string"
+                },
+                "blocked_reason": {
+                  "examples": [
+                    "sink write failed"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/PipelineRunCheckpointStatus"
+                }
+              },
+              "required": [
+                "status",
+                "blocked_by_step",
+                "blocked_reason"
+              ],
+              "type": "object"
+            },
+            "PipelineRunCheckpointStatus": {
+              "description": "Run-level checkpoint promotion status.",
+              "enum": [
+                "not_applicable",
+                "committed",
+                "blocked",
+                "unchanged",
+                "skipped"
+              ],
+              "examples": [
+                "committed"
+              ],
+              "type": "string"
+            },
+            "PipelineRunCheckpointSummary": {
+              "description": "Compact sanitized checkpoint display value. Raw checkpoint bodies are not exposed.",
+              "properties": {
+                "display_metadata": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "raw_value_exposed": {
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "summary": {
+                  "examples": [
+                    "up to 2026-05-24T11:00:00Z"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "summary",
+                "raw_value_exposed"
+              ],
+              "type": "object"
+            },
+            "PipelineRunCompositionInspection": {
+              "description": "Safe projection of the exact stored deployment selected by this run. Contains no operation bodies, document fields, runtime values or credentials. Historical reads preserve the exact recorded selection.",
+              "properties": {
+                "admission_enabled": {
+                  "description": "Contract composition is supported. This does not change the recorded selection or grant authority.",
+                  "type": "boolean"
+                },
+                "compiled_plan_digest": {
+                  "type": "string"
+                },
+                "deployment_resolution_digest": {
+                  "type": "string"
+                },
+                "operations": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineOperationInspection"
+                  },
+                  "type": "array"
+                },
+                "pins": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineContractPinInspection"
+                  },
+                  "type": "array"
+                },
+                "source_commit": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "available",
+                    "not_recorded",
+                    "unavailable",
+                    "unsupported"
+                  ],
+                  "type": "string"
+                },
+                "targets": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineTargetInspection"
+                  },
+                  "type": "array"
+                },
+                "template_digest": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "admission_enabled",
+                "pins",
+                "operations",
+                "targets"
+              ],
+              "type": "object"
+            },
+            "PipelineRunContractFailureDiagnostic": {
+              "description": "Sanitized contract validation failure detail for a failed run.",
+              "properties": {
+                "contract_name": {
+                  "examples": [
+                    "users_rows"
+                  ],
+                  "type": "string"
+                },
+                "field_name": {
+                  "examples": [
+                    "email"
+                  ],
+                  "type": "string"
+                },
+                "reason_code": {
+                  "examples": [
+                    "contract_field_validation_failed"
+                  ],
+                  "type": "string"
+                },
+                "rule": {
+                  "examples": [
+                    "format"
+                  ],
+                  "type": "string"
+                },
+                "violation_count": {
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "contract_name",
+                "field_name",
+                "rule",
+                "violation_count",
+                "reason_code"
+              ],
+              "type": "object"
+            },
+            "PipelineRunDocumentsOutputDetails": {
+              "additionalProperties": false,
+              "description": "Document-shaped output metadata for MongoDB results.",
+              "properties": {
+                "document_count": {
+                  "description": "Number of documents produced when the connector reports it.",
+                  "examples": [
+                    2
+                  ],
+                  "type": "integer"
+                },
+                "kind": {
+                  "enum": [
+                    "documents"
+                  ],
+                  "examples": [
+                    "documents"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "PipelineRunEventInputSummary": {
+              "additionalProperties": false,
+              "description": "Safe metadata for one run-scoped JSON input. Raw input values are never exposed.",
+              "properties": {
+                "digest": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "digest_algorithm": {
+                  "enum": [
+                    "sha256"
+                  ],
+                  "type": "string"
+                },
+                "keys": {
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "maxItems": 1,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "representation": {
+                  "enum": [
+                    "json"
+                  ],
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "format": "int64",
+                  "maximum": 1048576,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "keys",
+                "representation",
+                "size_bytes",
+                "digest_algorithm",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "PipelineRunFailureContext": {
+              "description": "Failure pointer for a failed run",
+              "properties": {
+                "action_hint": {
+                  "anyOf": [
+                    {
+                      "description": "Short user-actionable hint for the failure category.",
+                      "examples": [
+                        "Review the sink insert/upsert behavior or remove duplicate rows before retrying."
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "contract": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineRunContractFailureDiagnostic"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "data_source_slug": {
+                  "anyOf": [
+                    {
+                      "description": "Slug of the data source involved in the failure, when applicable.",
+                      "examples": [
+                        "acme-mysql"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error": {
+                  "examples": [
+                    "connector timeout"
+                  ],
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/$defs/PipelineRunFailureKind"
+                },
+                "reason_code": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineRunFailureReasonCode"
+                        }
+                      ],
+                      "description": "Stable, bounded failure reason code for operator triage when the runtime can classify the launch-path cause."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "side": {
+                  "$ref": "#/$defs/PipelineRunFailureSide"
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "step",
+                "error",
+                "at",
+                "kind",
+                "side",
+                "reason_code",
+                "data_source_slug",
+                "action_hint",
+                "contract"
+              ],
+              "type": "object"
+            },
+            "PipelineRunFailureKind": {
+              "description": "Broad classification of a pipeline run failure.",
+              "enum": [
+                "data_source",
+                "platform"
+              ],
+              "examples": [
+                "data_source"
+              ],
+              "type": "string"
+            },
+            "PipelineRunFailureReasonCode": {
+              "description": "Stable, secret-safe machine-readable cause for launch-path run failures.",
+              "enum": [
+                "data_source_credentials_failed",
+                "data_source_permission_denied",
+                "data_source_connection_failed",
+                "data_source_timeout",
+                "source_query_failed",
+                "source_query_invalid",
+                "source_schema_reference_invalid",
+                "resource_scope_rejected",
+                "source_result_shape_mismatch",
+                "transform_runtime_failed",
+                "transform_contract_mismatch",
+                "sink_contract_mismatch",
+                "sink_acknowledgement_uncertain",
+                "s3_object_write_failed",
+                "worker_ownership_lost",
+                "event_input_rejected",
+                "destination_constraint_violation",
+                "artifact_read_transient",
+                "artifact_read_unavailable",
+                "artifact_changed",
+                "artifact_binding_refused",
+                "artifact_expired"
+              ],
+              "examples": [
+                "s3_object_write_failed"
+              ],
+              "type": "string"
+            },
+            "PipelineRunFailureSide": {
+              "description": "Which side of the pipeline step produced the failure.",
+              "enum": [
+                "source",
+                "sink",
+                "transform",
+                "connector"
+              ],
+              "examples": [
+                "sink"
+              ],
+              "type": "string"
+            },
+            "PipelineRunFileReadOutputDetails": {
+              "additionalProperties": false,
+              "description": "File or object read metadata captured without raw bytes.",
+              "properties": {
+                "column_names": {
+                  "examples": [
+                    [
+                      "id",
+                      "email"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "file": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/FilePayloadMetadata"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "file_read"
+                  ],
+                  "examples": [
+                    "file_read"
+                  ],
+                  "type": "string"
+                },
+                "row_count": {
+                  "description": "Number of rows read when the file/object was parsed as structured data.",
+                  "examples": [
+                    2
+                  ],
+                  "type": "integer"
+                },
+                "target_path": {
+                  "description": "Resolved file path, repository path, or object key used for the read.",
+                  "examples": [
+                    "exports/users-2026-03-21.csv"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "PipelineRunFileWriteOutputDetails": {
+              "additionalProperties": false,
+              "description": "File or object write metadata captured without raw bytes.",
+              "properties": {
+                "file": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/FilePayloadMetadata"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "file_write"
+                  ],
+                  "examples": [
+                    "file_write"
+                  ],
+                  "type": "string"
+                },
+                "target_path": {
+                  "description": "Resolved file path, repository path, or object key written by the sink.",
+                  "examples": [
+                    "golden-path/runs/golden-path-run-001/joined-orders.json"
+                  ],
+                  "type": "string"
+                },
+                "written_bytes": {
+                  "description": "Number of bytes written by the file/object sink, when the connector reports it.",
+                  "examples": [
+                    128
+                  ],
+                  "type": "integer"
+                },
+                "written_rows": {
+                  "description": "Number of rows serialized by the write, when the connector reports it.",
+                  "examples": [
+                    2
+                  ],
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "target_path"
+              ],
+              "type": "object"
+            },
+            "PipelineRunHTTPResponseOutputDetails": {
+              "additionalProperties": false,
+              "description": "HTTP response metadata captured without storing sensitive headers or bodies.",
+              "properties": {
+                "file": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/FilePayloadMetadata"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "http_response"
+                  ],
+                  "examples": [
+                    "http_response"
+                  ],
+                  "type": "string"
+                },
+                "status_code": {
+                  "description": "HTTP response status code.",
+                  "examples": [
+                    200
+                  ],
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "status_code"
+              ],
+              "type": "object"
+            },
+            "PipelineRunIncrementalDiagnostics": {
+              "description": "Sanitized detailed incremental diagnostics for run detail surfaces.",
+              "properties": {
+                "replay_safety": {
+                  "$ref": "#/$defs/PipelineRunReplaySafety"
+                },
+                "sources": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineRunIncrementalSourceDiagnostic"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "sources",
+                "replay_safety"
+              ],
+              "type": "object"
+            },
+            "PipelineRunIncrementalSourceDiagnostic": {
+              "description": "Sanitized per-source incremental execution diagnostics.",
+              "properties": {
+                "checkpoint_kind": {
+                  "examples": [
+                    "watermark"
+                  ],
+                  "type": "string"
+                },
+                "commit_result": {
+                  "$ref": "#/$defs/PipelineRunCheckpointCommitResult"
+                },
+                "observed_checkpoint": {
+                  "$ref": "#/$defs/PipelineRunCheckpointSummary"
+                },
+                "previous_checkpoint": {
+                  "$ref": "#/$defs/PipelineRunCheckpointSummary"
+                },
+                "source_step_slug": {
+                  "examples": [
+                    "fetch-users"
+                  ],
+                  "type": "string"
+                },
+                "window": {
+                  "$ref": "#/$defs/PipelineRunSourceWindowSummary"
+                }
+              },
+              "required": [
+                "source_step_slug",
+                "checkpoint_kind",
+                "previous_checkpoint",
+                "window",
+                "observed_checkpoint",
+                "commit_result"
+              ],
+              "type": "object"
+            },
+            "PipelineRunIncrementalSummary": {
+              "description": "Sanitized run-level incremental execution summary.",
+              "properties": {
+                "backfill_chunk_count": {
+                  "examples": [
+                    10
+                  ],
+                  "type": "integer"
+                },
+                "backfill_chunk_index": {
+                  "examples": [
+                    1
+                  ],
+                  "type": "integer"
+                },
+                "backfill_series_slug": {
+                  "examples": [
+                    "users-backfill-202605"
+                  ],
+                  "type": "string"
+                },
+                "blocked_reason": {
+                  "examples": [
+                    "sink write failed"
+                  ],
+                  "type": "string"
+                },
+                "checkpoint_status": {
+                  "$ref": "#/$defs/PipelineRunCheckpointStatus"
+                },
+                "mode": {
+                  "$ref": "#/$defs/PipelineRunMode"
+                },
+                "replay_blocked_reason": {
+                  "examples": [
+                    "sink write failed"
+                  ],
+                  "type": "string"
+                },
+                "replay_safety_status": {
+                  "$ref": "#/$defs/PipelineRunReplaySafetyStatus"
+                },
+                "source_step_slug": {
+                  "examples": [
+                    "fetch-users"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode",
+                "checkpoint_status",
+                "source_step_slug",
+                "blocked_reason",
+                "replay_safety_status",
+                "replay_blocked_reason",
+                "backfill_series_slug",
+                "backfill_chunk_index",
+                "backfill_chunk_count"
+              ],
+              "type": "object"
+            },
+            "PipelineRunMetadata": {
+              "additionalProperties": false,
+              "description": "Persisted metadata summary for a pipeline run",
+              "properties": {
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "duration_ms": {
+                  "examples": [
+                    245
+                  ],
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "ended_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "error_summary": {
+                  "anyOf": [
+                    {
+                      "description": "Short error summary when status is failed",
+                      "examples": [
+                        "step fetch-users failed: relation users does not exist"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failure_kind": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineRunFailureKind"
+                        }
+                      ],
+                      "description": "Broad failure classification when status is failed; null for succeeded runs."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "incremental": {
+                  "$ref": "#/$defs/PipelineRunIncrementalSummary"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_version_spec_hash": {
+                  "description": "Hash of the exact immutable pipeline version selected for this run. Empty while trigger intake awaits worker artifact selection.",
+                  "examples": [
+                    "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                  ],
+                  "type": "string"
+                },
+                "replay_from_step": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "replay_of_run_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "request_id": {
+                  "anyOf": [
+                    {
+                      "description": "Request correlation identifier when available",
+                      "examples": [
+                        "req-01hzeq7j0y0n2b7n2wq8f6zcq3"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "started_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "status": {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "canceled"
+                  ],
+                  "examples": [
+                    "succeeded"
+                  ],
+                  "type": "string"
+                },
+                "step_count": {
+                  "examples": [
+                    3
+                  ],
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "step_slug": {
+                  "description": "Terminal or current step slug for the run; empty while the run is queued or before any step has started.",
+                  "examples": [
+                    "persist-users"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "environment_slug",
+                "pipeline_version_spec_hash",
+                "run_slug",
+                "request_id",
+                "status",
+                "duration_ms",
+                "step_count",
+                "step_slug",
+                "error_summary",
+                "failure_kind",
+                "started_at",
+                "ended_at",
+                "replay_of_run_slug",
+                "replay_from_step",
+                "incremental",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "PipelineRunMode": {
+              "description": "Operator-facing pipeline run execution mode.",
+              "enum": [
+                "full",
+                "incremental",
+                "backfill"
+              ],
+              "examples": [
+                "incremental"
+              ],
+              "type": "string"
+            },
+            "PipelineRunReplaySafety": {
+              "description": "Automatic replay-safety diagnostic for a run.",
+              "properties": {
+                "blocked_reason": {
+                  "examples": [
+                    "sink write failed"
+                  ],
+                  "type": "string"
+                },
+                "blocked_sink": {
+                  "examples": [
+                    "persist-users"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/PipelineRunReplaySafetyStatus"
+                }
+              },
+              "required": [
+                "status",
+                "blocked_sink",
+                "blocked_reason"
+              ],
+              "type": "object"
+            },
+            "PipelineRunReplaySafetyStatus": {
+              "description": "Whether automatic replay is considered safe for this run.",
+              "enum": [
+                "safe",
+                "blocked"
+              ],
+              "examples": [
+                "safe"
+              ],
+              "type": "string"
+            },
+            "PipelineRunRowsOutputDetails": {
+              "additionalProperties": false,
+              "description": "Row-shaped output metadata for SQL, HubSpot, and transform results.",
+              "properties": {
+                "column_names": {
+                  "examples": [
+                    [
+                      "id",
+                      "email"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "kind": {
+                  "enum": [
+                    "rows"
+                  ],
+                  "examples": [
+                    "rows"
+                  ],
+                  "type": "string"
+                },
+                "row_count": {
+                  "description": "Number of rows produced by a read or transform result.",
+                  "examples": [
+                    10
+                  ],
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "row_count"
+              ],
+              "type": "object"
+            },
+            "PipelineRunSourceWindowSummary": {
+              "description": "Compact sanitized effective source read window.",
+              "properties": {
+                "display_metadata": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "lower_bound": {
+                  "examples": [
+                    "2026-05-01T00:00:00Z"
+                  ],
+                  "type": "string"
+                },
+                "raw_value_exposed": {
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "summary": {
+                  "examples": [
+                    "2026-05-01 to 2026-05-02"
+                  ],
+                  "type": "string"
+                },
+                "upper_bound": {
+                  "examples": [
+                    "2026-05-02T00:00:00Z"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "summary",
+                "raw_value_exposed"
+              ],
+              "type": "object"
+            },
+            "PipelineRunStepInputSnapshot": {
+              "description": "Sanitized step input metadata captured during execution",
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "event_input": {
+                  "$ref": "#/$defs/PipelineRunEventInputSummary"
+                },
+                "operation_ref": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "operation_type": {
+                  "examples": [
+                    "sql"
+                  ],
+                  "type": "string"
+                },
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "parameter_keys": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "sink_delivery_outcome": {
+                  "description": "Outcome at this attempt. failed means dispatch did not begin; unknown means dispatch may have produced effects. confirmed means ledger-confirmed completion; no_op means explicitly skipped empty input.",
+                  "enum": [
+                    "confirmed",
+                    "failed",
+                    "unknown",
+                    "no_op"
+                  ],
+                  "type": "string"
+                },
+                "sink_effect_state": {
+                  "description": "Durable side-effect ledger state when a sink was dispatched.",
+                  "enum": [
+                    "in_progress",
+                    "succeeded"
+                  ],
+                  "type": "string"
+                },
+                "sink_replay_decision": {
+                  "description": "Durable decision for this delivery attempt or replay.",
+                  "examples": [
+                    "skip_ledger_succeeded"
+                  ],
+                  "type": "string"
+                },
+                "sink_replay_method": {
+                  "description": "Connector-safe replay mechanism selected by the runtime.",
+                  "examples": [
+                    "deterministic_external_write"
+                  ],
+                  "type": "string"
+                },
+                "sink_replay_strategy": {
+                  "description": "Declared sink replay strategy, without an idempotency key or payload.",
+                  "enum": [
+                    "naturally_idempotent",
+                    "idempotent_with_key",
+                    "deduplicated_by_ledger",
+                    "unsafe"
+                  ],
+                  "type": "string"
+                },
+                "uses_inline": {
+                  "description": "Indicates whether the step executed an inline operation instead of a referenced operation.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "organization_slug",
+                "environment_slug",
+                "parameter_keys"
+              ],
+              "type": "object"
+            },
+            "PipelineRunStepOutputDetails": {
+              "description": "Narrow operator metadata persisted in run-detail snapshots. Do not reuse QueryExecutionResult schemas here; query execution responses can include rows, documents, headers, bodies, and other payload values that run details intentionally exclude.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PipelineRunUnknownOutputDetails"
+                },
+                {
+                  "$ref": "#/$defs/PipelineRunRowsOutputDetails"
+                },
+                {
+                  "$ref": "#/$defs/PipelineRunDocumentsOutputDetails"
+                },
+                {
+                  "$ref": "#/$defs/PipelineRunHTTPResponseOutputDetails"
+                },
+                {
+                  "$ref": "#/$defs/PipelineRunFileReadOutputDetails"
+                },
+                {
+                  "$ref": "#/$defs/PipelineRunFileWriteOutputDetails"
+                }
+              ]
+            },
+            "PipelineRunStepOutputSnapshot": {
+              "description": "Connector-agnostic output metadata for a step with typed result details.",
+              "properties": {
+                "details": {
+                  "$ref": "#/$defs/PipelineRunStepOutputDetails"
+                },
+                "duration_ms": {
+                  "examples": [
+                    120
+                  ],
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "operation_type": {
+                  "description": "Connector-native operation captured when available, such as a MongoDB operation or file/object read/write action.",
+                  "examples": [
+                    "write"
+                  ],
+                  "type": "string"
+                },
+                "result_type": {
+                  "examples": [
+                    "sql"
+                  ],
+                  "type": "string"
+                },
+                "vendor_type": {
+                  "examples": [
+                    "postgres"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "vendor_type",
+                "duration_ms",
+                "details"
+              ],
+              "type": "object"
+            },
+            "PipelineRunStepSnapshot": {
+              "description": "Sanitized input/output capture for a single pipeline step",
+              "properties": {
+                "input": {
+                  "$ref": "#/$defs/PipelineRunStepInputSnapshot"
+                },
+                "kind": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineStepKind"
+                    }
+                  ],
+                  "description": "Pipeline step kind captured so run detail can distinguish sink delivery metadata from source reads.",
+                  "examples": [
+                    "sink"
+                  ]
+                },
+                "output": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineRunStepOutputSnapshot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "step",
+                "input",
+                "output"
+              ],
+              "type": "object"
+            },
+            "PipelineRunStructuralCheck": {
+              "description": "Attempt-specific structural conformance only. Missing records are missing evidence; delivery and destination verification remain separate.",
+              "properties": {
+                "attempt_number": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "compiled_plan_digest": {
+                  "type": "string"
+                },
+                "completed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "contract_failure": {
+                  "$ref": "#/$defs/PipelineRunContractFailureDiagnostic"
+                },
+                "declaration": {
+                  "type": "string"
+                },
+                "deployment_resolution_digest": {
+                  "type": "string"
+                },
+                "evaluator": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "$ref": "#/$defs/PipelineRunCheckEvidence"
+                },
+                "evidence_digest": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "string"
+                },
+                "origin": {
+                  "enum": [
+                    "step",
+                    "operation"
+                  ],
+                  "type": "string"
+                },
+                "phase": {
+                  "enum": [
+                    "event_admission",
+                    "producer_output",
+                    "normalized_input",
+                    "pre_sink"
+                  ],
+                  "type": "string"
+                },
+                "policy": {
+                  "type": "string"
+                },
+                "projection_digest": {
+                  "type": "string"
+                },
+                "reason_code": {
+                  "enum": [
+                    "not_reached",
+                    "evaluating",
+                    "conformant",
+                    "empty_batch",
+                    "contract_violation",
+                    "payload_unavailable",
+                    "evaluator_unavailable",
+                    "evaluation_error",
+                    "evaluation_interrupted",
+                    "persistence_failed",
+                    "downstream_not_reached",
+                    "retained_output_reused"
+                  ],
+                  "type": "string"
+                },
+                "reused_from_run": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "skipped",
+                    "unavailable",
+                    "error"
+                  ],
+                  "type": "string"
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "window": {
+                  "$ref": "#/$defs/PipelineRunCheckWindow"
+                }
+              },
+              "required": [
+                "id",
+                "step",
+                "origin",
+                "phase",
+                "declaration",
+                "projection_digest",
+                "attempt_number",
+                "evaluator",
+                "policy",
+                "status",
+                "reason_code",
+                "window"
+              ],
+              "type": "object"
+            },
+            "PipelineRunTimeline": {
+              "description": "Structured lifecycle timeline and diagnostics snapshots for a persisted run.",
+              "properties": {
+                "compiled_plan_digest": {
+                  "description": "Exact compiled artifact admitted by this attempt, absent when not recorded.",
+                  "type": "string"
+                },
+                "deployment_resolution_digest": {
+                  "description": "Exact recorded deployment resolution for this attempt. Absent for historical runs without a recorded resolution; never resolved from the current deployment.",
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "events": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineRunTimelineEvent"
+                  },
+                  "type": "array"
+                },
+                "failure": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineRunFailureContext"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "replay_of_run_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "revision": {
+                  "description": "Attempt-local boundary revision; absent for historical runs without revision evidence.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "snapshots": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineRunStepSnapshot"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "canceled"
+                  ],
+                  "type": "string"
+                },
+                "structural_checks": {
+                  "description": "Absent for historical runs without check evidence. Never infer a pass from absence.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineRunStructuralCheck"
+                  },
+                  "type": "array"
+                },
+                "worker_observed_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "run_slug",
+                "pipeline_slug",
+                "environment_slug",
+                "status",
+                "replay_of_run_slug",
+                "events",
+                "snapshots",
+                "failure"
+              ],
+              "type": "object"
+            },
+            "PipelineRunTimelineEvent": {
+              "description": "Event entry emitted during pipeline execution lifecycle",
+              "properties": {
+                "at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "status": {
+                  "examples": [
+                    "running"
+                  ],
+                  "type": "string"
+                },
+                "step": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "type": {
+                  "examples": [
+                    "step_started"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "type",
+                "step",
+                "status"
+              ],
+              "type": "object"
+            },
+            "PipelineRunUnknownOutputDetails": {
+              "additionalProperties": false,
+              "description": "Placeholder details for result types that did not expose safe operator-facing metadata.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "unknown"
+                  ],
+                  "examples": [
+                    "unknown"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "PipelineStepKind": {
+              "enum": [
+                "input",
+                "query",
+                "transform",
+                "sink"
+              ],
+              "examples": [
+                "query"
+              ],
+              "type": "string"
+            },
+            "PipelineTargetInspection": {
+              "properties": {
+                "binding_revision": {
+                  "type": "string"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "reference": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "step",
+                "role",
+                "reference",
+                "data_source_slug",
+                "binding_revision"
+              ],
+              "type": "object"
+            },
+            "ProofLifecycleLink": {
+              "additionalProperties": false,
+              "description": "Append-only record linking an exact receipt to later deployment or run evidence.",
+              "properties": {
+                "current_version_spec_hash": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "identifier": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/$defs/ProofLifecycleLinkKind"
+                },
+                "linked_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "receipt_id": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "retain_until": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "run_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "description": "Informational comparison with the current deployment or executed run version.",
+                  "enum": [
+                    "matched",
+                    "expired",
+                    "superseded",
+                    "version_mismatch",
+                    "deployment_mismatch"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "receipt_id",
+                "identifier",
+                "linked_at",
+                "retain_until",
+                "status",
+                "pipeline_slug",
+                "run_slug",
+                "current_version_spec_hash"
+              ],
+              "type": "object"
+            },
+            "ProofLifecycleLinkKind": {
+              "description": "Kind of append-only lifecycle record linked to a Proof receipt.",
+              "enum": [
+                "deployment",
+                "run"
+              ],
+              "examples": [
+                "deployment"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Full persisted run diagnostics record",
+          "properties": {
+            "artifact_delivery": {
+              "$ref": "#/$defs/PipelineArtifactDeliveryEvidence"
+            },
+            "artifact_handoff": {
+              "$ref": "#/$defs/PipelineCompletionDecision"
+            },
+            "composition": {
+              "$ref": "#/$defs/PipelineRunCompositionInspection"
+            },
+            "diagnostics_truncated": {
+              "description": "The response omitted diagnostic or composition entries to fit the transport limit.",
+              "type": "boolean"
+            },
+            "incremental_diagnostics": {
+              "$ref": "#/$defs/PipelineRunIncrementalDiagnostics"
+            },
+            "metadata": {
+              "$ref": "#/$defs/PipelineRunMetadata"
+            },
+            "proof_link": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ProofLifecycleLink"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeline": {
+              "$ref": "#/$defs/PipelineRunTimeline"
+            }
+          },
+          "required": [
+            "metadata",
+            "timeline",
+            "incremental_diagnostics",
+            "proof_link"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline run details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden - the run could not be resolved in the requested scope or the caller lacks access",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline run not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_pipeline_run_completion",
+      "operation": "getPipelineRunCompletion",
+      "successStatus": "200",
+      "effect": "reads completion and retry outcomes for a retained run within the MCP response limit",
+      "acceptance": "exact attempt and stored trigger scopes",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/completion",
+        "description": "Returns persisted logical-root evidence and immutable completion dispatch selections. Each causal endpoint is independently authorized; inaccessible links are omitted without identifiers or counts. Current trigger configuration is separate from this historical evidence. Reading never dispatches or reselects a deployment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "run_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Run slug of the pipeline execution"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug",
+                "run_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineArtifactDeliveryEvidence": {
+              "additionalProperties": false,
+              "description": "Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.",
+              "properties": {
+                "basename": {
+                  "type": "string"
+                },
+                "confirmed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "historical_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "producer_attempt_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "producer_deployment_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "producer_resolution_digest": {
+                  "type": "string"
+                },
+                "producer_version_hash": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "receipt_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "sink_step_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "size_bytes": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "source_config_digest": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "not_dispatched",
+                    "in_progress",
+                    "uncertain",
+                    "confirmed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "receipt_id",
+                "producer_attempt_slug",
+                "sink_step_slug",
+                "producer_version_hash",
+                "producer_resolution_digest",
+                "status"
+              ],
+              "type": "object"
+            },
+            "PipelineCompletionAttempt": {
+              "additionalProperties": false,
+              "properties": {
+                "attempt_number": {
+                  "type": "integer"
+                },
+                "deployment_revision": {
+                  "anyOf": [
+                    {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "version_hash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "run_slug",
+                "attempt_number",
+                "status",
+                "version_hash",
+                "deployment_revision"
+              ],
+              "type": "object"
+            },
+            "PipelineCompletionCondition": {
+              "description": "Authoritative logical-root outcome after automatic retries.",
+              "enum": [
+                "success",
+                "final_failure"
+              ],
+              "type": "string"
+            },
+            "PipelineCompletionDecision": {
+              "additionalProperties": false,
+              "description": "Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.",
+              "properties": {
+                "artifact_delivery": {
+                  "$ref": "#/$defs/PipelineArtifactDeliveryEvidence"
+                },
+                "child_artifact_failure_reason": {
+                  "description": "Fixed artifact failure code from the recorded final child attempt, or from the initial attempt while the root remains open.",
+                  "type": "string"
+                },
+                "child_final_attempt_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "child_outcome": {
+                  "anyOf": [
+                    {
+                      "description": "Authoritative child logical closure outcome, absent until its root closes.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "child_run_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "child_status": {
+                  "anyOf": [
+                    {
+                      "description": "Initial accepted child attempt status; a failed attempt can still be waiting for retry.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "condition": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineCompletionCondition"
+                        }
+                      ],
+                      "description": "Captured condition, null after historical configuration retention."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "decision_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "downstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "final_attempt_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "root_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "selected_deployment_revision": {
+                  "anyOf": [
+                    {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "selected_resolution_digest": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "selected_version_hash": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "description": "Persisted dispatch state; separate from child outcome.",
+                  "type": "string"
+                },
+                "trigger_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "trigger_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "upstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "trigger_slug",
+                "trigger_revision",
+                "upstream_pipeline_slug",
+                "root_run_slug",
+                "final_attempt_run_slug",
+                "downstream_pipeline_slug",
+                "condition",
+                "state",
+                "decision_reason",
+                "child_run_slug",
+                "child_status",
+                "child_outcome",
+                "selected_version_hash",
+                "selected_deployment_revision",
+                "selected_resolution_digest"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Historical evidence for the selected run's logical root. A missing closure is not a failed logical root. Empty decisions never imply a fabricated child run.",
+          "properties": {
+            "artifact_delivery": {
+              "$ref": "#/$defs/PipelineArtifactDeliveryEvidence"
+            },
+            "attempts": {
+              "items": {
+                "$ref": "#/$defs/PipelineCompletionAttempt"
+              },
+              "type": "array"
+            },
+            "children": {
+              "description": "Independently authorized persisted dispatch decisions, including decisions without child runs. No inaccessible total is exposed.",
+              "items": {
+                "$ref": "#/$defs/PipelineCompletionDecision"
+              },
+              "type": "array"
+            },
+            "closed": {
+              "type": "boolean"
+            },
+            "context_unavailable": {
+              "description": "Some causal context cannot be shown; no hidden identities or totals are exposed.",
+              "type": "boolean"
+            },
+            "decision_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "final_attempt_run_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "description": "Persisted logical closure status, absent until closure.",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "parent": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineCompletionDecision"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "root_run_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "truncated": {
+              "description": "Additional recorded attempts or dispatch decisions exceed the read limit.",
+              "type": "boolean"
+            },
+            "waiting_for_retry": {
+              "description": "A persisted queued or running automatic retry exists for this unclosed root.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "root_run_slug",
+            "closed",
+            "waiting_for_retry",
+            "outcome",
+            "final_attempt_run_slug",
+            "decision_reason",
+            "attempts",
+            "parent",
+            "children"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Authoritative logical-root and causal evidence",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Run not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_pipeline_run_connected",
+      "operation": "getPipelineRunConnected",
+      "successStatus": "200",
+      "effect": "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run",
+      "acceptance": "graph excludes unauthorized retained relationships",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/connected",
+        "description": "Returns persisted logical-root evidence and immutable completion dispatch selections. Each causal endpoint is independently authorized; inaccessible links are omitted without identifiers or counts. Current trigger configuration is separate from this historical evidence. Reading never dispatches or reselects a deployment.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "run_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Run slug of the pipeline execution"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug",
+                "run_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineArtifactDeliveryEvidence": {
+              "additionalProperties": false,
+              "description": "Artifact delivery evidence visible to authorized viewers. The response omits provider paths, credentials and byte evidence for unconfirmed deliveries.",
+              "properties": {
+                "basename": {
+                  "type": "string"
+                },
+                "confirmed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "historical_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "producer_attempt_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "producer_deployment_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "producer_resolution_digest": {
+                  "type": "string"
+                },
+                "producer_version_hash": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "receipt_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "sink_step_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "size_bytes": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "source_config_digest": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "not_dispatched",
+                    "in_progress",
+                    "uncertain",
+                    "confirmed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "receipt_id",
+                "producer_attempt_slug",
+                "sink_step_slug",
+                "producer_version_hash",
+                "producer_resolution_digest",
+                "status"
+              ],
+              "type": "object"
+            },
+            "PipelineCompletionAttempt": {
+              "additionalProperties": false,
+              "properties": {
+                "attempt_number": {
+                  "type": "integer"
+                },
+                "deployment_revision": {
+                  "anyOf": [
+                    {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "version_hash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "run_slug",
+                "attempt_number",
+                "status",
+                "version_hash",
+                "deployment_revision"
+              ],
+              "type": "object"
+            },
+            "PipelineCompletionCondition": {
+              "description": "Authoritative logical-root outcome after automatic retries.",
+              "enum": [
+                "success",
+                "final_failure"
+              ],
+              "type": "string"
+            },
+            "PipelineCompletionDecision": {
+              "additionalProperties": false,
+              "description": "Safe persisted dispatch projection. No internal IDs, authority facts, materialization or runtime values are exposed. Null child_run_slug means no child was accepted.",
+              "properties": {
+                "artifact_delivery": {
+                  "$ref": "#/$defs/PipelineArtifactDeliveryEvidence"
+                },
+                "child_artifact_failure_reason": {
+                  "description": "Fixed artifact failure code from the recorded final child attempt, or from the initial attempt while the root remains open.",
+                  "type": "string"
+                },
+                "child_final_attempt_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "child_outcome": {
+                  "anyOf": [
+                    {
+                      "description": "Authoritative child logical closure outcome, absent until its root closes.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "child_run_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "child_status": {
+                  "anyOf": [
+                    {
+                      "description": "Initial accepted child attempt status; a failed attempt can still be waiting for retry.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "condition": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineCompletionCondition"
+                        }
+                      ],
+                      "description": "Captured condition, null after historical configuration retention."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "decision_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "downstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "final_attempt_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "root_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "selected_deployment_revision": {
+                  "anyOf": [
+                    {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "selected_resolution_digest": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "selected_version_hash": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "description": "Persisted dispatch state; separate from child outcome.",
+                  "type": "string"
+                },
+                "trigger_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "trigger_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "upstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "trigger_slug",
+                "trigger_revision",
+                "upstream_pipeline_slug",
+                "root_run_slug",
+                "final_attempt_run_slug",
+                "downstream_pipeline_slug",
+                "condition",
+                "state",
+                "decision_reason",
+                "child_run_slug",
+                "child_status",
+                "child_outcome",
+                "selected_version_hash",
+                "selected_deployment_revision",
+                "selected_resolution_digest"
+              ],
+              "type": "object"
+            },
+            "PipelineConnectedRun": {
+              "additionalProperties": false,
+              "properties": {
+                "completion": {
+                  "$ref": "#/$defs/PipelineRunCompletion"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "completion"
+              ],
+              "type": "object"
+            },
+            "PipelineRunCompletion": {
+              "additionalProperties": false,
+              "description": "Historical evidence for the selected run's logical root. A missing closure is not a failed logical root. Empty decisions never imply a fabricated child run.",
+              "properties": {
+                "artifact_delivery": {
+                  "$ref": "#/$defs/PipelineArtifactDeliveryEvidence"
+                },
+                "attempts": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineCompletionAttempt"
+                  },
+                  "type": "array"
+                },
+                "children": {
+                  "description": "Independently authorized persisted dispatch decisions, including decisions without child runs. No inaccessible total is exposed.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineCompletionDecision"
+                  },
+                  "type": "array"
+                },
+                "closed": {
+                  "type": "boolean"
+                },
+                "context_unavailable": {
+                  "description": "Some causal context cannot be shown; no hidden identities or totals are exposed.",
+                  "type": "boolean"
+                },
+                "decision_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "final_attempt_run_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "outcome": {
+                  "anyOf": [
+                    {
+                      "description": "Persisted logical closure status, absent until closure.",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "parent": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineCompletionDecision"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "root_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "truncated": {
+                  "description": "Additional recorded attempts or dispatch decisions exceed the read limit.",
+                  "type": "boolean"
+                },
+                "waiting_for_retry": {
+                  "description": "A persisted queued or running automatic retry exists for this unclosed root.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "root_run_slug",
+                "closed",
+                "waiting_for_retry",
+                "outcome",
+                "final_attempt_run_slug",
+                "decision_reason",
+                "attempts",
+                "parent",
+                "children"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. A visible boundary run can be inspected separately when present. The MCP size limit may leave only the selected run in a truncated result. Missing, denied or retained-away context is omitted without hidden identities or totals.",
+          "properties": {
+            "context_unavailable": {
+              "type": "boolean"
+            },
+            "nodes": {
+              "items": {
+                "$ref": "#/$defs/PipelineConnectedRun"
+              },
+              "maxItems": 40,
+              "type": "array"
+            },
+            "selected_run_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "selected_run_slug",
+            "nodes",
+            "truncated",
+            "context_unavailable"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Authoritative logical-root and causal evidence",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Run not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_pipeline_run_trigger_retry_attempts",
+      "operation": "listPipelineRunTriggerRetryAttempts",
+      "successStatus": "200",
+      "effect": "lists durable trigger retry attempts for one run",
+      "acceptance": "stored trigger revision and related run scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/trigger-retry-attempts",
+        "description": "Returns durable trigger retry decisions and execution handoff diagnostics for the run retry group.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "run_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Run slug of the pipeline execution"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug",
+                "run_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineRunTriggerRetryAttempt": {
+              "additionalProperties": false,
+              "description": "Durable trigger retry decision and execution handoff diagnostic for a pipeline run retry group.",
+              "properties": {
+                "attempt_number": {
+                  "description": "Attempt number within the retry group. Initial runs are attempt 1; retry attempt rows start at 2.",
+                  "examples": [
+                    2
+                  ],
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "attempt_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "completed_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "decision_reason": {
+                  "anyOf": [
+                    {
+                      "description": "Stable reason for queued, skipped, or exhausted retry decisions.",
+                      "examples": [
+                        "max_attempts_exhausted"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "enqueued_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "error_summary": {
+                  "anyOf": [
+                    {
+                      "description": "Terminal retry execution error summary when the retry attempt failed.",
+                      "examples": [
+                        "connector timeout"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failure_kind": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/PipelineTriggerRetryFailureKind"
+                        }
+                      ],
+                      "description": "Failure category that drove the retry decision; null when no retryable category was recorded."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "retry_of_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "root_run_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "run_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ],
+                      "description": "Reserved retry run slug when execution was queued; null for decision-only rows without a retry run."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scheduled_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "source_event_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "started_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "status": {
+                  "$ref": "#/$defs/PipelineTriggerRetryAttemptStatus"
+                },
+                "trigger_revision": {
+                  "description": "Trigger revision whose retry policy produced this attempt.",
+                  "examples": [
+                    3
+                  ],
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "trigger_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "attempt_slug",
+                "status",
+                "decision_reason",
+                "trigger_slug",
+                "trigger_revision",
+                "pipeline_slug",
+                "root_run_slug",
+                "retry_of_run_slug",
+                "attempt_number",
+                "failure_kind",
+                "source_event_slug",
+                "scheduled_at",
+                "enqueued_at",
+                "started_at",
+                "completed_at",
+                "error_summary",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerRetryAttemptStatus": {
+              "description": "Durable retry decision or execution state for a trigger-backed run retry.",
+              "enum": [
+                "queued",
+                "skipped",
+                "exhausted",
+                "running",
+                "succeeded",
+                "failed"
+              ],
+              "examples": [
+                "queued"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerRetryFailureKind": {
+              "description": "Safe run failure category that can be retried by a trigger.",
+              "enum": [
+                "data_source",
+                "platform"
+              ],
+              "examples": [
+                "data_source"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Trigger retry attempts linked to a pipeline run retry group.",
+          "properties": {
+            "retry_attempts": {
+              "items": {
+                "$ref": "#/$defs/PipelineRunTriggerRetryAttempt"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "retry_attempts"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Trigger retry attempts for the run retry group",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline run not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "list_pipelines",
       "operation": "listPipelines",
       "successStatus": "200",
@@ -9938,13 +13488,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -9960,7 +13507,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -13392,7 +16939,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions",
-        "description": "Lists persisted versions for a pipeline, newest first.",
+        "description": "Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -13433,6 +16980,51 @@
                 "pipeline_slug",
                 "project_slug"
               ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
               "type": "object"
             }
           },
@@ -13510,6 +17102,18 @@
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "description": "List of persisted versions for a pipeline.",
           "properties": {
+            "has_more": {
+              "description": "Whether there is a next page. Present for paged requests.",
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next page, when available.",
+              "type": "string"
+            },
+            "prev_cursor": {
+              "description": "Opaque cursor for the previous page, when available.",
+              "type": "string"
+            },
             "versions": {
               "items": {
                 "$ref": "#/$defs/PipelineVersionRef"
@@ -13526,6 +17130,13 @@
           {
             "status": "200",
             "description": "List of pipeline versions",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters or cursor",
             "mediaTypes": [
               "application/json"
             ]
@@ -14847,7 +18458,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments",
-        "description": "Lists deployed pipeline version pointers for one project environment.",
+        "description": "Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -14888,6 +18499,51 @@
                 "environment_slug",
                 "project_slug"
               ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
               "type": "object"
             }
           },
@@ -15283,6 +18939,18 @@
                 "$ref": "#/$defs/PipelineDeployment"
               },
               "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there is a next page. Present for paged requests.",
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "description": "Opaque cursor for the next page, when available.",
+              "type": "string"
+            },
+            "prev_cursor": {
+              "description": "Opaque cursor for the previous page, when available.",
+              "type": "string"
             }
           },
           "required": [
@@ -15294,6 +18962,13 @@
           {
             "status": "200",
             "description": "Pipeline deployments in the environment",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid pagination parameters or cursor",
             "mediaTypes": [
               "application/json"
             ]
@@ -24134,13 +27809,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -24156,7 +27828,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -24418,13 +28090,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -24440,7 +28109,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -24647,13 +28316,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -24669,7 +28335,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "include_deleted": {
                   "allOf": [
@@ -25032,13 +28698,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -25054,7 +28717,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -25558,13 +29221,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -25580,7 +29240,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -25836,13 +29496,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -25858,7 +29515,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "limit": {
                   "allOf": [
@@ -26170,13 +29827,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
                 },
                 "direction": {
                   "allOf": [
@@ -26192,7 +29846,7 @@
                       "type": "string"
                     }
                   ],
-                  "description": "Page direction (next for forward navigation, prev for backward navigation)"
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
                 "include_deleted": {
                   "allOf": [

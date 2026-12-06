@@ -50,7 +50,7 @@ func (s *server) ListPipelineWebhookDeliveries(c fiber.Ctx, slugParam api.SlugPa
 		return err
 	}
 	target := routeAuthorizationTarget(c, model.ResourcePipelineTriggers)
-	includeHistory, err := optionalAuthorizationResult(s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelineTriggers, target, false, "delivery_history"))
+	includeHistory, err := optionalAuthorizationResult(c.Context(), s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelineTriggers, target, false, "delivery_history"))
 	if err != nil {
 		return err
 	}
