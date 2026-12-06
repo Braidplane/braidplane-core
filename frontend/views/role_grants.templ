@@ -76,6 +76,15 @@ templ OrganizationRoleGrantsContent(page RoleGrantsPageData) {
 					</div>
 				}
 			}
+			{{ base := RoleGrantsHref(page.Organization.Slug, page.SubjectKind, page.SubjectSlug) }}
+			{{ previous := ""; next := "" }}
+			if page.PrevCursor != nil {
+				{{ previous = listPageHref(base, "cursor", "direction", *page.PrevCursor, "prev") }}
+			}
+			if page.NextCursor != nil {
+				{{ next = listPageHref(base, "cursor", "direction", *page.NextCursor, "next") }}
+			}
+			@PageNavigation("Role grant pages", previous, next, "")
 		</section>
 		if page.CanManage {
 			@RoleGrantForm(page)

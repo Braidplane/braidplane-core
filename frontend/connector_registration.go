@@ -36,6 +36,13 @@ func (r *Router) loadConnectorChoices(c fiber.Ctx, org string, form *views.DataS
 		return
 	}
 	descriptors, err := r.connectorDescriptors(c, org)
+	var responseErr *backendAPIResponseError
+	if xerror.As(err, &responseErr) && responseErr.status == http.StatusForbidden {
+		setup, setupErr := r.apiClient.PrepareDataSourceSetupWithResponse(c.Context(), org, frontendRequestEditor(c.Context(), c.Get(fiber.HeaderCookie)))
+		if setupErr == nil && setup.JSON200 != nil && setup.JSON200.Connectors != nil {
+			descriptors, err = *setup.JSON200.Connectors, nil
+		}
+	}
 	if err != nil {
 		form.ConnectorError = "Connector availability could not be loaded. Reload to try again."
 		r.logRenderedBackendAPIFailure(c, "list connectors", err, org, "")
@@ -121,6 +128,10 @@ func registeredTokenFields(descriptor *api.ConnectorDescriptor) *[]api.Connector
 
 func (r *Router) createDataSourceFormPayload(c fiber.Ctx, org string, form *views.DataSourceCreateFormData) (api.CreateDataSourceBody, string) {
 	var payload api.CreateDataSourceBody
+	if c.FormValue("setup_only") == "true" && form.Type == "http" &&
+		(form.HTTPAuth.Mode == "authorization_code" || form.HTTPAuth.Mode == "client_credentials") {
+		return payload, "HTTP OAuth requires access to the saved data source settings to finish connecting."
+	}
 	if !strings.Contains(form.Type, "/") {
 		typed, message := buildCreateDataSourcePayloadWithPrivateHosts(c, r.allowPrivateDataSourceHosts)
 		if message != "" {

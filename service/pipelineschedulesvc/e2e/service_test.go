@@ -268,7 +268,7 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 	require.Equal(t, "on_time", event.Metadata["schedule_misfire_result"])
 	require.NotContains(t, fmt.Sprint(event.Metadata), "cus_123")
 
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, "succeeded", completion.status)
 	require.NotNil(t, completion.runSlug)
 	require.Equal(t, run.RunSlug, *completion.runSlug)
@@ -278,6 +278,42 @@ func TestService_DispatchDueScheduleEnqueuesFireThenExecutionCreatesRunEventAndC
 	delayed, err = pipelinetriggers.NewRepository().ListDelayedScheduleFiresForSystem(ctx, pool, now.Add(time.Minute))
 	require.NoError(t, err)
 	require.Empty(t, delayed, "completed fires leave the overdue scan")
+
+	t.Run("a claimed delegated revision cannot fall back to native execution", func(t *testing.T) {
+		nextFire := now.Add(24 * time.Hour)
+		result, err := scheduleSvc.DispatchDueSchedules(ctx, nextFire)
+		require.NoError(t, err)
+		require.Equal(t, 1, result.Enqueued)
+		ref := pipelineschedulesvc.ScheduleFireClaim{
+			OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
+			TriggerSlug: triggerSlug, TriggerRevision: 1, ScheduledFireAt: nextFire,
+		}
+		// Model an inherited queue item whose originating grant has already been purged.
+		_, err = pool.Exec(ctx, `
+INSERT INTO pipeline_trigger_delegations (pipeline_trigger_id, trigger_revision, operation, operation_scope_key, issuer, audience, user_grant_id, principal_id)
+SELECT trigger.id, trigger.revision, 'createPipelineTrigger', 'fixture-scope', 'https://issuer.example.test', 'https://resource.example.test', 987654, 'member:987654'
+FROM pipeline_triggers trigger JOIN projects p ON p.id=trigger.project_id JOIN organizations o ON o.id=p.organization_id
+WHERE o.slug=$1 AND p.slug=$2 AND trigger.slug=$3`, orgSlug, projectSlug, triggerSlug)
+		require.NoError(t, err)
+		var workerJobID int64
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT id FROM river_job WHERE queue=$1 AND kind='pipeline_schedule_fire_execution'
+AND args->>'organization_slug'=$2 AND (args->>'scheduled_fire_at')::timestamptz=$3`,
+			scheduleQueue, orgSlug.String(), nextFire).Scan(&workerJobID))
+		_, err = pool.Exec(ctx, "UPDATE river_job SET queue=$1, state='running', attempt=1, attempted_at=now() WHERE id=$2",
+			jobs.PipelineScheduleQueue, workerJobID)
+		require.NoError(t, err)
+		executionArgs.WorkerJobID, executionArgs.ScheduledFireAt = workerJobID, nextFire
+		require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, executionArgs))
+
+		refused, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, ref.FireSlug().String())
+		require.NoError(t, err)
+		require.Equal(t, "canceled", refused.Metadata.Status)
+		require.Nil(t, refused.Metadata.Source.SourceEventSlug)
+		completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, nextFire)
+		require.Equal(t, "failed", completion.status)
+		require.Nil(t, completion.sourceEventSlug)
+	})
 }
 
 func TestService_DispatchDueScheduleUsesUpdatedEnabledTriggerRevision(t *testing.T) { // Schedule scanner intentionally crosses tenants and would see parallel schedule E2E fixtures.
@@ -419,7 +455,7 @@ func TestService_DispatchDueScheduleUsesUpdatedEnabledTriggerRevision(t *testing
 	require.True(t, run.Source.Schedule.ScheduledFireAt.Equal(now))
 	require.True(t, run.Source.Schedule.ActualFireAt.Equal(now))
 
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 2, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 2, now)
 	require.Equal(t, "succeeded", completion.status)
 	require.NotNil(t, completion.runSlug)
 	require.Equal(t, run.RunSlug, *completion.runSlug)
@@ -543,7 +579,7 @@ func TestService_TriggerRetryAttemptRetriesFailedRunTwice(t *testing.T) { // Sch
 	require.Nil(t, failedRun.Source.RetryOfRunSlug)
 	require.NotNil(t, failedRun.Source.SourceEventSlug)
 
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, "failed", completion.status)
 	require.NotNil(t, completion.runSlug)
 	require.Equal(t, failedRun.RunSlug, *completion.runSlug)
@@ -802,7 +838,7 @@ func TestService_ExecuteClaimedScheduleFireSkipsFireAfterEnvironmentSoftDelete(t
 
 	err = scheduleSvc.ExecuteClaimedScheduleFire(ctx, executionArgs)
 	require.NoError(t, err)
-	completion := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	completion := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, "claimed", completion.status)
 	require.Nil(t, completion.runSlug)
 	require.Nil(t, completion.sourceEventSlug)
@@ -810,7 +846,7 @@ func TestService_ExecuteClaimedScheduleFireSkipsFireAfterEnvironmentSoftDelete(t
 
 	err = scheduleSvc.ExecuteClaimedScheduleFire(ctx, executionArgs)
 	require.NoError(t, err)
-	afterRetry := requireScheduleFireCompletion(t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
+	afterRetry := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, triggerSlug, 1, now)
 	require.Equal(t, completion.status, afterRetry.status)
 	require.Equal(t, completion.runSlug, afterRetry.runSlug)
 	require.Equal(t, completion.sourceEventSlug, afterRetry.sourceEventSlug)
@@ -1056,6 +1092,7 @@ type triggerRetryAttemptRow struct {
 }
 
 func requireScheduleFireCompletion(
+	ctx context.Context,
 	t *testing.T,
 	pool *pgxpool.Pool,
 	orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug,
@@ -1064,7 +1101,7 @@ func requireScheduleFireCompletion(
 ) scheduleFireCompletionRow {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	var row scheduleFireCompletionRow

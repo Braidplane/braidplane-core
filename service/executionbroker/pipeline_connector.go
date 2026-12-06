@@ -51,7 +51,8 @@ func isS3PreparationRequest(kind string) bool {
 
 func pipelineConnectorTarget(payload queriessvc.ConnectorExecutionRequest) (requestrepo.PipelineConnectorTarget, error) {
 	var target requestrepo.PipelineConnectorTarget
-	if payload.QueuedSource == nil || payload.QueuedSource.JobID <= 0 || payload.DelegatedQuery != nil {
+	if payload.QueuedSource == nil || payload.QueuedSource.JobID <= 0 || payload.DelegatedQuery != nil ||
+		(payload.QueuedSource.StandingSchedule && payload.QueuedSource.WebhookReplay) {
 		return target, authorization.ErrQueuedAuthorityLost
 	}
 	github, gitlab := payload.QueuedSource.GitHub, payload.QueuedSource.GitLab
@@ -85,7 +86,8 @@ func pipelineConnectorTarget(payload queriessvc.ConnectorExecutionRequest) (requ
 		return target, authorization.ErrQueuedAuthorityLost
 	}
 	target = requestrepo.PipelineConnectorTarget{
-		JobID: payload.QueuedSource.JobID, Source: payload.DataSourceSlug, Type: payload.DataSourceType, ConfigDigest: digest,
+		JobID: payload.QueuedSource.JobID, StandingSchedule: payload.QueuedSource.StandingSchedule,
+		Source: payload.DataSourceSlug, Type: payload.DataSourceType, ConfigDigest: digest,
 		ConnectionRevision: payload.QueuedSource.ConnectionRevision, Credential: credential, CredentialRevision: at, ReadOnly: payload.Limits.ReadOnly,
 		BigQueryAccountID: payload.QueuedSource.BigQueryAccountID,
 	}
@@ -119,10 +121,13 @@ func (b *Broker) checkPipelineConnector(ctx context.Context, id, claim uuid.UUID
 	if webhookReplay {
 		operation = "replayPipelineWebhookDelivery"
 	}
+	userScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
+	machineScope := authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation)
+	if target.StandingSchedule {
+		userScope, machineScope = "standing", "standing"
+	}
 	facts, err := postgres.InRead(postgres.WithoutTransaction(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.PipelineConnectorAuthorization, error) {
-		return b.repo.ClaimedPipelineConnectorAuthorization(ctx, db, id, claim, target,
-			authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation),
-			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation))
+		return b.repo.ClaimedPipelineConnectorAuthorization(ctx, db, id, claim, target, userScope, machineScope)
 	})
 	if err != nil {
 		return err
@@ -133,6 +138,26 @@ func (b *Broker) checkPipelineConnector(ctx context.Context, id, claim uuid.UUID
 	}
 	if !allowed {
 		return authorization.ErrQueuedAuthorityLost
+	}
+	if target.StandingSchedule {
+		related, action, operation := facts.StandingUpdate, model.Update, "updatePipelineTrigger"
+		if facts.StandingCreate.Valid {
+			related, action, operation = facts.StandingCreate, model.Create, "createPipelineTrigger"
+		}
+		source := authorization.SourceDelegatedUser
+		if strings.HasPrefix(facts.Pipeline.PrincipalID, "api_key:") {
+			source = authorization.SourceDelegatedMachine
+		}
+		if facts.StandingScope == "" || facts.StandingScope != authorization.DelegationScopeKey(source, operation) {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		allowed, err := authorization.CanWithResolvedFacts(ctx, action, model.ResourcePipelineTriggers, related)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return authorization.ErrQueuedAuthorityLost
+		}
 	}
 	if webhookReplay {
 		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelineTriggers, facts.Delivery)

@@ -658,6 +658,26 @@ type InstanceAdminAudit struct {
 	OccurredAt       pgtype.Timestamptz
 }
 
+type LivePipelineConnectorOrigin struct {
+	RunID             int64
+	JobID             int64
+	PipelineTargetID  string
+	OrganizationID    string
+	ProjectID         string
+	EnvironmentID     string
+	PrincipalID       string
+	OperationScopeKey string
+	UUserSlug         string
+	KeySlug           string
+	OrganizationSlug  string
+	RelatedKind       string
+	RelatedTargetID   string
+	RelatedLocator    string
+	RelatedSlug       pgtype.Text
+	RelatedParent     pgtype.Text
+	RelatedPermission string
+}
+
 type McpOauthCredential struct {
 	CredentialHash string
 	GrantID        int64
@@ -1430,6 +1450,18 @@ type PipelineTrigger struct {
 	SchedulePreflightLeadMinutes pgtype.Int4
 }
 
+type PipelineTriggerDelegation struct {
+	PipelineTriggerID int64
+	TriggerRevision   int64
+	Operation         string
+	OperationScopeKey string
+	Issuer            string
+	Audience          string
+	UserGrantID       pgtype.Int8
+	MachineClientID   pgtype.Text
+	PrincipalID       string
+}
+
 type PipelineTriggerRetryAttempt struct {
 	ID                            int
 	ProjectEnvironmentID          int64
@@ -1932,6 +1964,28 @@ type SnowflakeWifBinding struct {
 	EntryID        string
 	VerifiedAt     pgtype.Timestamptz
 	ReconcileAfter pgtype.Timestamptz
+}
+
+type StandingScheduleRunOwner struct {
+	RunID                int64
+	RunSlug              string
+	PipelineSlug         string
+	RunStatus            string
+	JobID                int64
+	FireStatus           string
+	TriggerRevision      int64
+	TriggerSlug          string
+	TriggerID            int64
+	PipelineID           int64
+	ProjectEnvironmentID int64
+	OrganizationID       int32
+	ProjectID            int64
+	EnvironmentID        int64
+	OrganizationSlug     string
+	ProjectSlug          string
+	EnvironmentSlug      string
+	CurrentRevision      pgtype.Bool
+	PinnedVersionHash    pgtype.Text
 }
 
 type User struct {

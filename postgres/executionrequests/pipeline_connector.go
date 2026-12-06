@@ -17,6 +17,7 @@ import (
 
 type PipelineConnectorTarget struct {
 	JobID                int64
+	StandingSchedule     bool
 	ConfigDigest         string
 	ConnectionRevision   int64
 	Source, Credential   slug.Slug
@@ -30,14 +31,18 @@ type PipelineConnectorTarget struct {
 }
 
 type PipelineConnectorAuthorization struct {
-	Pipeline model.AuthorizationFacts `json:"pipeline"`
-	Delivery model.AuthorizationFacts `json:"delivery"`
+	Pipeline       model.AuthorizationFacts `json:"pipeline"`
+	Delivery       model.AuthorizationFacts `json:"delivery"`
+	StandingCreate model.AuthorizationFacts `json:"standing_create"`
+	StandingUpdate model.AuthorizationFacts `json:"standing_update"`
+	StandingScope  string                   `json:"standing_scope"`
 }
 
 func (Repository) BindDelegatedPipelineConnector(ctx context.Context, tx postgres.DBTX, id uuid.UUID, t PipelineConnectorTarget) (bool, error) {
 	rows, err := dbgen.New(tx).BindDelegatedPipelineConnector(ctx, dbgen.BindDelegatedPipelineConnectorParams{
 		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, JobID: t.JobID,
-		SourceSlug: t.Source, SourceType: t.Type.String(), ConfigDigest: t.ConfigDigest, ConnectionRevision: t.ConnectionRevision,
+		StandingSchedule: t.StandingSchedule,
+		SourceSlug:       t.Source, SourceType: t.Type.String(), ConfigDigest: t.ConfigDigest, ConnectionRevision: t.ConnectionRevision,
 		CredentialSlug: t.Credential, CredentialRevision: pgtype.Timestamptz{Time: t.CredentialRevision, Valid: true}, ReadOnly: t.ReadOnly,
 		GithubInstallationID: pgtype.Int8{Int64: t.GitHub.InstallationID, Valid: t.GitHub.InstallationID > 0},
 		GithubAccountID:      pgtype.Int8{Int64: t.GitHub.AccountID, Valid: t.GitHub.AccountID > 0},

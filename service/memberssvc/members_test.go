@@ -237,6 +237,60 @@ func TestListMembers_BackwardPagination(t *testing.T) {
 	assert.NotNil(t, result.PrevCursor)
 }
 
+func TestListMembersPaginationRoundTrip(t *testing.T) {
+	t.Parallel()
+	newer := stubMember("bob", "bob@example.com", "viewer")
+	older := stubMember("alice", "alice@example.com", "admin")
+	repo := &testutil.FakeMembersRepo{
+		ListByOrganizationFn: func(_ context.Context, _ postgres.DBTX, org slug.Slug, req model.ListRequest) ([]*members.Member, error) {
+			require.Equal(t, slug.Slug("fixture"), org)
+			return twoRowListQuery(t, req, newer, older), nil
+		},
+	}
+	svc := newTestService(repo)
+	assertTwoRowRoundTrip(t, func(req model.ListRequest) (model.ListResponse[model.Member], error) {
+		return svc.ListMembers(context.Background(), "fixture", req)
+	})
+}
+
+func twoRowListQuery[T any](t *testing.T, req model.ListRequest, first, last T) []T {
+	t.Helper()
+	require.Equal(t, 2, req.Limit)
+	if req.Order == model.ListOrderAsc {
+		first, last = last, first
+	}
+	if req.Cursor != "" {
+		return []T{last}
+	}
+	return []T{first, last}
+}
+
+func assertTwoRowRoundTrip[T any](t *testing.T, list func(model.ListRequest) (model.ListResponse[T], error)) {
+	t.Helper()
+	first, err := list(model.ListRequest{Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, first.Items, 1)
+	require.True(t, first.HasMore)
+	require.NotNil(t, first.NextCursor)
+	require.Nil(t, first.PrevCursor)
+
+	last, err := list(model.ListRequest{Limit: 1, Cursor: *first.NextCursor})
+	require.NoError(t, err)
+	require.Len(t, last.Items, 1)
+	require.NotEqual(t, first.Items, last.Items)
+	require.False(t, last.HasMore)
+	require.Nil(t, last.NextCursor)
+	require.NotNil(t, last.PrevCursor)
+
+	back, err := list(model.ListRequest{Limit: 1, Cursor: *last.PrevCursor, Direction: model.ListDirectionPrev})
+	require.NoError(t, err)
+	require.Equal(t, first, back)
+
+	fromEnd, err := list(model.ListRequest{Limit: 1, Direction: model.ListDirectionPrev})
+	require.NoError(t, err)
+	require.Equal(t, last, fromEnd)
+}
+
 func TestCreateMember(t *testing.T) {
 	t.Parallel()
 

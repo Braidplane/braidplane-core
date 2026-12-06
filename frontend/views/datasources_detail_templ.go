@@ -2639,7 +2639,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 							return templ_7745c5c3_Err
 						}
 					} else if updateFormData.Type == "http" {
-						templ_7745c5c3_Err = HTTPAuthenticationFields(HTTPAuthFormData{}, "", true).Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = HTTPAuthenticationFields(HTTPAuthFormData{}, "", true, true).Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}

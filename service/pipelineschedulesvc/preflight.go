@@ -38,7 +38,7 @@ func (s *Service) dispatchSchedulePreflights(ctx context.Context, now time.Time,
 	var enqueued int
 	for _, trigger := range triggers {
 		lead := trigger.ScheduleConfig.PreflightLeadTime
-		if !trigger.Enabled || !pipelineschedule.ValidPreflightLeadTime(lead) {
+		if !trigger.Enabled || trigger.StandingDelegated || !pipelineschedule.ValidPreflightLeadTime(lead) {
 			continue
 		}
 		location, err := time.LoadLocation(trigger.ScheduleConfig.Timezone)
@@ -110,6 +110,14 @@ func (s *Service) ExecuteSchedulePreflight(ctx context.Context, args jobs.Pipeli
 		}
 		progress := pipelinetriggers.SchedulePreflightProgress{
 			VersionHash: pending.VersionHash, ResolutionDigest: pending.ResolutionDigest, SchemaRefreshes: pending.SchemaRefreshes,
+		}
+		if pending.StandingDelegated {
+			completed := s.clock.Now().UTC()
+			progress.CompletedAt, progress.SchemaRefreshes = &completed, nil
+			progress.Diagnostics = []model.PipelineSchedulePreflightDiagnostic{{
+				Code: errStandingScheduleUnavailable.Code(), Message: errStandingScheduleUnavailable.Message(),
+			}}
+			return s.repo.SaveSchedulePreflight(ctx, tx, ref, progress)
 		}
 		if !s.clock.Now().Before(ref.ScheduledFireAt) {
 			progress.Diagnostics = []model.PipelineSchedulePreflightDiagnostic{{

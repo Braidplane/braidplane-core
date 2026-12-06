@@ -10,8 +10,20 @@ templ ODCSCatalogPage(shell AuthenticatedShellData, data ODCSCatalogView) {
 	@AuthenticatedShell(shell, ODCSCatalogPanel(data))
 }
 
-templ ODCSCatalogLink(data ODCSCatalogView, contract, revision, cursor, label string) {
-	<a class="link link-primary break-all" href={ templ.URL(ODCSCatalogHref(data.Org, data.Project, contract, revision, data.Selector, cursor)) } hx-get={ ODCSCatalogHref(data.Org, data.Project, contract, revision, data.Selector, cursor) } hx-target="#odcs-catalog" hx-select="#odcs-catalog" hx-swap="outerHTML" hx-push-url={ boolString(!data.Selector) }>{ label }</a>
+templ ODCSCatalogLink(data ODCSCatalogView, contract, revision, label string) {
+	{{ href := odcsCatalogContextHref(data, contract, revision) }}
+	<a class="link link-primary break-all" href={ templ.URL(href) } hx-get={ href } hx-target="#odcs-catalog" hx-select="#odcs-catalog" hx-swap="outerHTML" hx-push-url={ boolString(!data.Selector) }>{ label }</a>
+}
+
+templ odcsCatalogPagination(data ODCSCatalogView, label string) {
+	{{ base := odcsCatalogContextHref(data, data.Contract, "") }}
+	@pageNavigationWithHistory(
+		label,
+		listPageHref(base, "cursor", "direction", ptr.Value(data.PrevCursor), "prev"),
+		listPageHref(base, "cursor", "direction", ptr.Value(data.NextCursor), "next"),
+		"#odcs-catalog",
+		!data.Selector,
+	)
 }
 
 templ ODCSRevisionSectionLink(data ODCSCatalogView, section, label string) {
@@ -33,9 +45,9 @@ templ ODCSCatalogPanel(data ODCSCatalogView) {
 		}
 		if data.Contract != "" {
 			<div class="flex flex-wrap items-center gap-3">
-				@ODCSCatalogLink(data, "", "", "", "All contracts")
+				@ODCSCatalogLink(data, "", "", "All contracts")
 				if data.Revision != "" {
-					@ODCSCatalogLink(data, data.Contract, "", "", data.Contract)
+					@ODCSCatalogLink(data, data.Contract, "", data.Contract)
 				} else {
 					<span class="break-all font-mono">{ data.Contract }</span>
 				}
@@ -49,7 +61,7 @@ templ ODCSCatalogPanel(data ODCSCatalogView) {
 				for _, contract := range data.Contracts {
 					<li class="flex flex-wrap items-center justify-between gap-2 py-3">
 						<div>
-							@ODCSCatalogLink(data, contract.Slug, "", "", contract.Name)
+							@ODCSCatalogLink(data, contract.Slug, "", contract.Name)
 							if contract.Name != contract.Slug {
 								<p class="break-all font-mono text-xs text-base-content/70">{ contract.Slug }</p>
 							}
@@ -58,9 +70,7 @@ templ ODCSCatalogPanel(data ODCSCatalogView) {
 					</li>
 				}
 			</ul>
-			if data.NextContracts != nil {
-				@ODCSCatalogLink(data, "", "", *data.NextContracts, "Next contracts")
-			}
+			@odcsCatalogPagination(data, "Contract pages")
 		} else if data.Revision == "" {
 			if len(data.Revisions) == 0 && data.Error == "" {
 				<p>No revisions yet. Record a JSON revision with the CLI.</p>
@@ -68,14 +78,12 @@ templ ODCSCatalogPanel(data ODCSCatalogView) {
 			<ul class="divide-y divide-base-300">
 				for _, revision := range data.Revisions {
 					<li class="flex flex-wrap items-center justify-between gap-2 py-3">
-						@ODCSCatalogLink(data, data.Contract, revision.Slug, "", revision.Slug)
+						@ODCSCatalogLink(data, data.Contract, revision.Slug, revision.Slug)
 						<span class="text-base-content/70">{ "Version " + revision.DocumentVersion }</span>
 					</li>
 				}
 			</ul>
-			if data.NextRevisions != nil {
-				@ODCSCatalogLink(data, data.Contract, "", *data.NextRevisions, "Next revisions")
-			}
+			@odcsCatalogPagination(data, "Revision pages")
 		} else if data.Metadata != nil {
 			<div class="flex flex-wrap items-center gap-3">
 				<h2 class="break-all text-lg font-semibold">{ data.Metadata.Slug }</h2>
