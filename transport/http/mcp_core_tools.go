@@ -87,7 +87,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
 	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
 	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
+	{"list_proof_receipts", "listProofReceipts", "200", "lists audited retained Proof receipts in one environment", "environment scope and organization-wide data-source authority", nil},
+	{"get_proof_receipt", "getProofReceipt", "200", "reads and audits one retained Proof receipt", "exact receipt and recorded repository source identity", nil},
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
+	{"list_members", "listMembers", "200", "lists active organization membership", "organization scope and member field parity", nil},
+	{"list_member_invitations", "listMemberInvitations", "200", "lists organization invitations with their effective expiration status", "organization scope and bidirectional pagination without token material", nil},
 	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
 	{"list_notifications", "listNotifications", "200", "lists authorized notification records", "organization scope and page parity", nil},
@@ -96,6 +100,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_delivery_attempts", "listAlertDeliveryAttempts", "200", "lists recent delivery status for selected notifications", "organization scope, per-notification limits and provider diagnostic redaction", nil},
 	{"acknowledge_notification", "acknowledgeNotification", "200", "marks a notification acknowledged", "write consent, notification scope and actor attribution", nil},
 	{"resolve_notification", "resolveNotification", "200", "resolves a notification", "write consent, notification scope and actor attribution", nil},
+	{"list_roles", "listRoles", "200", "lists one page of roles and their permissions", "organization scope and separate authorization for archived roles", nil},
+	{"list_role_grants", "listRoleGrants", "200", "lists one page of additional role grants, optionally filtered by subject", "organization scope, subject filtering and paging parity", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
 	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
@@ -171,6 +177,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
 	{"archive_query", "deleteQuery", "204", "archives a saved query using Core soft deletion", "exact query scope, write consent and actor attribution", nil},
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
+	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
+	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
 	{"create_data_source_ref", "createDataSourceRef", "201", "creates a logical reference in one pipeline", "pipeline scope and audited creation", nil},
@@ -189,6 +197,16 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_environment_runtime_variables", "listEnvironmentRuntimeVariables", "200", "lists non-secret overrides for one environment", "environment scope and page parity", nil},
 	{"list_environment_secret_metadata", "listEnvironmentSecrets", "200", "lists secret metadata without retrieving secret values", "environment scope and value isolation", nil},
+	{"list_odcs_contracts", "listODCSContracts", "200", "lists recorded ODCS contracts in one project", "project catalog scope and page parity", nil},
+	{"create_odcs_contract", "createODCSContract", "201", "creates an ODCS contract catalog identity", "project write scope and strict body validation", nil},
+	{"get_odcs_contract", "getODCSContract", "200", "reads metadata for one recorded ODCS contract", "exact contract scope and tenant isolation", nil},
+	{"update_odcs_contract", "updateODCSContract", "200", "updates a contract's display name and catalog status", "contract write scope and locking shared with revision creation", nil},
+	{mcpListODCSRevisionsTool, "listODCSRevisions", "200", "lists recorded revision metadata for one contract", "exact contract scope and page parity", nil},
+	{mcpCreateODCSRevisionTool, "createODCSRevision", "201", "records an immutable ODCS revision", "contract write scope and immutable version conflicts", nil},
+	{mcpGetODCSRevisionTool, "getODCSRevision", "200", "reads an admitted stored ODCS revision", "exact contract scope and corrupted revision rejection", nil},
+	{mcpInspectODCSRevisionTool, "inspectODCSRevision", "200", "inspects a stored revision and projects the selected schema object", "exact contract scope and projection parity", nil},
+	{mcpGetODCSArtifactTool, "getODCSArtifact", "200", "reads a verified original Git artifact and its provenance", "exact contract and revision scope with original digest verification", nil},
+	{"preview_odcs_revision_impact", "previewODCSRevisionImpact", "200", "compares retained revisions and their persisted pipeline consumers", "contract, project consumer inventory and selected pipeline read scope", nil},
 	{"list_environments", "listEnvironments", "200", "lists the organization's paginated environment catalog", "organization scope and page parity", nil},
 	{
 		"list_pipeline_runs", "listPipelineRuns", "200", "lists retained runs in the selected project and environment", "failed-run discovery with an authorized environment",
@@ -219,6 +237,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
 	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
+	odcsAvailable := func() bool { return s.odcsContractsService != nil }
+	odcsWriteAdmissionAvailable := func() bool { return odcsAvailable() && s.admissionService != nil }
 	queriesAvailable := func() bool { return s.queriesService != nil }
 	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
@@ -233,6 +253,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
 	proofConfigurationAvailable := func() bool { return s.proofConfigurationService != nil }
 	eventsAvailable := func() bool { return s.eventsService != nil }
+	proofObservationsAvailable := func() bool { return eventsAvailable() && s.proofObservationService != nil }
+	proofReceiptsAvailable := func() bool { return eventsAvailable() && s.proofReceiptService != nil }
 	runEvidenceAvailable := func() bool { return pipelinesAvailable() && s.pipelineTriggersService != nil }
 	projectWritesAvailable := func() bool { return s.projectsService != nil && s.admissionService != nil }
 	adapters := map[string]struct {
@@ -249,6 +271,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listNotificationConnections":         {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
 		"listEvents":                          {s.prepareMCPListEvents, eventsAvailable},
 		"listSecurityAuditEvents":             {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
+		"listProofReceipts":                   {s.prepareMCPListProofReceipts, proofReceiptsAvailable},
+		"getProofReceipt":                     {s.prepareMCPGetProofReceipt, proofReceiptsAvailable},
 		"revokeMemberInvitation":              {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},
 		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
 		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
@@ -310,6 +334,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},
 		"updateProject":                      {s.prepareMCPUpdateProject, projectWritesAvailable},
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
+		"listMembers":                        {s.prepareMCPListMembers, func() bool { return s.membersService != nil }},
+		"listMemberInvitations":              {s.prepareMCPListMemberInvitations, func() bool { return s.membersService != nil }},
 		"getMemberInvitation":                {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
 		"removeMember":                       {s.prepareMCPRemoveMember, func() bool { return s.membersService != nil && s.admissionService != nil }},
 		"listNotifications":                  {s.prepareMCPListNotifications, notificationsAvailable},
@@ -318,6 +344,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listAlertDeliveryAttempts":          {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
 		"acknowledgeNotification":            {s.prepareMCPAcknowledgeNotification, notificationsWritable},
 		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
+		"listRoles":                          {s.prepareMCPListRoles, func() bool { return s.rolesService != nil }},
+		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganizationRetentionPolicy":     {s.prepareMCPGetOrganizationRetentionPolicy, orgsAvailable},
@@ -329,6 +357,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProjects":                       {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":          {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
+		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		effectivePermissionsOperation:        {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
 		"listConnectorDescriptors":           {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
 		"prepareDataSourceSetup": {s.prepareMCPDataSourceSetup, func() bool {
@@ -340,6 +370,16 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"disableProjectEnvironment":        {s.prepareMCPDisableProjectEnvironment, environmentsWritable},
 		"enableProjectEnvironment":         {s.prepareMCPEnableProjectEnvironment, environmentsWritable},
 		"getEnvironment":                   {s.prepareMCPGetEnvironment, environmentsAvailable},
+		"listODCSContracts":                {s.prepareMCPListODCSContracts, odcsAvailable},
+		"createODCSContract":               {s.prepareMCPCreateODCSContract, odcsWriteAdmissionAvailable},
+		"getODCSContract":                  {s.prepareMCPGetODCSContract, odcsAvailable},
+		"updateODCSContract":               {s.prepareMCPUpdateODCSContract, odcsWriteAdmissionAvailable},
+		"listODCSRevisions":                {s.prepareMCPListODCSRevisions, odcsAvailable},
+		"createODCSRevision":               {s.prepareMCPCreateODCSRevision, odcsWriteAdmissionAvailable},
+		"getODCSRevision":                  {s.prepareMCPGetODCSRevision, odcsAvailable},
+		"inspectODCSRevision":              {s.prepareMCPInspectODCSRevision, odcsAvailable},
+		"getODCSArtifact":                  {s.prepareMCPGetODCSArtifact, func() bool { return s.odcsArtifactImporter != nil }},
+		"previewODCSRevisionImpact":        {s.prepareMCPPreviewODCSRevisionImpact, odcsWriteAdmissionAvailable},
 		"listEnvironments":                 {s.prepareMCPListEnvironments, environmentsAvailable},
 		"listProjectEnvironments":          {s.prepareMCPListProjectEnvironments, environmentsAvailable},
 		"updateEnvironment":                {s.prepareMCPUpdateEnvironment, environmentsWritable},

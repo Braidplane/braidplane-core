@@ -11,7 +11,7 @@ A tool call can return HTTP 200 with a JSON-RPC result whose `isError` field is 
 MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.
 Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.
 Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.
-Send one JSON-RPC message per POST. The complete JSON body can be up to 65,536 bytes. Larger requests return HTTP 413.
+Send one JSON-RPC message per POST. The standard request limit is 65,536 bytes. The `create_odcs_revision` tool allows a 2 MiB request body for a document up to 1 MiB. Requests over the applicable limit return HTTP 413.
 
 For MCP 2026-07-28, use the headers and per-request metadata below. Replace the host and OAuth access token with your installation's values. Use an organization-bound grant with permission to read that organization. Let your HTTP client set the body length.
 
@@ -259,6 +259,34 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
+## `list_proof_receipts`
+
+Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
+
+OpenAPI operation `listProofReceipts` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts`.
+
+REST responses
+
+- `200` Paginated list of Proof Preview receipts
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Resource not found
+- `503` Receipt access audit unavailable
+
+## `get_proof_receipt`
+
+Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
+
+OpenAPI operation `getProofReceipt` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug}`.
+
+REST responses
+
+- `200` Proof Preview receipt
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Proof receipt not found
+- `503` Receipt access audit unavailable
+
 ## `revoke_member_invitation`
 
 Revokes a pending invitation so its acceptance link can no longer grant membership.
@@ -272,6 +300,49 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Invitation access or delegated consent denied
 - `404` Invitation not found
+
+## `list_members`
+
+Lists active organization members. Pending invitations are listed separately through the member invitation endpoints.
+
+OpenAPI operation `listMembers` uses `GET /organizations/{slug}/members`.
+
+REST responses
+
+- `200` List of members
+- `401` Authentication required or organization access unavailable
+- `403` Organization membership read permission required
+
+**MCP structured result**
+
+```json
+{
+  "has_more": false,
+  "members": [
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "email": "john.doe@example.com",
+      "role": "admin",
+      "updated_at": "2025-10-04T10:30:00Z",
+      "user_slug": "johndoe"
+    }
+  ],
+  "next_cursor": null,
+  "prev_cursor": null
+}
+```
+
+## `list_member_invitations`
+
+Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.
+
+OpenAPI operation `listMemberInvitations` uses `GET /organizations/{slug}/member-invitations`.
+
+REST responses
+
+- `200` List of member invitations
+- `401` Authentication required or organization access unavailable
+- `403` Organization membership read permission required
 
 ## `get_member_invitation`
 
@@ -349,7 +420,7 @@ REST responses
 
 ## `list_alert_delivery_attempts`
 
-List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
 
 OpenAPI operation `listAlertDeliveryAttempts` uses `GET /organizations/{slug}/alert-delivery-attempts`.
 
@@ -387,6 +458,70 @@ REST responses
 - `401` Authentication required
 - `403` Not authorized to update notifications
 - `404` Organization or notification not found
+
+## `list_roles`
+
+Lists active roles in the organization. Archived roles are excluded unless requested for recovery.
+
+OpenAPI operation `listRoles` uses `GET /organizations/{slug}/roles`.
+
+REST responses
+
+- `200` List of roles
+- `401` Authentication required
+- `403` Organization role read permission is required. Requests for archived roles also require role restore permission.
+
+**MCP structured result**
+
+```json
+{
+  "has_more": false,
+  "next_cursor": null,
+  "prev_cursor": null,
+  "roles": [
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "deleted_at": null,
+      "is_default": true,
+      "name": "Admin",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*"
+        }
+      ],
+      "slug": "admin",
+      "updated_at": "2025-10-04T10:30:00Z"
+    },
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "deleted_at": null,
+      "is_default": true,
+      "name": "Viewer",
+      "permissions": [
+        {
+          "action": "read",
+          "resource": "members"
+        }
+      ],
+      "slug": "viewer",
+      "updated_at": "2025-10-04T10:30:00Z"
+    }
+  ]
+}
+```
+
+## `list_role_grants`
+
+Includes grants added to members and API keys. Their primary organization roles are managed separately.
+
+OpenAPI operation `listRoleGrants` uses `GET /organizations/{slug}/authorization/grants`.
+
+REST responses
+
+- `200` Role grants
+- `400` Invalid pagination parameters, cursor, or subject filter
+- `403` Organization role read permission required
 
 ## `get_role`
 
@@ -1386,6 +1521,36 @@ REST responses
 {}
 ```
 
+## `get_proof_observation_policy`
+
+Requires an authenticated user with environment read permission. Unavailable unless live observations are enabled.
+
+OpenAPI operation `getProofObservationPolicy` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Required observation access audit could not be recorded
+
+## `get_proof_observation`
+
+Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.
+
+OpenAPI operation `getProofObservation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Required observation access audit could not be recorded
+
 ## `get_effective_permissions`
 
 Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
@@ -1646,6 +1811,149 @@ REST responses
 
 - `200` List of environment secret metadata
 - `404` Organization or environment not found
+
+## `list_odcs_contracts`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSContracts` uses `GET /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSContract` uses `POST /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `getODCSContract` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `update_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `updateODCSContract` uses `PUT /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `list_odcs_revisions`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSRevisions` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_revision`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSRevision` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_revision`
+
+Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
+
+OpenAPI operation `getODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `inspect_odcs_revision`
+
+Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+
+OpenAPI operation `inspectODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection`.
+
+REST responses
+
+- `200` Static inspection; coverage completeness and projection eligibility are separate from runtime evidence
+- `400` Invalid selection or document no longer admissible
+- `401` Authentication required
+- `403` Permission denied
+- `404` Revision not found in this organization and project
+
+## `get_odcs_artifact`
+
+Read one immutable original Git artifact for an exact revision and provenance key. Original bytes are base64 encoded and may include authored comments.
+
+OpenAPI operation `getODCSArtifact` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/artifact`.
+
+REST responses
+
+- `200` Immutable provenance and original bytes
+- `400` Invalid provenance key or path parameter
+- `401` Authentication required
+- `403` Forbidden
+- `404` Artifact not found for this revision and provenance key
+
+## `preview_odcs_revision_impact`
+
+Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
+
+OpenAPI operation `previewODCSRevisionImpact` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact`.
+
+REST responses
+
+- `200` Revision changes and affected pipeline ports
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
 
 ## `list_environments`
 

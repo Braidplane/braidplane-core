@@ -33,8 +33,9 @@ func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqu
 		notificationsvc.ConnectionProviders{model.AlertDestinationTypeSlack: slack}, "", notificationsvc.WithDelegatedAlertTestQueue(enqueuer))
 }
 
-func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(token, name, args string, status int) string) {
+func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.Service, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, newCall func(*testing.T) mcpFixtureCall) {
 	t.Helper()
+	call := newCall(t)
 	const org, foreign = "/organizations/first", "/organizations/second"
 	const notifications, policies = "/notifications", "/alert-policies"
 	const record, policy = notifications + "/synthetic", policies + "/synthetic"
@@ -64,7 +65,7 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.S
 			require.Contains(t, call(token, name, args, http.StatusOK), "AUTH_FORBIDDEN")
 		}
 	}
-	exec := func(sql string) {
+	exec := func(t *testing.T, sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
 		require.NoError(t, err)
@@ -73,7 +74,7 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.S
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118,130)`)
 		require.NoError(t, err)
 	})
-	exec(`
+	exec(t, `
 INSERT INTO notification_records (id,organization_id,slug,notification_type,severity,lifecycle_state,dedupe_fingerprint,source_entity_type,source_action,safe_metadata) VALUES
     (111,10,'synthetic','pipeline.run_succeeded','info','open','dedupe-local','pipeline_run','execute','{"summary":"Local notification"}'),
     (112,10,'other','pipeline.run_succeeded','info','open','dedupe-other','pipeline_run','execute','{"summary":"Other local notification"}'),
@@ -160,7 +161,7 @@ VALUES (10,19,NULL,111,'resource','notifications',111),(10,NULL,15,111,'resource
 		request(t, http.MethodGet, org+connections, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, org+sourceCatalog, token, "", http.StatusForbidden)
 	}
-	exec(`
+	exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organization','organizations',10);
 `)
@@ -178,6 +179,9 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		parity(token, "list_alert_policies", "{}", listed)
 		parity(token, "list_alert_policies", `{"query":{"limit":1.0}}`, request(t, http.MethodGet, org+policies+"?limit=1", token, "", http.StatusOK))
 		attempts := request(t, http.MethodGet, org+batch+"&limit_per_notification=1", token, "", http.StatusOK)
+		require.Contains(t, attempts, `"has_more":false`)
+		require.NotContains(t, attempts, `"next_cursor"`)
+		require.NotContains(t, attempts, `"prev_cursor"`)
 		require.Contains(t, attempts, "local-attempt")
 		require.NotContains(t, attempts, "other-attempt")
 		require.NotContains(t, attempts, "foreign-attempt")
@@ -204,7 +208,8 @@ VALUES (10,19,NULL,111,'organization','organizations',10),(10,NULL,15,111,'organ
 		parity(token, "list_alert_policy_source_metadata", "{}", sources)
 	}
 	t.Run("bulk delivery diagnostics report how to split oversized results", func(t *testing.T) {
-		exec(`
+		call := newCall(t)
+		exec(t, `
 INSERT INTO notification_records (id,organization_id,slug,notification_type,severity,lifecycle_state,dedupe_fingerprint,source_entity_type,source_action,safe_metadata)
 SELECT 13000+n,10,'mcp-batch-'||n,'pipeline.run_succeeded','info','open','mcp-batch-'||n,'pipeline_run','execute','{}'
 FROM generate_series(1,50) n;
@@ -247,7 +252,7 @@ DELETE FROM notification_records WHERE organization_id=10 AND slug LIKE 'mcp-bat
 		request(t, http.MethodGet, foreign+sourceCatalog, token, "", http.StatusUnauthorized)
 	}
 	require.Contains(t, request(t, http.MethodGet, org+sourceReferences, native, "", http.StatusOK), "local-event-project")
-	exec(`
+	exec(t, `
 INSERT INTO roles (id,organization_id,name,slug) VALUES (130,10,'Alert event reader','alert-event-reader');
 INSERT INTO permissions (resource,action) VALUES ('events','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 130,id FROM permissions WHERE (resource,action)=('events','read');
@@ -263,7 +268,7 @@ VALUES (10,19,NULL,130,'organization','organizations',10),(10,NULL,15,130,'organ
 		require.Contains(t, activity, "local-event-project")
 		require.NotContains(t, activity, "foreign-event-project")
 	}
-	exec(`
+	exec(t, `
 INSERT INTO roles (id,organization_id,name,slug) VALUES (118,10,'Notification updater','notification-updater');
 INSERT INTO permissions (resource,action) VALUES ('notifications','update') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 118,id FROM permissions WHERE (resource,action)=('notifications','update');

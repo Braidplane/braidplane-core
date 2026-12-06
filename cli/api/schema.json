@@ -8468,7 +8468,8 @@
             ],
             "type": "object"
           }
-        ]
+        ],
+        "type": "object"
       },
       "ODCSRevisionImpact": {
         "properties": {
@@ -18122,6 +18123,30 @@
         ],
         "type": "object"
       },
+      "RecentAlertDeliveryAttemptListResponse": {
+        "additionalProperties": false,
+        "description": "",
+        "properties": {
+          "alert_delivery_attempts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertDeliveryAttempt"
+            },
+            "type": "array"
+          },
+          "has_more": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alert_delivery_attempts",
+          "has_more"
+        ],
+        "type": "object",
+        "x-go-type": "AlertDeliveryAttemptListResponse"
+      },
       "RecoverPipelineRunRequest": {
         "additionalProperties": false,
         "properties": {
@@ -21329,7 +21354,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertDeliveryAttemptListResponse"
+                  "$ref": "#/components/schemas/RecentAlertDeliveryAttemptListResponse"
                 }
               }
             },
@@ -25323,6 +25348,26 @@
               }
             },
             "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
           }
         }
       },
@@ -25556,6 +25601,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -30099,6 +30164,16 @@
               }
             }
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "403": {
             "content": {
               "application/json": {
@@ -30110,6 +30185,16 @@
             "description": ""
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -33119,6 +33204,12 @@
                 }
               }
             },
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
             "description": ""
           }
         }

@@ -3494,6 +3494,19 @@ paths:
                 has_more: false
                 next_cursor: null
                 prev_cursor: null
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Organization membership read permission required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 
   /organizations/{slug}/member-invitations:
     post:
@@ -3547,6 +3560,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitationListResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Organization membership read permission required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 
   /organizations/{slug}/member-invitations/{invitation_slug}:
     get:
@@ -3938,6 +3964,10 @@ paths:
                 has_more: false
                 next_cursor: null
                 prev_cursor: null
+        '401':
+          description: Authentication required
+        '403':
+          description: Organization role read permission is required. Requests for archived roles also require role restore permission.
 
   /organizations/{slug}/roles/{role_slug}:
     get:
@@ -6445,7 +6475,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: Observation budget exhausted
+          description: Required observation access audit could not be recorded
           content:
             application/json:
               schema:
@@ -6677,6 +6707,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Required observation access audit could not be recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel:
     post:
@@ -6730,7 +6766,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts:
     get:
       summary: List Proof Preview receipts
-      description: Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+      description: Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
       tags:
         - pipelines
       operationId: listProofReceipts
@@ -6754,6 +6790,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProofReceiptListResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -6882,7 +6924,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug}:
     get:
       summary: Get Proof Preview receipt
-      description: Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+      description: Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
       tags:
         - pipelines
       operationId: getProofReceipt
@@ -6904,6 +6946,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProofReceipt'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -6912,6 +6960,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Proof receipt not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Receipt access audit unavailable
           content:
             application/json:
               schema:
@@ -9296,7 +9350,7 @@ paths:
   /organizations/{slug}/alert-delivery-attempts:
     get:
       summary: List alert delivery attempts
-      description: List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This endpoint is intended for notification-list diagnostics and returns safe delivery state and metadata only. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+      description: List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
       tags:
         - notifications
       operationId: listAlertDeliveryAttempts
@@ -9310,7 +9364,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AlertDeliveryAttemptListResponse'
+                $ref: '#/components/schemas/RecentAlertDeliveryAttemptListResponse'
         '400':
           description: Bad request
           content:
@@ -10659,8 +10713,8 @@ paths:
 
   /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}:
     get:
-      summary: getODCSRevision
-      description: Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+      summary: Read an immutable ODCS revision
+      description: Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
       tags: [contracts]
       operationId: getODCSRevision
       parameters:
@@ -10703,7 +10757,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection:
     get:
       summary: Inspect an immutable ODCS document and declaration coverage
-      description: Requires project read permission. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+      description: Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
       tags: [contracts]
       operationId: inspectODCSRevision
       parameters:
@@ -10751,7 +10805,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact:
     post:
       summary: Preview ODCS revision impact
-      description: Shows which pipelines in this project may be affected by a contract revision change. Identifies breaking changes, warnings, and changes that cannot be assessed. Impact on external consumers is unknown.
+      description: Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
       tags: [contracts]
       operationId: previewODCSRevisionImpact
       parameters:
@@ -11884,6 +11938,7 @@ components:
           format: date-time
 
     ODCSRevision:
+      type: object
       allOf:
         - $ref: "#/components/schemas/ODCSRevisionMetadata"
         - type: object
@@ -24995,6 +25050,23 @@ components:
           type: string
           nullable: true
           example: "2026-03-16T18:20:00Z_alert-delivery-xyz789"
+      required:
+        - alert_delivery_attempts
+        - has_more
+
+    RecentAlertDeliveryAttemptListResponse:
+      type: object
+      description: Bounded recent alert delivery diagnostics for the requested notifications
+      x-go-type: AlertDeliveryAttemptListResponse
+      additionalProperties: false
+      properties:
+        alert_delivery_attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertDeliveryAttempt'
+        has_more:
+          type: boolean
+          enum: [false]
       required:
         - alert_delivery_attempts
         - has_more

@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 
@@ -30,13 +31,19 @@ func parseODCSContractPath(orgParam api.SlugParam, projectParam api.ProjectSlugP
 
 // Strict envelopes keep duplicate keys, unknown metadata, and trailing values out of catalog writes.
 func bindODCSBody(c fiber.Ctx, target any) error {
-	if len(c.Body()) > odcs.MaxDocumentBytes+4096 {
+	return decodeODCSBody(c.Body(), target)
+}
+
+const maxODCSCatalogRequestBytes = odcs.MaxDocumentBytes + 4096
+
+func decodeODCSBody(body []byte, target any) error {
+	if len(body) > maxODCSCatalogRequestBytes {
 		return apierror.ValidationFailed("Catalog request exceeds size limit")
 	}
-	if err := odcs.CheckRequestJSON(c.Body()); err != nil {
+	if err := odcs.CheckRequestJSON(body); err != nil {
 		return mapServiceError(err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(c.Body()))
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return apierror.InvalidRequestBody()
@@ -55,15 +62,23 @@ func (s *server) ListODCSContracts(c fiber.Ctx, orgParam api.SlugParam, projectP
 	if err := s.canOrg(c, org, model.Read, model.ResourceProjects); err != nil {
 		return err
 	}
-	page, err := s.odcsContractsService.ListContracts(c.Context(), org, project, model.ListRequest{Limit: int(ptr.Value(params.Limit)), Cursor: ptr.Value(params.Cursor), Order: string(ptr.Value(params.Order)), Direction: string(ptr.Value(params.Direction))})
+	response, err := s.listODCSContracts(c.Context(), org, project, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listODCSContracts(ctx context.Context, org, project slug.Slug, params api.ListODCSContractsParams) (api.ODCSContractListResponse, error) {
+	page, err := s.odcsContractsService.ListContracts(ctx, org, project, model.ListRequest{Limit: int(ptr.Value(params.Limit)), Cursor: ptr.Value(params.Cursor), Order: string(ptr.Value(params.Order)), Direction: string(ptr.Value(params.Direction))})
+	if err != nil {
+		return api.ODCSContractListResponse{}, err
 	}
 	items := make([]api.ODCSContract, 0, len(page.Items))
 	for _, item := range page.Items {
 		items = append(items, odcsContractToHTTP(item))
 	}
-	return c.JSON(api.ODCSContractListResponse{Contracts: items, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor})
+	return api.ODCSContractListResponse{Contracts: items, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor}, nil
 }
 
 func (s *server) CreateODCSContract(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam) error {
@@ -78,18 +93,23 @@ func (s *server) CreateODCSContract(c fiber.Ctx, orgParam api.SlugParam, project
 	if err := bindODCSBody(c, &input); err != nil {
 		return err
 	}
-	var identity slug.Slug
-	if input.Slug != nil {
-		identity, err = slug.New(*input.Slug)
-	}
+	identity, err := optionalODCSSlug(input.Slug, "Invalid contract slug")
 	if err != nil {
-		return apierror.ValidationFailed("Invalid contract slug")
+		return err
 	}
-	item, err := s.odcsContractsService.CreateContract(c.Context(), org, project, model.NewODCSContract{Slug: identity, Name: input.Name, ODCSID: input.OdcsId})
+	response, err := s.createODCSContract(c.Context(), org, project, identity, input)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.Status(fiber.StatusCreated).JSON(odcsContractToHTTP(*item))
+	return c.Status(fiber.StatusCreated).JSON(response)
+}
+
+func (s *server) createODCSContract(ctx context.Context, org, project, identity slug.Slug, input api.NewODCSContract) (api.ODCSContract, error) {
+	item, err := s.odcsContractsService.CreateContract(ctx, org, project, model.NewODCSContract{Slug: identity, Name: input.Name, ODCSID: input.OdcsId})
+	if err != nil {
+		return api.ODCSContract{}, err
+	}
+	return odcsContractToHTTP(*item), nil
 }
 
 func (s *server) GetODCSContract(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, contractParam api.ContractSlugParam) error {
@@ -100,11 +120,19 @@ func (s *server) GetODCSContract(c fiber.Ctx, orgParam api.SlugParam, projectPar
 	if err := s.canOrg(c, org, model.Read, model.ResourceProjects); err != nil {
 		return err
 	}
-	item, err := s.odcsContractsService.GetContract(c.Context(), org, project, identity)
+	response, err := s.getODCSContract(c.Context(), org, project, identity)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(odcsContractToHTTP(*item))
+	return c.JSON(response)
+}
+
+func (s *server) getODCSContract(ctx context.Context, org, project, identity slug.Slug) (api.ODCSContract, error) {
+	item, err := s.odcsContractsService.GetContract(ctx, org, project, identity)
+	if err != nil {
+		return api.ODCSContract{}, err
+	}
+	return odcsContractToHTTP(*item), nil
 }
 
 func (s *server) UpdateODCSContract(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, contractParam api.ContractSlugParam) error {
@@ -119,11 +147,19 @@ func (s *server) UpdateODCSContract(c fiber.Ctx, orgParam api.SlugParam, project
 	if err := bindODCSBody(c, &input); err != nil {
 		return err
 	}
-	item, err := s.odcsContractsService.UpdateContract(c.Context(), org, project, identity, model.UpdateODCSContract{Name: input.Name, Status: string(input.Status)})
+	response, err := s.updateODCSContract(c.Context(), org, project, identity, input)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(odcsContractToHTTP(*item))
+	return c.JSON(response)
+}
+
+func (s *server) updateODCSContract(ctx context.Context, org, project, identity slug.Slug, input api.UpdateODCSContract) (api.ODCSContract, error) {
+	item, err := s.odcsContractsService.UpdateContract(ctx, org, project, identity, model.UpdateODCSContract{Name: input.Name, Status: string(input.Status)})
+	if err != nil {
+		return api.ODCSContract{}, err
+	}
+	return odcsContractToHTTP(*item), nil
 }
 
 func (s *server) ListODCSRevisions(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, contractParam api.ContractSlugParam, params api.ListODCSRevisionsParams) error {
@@ -134,15 +170,23 @@ func (s *server) ListODCSRevisions(c fiber.Ctx, orgParam api.SlugParam, projectP
 	if err := s.canOrg(c, org, model.Read, model.ResourceProjects); err != nil {
 		return err
 	}
-	page, err := s.odcsContractsService.ListRevisions(c.Context(), org, project, identity, model.ListRequest{Limit: int(ptr.Value(params.Limit)), Cursor: ptr.Value(params.Cursor), Order: string(ptr.Value(params.Order)), Direction: string(ptr.Value(params.Direction))})
+	response, err := s.listODCSRevisions(c.Context(), org, project, identity, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listODCSRevisions(ctx context.Context, org, project, identity slug.Slug, params api.ListODCSRevisionsParams) (api.ODCSRevisionListResponse, error) {
+	page, err := s.odcsContractsService.ListRevisions(ctx, org, project, identity, model.ListRequest{Limit: int(ptr.Value(params.Limit)), Cursor: ptr.Value(params.Cursor), Order: string(ptr.Value(params.Order)), Direction: string(ptr.Value(params.Direction))})
+	if err != nil {
+		return api.ODCSRevisionListResponse{}, err
 	}
 	items := make([]api.ODCSRevisionMetadata, 0, len(page.Items))
 	for _, item := range page.Items {
 		items = append(items, odcsRevisionMetadataToHTTP(item))
 	}
-	return c.JSON(api.ODCSRevisionListResponse{Revisions: items, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor})
+	return api.ODCSRevisionListResponse{Revisions: items, HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor}, nil
 }
 
 func (s *server) CreateODCSRevision(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, contractParam api.ContractSlugParam) error {
@@ -157,18 +201,34 @@ func (s *server) CreateODCSRevision(c fiber.Ctx, orgParam api.SlugParam, project
 	if err := bindODCSBody(c, &input); err != nil {
 		return err
 	}
-	var revisionSlug slug.Slug
-	if input.Slug != nil {
-		revisionSlug, err = slug.New(*input.Slug)
-	}
+	revisionSlug, err := optionalODCSSlug(input.Slug, "Invalid revision slug")
 	if err != nil {
-		return apierror.ValidationFailed("Invalid revision slug")
+		return err
 	}
-	item, err := s.odcsContractsService.CreateRevision(c.Context(), org, project, identity, revisionSlug, input.Document)
+	response, err := s.createODCSRevision(c.Context(), org, project, identity, revisionSlug, input)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.Status(fiber.StatusCreated).JSON(odcsRevisionToHTTP(*item))
+	return c.Status(fiber.StatusCreated).JSON(response)
+}
+
+func optionalODCSSlug(value *string, message string) (slug.Slug, error) {
+	if value == nil {
+		return "", nil
+	}
+	identity, err := slug.New(*value)
+	if err != nil {
+		return "", apierror.ValidationFailed(message)
+	}
+	return identity, nil
+}
+
+func (s *server) createODCSRevision(ctx context.Context, org, project, identity, revision slug.Slug, input api.NewODCSRevision) (api.ODCSRevision, error) {
+	item, err := s.odcsContractsService.CreateRevision(ctx, org, project, identity, revision, input.Document)
+	if err != nil {
+		return api.ODCSRevision{}, err
+	}
+	return odcsRevisionToHTTP(*item), nil
 }
 
 func (s *server) GetODCSRevision(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, contractParam api.ContractSlugParam, revisionParam api.RevisionSlugParam) error {
@@ -183,15 +243,23 @@ func (s *server) GetODCSRevision(c fiber.Ctx, orgParam api.SlugParam, projectPar
 	if err != nil {
 		return apierror.ValidationFailed("Invalid revision slug")
 	}
-	getRevision := s.odcsContractsService.GetRevision
-	if authorization.DelegatedSource(c.Context()) != "" {
-		getRevision = s.odcsContractsService.GetAdmittedRevision
-	}
-	item, err := getRevision(c.Context(), org, project, identity, revisionSlug)
+	response, err := s.getODCSRevision(c.Context(), org, project, identity, revisionSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(odcsRevisionToHTTP(*item))
+	return c.JSON(response)
+}
+
+func (s *server) getODCSRevision(ctx context.Context, org, project, identity, revision slug.Slug) (api.ODCSRevision, error) {
+	getRevision := s.odcsContractsService.GetRevision
+	if authorization.DelegatedSource(ctx) != "" {
+		getRevision = s.odcsContractsService.GetAdmittedRevision
+	}
+	item, err := getRevision(ctx, org, project, identity, revision)
+	if err != nil {
+		return api.ODCSRevision{}, err
+	}
+	return odcsRevisionToHTTP(*item), nil
 }
 
 func odcsContractToHTTP(item model.ODCSContract) api.ODCSContract {
@@ -230,43 +298,62 @@ func (s *server) PreviewODCSRevisionImpact(c fiber.Ctx, orgParam api.SlugParam, 
 	if err := bindODCSBody(c, &input); err != nil {
 		return err
 	}
-	from, err := slug.New(input.FromRevisionSlug)
-	if err != nil {
-		return apierror.ValidationFailed("Invalid source revision slug")
-	}
-	to, err := slug.New(input.ToRevisionSlug)
-	if err != nil {
-		return apierror.ValidationFailed("Invalid target revision slug")
-	}
-	if (input.FromPlan == nil) != (input.ToPlan == nil) {
-		return apierror.ValidationFailed("Select both retained compiled plans")
-	}
-	var fromPlan, toPlan *odcscontractsvc.ImpactPlanSelection
-	if input.FromPlan != nil {
+	if input.FromPlan != nil && input.ToPlan != nil {
 		c.Set(fiber.HeaderCacheControl, "no-store")
-		fromPipeline, err := slug.New(input.FromPlan.PipelineSlug)
-		if err != nil {
-			return apierror.ValidationFailed("Invalid source pipeline slug")
-		}
-		toPipeline, err := slug.New(input.ToPlan.PipelineSlug)
-		if err != nil {
-			return apierror.ValidationFailed("Invalid target pipeline slug")
-		}
-		for _, pipeline := range []slug.Slug{fromPipeline, toPipeline} {
-			if err := s.canPipeline(c, org, project, "", pipeline, model.Read); err != nil {
+	}
+	impact, err := odcsRevisionImpactRequest(input)
+	if err != nil {
+		return err
+	}
+	for _, selection := range []*odcscontractsvc.ImpactPlanSelection{impact.FromPlan, impact.ToPlan} {
+		if selection != nil {
+			if err := s.canPipeline(c, org, project, "", selection.Pipeline, model.Read); err != nil {
 				return err
 			}
 		}
-		fromPlan = &odcscontractsvc.ImpactPlanSelection{Pipeline: fromPipeline, Digest: input.FromPlan.Digest, ProjectionInput: input.FromPlan.ProjectionInput}
-		toPlan = &odcscontractsvc.ImpactPlanSelection{Pipeline: toPipeline, Digest: input.ToPlan.Digest, ProjectionInput: input.ToPlan.ProjectionInput}
 	}
-	result, err := s.odcsContractsService.PreviewRevisionImpact(c.Context(), org, project, contract, odcscontractsvc.RevisionImpactRequest{
-		From: from, To: to, FromPlan: fromPlan, ToPlan: toPlan, OmitMemberDrafts: delegated,
-	})
+	response, err := s.previewODCSRevisionImpact(c.Context(), org, project, contract, impact)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	response := api.ODCSRevisionImpact{ProjectSlug: project.String(), ContractSlug: contract.String(), FromRevisionSlug: from.String(), ToRevisionSlug: to.String(), FromDigest: result.FromDigest, ToDigest: result.ToDigest, ExternalConsumers: api.ODCSRevisionImpactExternalConsumers("unknown"), Objects: []api.ODCSObjectImpact{}, Consumers: []api.ODCSConsumerImpact{}}
+	return c.JSON(response)
+}
+
+func odcsRevisionImpactRequest(input api.ODCSRevisionImpactRequest) (odcscontractsvc.RevisionImpactRequest, error) {
+	from, err := slug.New(input.FromRevisionSlug)
+	if err != nil {
+		return odcscontractsvc.RevisionImpactRequest{}, apierror.ValidationFailed("Invalid source revision slug")
+	}
+	to, err := slug.New(input.ToRevisionSlug)
+	if err != nil {
+		return odcscontractsvc.RevisionImpactRequest{}, apierror.ValidationFailed("Invalid target revision slug")
+	}
+	if (input.FromPlan == nil) != (input.ToPlan == nil) {
+		return odcscontractsvc.RevisionImpactRequest{}, apierror.ValidationFailed("Select both retained compiled plans")
+	}
+	request := odcscontractsvc.RevisionImpactRequest{From: from, To: to}
+	if input.FromPlan != nil {
+		fromPipeline, err := slug.New(input.FromPlan.PipelineSlug)
+		if err != nil {
+			return odcscontractsvc.RevisionImpactRequest{}, apierror.ValidationFailed("Invalid source pipeline slug")
+		}
+		toPipeline, err := slug.New(input.ToPlan.PipelineSlug)
+		if err != nil {
+			return odcscontractsvc.RevisionImpactRequest{}, apierror.ValidationFailed("Invalid target pipeline slug")
+		}
+		request.FromPlan = &odcscontractsvc.ImpactPlanSelection{Pipeline: fromPipeline, Digest: input.FromPlan.Digest, ProjectionInput: input.FromPlan.ProjectionInput}
+		request.ToPlan = &odcscontractsvc.ImpactPlanSelection{Pipeline: toPipeline, Digest: input.ToPlan.Digest, ProjectionInput: input.ToPlan.ProjectionInput}
+	}
+	return request, nil
+}
+
+func (s *server) previewODCSRevisionImpact(ctx context.Context, org, project, contract slug.Slug, request odcscontractsvc.RevisionImpactRequest) (api.ODCSRevisionImpact, error) {
+	request.OmitMemberDrafts = authorization.DelegatedSource(ctx) != ""
+	result, err := s.odcsContractsService.PreviewRevisionImpact(ctx, org, project, contract, request)
+	if err != nil {
+		return api.ODCSRevisionImpact{}, err
+	}
+	response := api.ODCSRevisionImpact{ProjectSlug: project.String(), ContractSlug: contract.String(), FromRevisionSlug: request.From.String(), ToRevisionSlug: request.To.String(), FromDigest: result.FromDigest, ToDigest: result.ToDigest, ExternalConsumers: api.ODCSRevisionImpactExternalConsumers("unknown"), Objects: []api.ODCSObjectImpact{}, Consumers: []api.ODCSConsumerImpact{}}
 	if result.FromPlan != nil && result.ToPlan != nil {
 		response.FromPlan = &api.ODCSImpactPlanSelection{PipelineSlug: result.FromPlan.Pipeline.String(), Digest: result.FromPlan.Digest, ProjectionInput: result.FromPlan.ProjectionInput}
 		response.ToPlan = &api.ODCSImpactPlanSelection{PipelineSlug: result.ToPlan.Pipeline.String(), Digest: result.ToPlan.Digest, ProjectionInput: result.ToPlan.ProjectionInput}
@@ -298,7 +385,7 @@ func (s *server) PreviewODCSRevisionImpact(c fiber.Ctx, orgParam api.SlugParam, 
 		}
 		response.Consumers = append(response.Consumers, item)
 	}
-	return c.JSON(response)
+	return response, nil
 }
 
 func odcsImpactDiagnosticsToHTTP(items []odcscontractsvc.ImpactDiagnostic) []api.ODCSImpactDiagnostic {
@@ -325,9 +412,18 @@ func (s *server) InspectODCSRevision(c fiber.Ctx, orgParam api.SlugParam, projec
 	if err != nil {
 		return apierror.ValidationFailed("Invalid revision slug")
 	}
-	result, err := s.odcsContractsService.InspectRevision(c.Context(), org, project, contract, revision, ptr.Value(params.SchemaObjectId))
+	response, err := s.inspectODCSRevision(c.Context(), org, project, contract, revision, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(response)
+}
+
+func (s *server) inspectODCSRevision(ctx context.Context, org, project, contract, revision slug.Slug, params api.InspectODCSRevisionParams) (api.ODCSRevisionInspection, error) {
+	result, err := s.odcsContractsService.InspectRevision(ctx, org, project, contract, revision, ptr.Value(params.SchemaObjectId))
+	if err != nil {
+		return api.ODCSRevisionInspection{}, err
 	}
 	projection := result.Projection
 	response := api.ODCSRevisionInspection{
@@ -347,6 +443,5 @@ func (s *server) InspectODCSRevision(c fiber.Ctx, orgParam api.SlugParam, projec
 	for _, diagnostic := range projection.Diagnostics {
 		response.Diagnostics = append(response.Diagnostics, api.ODCSInspectionDiagnostic{Code: diagnostic.Code, Path: diagnostic.Path, Message: diagnostic.Message})
 	}
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.JSON(response)
+	return response, nil
 }
