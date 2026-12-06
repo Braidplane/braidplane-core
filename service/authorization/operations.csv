@@ -81,6 +81,7 @@ purgeQuery,DELETE,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug
 restoreQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/restore,tenant,"session, PAT, API key, delegated user, delegated machine",queries:restore,,queries:restore=queries
 restoreDataSource,POST,/organizations/:slug/data-sources/:ds_slug/restore,tenant,"session, PAT, API key",datasources:restore,,datasources:restore=datasources
 introspectDataSourceSchema,GET,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=datasources
+getCachedDataSourceSchemaPage,GET,/organizations/:slug/data-sources/:ds_slug/schema/page,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=datasources
 refreshDataSourceSchema,POST,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:update,Delegated jobs recheck the initiating grant before work and cache publication,datasources:update=datasources
 getSnowflakeOnboarding,GET,/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding,tenant,"session, PAT, API key",datasources:read,,datasources:read=datasources
 testStoredDataSourceConnection,POST,/organizations/:slug/data-sources/:ds_slug/test-connection,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
