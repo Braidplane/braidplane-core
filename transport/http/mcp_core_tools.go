@@ -43,9 +43,19 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	return tools, nil
 }
 
+var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
+	{Component: "PipelineCreationProposal", Property: "proposal_url"},
+	{Component: "PipelineCreationProposal", Property: "proposal_provider"},
+	{Component: "PipelineCreationProposal", Property: "proposal_state"},
+	{Component: "PipelineCreationProposal", Property: "branch_name"},
+	{Component: "PipelineCreationProposal", Property: "branch_head_sha"},
+}
+
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
 	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
+	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
+	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{"list_pipelines", "listPipelines", "200", "lists persisted pipelines in the selected project", "project catalog scope and page parity", nil},
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
 	{"get_pipeline_draft", "getPipelineDraft", "200", "reads the delegated member's draft for one pipeline", "draft owner scope and redacted provider diagnostics", nil},
@@ -96,6 +106,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
@@ -106,6 +117,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	}{
 		"listEvents":                         {s.prepareMCPListEvents, eventsAvailable},
 		"listSecurityAuditEvents":            {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
+		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
+		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
 		"getPipeline":                        {s.prepareMCPGetPipeline, pipelinesAvailable},
 		"getPipelineDraft":                   {s.prepareMCPGetPipelineDraft, pipelinesAvailable},
