@@ -387,6 +387,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List pipeline triggers in a project environment"
 		case "getPipelineTrigger":
 			operation = "View one pipeline trigger definition"
+		case "createPipelineTrigger":
+			operation = "Create a disabled schedule or completion trigger"
 		case "updatePipelineTrigger":
 			operation = "Disable a pipeline trigger or edit a disabled definition"
 		case "deletePipelineTrigger":

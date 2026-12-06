@@ -90,7 +90,7 @@ func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (M
 			if err != nil {
 				return nil, err
 			}
-			ctx, err = s.authorizeDelegatedTriggerUpdate(ctx, input, path.Project, path.Environment, update)
+			ctx, err = s.authorizeDelegatedTriggerDefinition(ctx, input, path.Project, path.Environment, update.PipelineSlug, update.CompletionConfig)
 			if err != nil {
 				return nil, err
 			}
@@ -99,6 +99,42 @@ func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (M
 				return nil, err
 			}
 			return pipelineTriggerToAPI(trigger), nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPCreateDisabledPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	type body struct {
+		api.NewPipelineTrigger
+		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`
+	}
+	args, err := parseMCPPipelineArgs[body, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Body.NewPipelineTrigger.RetryPolicy = args.Body.RetryPolicy.api()
+	definition, err := newPipelineTriggerFromAPI(args.Body.NewPipelineTrigger)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Create, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: path.Project, EnvironmentSlug: path.Environment},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ctx, err = s.authorizeDelegatedTriggerDefinition(ctx, input, path.Project, path.Environment, definition.PipelineSlug, definition.CompletionConfig)
+			if err != nil {
+				return nil, err
+			}
+			trigger, err := s.pipelineTriggersService.CreatePipelineTrigger(ctx, org, path.Project, path.Environment, definition, reqctx.AuditActor(ctx))
+			if err != nil {
+				return nil, err
+			}
+			return api.PipelineTriggerIssuanceResponse{PipelineTrigger: pipelineTriggerToAPI(trigger)}, nil
 		},
 	}, nil
 }

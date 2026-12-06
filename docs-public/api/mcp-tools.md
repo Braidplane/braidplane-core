@@ -98,6 +98,23 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
 
+## `create_disabled_pipeline_trigger`
+
+Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+
+OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
+
+**Not covered:** Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
+
+REST responses
+
+- `201` Pipeline trigger created
+- `400` Invalid trigger definition
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, pipeline, or pinned version not found
+- `409` Pipeline trigger slug already exists in the environment
+
 ## `update_disabled_pipeline_trigger`
 
 Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
