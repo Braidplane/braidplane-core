@@ -227,7 +227,7 @@ refreshDataSourceProviderGrant,pending_policy,,product state change,first-party 
 refreshDataSourceSchema,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
 refreshPipelineDraftProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
 registerGoogleAccount,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-removeMember,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+removeMember,tool,,product state change,,
 replayPipelineWebhookDelivery,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
 requestAccountDeletion,credential_boundary,Account deletion,requests permanent removal of the signed-in account,authenticated Core session and explicit confirmation,Verify a delegated credential cannot request account deletion
 requestPasswordReset,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries

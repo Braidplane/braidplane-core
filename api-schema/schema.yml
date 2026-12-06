@@ -3632,7 +3632,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Remove a member
-      description: Removes a user from the organization.
+      description: Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
       tags:
         - members
       operationId: removeMember
@@ -3642,6 +3642,24 @@ paths:
       responses:
         '204':
           description: Member removed
+        '400':
+          description: Invalid member selector or attempted removal of the last administrator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or credential is bound to another organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks permission or write consent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Member not found
           content:

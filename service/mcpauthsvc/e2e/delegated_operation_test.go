@@ -160,9 +160,9 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	require.NoError(t, err)
 	tokens, err := mcpauthsvc.NewTokenService(deployment, txm)
 	require.NoError(t, err)
-	issueUserToken := func(t *testing.T, org slug.Slug, decision mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair {
+	issueBrowserToken := func(t *testing.T, user, org slug.Slug, decision mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair {
 		t.Helper()
-		browser := mcpauthsvc.BrowserIdentity{User: "member", Organization: org, SessionID: "synthetic-session", AuthenticationVersion: 1}
+		browser := mcpauthsvc.BrowserIdentity{User: user, Organization: org, SessionID: "synthetic-session", AuthenticationVersion: 1}
 		prompt, err := tokens.BeginUserConsent(t.Context(), mcpauthsvc.AuthorizationRequest{
 			ClientID: clientID, RedirectURI: redirect, Resource: resource, ResponseType: "code",
 			Challenge: oauthflow.S256Challenge(verifier), ChallengeMethod: oauthflow.PKCES256,
@@ -194,6 +194,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		})
 		require.NoError(t, err)
 		return pair
+	}
+	issueUserToken := func(t *testing.T, org slug.Slug, decision mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair {
+		t.Helper()
+		return issueBrowserToken(t, "member", org, decision)
 	}
 	userToken, accountToken := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken, issueUserToken(t, "", mcpauthsvc.ConsentReadOnly).AccessToken
 	machine, err := tokens.RegisterMachineClient(t.Context(), "first", "worker")
@@ -431,6 +435,20 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 	t.Run("invitation reads use effective expiration without writing", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request)
+	})
+	t.Run("member removal revokes the exact membership and its grant", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		checkMemberRemoval(t, db, invitationAudit, readOnly, writer, machineToken, func(t *testing.T) string {
+			return issueBrowserToken(t, "member-to-remove", "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		}, request, func(token, name, args string, status int) string {
+			if token == machineToken {
+				return legacy(token, name, args, status)
+			}
+			return modern(token, name, args, status)
+		})
 	})
 	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

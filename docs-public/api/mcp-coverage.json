@@ -5333,9 +5333,10 @@
     },
     {
       "id": "removeMember",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "tool": "remove_member",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/members/{user_slug}",
@@ -5343,14 +5344,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "members:delete"
         ],
         "selectors": [
           "members:delete=members"
-        ]
+        ],
+        "conditions": "Removes the selected membership and its delegated grants; protects the last administrator"
       }
     },
     {
@@ -6713,6 +6717,97 @@
     }
   ],
   "tools": [
+    {
+      "name": "remove_member",
+      "operation": "removeMember",
+      "successStatus": "204",
+      "effect": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/members/{user_slug}",
+        "description": "Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "user_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the user"
+                }
+              },
+              "required": [
+                "user_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Member removed"
+          },
+          {
+            "status": "400",
+            "description": "Invalid member selector or attempted removal of the last administrator",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or credential is bound to another organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The caller lacks permission or write consent",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Member not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "get_role",
       "operation": "getRole",
