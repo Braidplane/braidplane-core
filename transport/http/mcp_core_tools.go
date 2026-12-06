@@ -62,6 +62,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 }
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
+	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
 	{"create_data_source_ref", "createDataSourceRef", "201", "creates a logical reference in one pipeline", "pipeline scope and audited creation", nil},
 	{"delete_data_source_binding", "deleteDataSourceBinding", "204", "removes a binding in one project environment", "binding scope and protected confirmation", nil},
 	{"delete_data_source_ref", "deleteDataSourceRef", "204", "removes a logical reference and any unprotected bindings", "reference scope and protected cascade denial", nil},
@@ -219,6 +221,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
+		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
