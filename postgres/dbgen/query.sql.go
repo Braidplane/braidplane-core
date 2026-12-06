@@ -3608,7 +3608,10 @@ const completeTriggerRetryAttempt = `-- name: CompleteTriggerRetryAttempt :execr
 UPDATE pipeline_trigger_retry_attempts ptra
 SET
     status = $1,
-    decision_reason = CASE WHEN $1 = 'exhausted' THEN 'max_elapsed_exhausted' ELSE ptra.decision_reason END,
+    decision_reason = CASE $1
+        WHEN 'exhausted' THEN 'max_elapsed_exhausted'
+        WHEN 'skipped' THEN COALESCE(ptra.decision_reason, 'execution_not_admitted')
+        ELSE ptra.decision_reason END,
     source_event_slug = COALESCE($2, ptra.source_event_slug),
     error_summary = $3,
     completed_at = NOW(),

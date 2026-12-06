@@ -506,7 +506,8 @@ JOIN organizations org ON org.id=pe.organization_id WHERE org.slug=$1 AND tr.slu
 		revokedRetryAt := failedAt.Add(24 * time.Hour)
 		interruptedRetryAt := revokedRetryAt.Add(24 * time.Hour)
 		revokedDuringRetryAt := interruptedRetryAt.Add(24 * time.Hour)
-		abandonedAt := revokedDuringRetryAt.Add(24 * time.Hour)
+		rejectedRetryAt := revokedDuringRetryAt.Add(24 * time.Hour)
+		abandonedAt := rejectedRetryAt.Add(24 * time.Hour)
 		uncertainAt := abandonedAt.Add(24 * time.Hour)
 		proofAt := uncertainAt.Add(24 * time.Hour)
 		revokedAt := proofAt.Add(24 * time.Hour)
@@ -521,7 +522,7 @@ JOIN organizations org ON org.id=pe.organization_id WHERE org.slug=$1 AND tr.slu
 			require.Equal(t, orgSlug, target.Org)
 			require.Equal(t, model.EventActorTypeUser, actor.Type)
 			require.Equal(t, originSlug, actor.UserSlugValue())
-			for _, at := range []time.Time{failedAt, revokedRetryAt, interruptedRetryAt, revokedDuringRetryAt} {
+			for _, at := range []time.Time{failedAt, revokedRetryAt, interruptedRetryAt, revokedDuringRetryAt, rejectedRetryAt} {
 				if run == (pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: at}).FireSlug() {
 					return xerror.Unexpected().Detail("synthetic certain schedule failure")
 				}
@@ -713,6 +714,26 @@ FROM pipeline_trigger_retry_attempts WHERE attempt_slug=$1 AND root_run_slug=$3`
 		require.Equal(t, before+2, queryExecutor.Snapshot())
 		_, err = pool.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
 		require.NoError(t, err)
+
+		rejectedRetry, rejectedRun, rejectedRoot := claimRetry(rejectedRetryAt)
+		const setProtected = `UPDATE environments e SET protected=$3 FROM organizations o
+WHERE e.organization_id=o.id AND o.slug=$1 AND e.slug=$2`
+		_, err = pool.Exec(ctx, setProtected, orgSlug, environmentSlug, true)
+		require.NoError(t, err)
+		require.NoError(t, restarted.ExecuteTriggerRetryAttempt(ctx, rejectedRetry))
+		_, err = pool.Exec(ctx, setProtected, orgSlug, environmentSlug, false)
+		require.NoError(t, err)
+		rejected, err := pipelineSvc.GetRun(ctx, orgSlug, projectSlug, environmentSlug, rejectedRun.String())
+		require.NoError(t, err)
+		require.Equal(t, "failed", rejected.Metadata.Status)
+		require.Equal(t, before+2, queryExecutor.Snapshot())
+		require.NoError(t, triggerRepo.ReconcileLogicalRunFinalizationsForSystem(ctx, pool))
+		var reason, finalRun string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT status, decision_reason, final_attempt_run_slug
+FROM pipeline_run_logical_closures WHERE root_run_slug=$1`, rejectedRoot).Scan(&closedStatus, &reason, &finalRun))
+		require.Equal(t, "failed", closedStatus)
+		require.Equal(t, "execution_not_admitted", reason)
+		require.Equal(t, rejectedRoot, finalRun)
 
 		abandoned := enqueue(standingSlug, abandonedAt)
 		abandonedRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: abandonedAt}

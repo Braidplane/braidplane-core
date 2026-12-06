@@ -10887,7 +10887,10 @@ WHERE ptra.project_environment_id = pe.id
 UPDATE pipeline_trigger_retry_attempts ptra
 SET
     status = sqlc.arg('status'),
-    decision_reason = CASE WHEN sqlc.arg('status') = 'exhausted' THEN 'max_elapsed_exhausted' ELSE ptra.decision_reason END,
+    decision_reason = CASE sqlc.arg('status')
+        WHEN 'exhausted' THEN 'max_elapsed_exhausted'
+        WHEN 'skipped' THEN COALESCE(ptra.decision_reason, 'execution_not_admitted')
+        ELSE ptra.decision_reason END,
     source_event_slug = COALESCE(sqlc.narg('source_event_slug'), ptra.source_event_slug),
     error_summary = sqlc.narg('error_summary'),
     completed_at = NOW(),

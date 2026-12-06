@@ -196,13 +196,15 @@ func (s *Service) executeStandingRetry(ctx context.Context, attempt TriggerRetry
 		if err != nil {
 			return err
 		}
+		status := model.PipelineTriggerRetryAttemptStatusSkipped
 		if xerror.Is(runErr, pipelinesvc.ErrRetryElapsed) {
-			if err := s.repo.CompleteTriggerRetryAttempt(ctx, tx, target.Org, target.Project, target.Environment, attempt.AttemptSlug, model.PipelineTriggerRetryAttemptStatusExhausted, nil, nil); err != nil {
-				return err
-			}
-			return s.executor.FailUnadmittedRun(ctx, target.Org, target.Project, target.Environment, attempt.RunSlug)
+			status = model.PipelineTriggerRetryAttemptStatusExhausted
 		}
-		return s.completeRetryAttemptTx(ctx, tx, attempt, nil, xerror.Unexpected().Detail("standing schedule retry failed before admission"))
+		// The preceding run remains the last admitted attempt when this retry never starts.
+		if err := s.repo.CompleteTriggerRetryAttempt(ctx, tx, target.Org, target.Project, target.Environment, attempt.AttemptSlug, status, nil, nil); err != nil {
+			return err
+		}
+		return s.executor.FailUnadmittedRun(ctx, target.Org, target.Project, target.Environment, attempt.RunSlug)
 	})
 }
 
