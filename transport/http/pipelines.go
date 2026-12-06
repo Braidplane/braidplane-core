@@ -910,6 +910,7 @@ func (s *server) ListPipelineVersions(
 	slugParam api.SlugParam,
 	projectSlugParam api.ProjectSlugParam,
 	pipelineSlugParam api.PipelineSlugParam,
+	params api.ListPipelineVersionsParams,
 ) error {
 	orgSlug, projectSlug, parseErr := parseOrgProjectSlugs(slugParam, projectSlugParam)
 	if parseErr != nil {
@@ -925,24 +926,28 @@ func (s *server) ListPipelineVersions(
 		return err
 	}
 
-	response, err := s.listPipelineVersions(c.Context(), orgSlug, projectSlug, pipelineSlug)
+	response, err := s.listPipelineVersions(c.Context(), orgSlug, projectSlug, pipelineSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	return c.JSON(response)
 }
 
-func (s *server) listPipelineVersions(ctx context.Context, org, project, pipeline slug.Slug) (api.PipelineVersionListResponse, error) {
-	items, err := s.pipelinesService.ListVersions(ctx, org, project, pipeline)
+func (s *server) listPipelineVersions(ctx context.Context, org, project, pipeline slug.Slug, params api.ListPipelineVersionsParams) (api.PipelineVersionListResponse, error) {
+	req := optionalPageRequest(params.Limit, params.Cursor, params.Direction)
+	page, err := s.pipelinesService.ListVersions(ctx, org, project, pipeline, req)
 	if err != nil {
 		return api.PipelineVersionListResponse{}, err
 	}
-	response := make([]api.PipelineVersionRef, len(items))
-	for i, item := range items {
-		response[i] = toAPIPipelineVersionRef(item)
+	items := make([]api.PipelineVersionRef, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toAPIPipelineVersionRef(item)
 	}
-
-	return api.PipelineVersionListResponse{Versions: response}, nil
+	response := api.PipelineVersionListResponse{Versions: items, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor}
+	if req != nil {
+		response.HasMore = &page.HasMore
+	}
+	return response, nil
 }
 
 // GetPipelineVersion returns one persisted immutable pipeline version snapshot.
@@ -996,6 +1001,7 @@ func (s *server) ListPipelineDeployments(
 	slugParam api.SlugParam,
 	projectSlugParam api.ProjectSlugParam,
 	environmentSlugParam api.EnvironmentSlugParam,
+	params api.ListPipelineDeploymentsParams,
 ) error {
 	orgSlug, projectSlug, parseErr := parseOrgProjectSlugs(slugParam, projectSlugParam)
 	if parseErr != nil {
@@ -1010,24 +1016,28 @@ func (s *server) ListPipelineDeployments(
 		return err
 	}
 
-	response, err := s.listPipelineDeployments(c.Context(), orgSlug, projectSlug, environmentSlug)
+	response, err := s.listPipelineDeployments(c.Context(), orgSlug, projectSlug, environmentSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	return c.JSON(response)
 }
 
-func (s *server) listPipelineDeployments(ctx context.Context, org, project, environment slug.Slug) (api.PipelineDeploymentListResponse, error) {
-	deployments, err := s.pipelinesService.ListDeployments(ctx, org, project, environment)
+func (s *server) listPipelineDeployments(ctx context.Context, org, project, environment slug.Slug, params api.ListPipelineDeploymentsParams) (api.PipelineDeploymentListResponse, error) {
+	req := optionalPageRequest(params.Limit, params.Cursor, params.Direction)
+	page, err := s.pipelinesService.ListDeployments(ctx, org, project, environment, req)
 	if err != nil {
 		return api.PipelineDeploymentListResponse{}, err
 	}
-	response := make([]api.PipelineDeployment, len(deployments))
-	for i, deployment := range deployments {
-		response[i] = toAPIPipelineDeployment(deployment)
+	items := make([]api.PipelineDeployment, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toAPIPipelineDeployment(item)
 	}
-
-	return api.PipelineDeploymentListResponse{Deployments: response}, nil
+	response := api.PipelineDeploymentListResponse{Deployments: items, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor}
+	if req != nil {
+		response.HasMore = &page.HasMore
+	}
+	return response, nil
 }
 
 // GetPipelineDeployment returns one environment-scoped deployment pointer.
@@ -1331,31 +1341,32 @@ func (s *server) GetPipelineRun(
 		return err
 	}
 
-	run, err := s.pipelinesService.GetRun(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		string(runSlug),
-	)
+	response, err := s.getRunDetail(c.Context(), s.restRelatedReadAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, runSlug)
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
+	return c.JSON(response)
+}
 
+func (s *server) getRunDetail(ctx context.Context, access relatedReadAccess, org, project, env, runSlug slug.Slug) (api.PipelineRunRecord, error) {
+	run, err := s.pipelinesService.GetRun(ctx, org, project, env, runSlug.String())
+	if err != nil {
+		return api.PipelineRunRecord{}, mapServiceErrorContext(ctx, err)
+	}
 	var projection api.PipelineRunRecord
-	if authorization.DelegatedSource(c.Context()) != "" {
-		projection = delegatedRunRecord(run, pipelineRunStatus(c.Context(), &run.Metadata), orgSlug)
+	if authorization.DelegatedSource(ctx) != "" {
+		projection = delegatedRunRecord(run, pipelineRunStatus(ctx, &run.Metadata), org)
 	} else {
 		projection = toAPIPipelineRunRecord(run)
 	}
 	if run.HasArtifactEvidence {
-		evidence, err := s.pipelinesService.GetRunCompletion(c.Context(), orgSlug, projectSlug, environmentSlug, runSlug)
+		evidence, err := s.pipelinesService.GetRunCompletion(ctx, org, project, env, runSlug)
 		if err != nil {
-			return mapServiceError(err)
+			return api.PipelineRunRecord{}, mapServiceErrorContext(ctx, err)
 		}
-		filtered, err := s.authorizedCompletion(c, orgSlug, projectSlug, environmentSlug, evidence)
+		filtered, err := s.authorizedCompletion(ctx, access, org, project, env, evidence)
 		if err != nil {
-			return err
+			return api.PipelineRunRecord{}, err
 		}
 		projection.ArtifactDelivery = filtered.ArtifactDelivery
 		if filtered.Parent != nil && filtered.Parent.ArtifactDelivery != nil {
@@ -1377,7 +1388,7 @@ func (s *server) GetPipelineRun(
 			projection.Metadata.ErrorSummary = &failure.Error
 		}
 	}
-	return c.JSON(projection)
+	return projection, nil
 }
 
 // ListPipelineRunTriggerRetryAttempts returns durable trigger retry diagnostics for a run.
@@ -1406,43 +1417,39 @@ func (s *server) ListPipelineRunTriggerRetryAttempts(
 		return err
 	}
 
+	response, err := s.listRunTriggerRetryAttempts(c.Context(), s.restRelatedReadAccess(c, orgSlug), orgSlug, projectSlug, environmentSlug, runSlug)
+	if err != nil {
+		return err
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listRunTriggerRetryAttempts(ctx context.Context, access relatedReadAccess, org, project, env, run slug.Slug) (api.PipelineRunTriggerRetryAttemptListResponse, error) {
 	// Keep run-not-found behavior identical to the run detail endpoint while
 	// letting a real run with no retries return an empty diagnostics list.
-	if _, err := s.pipelinesService.GetRun(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		runSlug.String(),
-	); err != nil {
-		return mapServiceError(err)
+	if _, err := s.pipelinesService.GetRun(ctx, org, project, env, run.String()); err != nil {
+		return api.PipelineRunTriggerRetryAttemptListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
-	attempts, err := s.pipelineTriggersService.ListPipelineRunTriggerRetryAttempts(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		runSlug,
-	)
+	attempts, err := s.pipelineTriggersService.ListPipelineRunTriggerRetryAttempts(ctx, org, project, env, run)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineRunTriggerRetryAttemptListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
-	delegated := authorization.DelegatedSource(c.Context()) != ""
+	delegated := authorization.DelegatedSource(ctx) != ""
 	if delegated {
 		visible := make([]model.PipelineTriggerRetryAttempt, 0, len(attempts))
 		for _, attempt := range attempts {
-			allowed, err := s.retainedTriggerReadable(c, orgSlug, projectSlug, environmentSlug, attempt.TriggerSlug, attempt.TriggerID, attempt.TriggerRevision)
+			allowed, err := s.retainedTriggerReadable(ctx, access, org, project, env, attempt.TriggerSlug, attempt.TriggerID, attempt.TriggerRevision)
 			if err != nil {
-				return err
+				return api.PipelineRunTriggerRetryAttemptListResponse{}, err
 			}
 			if !allowed {
 				continue
 			}
-			allowed, err = s.retainedRetryRunsReadable(c, orgSlug, projectSlug, environmentSlug, attempt)
+			allowed, err = retainedRetryRunsReadable(ctx, access, project, env, attempt)
 			if err != nil {
-				return err
+				return api.PipelineRunTriggerRetryAttemptListResponse{}, err
 			}
 			if allowed {
 				visible = append(visible, attempt)
@@ -1454,16 +1461,16 @@ func (s *server) ListPipelineRunTriggerRetryAttempts(
 		for _, attempt := range attempts {
 			related = append(related, attempt.RootRunSlug, attempt.RetryOfRunSlug, attempt.RunSlug)
 		}
-		if err := s.canReadRelatedRuns(c, orgSlug, projectSlug, environmentSlug, runSlug, related); err != nil {
-			return err
+		if err := canReadRelatedRuns(ctx, access, project, env, run, related); err != nil {
+			return api.PipelineRunTriggerRetryAttemptListResponse{}, err
 		}
 	}
-	return c.JSON(api.PipelineRunTriggerRetryAttemptListResponse{
+	return api.PipelineRunTriggerRetryAttemptListResponse{
 		RetryAttempts: toAPIPipelineRunTriggerRetryAttempts(attempts, delegated),
-	})
+	}, nil
 }
 
-func (s *server) retainedRetryRunsReadable(c fiber.Ctx, org, project, environment slug.Slug, attempt model.PipelineTriggerRetryAttempt) (bool, error) {
+func retainedRetryRunsReadable(ctx context.Context, access relatedReadAccess, project, environment slug.Slug, attempt model.PipelineTriggerRetryAttempt) (bool, error) {
 	type runTarget struct {
 		slug slug.Slug
 		id   int64
@@ -1477,8 +1484,8 @@ func (s *server) retainedRetryRunsReadable(c fiber.Ctx, org, project, environmen
 	}
 	for _, run := range runs {
 		target := model.AuthorizationTarget{Kind: "runs", ProjectSlug: project, EnvironmentSlug: environment, Slug: run.slug}
-		if err := s.authorizeRetainedTarget(c, org, model.ResourcePipelines, target, "", run.id); err != nil {
-			return optionalAuthorizationResult(err)
+		if err := access.checkRetained(ctx, model.ResourcePipelines, target, "", run.id); err != nil {
+			return optionalAuthorizationResult(ctx, err)
 		}
 	}
 	return true, nil

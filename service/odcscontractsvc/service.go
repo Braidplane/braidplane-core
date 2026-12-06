@@ -227,9 +227,11 @@ func (s *service) ListContracts(ctx context.Context, org, project slug.Slug, req
 	if err != nil {
 		return model.ListResponse[model.ODCSContract]{}, err
 	}
-	return odcsPage(items, normalized, func(item model.ODCSContract, _ string) (string, string) {
+	items, more := model.FinalizePage(items, normalized)
+	next, prev := model.BuildBoundaryCursors(items, normalized, more, func(item model.ODCSContract, _ string) (string, string) {
 		return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
-	}), nil
+	})
+	return model.ListResponse[model.ODCSContract]{Items: items, HasMore: next != nil, NextCursor: next, PrevCursor: prev}, nil
 }
 
 func (s *service) ListRevisions(ctx context.Context, org, project, identity slug.Slug, req model.ListRequest) (model.ListResponse[model.ODCSRevision], error) {
@@ -247,23 +249,9 @@ func (s *service) ListRevisions(ctx context.Context, org, project, identity slug
 	if err != nil {
 		return model.ListResponse[model.ODCSRevision]{}, err
 	}
-	return odcsPage(items, normalized, func(item model.ODCSRevision, _ string) (string, string) {
-		return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
-	}), nil
-}
-
-func odcsPage[T any](items []T, normalized model.ListRequest, cursorParts func(T, string) (string, string)) model.ListResponse[T] {
 	items, more := model.FinalizePage(items, normalized)
-	next, prev := model.BuildBoundaryCursors(items, normalized, more, cursorParts)
-	if normalized.Direction == model.ListDirectionPrev {
-		next = nil
-		if normalized.Cursor != "" && len(items) > 0 {
-			value, name := cursorParts(items[len(items)-1], normalized.SortBy)
-			next = model.EncodeCursor(value, name)
-		}
-		if !more {
-			prev = nil
-		}
-	}
-	return model.ListResponse[T]{Items: items, HasMore: next != nil, NextCursor: next, PrevCursor: prev}
+	next, prev := model.BuildBoundaryCursors(items, normalized, more, func(item model.ODCSRevision, _ string) (string, string) {
+		return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
+	})
+	return model.ListResponse[model.ODCSRevision]{Items: items, HasMore: next != nil, NextCursor: next, PrevCursor: prev}, nil
 }

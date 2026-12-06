@@ -451,16 +451,7 @@ func (s *Compiler) listReceipts(ctx context.Context, orgSlug, projectSlug, envir
 	nextCursor, prevCursor := model.BuildBoundaryCursors(details, normalized, hasMore, func(item *ReceiptDetail, _ string) (string, string) {
 		return item.Receipt.CreatedAt.Format(time.RFC3339Nano), item.Receipt.ID.String()
 	})
-	responseHasMore := hasMore
-	if normalized.Direction == model.ListDirectionPrev && normalized.Cursor != "" && len(details) > 0 {
-		responseHasMore = true
-		last := details[len(details)-1]
-		nextCursor = model.EncodeCursor(last.Receipt.CreatedAt.Format(time.RFC3339Nano), last.Receipt.ID.String())
-		if !hasMore {
-			prevCursor = nil
-		}
-	}
-	return model.ListResponse[*ReceiptDetail]{Items: details, HasMore: responseHasMore, NextCursor: nextCursor, PrevCursor: prevCursor}, nil
+	return model.ListResponse[*ReceiptDetail]{Items: details, HasMore: nextCursor != nil, NextCursor: nextCursor, PrevCursor: prevCursor}, nil
 }
 
 func (s *Compiler) readReceipt(ctx context.Context, orgSlug, projectSlug, environmentSlug, receiptSlug slug.Slug) (*ReceiptDetail, error) {

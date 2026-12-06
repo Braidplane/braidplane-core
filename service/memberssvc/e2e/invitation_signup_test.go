@@ -80,6 +80,14 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	expired, expiredToken := invite("expired@example.com")
 	_, err = pool.Exec(ctx, `UPDATE organization_member_invitations SET expires_at = $2 WHERE slug = $1`, expired.Slug, time.Now().UTC().Add(-time.Minute))
 	require.NoError(t, err)
+	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		_, err := tx.Exec(ctx, "SET LOCAL TIME ZONE 'Europe/Warsaw'")
+		require.NoError(t, err)
+		assertIndexRoundTrip(t, func(req model.ListRequest) (model.ListResponse[model.MemberInvitation], error) {
+			return memberService.ListMemberInvitations(ctx, org, req)
+		})
+		return nil
+	}))
 	for _, tc := range []struct{ name, email, token string }{
 		{"rotated", email, originalToken},
 		{"unknown", email, "unknown-token"},
@@ -225,6 +233,14 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	accepted, err := memberService.AcceptMemberInvitation(ctx, existing, token, model.UserEventActor(existing))
 	require.NoError(t, err)
 	require.Equal(t, existing, accepted.Member.UserSlug)
+	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		_, err := tx.Exec(ctx, "SET LOCAL TIME ZONE 'Europe/Warsaw'")
+		require.NoError(t, err)
+		assertIndexRoundTrip(t, func(req model.ListRequest) (model.ListResponse[model.Member], error) {
+			return memberService.ListMembers(ctx, org, req)
+		})
+		return nil
+	}))
 
 	// Legacy case collisions retain exact login and recovery without an ambiguous fallback.
 	const legacy = slug.Slug("legacy-duplicate")
@@ -256,4 +272,27 @@ func TestInvitationSignupAndAcceptance(t *testing.T) {
 	require.Equal(t, unicodeInvite.Slug, pending.Items[0].Slug)
 	_, err = memberService.AcceptMemberInvitation(ctx, unicodeUser.Slug, token, model.UserEventActor(unicodeUser.Slug))
 	require.NoError(t, err)
+}
+
+func assertIndexRoundTrip[T any](t *testing.T, list func(model.ListRequest) (model.ListResponse[T], error)) {
+	t.Helper()
+	first, err := list(model.ListRequest{Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, first.Items, 1)
+	require.True(t, first.HasMore)
+	require.NotNil(t, first.NextCursor)
+	require.Nil(t, first.PrevCursor)
+	last, err := list(model.ListRequest{Limit: 1, Cursor: *first.NextCursor})
+	require.NoError(t, err)
+	require.Len(t, last.Items, 1)
+	require.NotEqual(t, first.Items, last.Items)
+	require.False(t, last.HasMore)
+	require.Nil(t, last.NextCursor)
+	require.NotNil(t, last.PrevCursor)
+	back, err := list(model.ListRequest{Limit: 1, Cursor: *last.PrevCursor, Direction: model.ListDirectionPrev})
+	require.NoError(t, err)
+	require.Equal(t, first, back)
+	fromEnd, err := list(model.ListRequest{Limit: 1, Direction: model.ListDirectionPrev})
+	require.NoError(t, err)
+	require.Equal(t, last, fromEnd)
 }

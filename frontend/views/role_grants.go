@@ -17,6 +17,8 @@ type RoleGrantsPageData struct {
 	SubjectKind   string
 	SubjectSlug   string
 	ListAvailable bool
+	PrevCursor    *string
+	NextCursor    *string
 	CanManage     bool
 }
 

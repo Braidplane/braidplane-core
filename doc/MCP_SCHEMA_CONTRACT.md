@@ -56,7 +56,12 @@ Explicit local discriminators may become JSON Schema `oneOf` when their mappings
 cover the same branches. The branch constraints continue to validate the input.
 
 Tool arguments group values under `path`, `query` and `body`. The delegated
-grant supplies the organization selector. A mapped JSON success result uses
+grant supplies the organization selector. Delegated trigger updates can disable a trigger or edit a disabled definition.
+Send `enabled: false`; for completion triggers, also send
+`execution_grant_enabled: false`. Activation remains unavailable until future
+runs can recheck the initiating grant.
+
+A mapped JSON success result uses
 the public response schema. A mapped 204 emits an empty object. Unmapped success
 statuses and non-JSON success content block a tool registration. Documented
 error statuses remain in the reference. The MCP response carries safe error
@@ -110,7 +115,8 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
 - Core accepts up to 64 KiB of request JSON and 256 KiB for the response
   envelope. A single tool's structured result is capped at 96 KiB before the
   backward-compatible text copy. Numeric JSON literals are limited to 1024 bytes,
-  with exponents between -1024 and 1024. Each catalog page has up to eight definitions.
+  with exponents between -1024 and 1024. Each tool definition is capped at
+  48 KiB. A catalog page holds up to eight definitions within the response budget.
   If the server rejects a cursor after the visible catalog changes, restart
   `tools/list` without a cursor.
 - ODCS revision creation allows a 2 MiB request envelope for a document up to
@@ -138,6 +144,11 @@ and legacy initialization describe how to investigate a failed run. Use
 cursor to find runs in the requested time window. Use `read_run_progress` for
 the selected run and follow its event cursor to find the failed step. Cite the
 step and failure category when recorded.
+
+If `list_queries` returns `MCP_RESULT_TOO_LARGE`, retry with a smaller
+`query.limit` and keep the other query options. Both `list_queries` and `get_query` cap the structured
+result at 96 KiB. If a single definition exceeds the cap, read it through the
+authorized REST endpoint `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
 
 CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification

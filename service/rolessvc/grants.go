@@ -2,18 +2,49 @@ package rolessvc
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 )
 
-func (s *service) ListRoleGrants(ctx context.Context, orgSlug slug.Slug) ([]model.RoleGrant, error) {
-	return postgres.InRead(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) ([]model.RoleGrant, error) {
-		return s.rolesRepo.ListRoleGrants(ctx, tx, orgSlug)
+func (s *service) ListRoleGrants(ctx context.Context, orgSlug slug.Slug, req model.RoleGrantListRequest) (model.ListResponse[model.RoleGrant], error) {
+	var result model.ListResponse[model.RoleGrant]
+	var normalized model.ListRequest
+	scope := "grants/" + orgSlug.String() + "/" + req.SubjectKind + "/" + req.SubjectSlug.String()
+	if req.Page != nil {
+		var query model.ListRequest
+		normalized, query = model.PrepareListQuery(*req.Page, "")
+		boundary, err := model.DecodeScopedCursor(query.Cursor, scope)
+		if err != nil {
+			return result, err
+		}
+		query.Cursor = boundary
+		req.Page = &query
+	}
+	rows, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) ([]roles.RoleGrantRow, error) {
+		return s.rolesRepo.ListRoleGrants(ctx, tx, orgSlug, req)
 	})
+	if err != nil {
+		return result, err
+	}
+	if req.Page != nil {
+		var overflow bool
+		rows, overflow = model.FinalizePage(rows, normalized)
+		result.NextCursor, result.PrevCursor = model.PageCursors(rows, normalized, overflow, func(row roles.RoleGrantRow) *string {
+			return model.EncodeScopedCursor(new(strconv.Itoa(row.ID)), scope)
+		})
+		result.HasMore = result.NextCursor != nil
+	}
+	result.Items = make([]model.RoleGrant, 0, len(rows))
+	for _, row := range rows {
+		result.Items = append(result.Items, row.RoleGrant)
+	}
+	return result, nil
 }
 
 func (s *service) CreateRoleGrant(ctx context.Context, orgSlug slug.Slug, actor model.EventActor, grant model.NewRoleGrant) (*model.RoleGrant, error) {

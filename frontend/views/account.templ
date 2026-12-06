@@ -340,19 +340,6 @@ templ AccountPATManagementSection(state AccountPageState) {
 				</div>
 			}
 		</div>
-		if state.PATsPrevCursor != "" || state.PATsHasMore {
-			<div class="mt-5 flex items-center justify-end gap-2">
-				if state.PATsPrevCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL("/account?tab=security&pat_cursor=" + state.PATsPrevCursor + "&pat_direction=prev") }>Previous</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-				}
-				if state.PATsHasMore && state.PATsNextCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL("/account?tab=security&pat_cursor=" + state.PATsNextCursor + "&pat_direction=next") }>Next</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-				}
-			</div>
-		}
+		@PageNavigation("Personal access token pages", listPageHref("/account?tab=security", "pat_cursor", "pat_direction", state.PATsPrevCursor, "prev"), listPageHref("/account?tab=security", "pat_cursor", "pat_direction", state.PATsNextCursor, "next"), "")
 	</section>
 }
