@@ -42,6 +42,12 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
+		if tool.Operation == "createPipelineTrigger" || tool.Operation == "updatePipelineTrigger" {
+			contract.InputSchema, err = delegatedTriggerToolSchema(contract.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+		}
 		tools = append(tools, MCPPublicToolContract{tool.Name, tool.Operation, tool.SuccessStatus, tool.Effect, tool.Acceptance, contract})
 	}
 	return tools, nil

@@ -12370,6 +12370,42 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
+          "allOf": [
+            {
+              "properties": {
+                "body": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "schedule"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "completion": {
+                      "properties": {
+                        "execution_grant_enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
           "properties": {
             "body": {
               "$ref": "#/$defs/NewPipelineTrigger"
@@ -13800,6 +13836,42 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
+          "allOf": [
+            {
+              "properties": {
+                "body": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "schedule"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "completion": {
+                      "properties": {
+                        "execution_grant_enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
           "properties": {
             "body": {
               "$ref": "#/$defs/UpdatePipelineTrigger"
