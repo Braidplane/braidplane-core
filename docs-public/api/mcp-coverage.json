@@ -6733,13 +6733,8 @@
               "type": "string"
             },
             "PipelineCreationProposal": {
+              "additionalProperties": false,
               "properties": {
-                "branch_head_sha": {
-                  "type": "string"
-                },
-                "branch_name": {
-                  "type": "string"
-                },
                 "failure_code": {
                   "type": "string"
                 },
@@ -6751,15 +6746,6 @@
                 },
                 "project_slug": {
                   "$ref": "#/$defs/Slug"
-                },
-                "proposal_provider": {
-                  "type": "string"
-                },
-                "proposal_state": {
-                  "type": "string"
-                },
-                "proposal_url": {
-                  "type": "string"
                 },
                 "slug": {
                   "$ref": "#/$defs/Slug"
@@ -9113,13 +9099,8 @@
             }
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
           "properties": {
-            "branch_head_sha": {
-              "type": "string"
-            },
-            "branch_name": {
-              "type": "string"
-            },
             "failure_code": {
               "type": "string"
             },
@@ -9131,15 +9112,6 @@
             },
             "project_slug": {
               "$ref": "#/$defs/Slug"
-            },
-            "proposal_provider": {
-              "type": "string"
-            },
-            "proposal_state": {
-              "type": "string"
-            },
-            "proposal_url": {
-              "type": "string"
             },
             "slug": {
               "$ref": "#/$defs/Slug"

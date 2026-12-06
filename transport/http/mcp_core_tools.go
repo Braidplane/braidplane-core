@@ -43,9 +43,17 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	return tools, nil
 }
 
+var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
+	{Component: "PipelineCreationProposal", Property: "proposal_url"},
+	{Component: "PipelineCreationProposal", Property: "proposal_provider"},
+	{Component: "PipelineCreationProposal", Property: "proposal_state"},
+	{Component: "PipelineCreationProposal", Property: "branch_name"},
+	{Component: "PipelineCreationProposal", Property: "branch_head_sha"},
+}
+
 var mcpCoreToolDefinitions = []mcpCoreTool{
-	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", nil},
-	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", nil},
+	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
+	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{"list_pipelines", "listPipelines", "200", "lists persisted pipelines in the selected project", "project catalog scope and page parity", nil},
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
 	{"get_pipeline_draft", "getPipelineDraft", "200", "reads the delegated member's draft for one pipeline", "draft owner scope and redacted provider diagnostics", nil},
