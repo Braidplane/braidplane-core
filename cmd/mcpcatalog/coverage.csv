@@ -148,7 +148,7 @@ getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity befor
 getQuery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getRole,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getRole,tool,,read,,
 getSnowflakeOnboarding,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getSuccessfulRunRecency,tool,,,,
 getUsersProfile,pending_policy,,read,,Map delegated principals and targets and verify REST parity
@@ -210,7 +210,7 @@ listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity bef
 listQueries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listRolePermissionCatalog,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listRolePermissionCatalog,tool,,read,,
 listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
