@@ -32437,7 +32437,7 @@ type ClientInterface interface {
 
 	// ListProofReceipts List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 	ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32462,7 +32462,7 @@ type ClientInterface interface {
 
 	// GetProofReceipt Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 	GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -37721,7 +37721,7 @@ func (c *Client) CompileOperationalProofReceipt(ctx context.Context, slug SlugPa
 
 // ListProofReceipts List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts (the `ListProofReceipts` operationId).
 func (c *Client) ListProofReceipts(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, params *ListProofReceiptsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37776,7 +37776,7 @@ func (c *Client) CompileObservedProofReceipt(ctx context.Context, slug SlugParam
 
 // GetProofReceipt Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 //
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug} (the `GetProofReceipt` operationId).
 func (c *Client) GetProofReceipt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, receiptSlug ProofReceiptSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58164,7 +58164,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListProofReceiptsWithResponse List Proof Preview receipts
 	//
-	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+	// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58191,7 +58191,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetProofReceiptWithResponse Get Proof Preview receipt
 	//
-	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+	// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -70100,6 +70100,8 @@ type ListProofReceiptsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ProofReceiptListResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -70113,6 +70115,11 @@ type ListProofReceiptsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListProofReceiptsResponse) GetJSON200() *ProofReceiptListResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListProofReceiptsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -70245,10 +70252,14 @@ type GetProofReceiptResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ProofReceipt
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *GetProofReceiptResponse200Headers
 }
@@ -70256,6 +70267,11 @@ type GetProofReceiptResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetProofReceiptResponse) GetJSON200() *ProofReceipt {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetProofReceiptResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -70266,6 +70282,11 @@ func (r GetProofReceiptResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r GetProofReceiptResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetProofReceiptResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -78244,7 +78265,7 @@ func (c *ClientWithResponses) CompileOperationalProofReceiptWithResponse(ctx con
 
 // ListProofReceiptsWithResponse List Proof Preview receipts
 //
-// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require organization-wide repository source read and show retained receipt verdicts and candidate-scoped claims for current repository sources.
+// Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -78289,7 +78310,7 @@ func (c *ClientWithResponses) CompileObservedProofReceiptWithResponse(ctx contex
 
 // GetProofReceiptWithResponse Get Proof Preview receipt
 //
-// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads also require access to the receipt's recorded repository source and show the retained verdict and candidate-scoped claims.
+// Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -88159,6 +88180,13 @@ func ParseListProofReceiptsResponse(rsp *http.Response) (*ListProofReceiptsRespo
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -88286,6 +88314,13 @@ func ParseGetProofReceiptResponse(rsp *http.Response) (*GetProofReceiptResponse,
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -88299,6 +88334,13 @@ func ParseGetProofReceiptResponse(rsp *http.Response) (*GetProofReceiptResponse,
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

@@ -70,6 +70,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
 	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
 	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
+	{"list_proof_receipts", "listProofReceipts", "200", "lists audited retained Proof receipts in one environment", "environment scope and organization-wide data-source authority", nil},
+	{"get_proof_receipt", "getProofReceipt", "200", "reads and audits one retained Proof receipt", "exact receipt and recorded repository source identity", nil},
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"list_members", "listMembers", "200", "lists active organization membership", "organization scope and member field parity", nil},
 	{"list_member_invitations", "listMemberInvitations", "200", "lists organization invitations with their effective expiration status", "organization scope and bidirectional pagination without token material", nil},
@@ -212,6 +214,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
 	eventsAvailable := func() bool { return s.eventsService != nil }
 	proofObservationsAvailable := func() bool { return eventsAvailable() && s.proofObservationService != nil }
+	proofReceiptsAvailable := func() bool { return eventsAvailable() && s.proofReceiptService != nil }
 	runEvidenceAvailable := func() bool { return pipelinesAvailable() && s.pipelineTriggersService != nil }
 	projectWritesAvailable := func() bool { return s.projectsService != nil && s.admissionService != nil }
 	adapters := map[string]struct {
@@ -220,6 +223,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	}{
 		"listEvents":                          {s.prepareMCPListEvents, eventsAvailable},
 		"listSecurityAuditEvents":             {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
+		"listProofReceipts":                   {s.prepareMCPListProofReceipts, proofReceiptsAvailable},
+		"getProofReceipt":                     {s.prepareMCPGetProofReceipt, proofReceiptsAvailable},
 		"revokeMemberInvitation":              {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},
 		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
 		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},

@@ -380,6 +380,9 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 		input.ProjectDataSourceBindings = input.ProjectDataSourceBindings && check.Target.Kind != "datasources"
 		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
 		if err != nil {
+			if invocation.auditDenied != nil {
+				invocation.auditDenied(ctxBeforeAuthorization, input)
+			}
 			return nil, err
 		}
 	}

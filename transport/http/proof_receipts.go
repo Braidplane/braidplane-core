@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/gofiber/fiber/v3"
@@ -10,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
@@ -33,21 +35,32 @@ func (s *server) ListProofReceipts(c fiber.Ctx, slugParam api.SlugParam, project
 			return err
 		}
 	}
-	response, err := s.proofReceiptService.List(c.Context(), orgSlug, projectSlug, environmentSlug, model.ListRequest{
+	scope := proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}
+	result, err := s.listProofReceipts(c.Context(), scope, s.eventActor(c), params)
+	if xerror.Is(err, proofreceiptsvc.ErrObservationAuditUnavailable) {
+		return mapProofObservationErrorContext(c.Context(), err)
+	}
+	if err != nil {
+		return err
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listProofReceipts(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor model.EventActor, params api.ListProofReceiptsParams) (api.ProofReceiptListResponse, error) {
+	response, err := s.proofReceiptService.List(ctx, scope.Organization, scope.Project, scope.Environment, model.ListRequest{
 		Limit: int(ptr.Value(params.Limit)), Cursor: ptr.Value(params.Cursor), Direction: string(ptr.Value(params.Direction)),
 	})
 	if err != nil {
-		return mapServiceError(err)
+		return api.ProofReceiptListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 	receipts := make([]api.ProofReceipt, len(response.Items))
-	scope := proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}
 	for i, receipt := range response.Items {
-		if err := proofreceiptsvc.AuditReceiptRead(c.Context(), s.eventsService, scope, s.eventActor(c), receipt.Receipt.ID); err != nil {
-			return mapProofObservationError(err)
+		if err := proofreceiptsvc.AuditReceiptRead(ctx, s.eventsService, scope, actor, receipt.Receipt.ID); err != nil {
+			return api.ProofReceiptListResponse{}, err
 		}
 		receipts[i] = toAPIProofReceipt(receipt)
 	}
-	return c.JSON(api.ProofReceiptListResponse{Receipts: receipts, HasMore: response.HasMore, NextCursor: response.NextCursor, PrevCursor: response.PrevCursor})
+	return api.ProofReceiptListResponse{Receipts: receipts, HasMore: response.HasMore, NextCursor: response.NextCursor, PrevCursor: response.PrevCursor}, nil
 }
 
 func (s *server) GetProofReceipt(c fiber.Ctx, slugParam api.SlugParam, projectSlugParam api.ProjectSlugParam, environmentSlugParam api.EnvironmentSlugParam, receiptSlugParam api.ProofReceiptSlugParam) error {
@@ -67,26 +80,39 @@ func (s *server) GetProofReceipt(c fiber.Ctx, slugParam api.SlugParam, projectSl
 		s.recordObservationAccessRejection(c, proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}, model.Read, model.ResourcePipelines)
 		return err
 	}
-	receipt, err := s.proofReceiptService.Get(c.Context(), orgSlug, projectSlug, environmentSlug, receiptSlug)
+	scope := proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}
+	result, err := s.getProofReceipt(c.Context(), scope, s.eventActor(c), receiptSlug, func(_ context.Context, target model.AuthorizationTarget, id int64) error {
+		return s.authorizeRetainedTarget(c, orgSlug, model.ResourceDataSources, target, "", id) //nolint:contextcheck // REST authorization retains its Fiber route and principal.
+	})
+	if xerror.Is(err, proofreceiptsvc.ErrObservationAuditUnavailable) {
+		return mapProofObservationErrorContext(c.Context(), err)
+	}
 	if err != nil {
-		return mapServiceError(err)
+		return err
 	}
-	if authorization.DelegatedSource(c.Context()) != "" {
-		scope := proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}
+	return c.JSON(result)
+}
+
+func (s *server) getProofReceipt(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor model.EventActor, id slug.Slug, authorizeSource func(context.Context, model.AuthorizationTarget, int64) error) (api.ProofReceipt, error) {
+	receipt, err := s.proofReceiptService.Get(ctx, scope.Organization, scope.Project, scope.Environment, id)
+	if err != nil {
+		return api.ProofReceipt{}, mapServiceErrorContext(ctx, err)
+	}
+	if authorization.DelegatedSource(ctx) != "" {
 		source := model.AuthorizationTarget{Kind: "datasources", Slug: receipt.SourceSlug}
-		if source.Slug == "" || source.Slug != receipt.Receipt.Candidate.ProviderConnectionSlug {
-			s.recordObservationAccessRejection(c, scope, model.Read, model.ResourceDataSources)
-			return apierror.Forbidden(model.ResourceDataSources.String(), model.Read.String())
+		if receipt.SourceID <= 0 || source.Slug == "" || source.Slug != receipt.Receipt.Candidate.ProviderConnectionSlug {
+			s.auditObservationAccessRejection(ctx, scope, actor, model.Read, model.ResourceDataSources)
+			return api.ProofReceipt{}, apierror.Forbidden(model.ResourceDataSources.String(), model.Read.String())
 		}
-		if err := s.authorizeRetainedTarget(c, orgSlug, model.ResourceDataSources, source, "", receipt.SourceID); err != nil {
-			s.recordObservationAccessRejection(c, scope, model.Read, model.ResourceDataSources)
-			return err
+		if err := authorizeSource(ctx, source, receipt.SourceID); err != nil {
+			s.auditObservationAccessRejection(ctx, scope, actor, model.Read, model.ResourceDataSources)
+			return api.ProofReceipt{}, err
 		}
 	}
-	if err := proofreceiptsvc.AuditReceiptRead(c.Context(), s.eventsService, proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}, s.eventActor(c), receiptSlug); err != nil {
-		return mapProofObservationError(err)
+	if err := proofreceiptsvc.AuditReceiptRead(ctx, s.eventsService, scope, actor, id); err != nil {
+		return api.ProofReceipt{}, err
 	}
-	return c.JSON(toAPIProofReceipt(receipt))
+	return toAPIProofReceipt(receipt), nil
 }
 
 func toAPIProofReceipt(detail *proofreceiptsvc.ReceiptDetail) api.ProofReceipt {

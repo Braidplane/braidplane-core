@@ -551,7 +551,15 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkProofReceiptCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request)
+		modern := newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		call := func(token, name, args string, status int) string {
+			if token == machineToken {
+				return legacy(token, name, args, status)
+			}
+			return modern(token, name, args, status)
+		}
+		checkProofReceiptCatalog(t, db, readOnly.AccessToken, machineToken, nativeKey, request, call)
 	})
 	t.Run("environment catalog reads use the selected scope", func(t *testing.T) {
 		const catalog = "/environments"

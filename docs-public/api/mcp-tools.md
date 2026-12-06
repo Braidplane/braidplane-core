@@ -159,6 +159,34 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
+## `list_proof_receipts`
+
+Lists protected informational receipts for one project environment, newest first. Live claims and lifecycle links are projected against current state using the same rules as the receipt detail endpoint for native credentials. Delegated lists require `pipelines:read` on the project environment and organization-wide repository source read. These lists show retained receipt verdicts and candidate-scoped claims for current repository sources.
+
+OpenAPI operation `listProofReceipts` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts`.
+
+REST responses
+
+- `200` Paginated list of Proof Preview receipts
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Resource not found
+- `503` Receipt access audit unavailable
+
+## `get_proof_receipt`
+
+Returns a protected informational receipt. Explicitly authorized live claims are revalidated against current policy, target, credential, and expiry when live observation admission is configured for native credentials. Delegated reads require `pipelines:read` on the selected receipt and access to its recorded repository source. These reads show the retained verdict and candidate-scoped claims.
+
+OpenAPI operation `getProofReceipt` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-receipts/{receipt_slug}`.
+
+REST responses
+
+- `200` Proof Preview receipt
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Proof receipt not found
+- `503` Receipt access audit unavailable
+
 ## `revoke_member_invitation`
 
 Revokes a pending invitation so its acceptance link can no longer grant membership.

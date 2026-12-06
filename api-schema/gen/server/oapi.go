@@ -52404,6 +52404,15 @@ func (response ListProofReceipts200JSONResponse) VisitListProofReceiptsResponse(
 	return ctx.JSON(&response.Body)
 }
 
+type ListProofReceipts401JSONResponse ErrorResponse
+
+func (response ListProofReceipts401JSONResponse) VisitListProofReceiptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ListProofReceipts403JSONResponse ErrorResponse
 
 func (response ListProofReceipts403JSONResponse) VisitListProofReceiptsResponse(ctx fiber.Ctx) error {
@@ -52527,6 +52536,15 @@ func (response GetProofReceipt200JSONResponse) VisitGetProofReceiptResponse(ctx 
 	return ctx.JSON(&response.Body)
 }
 
+type GetProofReceipt401JSONResponse ErrorResponse
+
+func (response GetProofReceipt401JSONResponse) VisitGetProofReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type GetProofReceipt403JSONResponse ErrorResponse
 
 func (response GetProofReceipt403JSONResponse) VisitGetProofReceiptResponse(ctx fiber.Ctx) error {
@@ -52541,6 +52559,15 @@ type GetProofReceipt404JSONResponse ErrorResponse
 func (response GetProofReceipt404JSONResponse) VisitGetProofReceiptResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type GetProofReceipt503JSONResponse ErrorResponse
+
+func (response GetProofReceipt503JSONResponse) VisitGetProofReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
