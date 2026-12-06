@@ -394,6 +394,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List pipeline triggers in a project environment"
 		case "getPipelineTrigger":
 			operation = "View one pipeline trigger definition"
+		case "deletePipelineTrigger":
+			operation = "Delete a pipeline trigger and revoke its webhook credentials"
 		case "listPipelineWebhookDeliveries":
 			operation = "List webhook delivery status for a pipeline trigger"
 		case "getPipelineWebhookDelivery":

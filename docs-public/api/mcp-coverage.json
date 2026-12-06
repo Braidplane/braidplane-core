@@ -1729,9 +1729,10 @@
     },
     {
       "id": "deletePipelineTrigger",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery",
+      "acceptance": "exact trigger authority with write consent and required webhook audit",
+      "tool": "delete_pipeline_trigger",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
@@ -1739,14 +1740,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "pipeline_triggers:delete"
         ],
         "selectors": [
           "pipeline_triggers:delete=pipeline_triggers"
-        ]
+        ],
+        "conditions": "Deletes the selected trigger and its schedule fires and webhook deliveries and retry attempts; revokes webhook credentials and retained completion revisions"
       }
     },
     {
@@ -12013,6 +12017,115 @@
           {
             "status": "404",
             "description": "Organization, project, environment, or trigger not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_pipeline_trigger",
+      "operation": "deletePipelineTrigger",
+      "successStatus": "204",
+      "effect": "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery",
+      "acceptance": "exact trigger authority with write consent and required webhook audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
+        "description": "Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_trigger_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline trigger"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_trigger_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Pipeline trigger deleted"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, environment, or trigger not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "A retained run still references one of the trigger's webhook deliveries",
             "mediaTypes": [
               "application/json"
             ]
