@@ -16894,6 +16894,79 @@ func (q *Queries) FindScopedProofObservationJob(ctx context.Context, arg FindSco
 	return i, err
 }
 
+const findStandingTriggerDelegation = `-- name: FindStandingTriggerDelegation :one
+SELECT d.operation, d.operation_scope_key, d.principal_id,
+    trigger.id AS trigger_id, trigger.pipeline_id, trigger.project_environment_id,
+    COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug,
+    COALESCE(u.operation_scope_keys, m.operation_scope_keys, '{}'::text[]) AS operation_scope_keys,
+    (trigger.revision = d.trigger_revision AND trigger.enabled
+        AND trigger.pipeline_slug = $1::text
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL) AS current_revision
+FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers trigger ON trigger.id = d.pipeline_trigger_id
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+LEFT JOIN active_mcp_oauth_user_grants u
+    ON (u.grant_id, u.issuer, u.audience) = (d.user_grant_id, d.issuer, d.audience)
+    AND u.organization_slug = o.slug AND d.principal_id = 'member:' || u.member_id::text
+    AND d.operation_scope_key = ANY(u.operation_scope_keys)
+LEFT JOIN active_mcp_oauth_machine_clients m
+    ON (m.issuer, m.audience, m.client_id) = (d.issuer, d.audience, d.machine_client_id)
+    AND m.organization_slug = o.slug AND d.principal_id = 'api_key:' || m.api_key_id::text
+    AND d.operation_scope_key = ANY(m.operation_scope_keys)
+WHERE o.slug = $2 AND p.slug = $3 AND e.slug = $4
+    AND trigger.slug = $5 AND d.trigger_revision = $6
+`
+
+type FindStandingTriggerDelegationParams struct {
+	PipelineSlug    string
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	TriggerRevision int64
+}
+
+type FindStandingTriggerDelegationRow struct {
+	Operation            string
+	OperationScopeKey    string
+	PrincipalID          string
+	TriggerID            int
+	PipelineID           int64
+	ProjectEnvironmentID int64
+	UserSlug             string
+	ApiKeySlug           string
+	OperationScopeKeys   []string
+	CurrentRevision      pgtype.Bool
+}
+
+func (q *Queries) FindStandingTriggerDelegation(ctx context.Context, arg FindStandingTriggerDelegationParams) (FindStandingTriggerDelegationRow, error) {
+	row := q.db.QueryRow(ctx, findStandingTriggerDelegation,
+		arg.PipelineSlug,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
+	)
+	var i FindStandingTriggerDelegationRow
+	err := row.Scan(
+		&i.Operation,
+		&i.OperationScopeKey,
+		&i.PrincipalID,
+		&i.TriggerID,
+		&i.PipelineID,
+		&i.ProjectEnvironmentID,
+		&i.UserSlug,
+		&i.ApiKeySlug,
+		&i.OperationScopeKeys,
+		&i.CurrentRevision,
+	)
+	return i, err
+}
+
 const findStaticCredentialByDataSource = `-- name: FindStaticCredentialByDataSource :one
 SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
 FROM credentials c
@@ -34698,6 +34771,60 @@ func (q *Queries) SaveSchedulePreflight(ctx context.Context, arg SaveSchedulePre
 		arg.TriggerSlug,
 		arg.TriggerRevision,
 		arg.ScheduledFireAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveStandingTriggerDelegation = `-- name: SaveStandingTriggerDelegation :execrows
+INSERT INTO pipeline_trigger_delegations (
+    pipeline_trigger_id, trigger_revision, operation, operation_scope_key, issuer, audience,
+    user_grant_id, machine_client_id, principal_id
+)
+SELECT trigger.id, trigger.revision, $1, $2,
+    $3, $4, $5,
+    $6, $7
+FROM pipeline_triggers trigger
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+WHERE o.slug = $8 AND p.slug = $9 AND e.slug = $10
+    AND trigger.slug = $11 AND trigger.revision = $12
+    AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+`
+
+type SaveStandingTriggerDelegationParams struct {
+	Operation         string
+	OperationScopeKey string
+	Issuer            string
+	Audience          string
+	UserGrantID       pgtype.Int8
+	MachineClientID   pgtype.Text
+	PrincipalID       string
+	OrgSlug           slug.Slug
+	ProjectSlug       slug.Slug
+	EnvironmentSlug   slug.Slug
+	TriggerSlug       slug.Slug
+	TriggerRevision   int64
+}
+
+func (q *Queries) SaveStandingTriggerDelegation(ctx context.Context, arg SaveStandingTriggerDelegationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveStandingTriggerDelegation,
+		arg.Operation,
+		arg.OperationScopeKey,
+		arg.Issuer,
+		arg.Audience,
+		arg.UserGrantID,
+		arg.MachineClientID,
+		arg.PrincipalID,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
 	)
 	if err != nil {
 		return 0, err

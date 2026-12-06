@@ -15242,3 +15242,45 @@ FOR SHARE OF q;
 
 -- name: LockDeploymentPreviewRuntimeVariables :one
 SELECT o.slug FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR SHARE;
+
+-- name: SaveStandingTriggerDelegation :execrows
+INSERT INTO pipeline_trigger_delegations (
+    pipeline_trigger_id, trigger_revision, operation, operation_scope_key, issuer, audience,
+    user_grant_id, machine_client_id, principal_id
+)
+SELECT trigger.id, trigger.revision, sqlc.arg('operation'), sqlc.arg('operation_scope_key'),
+    sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.narg('user_grant_id'),
+    sqlc.narg('machine_client_id'), sqlc.arg('principal_id')
+FROM pipeline_triggers trigger
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+    AND trigger.slug = sqlc.arg('trigger_slug') AND trigger.revision = sqlc.arg('trigger_revision')
+    AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL;
+
+-- name: FindStandingTriggerDelegation :one
+SELECT d.operation, d.operation_scope_key, d.principal_id,
+    trigger.id AS trigger_id, trigger.pipeline_id, trigger.project_environment_id,
+    COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug,
+    COALESCE(u.operation_scope_keys, m.operation_scope_keys, '{}'::text[]) AS operation_scope_keys,
+    (trigger.revision = d.trigger_revision AND trigger.enabled
+        AND trigger.pipeline_slug = sqlc.arg('pipeline_slug')::text
+        AND pe.deleted_at IS NULL AND e.deleted_at IS NULL) AS current_revision
+FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers trigger ON trigger.id = d.pipeline_trigger_id
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+LEFT JOIN active_mcp_oauth_user_grants u
+    ON (u.grant_id, u.issuer, u.audience) = (d.user_grant_id, d.issuer, d.audience)
+    AND u.organization_slug = o.slug AND d.principal_id = 'member:' || u.member_id::text
+    AND d.operation_scope_key = ANY(u.operation_scope_keys)
+LEFT JOIN active_mcp_oauth_machine_clients m
+    ON (m.issuer, m.audience, m.client_id) = (d.issuer, d.audience, d.machine_client_id)
+    AND m.organization_slug = o.slug AND d.principal_id = 'api_key:' || m.api_key_id::text
+    AND d.operation_scope_key = ANY(m.operation_scope_keys)
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+    AND trigger.slug = sqlc.arg('trigger_slug') AND d.trigger_revision = sqlc.arg('trigger_revision');
