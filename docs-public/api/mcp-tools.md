@@ -61,6 +61,26 @@ REST responses
 - `200` Invitation details
 - `404` Invitation not found
 
+## `remove_member`
+
+Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
+
+OpenAPI operation `removeMember` uses `DELETE /organizations/{slug}/members/{user_slug}`.
+
+REST responses
+
+- `204` Member removed
+- `400` Invalid member selector or attempted removal of the last administrator
+- `401` Authentication required or credential is bound to another organization
+- `403` The caller lacks permission or write consent
+- `404` Member not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `get_role`
 
 Returns the role identified by its slug.
@@ -658,6 +678,19 @@ REST responses
 
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
+
+## `prepare_data_source_setup`
+
+Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+
+OpenAPI operation `prepareDataSourceSetup` uses `GET /organizations/{slug}/data-source-setup`.
+
+REST responses
+
+- `200` Setup information for the authorized organization
+- `401` Authentication required
+- `403` Data source create permission is required
+- `503` Data source setup is unavailable on this installation
 
 ## `list_environment_runtime_variables`
 

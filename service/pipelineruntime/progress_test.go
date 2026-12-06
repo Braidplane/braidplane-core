@@ -3,13 +3,17 @@ package pipelineruntime
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
@@ -130,6 +134,46 @@ func TestProgressPreservesAcceptedAndWorkerStartedFacts(t *testing.T) {
 	require.Len(t, first.Events, 2)
 }
 
+func TestUncertainSinkPersistsEvidenceAfterWorkerObservationStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{})
+		stopped := make(chan struct{})
+		sinkCalls, evidenceWrites := 0, 0
+		store := &fakeRunStore{
+			observeWorkerFn: func(ctx context.Context, _, _, _ slug.Slug, _ string, _ time.Time) error {
+				close(started)
+				<-ctx.Done()
+				close(stopped)
+				return ctx.Err()
+			},
+			persistRunFn: func(ctx context.Context, _, _, _ slug.Slug, _ *pipelinespec.Pipeline, _ *pipelinerun.RunResult) error {
+				if sinkCalls > 0 {
+					evidenceWrites++
+					require.NoError(t, ctx.Err())
+					select {
+					case <-stopped:
+					default:
+						t.Error("evidence write began with a worker observation still in flight")
+					}
+				}
+				return nil
+			},
+		}
+		runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+			sinkCalls++
+			<-started
+			return writegate.ErrAcknowledgementUncertain
+		}})
+		run, err := runner.Run(t.Context(), progressTestRequest(t))
+		require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+		require.NotNil(t, run)
+		require.Equal(t, "failed", run.Metadata.Status)
+		require.True(t, run.Timeline.Failure.OutcomeUncertain)
+		require.GreaterOrEqual(t, evidenceWrites, 2)
+		require.Equal(t, 1, sinkCalls)
+	})
+}
+
 func TestWorkerObservationFailureCancelsExecutionAndStopsReporter(t *testing.T) {
 	for _, writeErr := range []error{xerror.Unexpected(), pipelinerun.ErrTimelineNotFound} {
 		t.Run(writeErr.Error(), func(t *testing.T) {
@@ -149,7 +193,8 @@ func TestWorkerObservationFailureCancelsExecutionAndStopsReporter(t *testing.T) 
 			runner.clock = testutil.FakeClock{NowFn: func() time.Time {
 				return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC).Add(time.Duration(calls.Load()) * 5 * time.Second)
 			}}
-			ctx, stop := runner.observeWorker(t.Context(), progressTestRequest(t), time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC), time.Millisecond)
+			ctx, stop, release := runner.observeWorker(t.Context(), progressTestRequest(t), time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC), time.Millisecond, new(sync.Mutex))
+			defer release()
 			select {
 			case <-ctx.Done():
 			case <-time.After(time.Second):
@@ -189,7 +234,8 @@ func TestWorkerObservationRecoversWithinStaleWindow(t *testing.T) {
 	runner.clock = testutil.FakeClock{NowFn: func() time.Time {
 		return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC).Add(time.Duration(calls.Load()) * 5 * time.Second)
 	}}
-	ctx, stop := runner.observeWorker(t.Context(), progressTestRequest(t), time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC), time.Millisecond)
+	ctx, stop, release := runner.observeWorker(t.Context(), progressTestRequest(t), time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC), time.Millisecond, new(sync.Mutex))
+	defer release()
 	select {
 	case <-recovered:
 	case <-time.After(time.Second):
@@ -197,4 +243,6 @@ func TestWorkerObservationRecoversWithinStaleWindow(t *testing.T) {
 	}
 	require.NoError(t, ctx.Err())
 	require.NoError(t, stop())
+	require.NoError(t, stop())
+	require.NoError(t, ctx.Err(), "terminal publication still needs the worker context")
 }

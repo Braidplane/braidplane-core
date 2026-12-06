@@ -971,7 +971,7 @@
       "status": "workflow_stage",
       "workflow": "Data source setup",
       "effects": "creates a source from its configuration and credentials",
-      "sensitiveChannel": "Core data-source form",
+      "sensitiveChannel": "prepare_data_source_setup opens the Core form",
       "acceptance": "Verify organization create permission and deny direct delegated credential submission",
       "policy": {
         "method": "POST",
@@ -5016,6 +5016,32 @@
       }
     },
     {
+      "id": "prepareDataSourceSetup",
+      "status": "tool",
+      "effects": "returns the first-party form link without passing credentials",
+      "acceptance": "organization create permission and an available connector with independent browser authentication",
+      "tool": "prepare_data_source_setup",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-source-setup",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:create"
+        ],
+        "selectors": [
+          "datasources:create=organization"
+        ],
+        "conditions": "Returns a first-party setup link without processing credentials or contacting a provider"
+      }
+    },
+    {
       "id": "prepareProofObservation",
       "status": "pending_policy",
       "effects": "product state change",
@@ -5308,9 +5334,10 @@
     },
     {
       "id": "removeMember",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "tool": "remove_member",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/members/{user_slug}",
@@ -5318,14 +5345,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "members:delete"
         ],
         "selectors": [
           "members:delete=members"
-        ]
+        ],
+        "conditions": "Removes the selected membership and its delegated grants; protects the last administrator"
       }
     },
     {
@@ -5999,7 +6029,7 @@
       "status": "workflow_stage",
       "workflow": "Data source setup",
       "effects": "tests draft connection settings without creating a source",
-      "sensitiveChannel": "Core data-source form",
+      "sensitiveChannel": "prepare_data_source_setup opens the Core form",
       "acceptance": "Verify a draft test keeps credentials in the authorized setup path and creates no source",
       "policy": {
         "method": "POST",
@@ -6905,6 +6935,97 @@
           {
             "status": "404",
             "description": "Invitation not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "remove_member",
+      "operation": "removeMember",
+      "successStatus": "204",
+      "effect": "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/members/{user_slug}",
+        "description": "Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "user_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the user"
+                }
+              },
+              "required": [
+                "user_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Member removed"
+          },
+          {
+            "status": "400",
+            "description": "Invalid member selector or attempted removal of the last administrator",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or credential is bound to another organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The caller lacks permission or write consent",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Member not found",
             "mediaTypes": [
               "application/json"
             ]
@@ -25130,6 +25251,69 @@
           {
             "status": "403",
             "description": "Data source read permission is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_data_source_setup",
+      "operation": "prepareDataSourceSetup",
+      "successStatus": "200",
+      "effect": "returns the first-party form link without passing credentials",
+      "acceptance": "organization create permission and an available connector with independent browser authentication",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-source-setup",
+        "description": "Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "setup_url": {
+              "description": "First-party browser URL that requires its own signed-in session.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "setup_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Setup information for the authorized organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Data source create permission is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Data source setup is unavailable on this installation",
             "mediaTypes": [
               "application/json"
             ]
