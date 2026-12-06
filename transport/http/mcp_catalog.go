@@ -20,9 +20,11 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
 const (
@@ -92,7 +94,18 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method != "tools/list" {
-				return next(ctx, method, req)
+				result, err := next(ctx, method, req)
+				if err != nil {
+					return result, err
+				}
+				switch info := result.(type) {
+				case *mcp.DiscoverResult:
+					info.Instructions = mcpRunFailureInstructions(ctx, entries)
+					info.Cacheable = mcp.Cacheable{CacheScope: "private"}
+				case *mcp.InitializeResult:
+					info.Instructions = mcpRunFailureInstructions(ctx, entries)
+				}
+				return result, nil
 			}
 			list := req.(*mcp.ListToolsRequest)
 			cursor := ""
@@ -106,7 +119,24 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 			return listMCPTools(ctx, entries, cursor, mcpMaxResultBytes-len(envelope)-mcpEnvelopeAllowance)
 		}
 	})
+	server.AddReceivingMiddleware(mcpDeploymentDiscoveryMiddleware(entries))
 	return server, nil
+}
+
+func mcpRunFailureInstructions(ctx context.Context, entries []mcpCatalogEntry) string {
+	for _, name := range []string{"list_pipeline_runs", "read_run_progress"} {
+		if !slices.ContainsFunc(entries, func(entry mcpCatalogEntry) bool {
+			return entry.Name == name && entry.available() && authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation)
+		}) {
+			return ""
+		}
+	}
+	return "Why did last night's run fail? Use list_pipeline_runs then read_run_progress.\n" +
+		"Use the selected project_slug and environment_slug. Filter runs with query.status set to failed. " +
+		"Follow next_cursor with query.cursor and match started_at to the requested time window and time zone. " +
+		"If multiple runs match, ask which to inspect. Read progress for the selected run_slug. " +
+		"While has_more is true, use next_after_event as query.after_event to find later events. " +
+		"Cite the run, failed step, and recorded failure category when available."
 }
 
 func addMCPTool(server *mcp.Server, tool *mcp.Tool, call mcp.ToolHandler) (err error) {
@@ -184,6 +214,10 @@ func (entry mcpCatalogEntry) available() bool {
 	return entry.Available == nil || entry.Available()
 }
 
+func (entry mcpCatalogEntry) listed(ctx context.Context) bool {
+	return entry.available() && authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation)
+}
+
 func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string, budget int) (*mcp.ListToolsResult, error) {
 	start := 0
 	if cursor != "" {
@@ -202,7 +236,7 @@ func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string,
 		Tools:     make([]*mcp.Tool, 0, mcpCatalogPageSize),
 	}
 	for _, entry := range entries[start:] {
-		if !entry.available() || !authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation) {
+		if !entry.listed(ctx) {
 			continue
 		}
 		if len(result.Tools) == mcpCatalogPageSize || entry.encodedSize > budget {
@@ -351,6 +385,9 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
+		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
+		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
+		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

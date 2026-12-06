@@ -19,6 +19,21 @@ type mcpDocument struct {
 		RequestBodies map[string]mcpRequestBody `yaml:"requestBodies"`
 		Responses     map[string]mcpResponse
 	}
+	internal bool
+}
+
+// MCPProjector derives operation contracts from one OpenAPI 3.0.4 document.
+type MCPProjector struct {
+	doc             mcpDocument
+	operations      map[string]mcpOperationLocation
+	includeInternal bool
+}
+
+type mcpOperationLocation struct {
+	method, path string
+	node         yaml.Node
+	parameters   yaml.Node
+	internal     bool
 }
 
 type mcpOperation struct {
@@ -83,44 +98,91 @@ type MCPFieldOmission struct {
 // MCPOperationSchema projects one reviewed tenant operation from the public
 // OpenAPI source. The transport supplies the organization from the access grant.
 func MCPOperationSchema(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
-	doc, err := mcpSource()
+	projector, err := mcpSource()
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	for path, item := range doc.Paths {
+	return projector.Operation(operationID, successStatus, omissions...)
+}
+
+// NewMCPProjector binds the conversion to a supplied OpenAPI document. An
+// operation or path marked x-internal can use internal schema components and
+// stays local to this projector. The caller selects operations for its catalog.
+func NewMCPProjector(source []byte) (*MCPProjector, error) {
+	return newMCPProjector(source, true)
+}
+
+func newMCPProjector(source []byte, includeInternal bool) (*MCPProjector, error) {
+	var doc mcpDocument
+	if err := yaml.Unmarshal(source, &doc); err != nil {
+		return nil, xerror.Wrapf("read MCP OpenAPI source: %w", err)
+	}
+	if doc.OpenAPI != "3.0.4" {
+		return nil, xerror.Unexpected().Detailf("unsupported MCP OpenAPI dialect %q", doc.OpenAPI)
+	}
+	operations := make(map[string]mcpOperationLocation, len(doc.Paths))
+	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
+		item := doc.Paths[path]
+		var internal bool
+		if marker, found := item["x-internal"]; found {
+			if err := marker.Decode(&internal); err != nil {
+				return nil, xerror.Wrapf("read MCP path %s: %w", path, err)
+			}
+		}
 		for _, method := range []string{"get", "post", "put", "patch", "delete", "head", "options", "trace"} {
 			node, ok := item[method]
 			if !ok {
 				continue
 			}
 			var id struct {
-				ID string `yaml:"operationId"`
+				ID       string `yaml:"operationId"`
+				Internal bool   `yaml:"x-internal"`
 			}
 			if err := node.Decode(&id); err != nil {
-				return MCPOperationContract{}, err
+				return nil, xerror.Wrapf("read MCP operation %s %s: %w", method, path, err)
 			}
-			if id.ID != operationID {
+			if id.ID == "" {
 				continue
 			}
-			var operation mcpOperation
-			if err := node.Decode(&operation); err != nil {
-				return MCPOperationContract{}, err
+			if _, duplicate := operations[id.ID]; duplicate {
+				return nil, xerror.Unexpected().Detailf("duplicate OpenAPI operation ID %q", id.ID)
 			}
-			var inherited []mcpParameter
-			if parameters, present := item["parameters"]; present {
-				if err := parameters.Decode(&inherited); err != nil {
-					return MCPOperationContract{}, err
-				}
+			operations[id.ID] = mcpOperationLocation{
+				method: strings.ToUpper(method), path: path, node: node,
+				parameters: item["parameters"], internal: internal || id.Internal,
 			}
-			contract, err := doc.projectMCPOperation(operation, inherited, successStatus, omissions)
-			if err != nil {
-				return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
-			}
-			contract.Method, contract.Path = strings.ToUpper(method), path
-			return contract, nil
 		}
 	}
-	return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
+	return &MCPProjector{doc: doc, operations: operations, includeInternal: includeInternal}, nil
+}
+
+// Operation projects a selected operation with its reviewed schema omissions.
+func (p *MCPProjector) Operation(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
+	location, found := p.operations[operationID]
+	if !p.includeInternal && (!found || location.internal) {
+		return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
+	}
+	if !found {
+		return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown OpenAPI operation %q", operationID)
+	}
+	var operation mcpOperation
+	if err := location.node.Decode(&operation); err != nil {
+		return MCPOperationContract{}, err
+	}
+	var inherited []mcpParameter
+	if location.parameters.Kind != 0 {
+		if err := location.parameters.Decode(&inherited); err != nil {
+			return MCPOperationContract{}, err
+		}
+	}
+	doc := p.doc
+	doc.internal = location.internal
+	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, omissions)
+	if err != nil {
+		return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
+	}
+	contract.Method, contract.Path = location.method, location.path
+	return contract, nil
 }
 
 func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, omissions []MCPFieldOmission) (MCPOperationContract, error) {
@@ -199,7 +261,7 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required))
+	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required), doc.internal)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("input schema: %w", err)
 	}
@@ -241,7 +303,7 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		if schema["type"] != "object" || schema["nullable"] == true {
 			return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s requires a reviewed MCP result object", status)
 		}
-		contract.OutputSchema, err = exportMCPSchema(outputComponents, schema)
+		contract.OutputSchema, err = exportMCPSchema(outputComponents, schema, doc.internal)
 		if err != nil {
 			return MCPOperationContract{}, xerror.Wrapf("output schema: %w", err)
 		}

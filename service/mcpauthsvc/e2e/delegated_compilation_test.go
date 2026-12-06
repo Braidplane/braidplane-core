@@ -19,10 +19,12 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
-func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService) {
 	t.Helper()
 	const authored = `{"metadata":{"slug":"catalog","name":"Synthetic compilation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders","parameters":{"label":"{{runtime.env.COMPILE_LABEL}}"},"output_contract_ref":{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","representation":"rows","root_shape":"object"}}}]}`
 	pipeline, err := pipelinespec.Load("compile.json", []byte(authored))
@@ -158,6 +160,21 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 			request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), token, flatRequest, http.StatusUnauthorized)
 			request(t, http.MethodPost, strings.Replace(path, "catalog-qa", "catalog-staging", 1), token, flatRequest, http.StatusForbidden)
 		}
+		t.Run("discover deployment comparison and target preview", func(t *testing.T) {
+			checkMCPDeploymentDiscovery(t, server, tokens, readOnly, machine, flat, flatHash, false, request)
+		})
+		t.Run("discover preview for a first deployment", func(t *testing.T) {
+			var deployment json.RawMessage
+			require.NoError(t, db.QueryRow(t.Context(), `DELETE FROM pipeline_deployments WHERE id=71 RETURNING to_jsonb(pipeline_deployments)`).Scan(&deployment))
+			t.Cleanup(func() {
+				_, err := db.Exec(context.WithoutCancel(t.Context()), `INSERT INTO pipeline_deployments SELECT * FROM jsonb_populate_record(NULL::pipeline_deployments, $1)`, deployment)
+				require.NoError(t, err)
+			})
+			checkMCPDeploymentDiscovery(t, server, tokens, readOnly, machine, flat, flatHash, true, request)
+			var deployed bool
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pipeline_deployments WHERE id=71)`).Scan(&deployed))
+			require.False(t, deployed)
+		})
 		var revision int
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))
 		require.Equal(t, 2, revision)

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -10,6 +11,7 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -30,26 +32,29 @@ func (s *server) ListEnvironments(
 		return err
 	}
 
-	response, err := s.environmentsService.ListEnvironments(
-		c.Context(),
-		orgSlug,
-		toEnvironmentsListRequest(params),
-	)
+	response, err := s.listEnvironments(c.Context(), orgSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listEnvironments(ctx context.Context, org slug.Slug, params api.ListEnvironmentsParams) (api.EnvironmentListResponse, error) {
+	response, err := s.environmentsService.ListEnvironments(ctx, org, toEnvironmentsListRequest(params))
+	if err != nil {
+		return api.EnvironmentListResponse{}, err
+	}
 	environments := make([]api.Environment, 0, len(response.Items))
 	for _, environment := range response.Items {
 		environments = append(environments, environmentToHTTP(environment))
 	}
 
-	return c.JSON(api.EnvironmentListResponse{
+	return api.EnvironmentListResponse{
 		Environments: environments,
 		HasMore:      response.HasMore,
 		NextCursor:   response.NextCursor,
 		PrevCursor:   response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) CreateEnvironment(c fiber.Ctx, slugParam api.SlugParam) error {
@@ -66,37 +71,42 @@ func (s *server) CreateEnvironment(c fiber.Ctx, slugParam api.SlugParam) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
+	input, err := newEnvironmentFromHTTP(req)
+	if err != nil {
+		return err
+	}
+	created, err := s.createEnvironment(c.Context(), orgSlug, input)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	return c.Status(fiber.StatusCreated).JSON(created)
+}
 
+func newEnvironmentFromHTTP(req api.NewEnvironment) (model.NewEnvironment, error) {
 	var environmentSlug slug.Slug
 	if req.Slug != nil {
 		parsedSlug, err := slug.New(*req.Slug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid environment slug: %v", err))
+			return model.NewEnvironment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid environment slug: %v", err))
 		}
 		environmentSlug = parsedSlug
 	}
 	environmentColor, err := environmentColorFromHTTP(req.Color)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid environment color: %v", err))
+		return model.NewEnvironment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid environment color: %v", err))
 	}
+	return model.NewEnvironment{
+		Name: req.Name, Slug: environmentSlug, Description: environmentDescriptionFromHTTP(req.Description),
+		Color: environmentColor, Protected: req.Protected != nil && *req.Protected,
+	}, nil
+}
 
-	created, err := s.environmentsService.CreateEnvironment(
-		c.Context(),
-		orgSlug,
-		model.NewEnvironment{
-			Name:        req.Name,
-			Slug:        environmentSlug,
-			Description: environmentDescriptionFromHTTP(req.Description),
-			Color:       environmentColor,
-			Protected:   req.Protected != nil && *req.Protected,
-		},
-		s.eventActor(c),
-	)
+func (s *server) createEnvironment(ctx context.Context, org slug.Slug, input model.NewEnvironment) (api.Environment, error) {
+	created, err := s.environmentsService.CreateEnvironment(ctx, org, input, reqctx.AuditActor(ctx))
 	if err != nil {
-		return mapServiceError(err)
+		return api.Environment{}, err
 	}
-
-	return c.Status(fiber.StatusCreated).JSON(environmentToHTTP(*created))
+	return environmentToHTTP(*created), nil
 }
 
 func (s *server) GetEnvironment(
@@ -113,16 +123,20 @@ func (s *server) GetEnvironment(
 		return err
 	}
 
-	environment, err := s.environmentsService.GetEnvironment(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-	)
+	environment, err := s.getEnvironment(c.Context(), orgSlug, environmentSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(environmentToHTTP(*environment))
+	return c.JSON(environment)
+}
+
+func (s *server) getEnvironment(ctx context.Context, org, env slug.Slug) (api.Environment, error) {
+	environment, err := s.environmentsService.GetEnvironment(ctx, org, env)
+	if err != nil {
+		return api.Environment{}, err
+	}
+	return environmentToHTTP(*environment), nil
 }
 
 func (s *server) UpdateEnvironment(
@@ -146,33 +160,38 @@ func (s *server) UpdateEnvironment(
 	if !jsonBodyHasBoolField(c.Body(), "protected") {
 		return apierror.ValidationFailed("protected is required")
 	}
-	environmentColor, err := environmentColorFromHTTP(req.Color)
+	input, err := updateEnvironmentFromHTTP(req)
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid environment color: %v", err))
+		return err
 	}
-	var confirmation *slug.Slug
-	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
-	}
-
-	environment, err := s.environmentsService.UpdateEnvironment(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		model.UpdateEnvironment{
-			Name:                             req.Name,
-			Description:                      environmentDescriptionFromHTTP(req.Description),
-			Color:                            environmentColor,
-			Protected:                        req.Protected,
-			ProtectedEnvironmentConfirmation: confirmation,
-		},
-		s.eventActor(c),
-	)
+	environment, err := s.updateEnvironment(c.Context(), orgSlug, environmentSlug, input)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(environment)
+}
 
-	return c.JSON(environmentToHTTP(*environment))
+func updateEnvironmentFromHTTP(req api.UpdateEnvironment) (model.UpdateEnvironment, error) {
+	environmentColor, err := environmentColorFromHTTP(req.Color)
+	if err != nil {
+		return model.UpdateEnvironment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid environment color: %v", err))
+	}
+	var confirmation *slug.Slug
+	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
+		return model.UpdateEnvironment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+	}
+	return model.UpdateEnvironment{
+		Name: req.Name, Description: environmentDescriptionFromHTTP(req.Description), Color: environmentColor,
+		Protected: req.Protected, ProtectedEnvironmentConfirmation: confirmation,
+	}, nil
+}
+
+func (s *server) updateEnvironment(ctx context.Context, org, env slug.Slug, input model.UpdateEnvironment) (api.Environment, error) {
+	environment, err := s.environmentsService.UpdateEnvironment(ctx, org, env, input, reqctx.AuditActor(ctx))
+	if err != nil {
+		return api.Environment{}, err
+	}
+	return environmentToHTTP(*environment), nil
 }
 
 func jsonBodyHasBoolField(body []byte, field string) bool {
@@ -238,27 +257,29 @@ func (s *server) ListProjectEnvironments(
 		return err
 	}
 
-	response, err := s.environmentsService.ListProjectEnvironments(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		toProjectEnvironmentsListRequest(params),
-	)
+	response, err := s.listProjectEnvironments(c.Context(), orgSlug, projectSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listProjectEnvironments(ctx context.Context, org, project slug.Slug, params api.ListProjectEnvironmentsParams) (api.ProjectEnvironmentListResponse, error) {
+	response, err := s.environmentsService.ListProjectEnvironments(ctx, org, project, toProjectEnvironmentsListRequest(params))
+	if err != nil {
+		return api.ProjectEnvironmentListResponse{}, err
+	}
 	projectEnvironments := make([]api.ProjectEnvironment, 0, len(response.Items))
 	for _, projectEnvironment := range response.Items {
 		projectEnvironments = append(projectEnvironments, projectEnvironmentToHTTP(projectEnvironment))
 	}
 
-	return c.JSON(api.ProjectEnvironmentListResponse{
+	return api.ProjectEnvironmentListResponse{
 		ProjectEnvironments: projectEnvironments,
 		HasMore:             response.HasMore,
 		NextCursor:          response.NextCursor,
 		PrevCursor:          response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) EnableProjectEnvironment(
@@ -286,27 +307,33 @@ func (s *server) EnableProjectEnvironment(
 			return apierror.InvalidRequestBody()
 		}
 	}
-	var confirmation *slug.Slug
-	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+	input, err := enableProjectEnvironmentFromHTTP(req)
+	if err != nil {
+		return err
 	}
-
-	projectEnvironment, err := s.environmentsService.EnableProjectEnvironment(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		model.EnableProjectEnvironment{
-			IsDefault:                        req.IsDefault != nil && *req.IsDefault,
-			ProtectedEnvironmentConfirmation: confirmation,
-		},
-		s.eventActor(c),
-	)
+	projectEnvironment, err := s.enableProjectEnvironment(c.Context(), orgSlug, projectSlug, environmentSlug, input)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(projectEnvironment)
+}
 
-	return c.JSON(projectEnvironmentToHTTP(*projectEnvironment))
+func enableProjectEnvironmentFromHTTP(req api.EnableProjectEnvironmentRequest) (model.EnableProjectEnvironment, error) {
+	var confirmation *slug.Slug
+	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
+		return model.EnableProjectEnvironment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+	}
+	return model.EnableProjectEnvironment{
+		IsDefault: req.IsDefault != nil && *req.IsDefault, ProtectedEnvironmentConfirmation: confirmation,
+	}, nil
+}
+
+func (s *server) enableProjectEnvironment(ctx context.Context, org, project, env slug.Slug, input model.EnableProjectEnvironment) (api.ProjectEnvironment, error) {
+	projectEnvironment, err := s.environmentsService.EnableProjectEnvironment(ctx, org, project, env, input, reqctx.AuditActor(ctx))
+	if err != nil {
+		return api.ProjectEnvironment{}, err
+	}
+	return projectEnvironmentToHTTP(*projectEnvironment), nil
 }
 
 func (s *server) DisableProjectEnvironment(
@@ -333,18 +360,15 @@ func (s *server) DisableProjectEnvironment(
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
 	}
 
-	if err := s.environmentsService.DisableProjectEnvironment(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		confirmation,
-		s.eventActor(c),
-	); err != nil {
+	if err := s.disableProjectEnvironment(c.Context(), orgSlug, projectSlug, environmentSlug, confirmation); err != nil {
 		return mapServiceError(err)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) disableProjectEnvironment(ctx context.Context, org, project, env slug.Slug, confirmation *slug.Slug) error {
+	return s.environmentsService.DisableProjectEnvironment(ctx, org, project, env, confirmation, reqctx.AuditActor(ctx))
 }
 
 func (s *server) ListEnvironmentRuntimeVariables(
@@ -362,27 +386,29 @@ func (s *server) ListEnvironmentRuntimeVariables(
 		return err
 	}
 
-	response, err := s.environmentsService.ListRuntimeVariables(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		toEnvironmentRuntimeVariablesListRequest(params),
-	)
+	response, err := s.listEnvironmentRuntimeVariables(c.Context(), orgSlug, environmentSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listEnvironmentRuntimeVariables(ctx context.Context, org, env slug.Slug, params api.ListEnvironmentRuntimeVariablesParams) (api.RuntimeVariableListResponse, error) {
+	response, err := s.environmentsService.ListRuntimeVariables(ctx, org, env, toEnvironmentRuntimeVariablesListRequest(params))
+	if err != nil {
+		return api.RuntimeVariableListResponse{}, err
+	}
 	variables := make([]api.RuntimeVariable, 0, len(response.Items))
 	for _, variable := range response.Items {
 		variables = append(variables, runtimeVariableToHTTP(variable))
 	}
 
-	return c.JSON(api.RuntimeVariableListResponse{
+	return api.RuntimeVariableListResponse{
 		RuntimeVariables: variables,
 		HasMore:          response.HasMore,
 		NextCursor:       response.NextCursor,
 		PrevCursor:       response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) GetEnvironmentRuntimeVariable(
@@ -400,17 +426,20 @@ func (s *server) GetEnvironmentRuntimeVariable(
 		return err
 	}
 
-	variable, err := s.environmentsService.GetRuntimeVariable(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		runtimeVariableKeyParam,
-	)
+	variable, err := s.getEnvironmentRuntimeVariable(c.Context(), orgSlug, environmentSlug, runtimeVariableKeyParam)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(runtimeVariableToHTTP(*variable))
+	return c.JSON(variable)
+}
+
+func (s *server) getEnvironmentRuntimeVariable(ctx context.Context, org, env slug.Slug, key string) (api.RuntimeVariable, error) {
+	variable, err := s.environmentsService.GetRuntimeVariable(ctx, org, env, key)
+	if err != nil {
+		return api.RuntimeVariable{}, err
+	}
+	return runtimeVariableToHTTP(*variable), nil
 }
 
 func (s *server) UpsertEnvironmentRuntimeVariable(
@@ -432,37 +461,42 @@ func (s *server) UpsertEnvironmentRuntimeVariable(
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
+	input, err := upsertRuntimeVariableFromHTTP(runtimeVariableKeyParam, req)
+	if err != nil {
+		return err
+	}
+	variable, err := s.upsertEnvironmentRuntimeVariable(c.Context(), orgSlug, environmentSlug, input)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	return c.JSON(variable)
+}
+
+func upsertRuntimeVariableFromHTTP(key string, req api.UpsertRuntimeVariable) (model.UpsertRuntimeVariable, error) {
 	if req.Value == "" {
-		return apierror.ValidationFailed("runtime variable value is required")
+		return model.UpsertRuntimeVariable{}, apierror.ValidationFailed("runtime variable value is required")
 	}
 
 	valueType, err := model.RuntimeVariableValueTypeString(string(req.ValueType))
 	if err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid runtime variable value type: %v", err))
+		return model.UpsertRuntimeVariable{}, apierror.ValidationFailed(fmt.Sprintf("Invalid runtime variable value type: %v", err))
 	}
 	var confirmation *slug.Slug
 	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+		return model.UpsertRuntimeVariable{}, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
 	}
+	return model.UpsertRuntimeVariable{
+		Key: key, ValueType: valueType, Value: req.Value, Description: runtimeVariableDescriptionFromHTTP(req.Description),
+		ProtectedEnvironmentConfirmation: confirmation,
+	}, nil
+}
 
-	variable, err := s.environmentsService.UpsertRuntimeVariable(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		model.UpsertRuntimeVariable{
-			Key:                              runtimeVariableKeyParam,
-			ValueType:                        valueType,
-			Value:                            req.Value,
-			Description:                      runtimeVariableDescriptionFromHTTP(req.Description),
-			ProtectedEnvironmentConfirmation: confirmation,
-		},
-		s.eventActor(c),
-	)
+func (s *server) upsertEnvironmentRuntimeVariable(ctx context.Context, org, env slug.Slug, input model.UpsertRuntimeVariable) (api.RuntimeVariable, error) {
+	variable, err := s.environmentsService.UpsertRuntimeVariable(ctx, org, env, input, reqctx.AuditActor(ctx))
 	if err != nil {
-		return mapServiceError(err)
+		return api.RuntimeVariable{}, err
 	}
-
-	return c.JSON(runtimeVariableToHTTP(*variable))
+	return runtimeVariableToHTTP(*variable), nil
 }
 
 func (s *server) DeleteEnvironmentRuntimeVariable(
@@ -485,18 +519,15 @@ func (s *server) DeleteEnvironmentRuntimeVariable(
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
 	}
 
-	if err := s.environmentsService.DeleteRuntimeVariable(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		runtimeVariableKeyParam,
-		confirmation,
-		s.eventActor(c),
-	); err != nil {
+	if err := s.deleteEnvironmentRuntimeVariable(c.Context(), orgSlug, environmentSlug, runtimeVariableKeyParam, confirmation); err != nil {
 		return mapServiceError(err)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) deleteEnvironmentRuntimeVariable(ctx context.Context, org, env slug.Slug, key string, confirmation *slug.Slug) error {
+	return s.environmentsService.DeleteRuntimeVariable(ctx, org, env, key, confirmation, reqctx.AuditActor(ctx))
 }
 
 func (s *server) ListEnvironmentSecrets(
@@ -514,27 +545,29 @@ func (s *server) ListEnvironmentSecrets(
 		return err
 	}
 
-	response, err := s.environmentsService.ListEnvironmentSecrets(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		toEnvironmentSecretsListRequest(params),
-	)
+	response, err := s.listEnvironmentSecrets(c.Context(), orgSlug, environmentSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listEnvironmentSecrets(ctx context.Context, org, env slug.Slug, params api.ListEnvironmentSecretsParams) (api.EnvironmentSecretListResponse, error) {
+	response, err := s.environmentsService.ListEnvironmentSecrets(ctx, org, env, toEnvironmentSecretsListRequest(params))
+	if err != nil {
+		return api.EnvironmentSecretListResponse{}, err
+	}
 	secrets := make([]api.EnvironmentSecret, 0, len(response.Items))
 	for _, secret := range response.Items {
 		secrets = append(secrets, environmentSecretToHTTP(secret))
 	}
 
-	return c.JSON(api.EnvironmentSecretListResponse{
+	return api.EnvironmentSecretListResponse{
 		EnvironmentSecrets: secrets,
 		HasMore:            response.HasMore,
 		NextCursor:         response.NextCursor,
 		PrevCursor:         response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) GetEnvironmentSecret(
@@ -552,17 +585,20 @@ func (s *server) GetEnvironmentSecret(
 		return err
 	}
 
-	secret, err := s.environmentsService.GetEnvironmentSecret(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		environmentSecretKeyParam,
-	)
+	secret, err := s.getEnvironmentSecret(c.Context(), orgSlug, environmentSlug, environmentSecretKeyParam)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(environmentSecretToHTTP(*secret))
+	return c.JSON(secret)
+}
+
+func (s *server) getEnvironmentSecret(ctx context.Context, org, env slug.Slug, key string) (api.EnvironmentSecret, error) {
+	secret, err := s.environmentsService.GetEnvironmentSecret(ctx, org, env, key)
+	if err != nil {
+		return api.EnvironmentSecret{}, err
+	}
+	return environmentSecretToHTTP(*secret), nil
 }
 
 func (s *server) UpsertEnvironmentSecret(

@@ -94,8 +94,10 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   }
   ```
 
-  For `tools/call`, mirror the tool name in `Mcp-Name`. Notifications may omit
-  `Mcp-Method`.
+  For `tools/call`, mirror the tool name in one `Mcp-Name` header. Encode
+  names with non-ASCII characters as `=?base64?<encoded UTF-8>?=`. Core checks
+  the same mirror on prompt and resource requests before returning the
+  unsupported-method response. Notifications may omit `Mcp-Method`.
 - The 2025-11-25 revision uses `initialize` and `notifications/initialized`. Send
   `MCP-Protocol-Version: 2025-11-25` on requests after `initialize`.
 - Send a single JSON-RPC message with JSON content and accept JSON and
@@ -120,9 +122,29 @@ action per HTTP method and route alongside any referenced OpenAPI operation IDs.
 Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
+
+When the installation and grant expose both run inspection tools, discovery
+and legacy initialization describe how to investigate a failed run. Use
+`list_pipeline_runs` for the selected project and environment and follow its
+cursor to find runs in the requested time window. Use `read_run_progress` for
+the selected run and follow its event cursor to find the failed step. Cite the
+step and failure category when recorded.
+
 CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
+
+## Deployment comparison
+
+In both protocol revisions the server can guide clients through inspecting a
+candidate. The current grant and installation must expose the comparison tool.
+Use it with the candidate spec, then cite the baseline and candidate hashes,
+deployment revision, and findings. An unsaved spec can be compared.
+
+When the grant also exposes target preview, pass the saved candidate's hash to
+preview its targets. For a first deployment, preview can use the saved hash
+directly. Report that there is no deployment only when the preview explicitly
+reports it. Cite the preview digest and repeat comparison if the revision changed.
 
 ## Local checks
 
