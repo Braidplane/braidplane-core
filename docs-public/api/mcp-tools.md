@@ -48,6 +48,29 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `get_project_repository_setup`
+
+Inspect resumable project repository setup
+
+OpenAPI operation `getProjectRepositorySetup` uses `GET /organizations/{slug}/projects/{project_slug}/repository-setup`.
+
+REST responses
+
+- `200` Durable setup progress without provider credentials
+- `204` No repository setup has started
+- `404` Project not found
+
+## `get_project_repository_setup_attempt`
+
+Inspect an exact current or abandoned repository setup attempt
+
+OpenAPI operation `getProjectRepositorySetupAttempt` uses `GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}`.
+
+REST responses
+
+- `200` Safe attempt details scoped to this project
+- `404` Attempt not found in this project
+
 ## `list_pipeline_creation_proposals`
 
 Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
