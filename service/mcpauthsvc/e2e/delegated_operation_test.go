@@ -1740,7 +1740,28 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		const (
 			rolePath = "/roles/editor"
 			archived = "/roles?include_deleted=true"
+			roleArgs = `{"path":{"role_slug":"editor"}}`
 		)
+		calls := []func(string, string, string, int) string{
+			newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28"),
+			newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"),
+		}
+		parity := func(token, name, args, rest string) {
+			t.Helper()
+			if token != nativeKey {
+				for _, call := range calls {
+					require.JSONEq(t, rest, mcpStructuredResult(t, call(token, name, args, http.StatusOK)))
+				}
+			}
+		}
+		denied := func(token, name, args string) {
+			t.Helper()
+			if token != nativeKey {
+				for _, call := range calls {
+					require.Contains(t, call(token, name, args, http.StatusOK), "AUTH_FORBIDDEN")
+				}
+			}
+		}
 		exec := func(sql string) {
 			t.Helper()
 			_, err := db.Exec(t.Context(), sql)
@@ -1750,6 +1771,8 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
 			request(t, http.MethodGet, first+"/members", token, "", http.StatusForbidden)
 			request(t, http.MethodGet, first+rolePath, token, "", http.StatusForbidden)
+			denied(token, "get_role", roleArgs)
+			denied(token, "list_role_permission_catalog", "{}")
 			require.Contains(t, request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK), "query_execution_retention_days")
 		}
 		exec(`
@@ -1766,7 +1789,11 @@ INSERT INTO organization_retention_runs (organization_id,slug,source_job_id,atte
     (20,'foreign-run',78502,1,'failed','maintenance_failed',now(),now());
 `)
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
-			require.Contains(t, request(t, http.MethodGet, first+rolePath, token, "", http.StatusOK), "Project editor")
+			role := request(t, http.MethodGet, first+rolePath, token, "", http.StatusOK)
+			require.Contains(t, role, "Project editor")
+			parity(token, "get_role", roleArgs, role)
+			denied(token, "get_role", `{"path":{"role_slug":"visitor"}}`)
+			denied(token, "list_role_permission_catalog", "{}")
 			for _, path := range []string{"/roles/visitor", "/roles", "/authorization/permission-catalog", "/authorization/grants", "/members"} {
 				request(t, http.MethodGet, first+path, token, "", http.StatusForbidden)
 			}
@@ -1777,7 +1804,9 @@ VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organiz
 `)
 		for _, token := range []string{readOnly.AccessToken, machineToken, nativeKey} {
 			require.Contains(t, request(t, http.MethodGet, first+"/members", token, "", http.StatusOK), "member@example.test")
-			require.Contains(t, request(t, http.MethodGet, first+"/authorization/permission-catalog", token, "", http.StatusOK), `"permissions"`)
+			permissions := request(t, http.MethodGet, first+"/authorization/permission-catalog", token, "", http.StatusOK)
+			require.Contains(t, permissions, `"permissions"`)
+			parity(token, "list_role_permission_catalog", "{}", permissions)
 			require.Contains(t, request(t, http.MethodGet, first+"/authorization/grants", token, "", http.StatusOK), `"role_slug":"administration-reader"`)
 			require.NotContains(t, request(t, http.MethodGet, first+"/roles", token, "", http.StatusOK), "Archived fixture")
 			request(t, http.MethodGet, first+archived, token, "", http.StatusForbidden)
@@ -1799,6 +1828,9 @@ DELETE FROM organization_members WHERE id=19;
 INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (197,10,18,59);
 `)
 		request(t, http.MethodGet, first+"/members", readOnly.AccessToken, "", http.StatusUnauthorized)
+		for _, call := range calls {
+			call(readOnly.AccessToken, "get_role", roleArgs, http.StatusUnauthorized)
+		}
 		request(t, http.MethodGet, first+"/members", issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken, "", http.StatusOK)
 		request(t, http.MethodGet, first+"/members", machineToken, "", http.StatusOK)
 	})

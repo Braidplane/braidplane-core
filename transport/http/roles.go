@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/gofiber/fiber/v3"
@@ -20,6 +21,10 @@ func (s *server) ListRolePermissionCatalog(c fiber.Ctx, slugParam api.SlugParam)
 	if err := s.canOrg(c, org, model.Read, model.ResourceRoles); err != nil {
 		return err
 	}
+	return c.JSON(rolePermissionCatalog())
+}
+
+func rolePermissionCatalog() api.RolePermissionCatalog {
 	catalog := authorization.RolePermissionCatalog()
 	result := api.RolePermissionCatalog{Permissions: make([]api.RolePermissionOption, 0, len(catalog))}
 	for _, option := range catalog {
@@ -28,7 +33,7 @@ func (s *server) ListRolePermissionCatalog(c fiber.Ctx, slugParam api.SlugParam)
 			ResourceLabel: option.ResourceLabel, ActionLabel: option.ActionLabel,
 		})
 	}
-	return c.JSON(result)
+	return result
 }
 
 func (s *server) ListRoles(
@@ -141,17 +146,23 @@ func (s *server) GetRole(
 		return err
 	}
 
-	role, err := s.rolesService.GetRole(c.Context(), orgSlug, roleSlug)
+	role, err := s.getRole(c.Context(), orgSlug, roleSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(role)
+}
 
-	perms, err := s.rolesService.ListRolePermissions(c.Context(), orgSlug, roleSlug)
+func (s *server) getRole(ctx context.Context, org, roleSlug slug.Slug) (api.OrgRole, error) {
+	role, err := s.rolesService.GetRole(ctx, org, roleSlug)
 	if err != nil {
-		return mapServiceError(err)
+		return api.OrgRole{}, err
 	}
-
-	return c.JSON(roleToHTTP(*role, perms))
+	perms, err := s.rolesService.ListRolePermissions(ctx, org, roleSlug)
+	if err != nil {
+		return api.OrgRole{}, err
+	}
+	return roleToHTTP(*role, perms), nil
 }
 
 func (s *server) UpdateRole(

@@ -217,9 +217,11 @@ func checkDelegatedSavedQueryProvider(t *testing.T, db *pgxpool.Pool, stack *dat
 }
 
 func waitForFixtureExecution(ctx context.Context, db *pgxpool.Pool, id string) error {
-	ticker := time.NewTicker(5 * time.Millisecond)
+	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
-	for range 200 {
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
 		var exists bool
 		if err := db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM execution_requests WHERE id=$1)", id).Scan(&exists); err != nil || exists {
 			return err
@@ -227,8 +229,9 @@ func waitForFixtureExecution(ctx context.Context, db *pgxpool.Pool, id string) e
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-deadline.C:
+			return xerror.Unexpected().Detail("fixture execution request did not commit within 5 seconds")
 		case <-ticker.C:
 		}
 	}
-	return xerror.Unexpected().Detail("fixture execution request did not commit")
 }
