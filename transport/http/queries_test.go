@@ -1884,7 +1884,12 @@ func TestExecutionResultToHTTP_HTTP(t *testing.T) {
 			name: "JSONBodyWithNumberOutsideClientRange",
 			body: json.RawMessage(`{"nested":[{"value":1e309}]}`),
 			wantCheck: func(t *testing.T, httpResp api.HTTPExecutionResult) {
-				assert.Equal(t, `{"nested":[{"value":1e309}]}`, httpResp.Payload.Body)
+				body, ok := httpResp.Payload.Body.(string)
+				require.True(t, ok)
+				const original = `{"nested":[{"value":1e309}]}`
+				if body != original {
+					t.Fatalf("expected original HTTP response body %q, got %q", original, body)
+				}
 			},
 		},
 		{
