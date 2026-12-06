@@ -260,20 +260,7 @@ templ OrganizationsPageContent(organizations []api.OrganizationWithRole, hasMore
 				}
 			</div>
 		}
-		if prevCursor != "" || hasMore {
-			<div class="mt-6 flex items-center justify-end gap-2">
-				if prevCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL("/organizations?cursor=" + prevCursor) }>Previous</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-				}
-				if hasMore && nextCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL("/organizations?cursor=" + nextCursor) }>Next</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-				}
-			</div>
-		}
+		@PageNavigation("Organization pages", listPageHref("/organizations", "cursor", "direction", prevCursor, "prev"), listPageHref("/organizations", "cursor", "direction", nextCursor, "next"), "")
 	</div>
 }
 
@@ -1913,20 +1900,7 @@ templ OrganizationSecurityPageContent(organization api.Organization, apiKeys []a
 				</div>
 			}
 		</section>
-		if prevCursor != "" || hasMore {
-			<div class="flex items-center justify-end gap-2">
-				if prevCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL("/organizations/" + string(organization.Slug) + "/security?cursor=" + prevCursor + "&direction=prev") }>Previous</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-				}
-				if hasMore && nextCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL("/organizations/" + string(organization.Slug) + "/security?cursor=" + nextCursor + "&direction=next") }>Next</a>
-				} else {
-					<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-				}
-			</div>
-		}
+		@PageNavigation("API key pages", listPageHref("/organizations/" + string(organization.Slug) + "/security", "cursor", "direction", prevCursor, "prev"), listPageHref("/organizations/" + string(organization.Slug) + "/security", "cursor", "direction", nextCursor, "next"), "")
 	</div>
 }
 

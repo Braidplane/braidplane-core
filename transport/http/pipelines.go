@@ -910,6 +910,7 @@ func (s *server) ListPipelineVersions(
 	slugParam api.SlugParam,
 	projectSlugParam api.ProjectSlugParam,
 	pipelineSlugParam api.PipelineSlugParam,
+	params api.ListPipelineVersionsParams,
 ) error {
 	orgSlug, projectSlug, parseErr := parseOrgProjectSlugs(slugParam, projectSlugParam)
 	if parseErr != nil {
@@ -925,24 +926,28 @@ func (s *server) ListPipelineVersions(
 		return err
 	}
 
-	response, err := s.listPipelineVersions(c.Context(), orgSlug, projectSlug, pipelineSlug)
+	response, err := s.listPipelineVersions(c.Context(), orgSlug, projectSlug, pipelineSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	return c.JSON(response)
 }
 
-func (s *server) listPipelineVersions(ctx context.Context, org, project, pipeline slug.Slug) (api.PipelineVersionListResponse, error) {
-	items, err := s.pipelinesService.ListVersions(ctx, org, project, pipeline)
+func (s *server) listPipelineVersions(ctx context.Context, org, project, pipeline slug.Slug, params api.ListPipelineVersionsParams) (api.PipelineVersionListResponse, error) {
+	req := optionalPageRequest(params.Limit, params.Cursor, params.Direction)
+	page, err := s.pipelinesService.ListVersions(ctx, org, project, pipeline, req)
 	if err != nil {
 		return api.PipelineVersionListResponse{}, err
 	}
-	response := make([]api.PipelineVersionRef, len(items))
-	for i, item := range items {
-		response[i] = toAPIPipelineVersionRef(item)
+	items := make([]api.PipelineVersionRef, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toAPIPipelineVersionRef(item)
 	}
-
-	return api.PipelineVersionListResponse{Versions: response}, nil
+	response := api.PipelineVersionListResponse{Versions: items, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor}
+	if req != nil {
+		response.HasMore = &page.HasMore
+	}
+	return response, nil
 }
 
 // GetPipelineVersion returns one persisted immutable pipeline version snapshot.
@@ -996,6 +1001,7 @@ func (s *server) ListPipelineDeployments(
 	slugParam api.SlugParam,
 	projectSlugParam api.ProjectSlugParam,
 	environmentSlugParam api.EnvironmentSlugParam,
+	params api.ListPipelineDeploymentsParams,
 ) error {
 	orgSlug, projectSlug, parseErr := parseOrgProjectSlugs(slugParam, projectSlugParam)
 	if parseErr != nil {
@@ -1010,24 +1016,28 @@ func (s *server) ListPipelineDeployments(
 		return err
 	}
 
-	response, err := s.listPipelineDeployments(c.Context(), orgSlug, projectSlug, environmentSlug)
+	response, err := s.listPipelineDeployments(c.Context(), orgSlug, projectSlug, environmentSlug, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	return c.JSON(response)
 }
 
-func (s *server) listPipelineDeployments(ctx context.Context, org, project, environment slug.Slug) (api.PipelineDeploymentListResponse, error) {
-	deployments, err := s.pipelinesService.ListDeployments(ctx, org, project, environment)
+func (s *server) listPipelineDeployments(ctx context.Context, org, project, environment slug.Slug, params api.ListPipelineDeploymentsParams) (api.PipelineDeploymentListResponse, error) {
+	req := optionalPageRequest(params.Limit, params.Cursor, params.Direction)
+	page, err := s.pipelinesService.ListDeployments(ctx, org, project, environment, req)
 	if err != nil {
 		return api.PipelineDeploymentListResponse{}, err
 	}
-	response := make([]api.PipelineDeployment, len(deployments))
-	for i, deployment := range deployments {
-		response[i] = toAPIPipelineDeployment(deployment)
+	items := make([]api.PipelineDeployment, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toAPIPipelineDeployment(item)
 	}
-
-	return api.PipelineDeploymentListResponse{Deployments: response}, nil
+	response := api.PipelineDeploymentListResponse{Deployments: items, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor}
+	if req != nil {
+		response.HasMore = &page.HasMore
+	}
+	return response, nil
 }
 
 // GetPipelineDeployment returns one environment-scoped deployment pointer.

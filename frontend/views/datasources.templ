@@ -182,20 +182,7 @@ templ DataSourcesPageContent(dataSources []api.DataSource, summaryDataSources []
 			}
 		</div>
 	}
-	if prevCursor != "" || hasMore {
-		<div class="mt-6 flex items-center justify-end gap-2">
-			if prevCursor != "" {
-				<a class="btn btn-sm btn-outline" href={ templ.URL(DataSourcesListCursorFilteredHref(orgSlug, activeEnvironmentSlug, prevCursor, activeFilter)) }>Previous</a>
-			} else {
-				<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-			}
-			if hasMore && nextCursor != "" {
-				<a class="btn btn-sm btn-outline" href={ templ.URL(DataSourcesListCursorFilteredHref(orgSlug, activeEnvironmentSlug, nextCursor, activeFilter)) }>Next</a>
-			} else {
-				<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-			}
-		</div>
-	}
+	@PageNavigation("Data source pages", listPageHref(DataSourcesListFilteredHref(orgSlug, activeEnvironmentSlug, "", activeFilter), "cursor", "direction", prevCursor, "prev"), listPageHref(DataSourcesListFilteredHref(orgSlug, activeEnvironmentSlug, "", activeFilter), "cursor", "direction", nextCursor, "next"), "")
 }
 
 

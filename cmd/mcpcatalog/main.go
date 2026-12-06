@@ -227,6 +227,7 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 		}
 		entry := catalogEntry{ID: id, Status: status, Workflow: row[2], Effects: row[3], SensitiveChannel: row[4], Acceptance: row[5], Policy: mapping}
 		tool := byOperation[id]
+		delegated := slices.Contains(mapping.Principals, "delegated user") || slices.Contains(mapping.Principals, "delegated machine")
 		switch status {
 		case "tool":
 			if tool.Name == "" || tool.Contract.Path != mapping.Path || tool.Contract.Method != mapping.Method {
@@ -241,8 +242,11 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 		default:
 			return nil, xerror.Unexpected().Detailf("unknown MCP coverage status %q for %s", status, id)
 		}
+		if status == "credential_boundary" && delegated {
+			return nil, xerror.Unexpected().Detailf("credential boundary has delegated policy for %s", id)
+		}
 		if status == "tool" || status == "pending_adapter" {
-			if !slices.Contains(mapping.Principals, "delegated user") && !slices.Contains(mapping.Principals, "delegated machine") {
+			if !delegated {
 				return nil, xerror.Unexpected().Detailf("missing delegated policy for %s", id)
 			}
 			if mapping.Scope != "tenant" || len(mapping.Selectors) == 0 {

@@ -289,6 +289,7 @@ func (f *fakeServicePipelineStore) Exists(
 func (f *fakeServicePipelineStore) ListVersions(
 	ctx context.Context,
 	orgSlug, projectSlug, pipelineSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*pipelinesrepo.PipelineVersion, error) {
 	if f.listVersionsFn != nil {
 		return f.listVersionsFn(ctx, orgSlug, projectSlug, pipelineSlug)
@@ -342,6 +343,7 @@ func (f *fakeServicePipelineStore) FindDeployment(
 func (f *fakeServicePipelineStore) ListDeployments(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*pipelinesrepo.PipelineDeployment, error) {
 	if f.listDeploymentsFn != nil {
 		return f.listDeploymentsFn(ctx, orgSlug, projectSlug, environmentSlug)
@@ -1297,11 +1299,12 @@ func TestService_ListVersions_ReturnsVersionSummaries(t *testing.T) {
 		slug.Slug("acme"),
 		defaultProjectSlug,
 		slug.Slug("acme-users-sync"),
+		nil,
 	)
 	require.NoError(t, err)
-	require.Len(t, versions, 1)
-	require.Equal(t, "abc123", versions[0].SpecHash)
-	require.Equal(t, slug.Slug("acme-users-sync"), versions[0].PipelineSlug)
+	require.Len(t, versions.Items, 1)
+	require.Equal(t, "abc123", versions.Items[0].SpecHash)
+	require.Equal(t, slug.Slug("acme-users-sync"), versions.Items[0].PipelineSlug)
 }
 
 func TestService_GetVersion_ReturnsDecodedSnapshot(t *testing.T) {
