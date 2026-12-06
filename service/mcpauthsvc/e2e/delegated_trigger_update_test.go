@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
+	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 )
 
 type triggerUpdateCall func(string, string, string, int) string
@@ -19,7 +25,7 @@ func checkDisabledTriggerUpdates(t *testing.T, db *pgxpool.Pool, reader, writer,
 	t.Helper()
 	const (
 		path       = "/organizations/first/projects/visible/environments/catalog-qa/pipeline-triggers/"
-		tool       = "update_disabled_pipeline_trigger"
+		tool       = "update_pipeline_trigger"
 		base       = `"enabled":false,"pipeline_slug":"catalog","version_policy":{"mode":"latest_deployed"},"runtime_input_keys":[],"retry_policy":{"enabled":false,"max_attempts":1,"backoff_strategy":"none","initial_delay_seconds":0,"max_delay_seconds":0,"retryable_failure_kinds":[]}`
 		schedule   = `{"name":"Updated schedule","type":"schedule",` + base + `,"schedule":{"cron":"0 6 * * *","timezone":"UTC","misfire_policy":"skip"}}`
 		webhook    = `{"name":"Updated webhook","type":"webhook",` + base + `,"webhook":{"input_mappings":[]}}`
@@ -110,7 +116,7 @@ func checkDisabledTriggerCreates(t *testing.T, db *pgxpool.Pool, writer, machine
 	path, schedule, completion, webhook string,
 ) {
 	t.Helper()
-	const tool = "create_disabled_pipeline_trigger"
+	const tool = "create_pipeline_trigger"
 	path = strings.TrimSuffix(path, "/")
 	withSlug := func(slug, body string) string {
 		return fmt.Sprintf(`{"slug":%q,%s`, slug, strings.TrimPrefix(body, "{"))
@@ -118,7 +124,8 @@ func checkDisabledTriggerCreates(t *testing.T, db *pgxpool.Pool, writer, machine
 	args := func(body string) string {
 		return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa"},"body":%s}`, body)
 	}
-	schedule = withSlug("disabled-create-schedule", schedule)
+	scheduleDefinition := schedule
+	schedule = withSlug("disabled-create-schedule", scheduleDefinition)
 	completion = withSlug("disabled-create-completion", completion)
 	webhook = withSlug("disabled-create-webhook", webhook)
 	request(t, http.MethodPost, path, writer, schedule, http.StatusForbidden)
@@ -178,4 +185,77 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
  WHERE project_environment_id=71 AND slug LIKE 'disabled-create-%'`).Scan(&retained, &withAuthority))
 	require.Equal(t, 3, retained)
 	require.Zero(t, withAuthority)
+
+	t.Run("activation retains the originating grant or registration", func(t *testing.T) {
+		ctx := t.Context()
+		var authored []byte
+		var deploymentID int64
+		require.NoError(t, db.QueryRow(ctx, `SELECT v.spec_jsonb, d.id FROM pipeline_deployments d
+JOIN pipeline_versions v ON v.id=d.current_version_id
+WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored, &deploymentID))
+		compiled, template, err := contractplan.Compile(contractplan.Input{
+			Source:   contractplan.Source{Commit: strings.Repeat("a", 40), Path: "pipelines/catalog.json"},
+			Authored: authored,
+			Operations: []contractplan.Operation{{
+				Step: "read-orders", Role: "query", DataSource: "warehouse", Slug: "fetch-orders", Revision: "fixture",
+				Content: json.RawMessage(`{"data":{"statement":"{\"sql\":\"SELECT 1\"}"},"parameters":[]}`),
+			}},
+		})
+		require.NoError(t, err)
+		parsed, err := contractplan.Read(compiled, template)
+		require.NoError(t, err)
+		pipeline, err := parsed.RuntimePipeline()
+		require.NoError(t, err)
+		_, err = compiledplans.NewRepository().Create(ctx, db, "first", "visible", compiledplans.CreateParams{
+			PipelineSlug: "catalog", Digest: template, AuthoredSpecHash: parsed.AuthoredSpecHash,
+			FormatVersion: contractplan.FormatVersion, Materialization: compiled,
+		})
+		require.NoError(t, err)
+		plan, digest, err := deploymentplan.Encode(deploymentplan.Plan{
+			Organization: "first", Project: "visible", Environment: "catalog-qa", Pipeline: pipeline,
+			TemplateDigest: template, CompiledDigest: template, CompiledPlan: compiled,
+			Targets: []deploymentplan.Target{{
+				Step: "read-orders", Role: "query", Reference: "warehouse", DataSource: "warehouse",
+				ConfigDigest: "sha256:" + strings.Repeat("a", 64), BindingRevision: "fixture",
+			}},
+		})
+		require.NoError(t, err)
+		_, err = deploymentresolutions.NewRepository().Create(ctx, db, "first", "visible", "catalog-qa", "catalog", template, digest, plan)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "UPDATE pipeline_deployments SET current_resolution_digest=$1 WHERE id=$2", digest, deploymentID)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			cleanup := context.WithoutCancel(ctx)
+			_, err := db.Exec(cleanup, "UPDATE pipeline_deployments SET current_resolution_digest=NULL WHERE id=$1", deploymentID)
+			require.NoError(t, err)
+			_, err = db.Exec(cleanup, `DELETE FROM pipeline_triggers WHERE project_environment_id=71
+AND slug IN ('standing-create-user','standing-create-machine')`)
+			require.NoError(t, err)
+		})
+
+		userBody := strings.Replace(active, "disabled-create-schedule", "standing-create-user", 1)
+		machineBody := strings.Replace(active, "disabled-create-schedule", "standing-create-machine", 1)
+		setup := request(t, http.MethodPost, path, writer, userBody, http.StatusCreated)
+		legacy := mcpStructuredResult(t, legacyCall(machine, tool, args(machineBody), http.StatusOK))
+		for _, result := range []string{setup, legacy} {
+			require.Contains(t, result, `"enabled":true`)
+			require.NotContains(t, result, `"webhook_secret"`)
+		}
+		_, err = db.Exec(ctx, `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,15,3983,'resource','pipeline_triggers',id FROM pipeline_triggers WHERE project_environment_id=71 AND slug='standing-create-machine'`)
+		require.NoError(t, err)
+		updatedBody := strings.Replace(scheduleDefinition, `"enabled":false`, `"enabled":true`, 1)
+		updateArgs := fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa","pipeline_trigger_slug":"standing-create-machine"},"body":%s}`, updatedBody)
+		updated := mcpStructuredResult(t, call(machine, "update_pipeline_trigger", updateArgs, http.StatusOK))
+		require.Contains(t, updated, `"enabled":true`)
+		var origins int
+		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers tr ON tr.id=d.pipeline_trigger_id WHERE tr.project_environment_id=71 AND (
+    (tr.slug='standing-create-user' AND d.operation='createPipelineTrigger' AND d.trigger_revision=tr.revision
+        AND d.user_grant_id IS NOT NULL AND d.machine_client_id IS NULL)
+    OR (tr.slug='standing-create-machine' AND d.user_grant_id IS NULL AND d.machine_client_id IS NOT NULL
+        AND (d.operation='createPipelineTrigger' AND d.trigger_revision=tr.revision-1
+            OR d.operation='updatePipelineTrigger' AND d.trigger_revision=tr.revision)))`).Scan(&origins))
+		require.Equal(t, 3, origins)
+	})
 }

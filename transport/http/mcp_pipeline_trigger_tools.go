@@ -67,7 +67,7 @@ func (policy mcpTriggerRetryPolicy) api() api.PipelineTriggerRetryPolicy {
 	return out
 }
 
-func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+func (s *server) prepareMCPUpdatePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
 	type body struct {
 		api.UpdatePipelineTrigger
 		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`
@@ -103,7 +103,7 @@ func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (M
 	}, nil
 }
 
-func (s *server) prepareMCPCreateDisabledPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+func (s *server) prepareMCPCreatePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
 	type body struct {
 		api.NewPipelineTrigger
 		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`

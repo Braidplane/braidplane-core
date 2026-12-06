@@ -98,13 +98,13 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
 
-## `create_disabled_pipeline_trigger`
+## `create_pipeline_trigger`
 
-Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false, and must set completion.execution_grant_enabled to false for completion definitions. Webhook creation uses the first-party path that delivers the one-time verification secret.
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion definitions must disable the trigger and its execution grant. Webhook creation uses the first-party path that delivers the one-time verification secret.
 
 OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
 
-**Not covered:** Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
+**Not covered:** Pinned schedules and schedule retries and preflight need exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 
 REST responses
 
@@ -115,13 +115,13 @@ REST responses
 - `404` Organization, project, environment, pipeline, or pinned version not found
 - `409` Pipeline trigger slug already exists in the environment
 
-## `update_disabled_pipeline_trigger`
+## `update_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers must set enabled to false, and must set completion.execution_grant_enabled to false when updating a completion trigger.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule using latest_deployed in an unprotected environment with a captured deployment resolution. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhook and completion definitions must disable the trigger. Completion definitions must also disable their execution grant.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
-**Not covered:** Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
+**Not covered:** Pinned schedules and schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.
 
 REST responses
 
