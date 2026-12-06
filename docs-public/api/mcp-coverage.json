@@ -3005,7 +3005,7 @@
     {
       "id": "getPipelineRunConnected",
       "status": "tool",
-      "effects": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
+      "effects": "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run",
       "sensitiveChannel": "independently authorized retained relationships",
       "acceptance": "graph excludes unauthorized retained relationships",
       "tool": "get_pipeline_run_connected",
@@ -12536,7 +12536,7 @@
       "name": "get_pipeline_run_connected",
       "operation": "getPipelineRunConnected",
       "successStatus": "200",
-      "effect": "reads the authorized connected run graph within the MCP response limit; continue from a visible boundary run if truncated",
+      "effect": "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run",
       "acceptance": "graph excludes unauthorized retained relationships",
       "contract": {
         "method": "GET",
