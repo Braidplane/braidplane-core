@@ -73,6 +73,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
+	{"list_roles", "listRoles", "200", "lists one page of roles and their permissions", "organization scope and separate authorization for archived roles", nil},
+	{"list_role_grants", "listRoleGrants", "200", "lists one page of additional role grants, optionally filtered by subject", "organization scope, subject filtering and paging parity", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
 	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
@@ -249,6 +251,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"getMemberInvitation":                {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
 		"removeMember":                       {s.prepareMCPRemoveMember, func() bool { return s.membersService != nil && s.admissionService != nil }},
+		"listRoles":                          {s.prepareMCPListRoles, func() bool { return s.rolesService != nil }},
+		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganization":                    {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},

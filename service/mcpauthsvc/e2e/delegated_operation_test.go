@@ -434,6 +434,64 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 		request(t, http.MethodGet, first+path, writer, "", http.StatusServiceUnavailable)
 	})
+	t.Run("role inventory uses organization authority and live restore permission", func(t *testing.T) {
+		const rolesPath, grantsPath = first + "/roles", first + "/authorization/grants"
+		const rolesTool, grantsTool = "list_roles", "list_role_grants"
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		require.Contains(t, modern(reader, rolesTool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, legacy(machineToken, grantsTool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		_, err := db.Exec(t.Context(), `
+INSERT INTO roles (id,organization_id,name,slug,deleted_at) VALUES
+    (6201,10,'Role inventory reader','inventory-reader',NULL),
+    (6202,10,'Role inventory restorer','inventory-restorer',NULL),
+    (6203,10,'Archived role fixture','archived-role-fixture',now()),
+    (6204,20,'Foreign role fixture','foreign-role-fixture',NULL);
+INSERT INTO permissions (resource,action) VALUES ('roles','read'),('roles','restore') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 6201,id FROM permissions WHERE (resource,action)=('roles','read')
+UNION ALL SELECT 6202,id FROM permissions WHERE (resource,action)=('roles','restore');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6201,'organization','organizations',10),(10,NULL,15,6201,'organization','organizations',10);
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (6201,6202);
+DELETE FROM roles WHERE id IN (6201,6202,6203,6204);`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{reader, machineToken} {
+			active := request(t, http.MethodGet, rolesPath, token, "", http.StatusOK)
+			require.NotContains(t, active, "archived-role-fixture")
+			require.NotContains(t, active, "foreign-role-fixture")
+			rolePage := request(t, http.MethodGet, rolesPath+"?limit=1", token, "", http.StatusOK)
+			grantPage := request(t, http.MethodGet, grantsPath+"?direction=next", token, "", http.StatusOK)
+			filteredGrants := request(t, http.MethodGet, grantsPath+"?subject_kind=member&subject_slug=member&limit=1", token, "", http.StatusOK)
+			require.Contains(t, filteredGrants, `"subject_slug":"member"`)
+			for _, call := range []func(string, string, string, int) string{modern, legacy} {
+				require.JSONEq(t, active, mcpStructuredResult(t, call(token, rolesTool, "{}", http.StatusOK)))
+				require.JSONEq(t, rolePage, mcpStructuredResult(t, call(token, rolesTool, `{"query":{"limit":1e0}}`, http.StatusOK)))
+				require.JSONEq(t, grantPage, mcpStructuredResult(t, call(token, grantsTool, "{}", http.StatusOK)))
+				require.JSONEq(t, filteredGrants, mcpStructuredResult(t, call(token, grantsTool, `{"query":{"subject_kind":"member","subject_slug":"member","limit":1}}`, http.StatusOK)))
+				require.Contains(t, call(token, rolesTool, `{"query":{"include_deleted":true}}`, http.StatusOK), "AUTH_FORBIDDEN")
+				require.Contains(t, call(token, rolesTool, `{"query":{"only_deleted":true}}`, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+			request(t, http.MethodGet, rolesPath+"?only_deleted=true", token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+"/roles", token, "", http.StatusUnauthorized)
+		}
+		_, err = db.Exec(t.Context(), `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6202,'organization','organizations',10),(10,NULL,15,6202,'organization','organizations',10);
+`)
+		require.NoError(t, err)
+		for _, token := range []string{reader, machineToken} {
+			archived := request(t, http.MethodGet, rolesPath+"?only_deleted=true", token, "", http.StatusOK)
+			require.Contains(t, archived, "archived-role-fixture")
+			require.JSONEq(t, archived, mcpStructuredResult(t, modern(token, rolesTool, `{"query":{"only_deleted":true}}`, http.StatusOK)))
+			require.JSONEq(t, archived, mcpStructuredResult(t, legacy(token, rolesTool, `{"query":{"only_deleted":true}}`, http.StatusOK)))
+		}
+	})
 	t.Run("invitation reads and revocation use exact delegated scope", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		modern := newMCPFixtureCall(t, server, tokens)
