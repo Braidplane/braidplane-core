@@ -30,7 +30,7 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 		var err error
 		principal, err = authorization.CheckStandingScheduleRun(ctx, tx, target, fire.FireSlug, workerJobID)
 		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID, authorization.ErrQueuedAuthorityLost)
+			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID, authorization.ErrQueuedAuthorityLost, false)
 		}
 		if err != nil {
 			return err
@@ -56,7 +56,7 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 			if err != nil && !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 				return err
 			}
-			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID, runErr)
+			return s.finishRefusedStandingFire(ctx, tx, fire, workerJobID, runErr, true)
 		})
 	}
 	if run == nil && runErr == nil {
@@ -71,15 +71,25 @@ func (s *Service) executeStandingFire(ctx context.Context, fire ClaimedScheduleF
 	return nil
 }
 
-func (s *Service) finishRefusedStandingFire(ctx context.Context, tx postgres.DBTX, fire ClaimedScheduleFire, workerJobID int64, cause error) error {
+func (s *Service) finishRefusedStandingFire(ctx context.Context, tx postgres.DBTX, fire ClaimedScheduleFire, workerJobID int64, cause error, retainRunLink bool) error {
 	target := standingScheduleTarget(fire.Trigger)
 	if err := s.executor.CancelRefusedScheduleRun(ctx, target.Org, target.Project, target.Environment, fire.FireSlug, workerJobID, cause); err != nil {
 		return err
 	}
+	var runSlug *string
+	if retainRunLink {
+		run, err := s.executor.GetRun(ctx, target.Org, target.Project, target.Environment, fire.FireSlug.String())
+		if err != nil && !xerror.Is(err, pipelinesvc.ErrPipelineRunNotFound) {
+			return err
+		}
+		if run != nil && run.Metadata.Status == "canceled" {
+			runSlug = &run.Metadata.RunSlug
+		}
+	}
 	summary := authorization.ErrQueuedAuthorityLost.Message()
 	return s.repo.CompleteScheduleFire(ctx, tx, ScheduleFireCompletion{
 		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, TriggerSlug: target.Trigger,
-		TriggerRevision: target.Revision, ScheduledFireAt: fire.Claim.ScheduledFireAt, Status: scheduleFireStatusFailed, ErrorSummary: &summary,
+		TriggerRevision: target.Revision, ScheduledFireAt: fire.Claim.ScheduledFireAt, Status: scheduleFireStatusFailed, RunSlug: runSlug, ErrorSummary: &summary,
 	})
 }
 

@@ -1157,6 +1157,9 @@ func (r *Runner) Replay(
 	if timeline == nil || timeline.ExecutionContext == nil {
 		return nil, ErrReplayUnsupportedMode.Detail("recovery requires retained execution context; legacy runs cannot recalculate it")
 	}
+	if timeline.Status == "queued" || timeline.Status == "running" || timeline.Status == "canceled" {
+		return nil, ErrReplayUnsafe.WithPublicDetail("Recovery requires a completed source run with durable provider outcomes. Reconcile unresolved effects before retrying.")
+	}
 	workerLoss := timeline.Failure != nil && timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeWorkerOwnershipLost
 	{
 		recoveryContext := *timeline.ExecutionContext

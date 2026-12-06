@@ -82,6 +82,39 @@ func TestStandingCheckpointRefusalPreservesPartialSinkProgress(t *testing.T) {
 	require.Equal(t, "running", store.timelines[req.RunSlug].Status)
 }
 
+func TestStandingRecoveryRejectsCheckpointWithoutFinalRun(t *testing.T) {
+	req := progressTestRequest(t)
+	ctx := authorization.WithStandingSchedulePublication(t.Context(), authorization.StandingTriggerTarget{
+		Org: req.OrgSlug, Project: req.ProjectSlug, Environment: req.EnvironmentSlug,
+		Pipeline: req.Pipeline.Metadata.Slug, Trigger: "standing", Revision: 1,
+	}, slug.Slug(req.RunSlug), 1, model.UserEventActor("worker"))
+
+	store := &fakeRunStore{persistRunFn: func(_ context.Context, _, _, _ slug.Slug, _ *pipelinespec.Pipeline, run *pipelinerun.RunResult) error {
+		if run.Metadata.Status == "succeeded" {
+			return xerror.Unexpected().Detail("synthetic run persistence failure")
+		}
+		return nil
+	}}
+	sinkCalls := 0
+	runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+		sinkCalls++
+		return nil
+	}})
+
+	run, err := runner.Run(ctx, req)
+	require.Nil(t, run)
+	require.ErrorContains(t, err, "synthetic run persistence failure")
+	require.Contains(t, store.checkpoints, req.RunSlug)
+	require.Equal(t, "running", store.timelines[req.RunSlug].Status)
+
+	_, err = runner.Replay(t.Context(), ReplayRequest{
+		OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+		SourceRunSlug: req.RunSlug, InputMode: ReplayInputModePinned,
+	})
+	require.ErrorIs(t, err, ErrReplayUnsafe)
+	require.Equal(t, 1, sinkCalls)
+}
+
 func TestTransformedRepairInputsAreRetainedBeforeDispatch(t *testing.T) {
 	store := &fakeRunStore{}
 	req := checkTestRequest(t)
