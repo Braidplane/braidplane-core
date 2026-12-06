@@ -3377,7 +3377,6 @@
       "id": "getProofReceipt",
       "status": "tool",
       "effects": "reads and audits one retained Proof receipt",
-      "sensitiveChannel": "audited exact retained receipt and recorded source",
       "acceptance": "exact receipt and recorded repository source identity",
       "tool": "get_proof_receipt",
       "policy": {
@@ -4883,7 +4882,6 @@
       "id": "listProofReceipts",
       "status": "tool",
       "effects": "lists audited retained Proof receipts in one environment",
-      "sensitiveChannel": "audited retained receipt list with separate source authority",
       "acceptance": "environment scope and organization-wide data-source authority",
       "tool": "list_proof_receipts",
       "policy": {
