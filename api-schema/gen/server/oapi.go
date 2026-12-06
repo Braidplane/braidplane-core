@@ -21457,8 +21457,8 @@ type ListProofReceiptsParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass next_cursor with direction next, or prev_cursor with direction prev, from the preceding response.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Direction Page direction (next for forward navigation, prev for backward navigation)
 	Direction *ListProofReceiptsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
@@ -51620,6 +51620,15 @@ type GetProofReceipt404JSONResponse ErrorResponse
 func (response GetProofReceipt404JSONResponse) VisitGetProofReceiptResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type GetProofReceipt503JSONResponse ErrorResponse
+
+func (response GetProofReceipt503JSONResponse) VisitGetProofReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }

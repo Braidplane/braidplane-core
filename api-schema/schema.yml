@@ -6345,7 +6345,13 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - name: cursor
+          in: query
+          description: Pass next_cursor with direction next, or prev_cursor with direction prev, from the preceding response.
+          required: false
+          schema:
+            type: string
+            example: "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
@@ -6518,6 +6524,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Proof receipt not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Receipt access audit unavailable
           content:
             application/json:
               schema:

@@ -72,6 +72,7 @@ REST responses
 - `200` Proof Preview receipt
 - `403` Forbidden
 - `404` Proof receipt not found
+- `503` Receipt access audit unavailable
 
 ## `get_proof_observation_policy`
 
