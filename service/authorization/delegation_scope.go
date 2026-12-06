@@ -125,6 +125,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the organization"
 		case "updateOrganization":
 			operation = "Rename the organization"
+		case "revokeMemberInvitation":
+			operation = "Revoke a pending member invitation"
 		case "removeMember":
 			operation = "Remove an organization member"
 		case "listProjects":
@@ -391,6 +393,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List pipeline triggers in a project environment"
 		case "getPipelineTrigger":
 			operation = "View one pipeline trigger definition"
+		case "createPipelineTrigger":
+			operation = "Create a disabled schedule or completion trigger"
 		case "updatePipelineTrigger":
 			operation = "Disable a pipeline trigger or edit a disabled definition"
 		case "deletePipelineTrigger":

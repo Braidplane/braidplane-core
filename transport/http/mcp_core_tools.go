@@ -42,8 +42,8 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
-		if tool.Name == "update_disabled_pipeline_trigger" {
-			contract.InputSchema, err = disabledTriggerUpdateSchema(contract.InputSchema)
+		if tool.Name == "create_disabled_pipeline_trigger" || tool.Name == "update_disabled_pipeline_trigger" {
+			contract.InputSchema, err = disabledTriggerToolSchema(contract.InputSchema)
 			if err != nil {
 				return nil, err
 			}
@@ -72,6 +72,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{mcpInspectODCSRevisionTool, "inspectODCSRevision", "200", "inspects a stored revision and projects the selected schema object", "exact contract scope and projection parity", nil},
 	{mcpGetODCSArtifactTool, "getODCSArtifact", "200", "reads a verified original Git artifact and its provenance", "exact contract and revision scope with original digest verification", nil},
 	{"preview_odcs_revision_impact", "previewODCSRevisionImpact", "200", "compares retained revisions and their persisted pipeline consumers", "contract, project consumer inventory and selected pipeline read scope", nil},
+	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
@@ -88,6 +89,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
 	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
+	{
+		"create_disabled_pipeline_trigger", "createPipelineTrigger", "201", "creates a disabled schedule or completion definition with no execution grant", "exact environment and target pipeline authority with no new execution grant or webhook credentials",
+		[]apischema.MCPFieldOmission{
+			{Component: "NewPipelineTrigger", Property: "webhook", FromInput: true},
+			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},
+		},
+	},
 	{"update_disabled_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition with enabled set to false and any completion execution grant turned off", "exact trigger and target pipeline authority with no new execution grant", nil},
 	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery", "exact trigger authority with write consent and required webhook audit", nil},
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
@@ -185,8 +193,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"inspectODCSRevision":                 {s.prepareMCPInspectODCSRevision, odcsAvailable},
 		"getODCSArtifact":                     {s.prepareMCPGetODCSArtifact, func() bool { return s.odcsArtifactImporter != nil }},
 		"previewODCSRevisionImpact":           {s.prepareMCPPreviewODCSRevisionImpact, odcsWriteAdmissionAvailable},
+		"revokeMemberInvitation":              {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},
 		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
 		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
+		"createPipelineTrigger":               {s.prepareMCPCreateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"updatePipelineTrigger":               {s.prepareMCPUpdateDisabledPipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"deletePipelineTrigger":               {s.prepareMCPDeletePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
 		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},

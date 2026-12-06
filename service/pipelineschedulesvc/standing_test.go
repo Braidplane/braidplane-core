@@ -1,0 +1,153 @@
+package pipelineschedulesvc
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+)
+
+func TestStandingScheduleDoesNotUseNativeDispatch(t *testing.T) {
+	now := time.Date(2026, 6, 9, 7, 0, 0, 0, time.UTC)
+	native := newDueScheduleTrigger("acme", "prod", "daily-native", "sync-users", true, "0 9 * * *", "Europe/Warsaw", nil)
+	standing := native
+	standing.TriggerSlug, standing.StandingDelegated = "daily-standing", true
+	repo := &recordingScheduleRepository{
+		triggers:     []DueScheduleTrigger{standing, native},
+		claimResults: []ScheduleFireClaimResult{{Claimed: true, FireSlug: "fire-native"}},
+	}
+	svc := New(testutil.FakeTransactionManager{}, repo, &recordingPipelineExecutor{}, &recordingScheduleFireProducer{}, nil)
+
+	result, err := svc.DispatchDueSchedules(t.Context(), now)
+	require.NoError(t, err)
+	require.Equal(t, DispatchResult{Scanned: 2, Claimed: 1, Enqueued: 1, SkippedStanding: 1}, result)
+	require.Len(t, repo.claims, 1)
+	require.Equal(t, native.TriggerSlug, repo.claims[0].TriggerSlug)
+}
+
+func TestStandingScheduleClosesRevokedFireWithoutNativeExecution(t *testing.T) {
+	at := time.Date(2026, 6, 9, 7, 0, 0, 0, time.UTC)
+	trigger := newDueScheduleTrigger("acme", "prod", "daily-standing", "sync-users", true, "0 7 * * *", "UTC", nil)
+	trigger.StandingDelegated = true
+	fire := ClaimedScheduleFire{
+		Trigger: trigger, FireSlug: "fire-standing",
+		Claim: ScheduleFireClaim{
+			OrgSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+			TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, ScheduledFireAt: at,
+		},
+	}
+	repo := &recordingScheduleRepository{claimedFires: []ClaimedScheduleFire{fire}}
+	executor := &recordingPipelineExecutor{}
+	svc := New(testutil.FakeTransactionManager{Tx: &missingStandingGrant{}}, repo, executor, &recordingScheduleFireProducer{}, nil)
+
+	require.NoError(t, svc.ExecuteClaimedScheduleFire(t.Context(), jobs.PipelineScheduleFireExecutionArgs{
+		OrganizationSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+		TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, ScheduledFireAt: at, WorkerJobID: 1,
+	}))
+	require.Equal(t, []slug.Slug{fire.FireSlug}, executor.standingCanceled)
+	require.Empty(t, executor.unadmittedFailures)
+	require.Empty(t, executor.calls)
+	require.Empty(t, executor.versionCalls)
+	require.Len(t, repo.completions, 1)
+	completion := repo.completions[0]
+	require.Equal(t, scheduleFireStatusFailed, completion.Status)
+	require.NotNil(t, completion.ErrorSummary)
+	require.Equal(t, authorization.ErrQueuedAuthorityLost.Message(), *completion.ErrorSummary)
+	require.Empty(t, repo.retryAttempts)
+}
+
+func TestStandingScheduleClosesRevokedRetryWithoutNativeExecution(t *testing.T) {
+	attempt := TriggerRetryAttempt{
+		OrgSlug: "acme", ProjectSlug: "default", EnvironmentSlug: "prod", TriggerSlug: "daily-standing", TriggerRevision: 2,
+		PipelineSlug: "sync-users", AttemptSlug: "attempt-standing", RunSlug: "run-standing",
+		Status: model.PipelineTriggerRetryAttemptStatusQueued, StandingDelegated: true,
+	}
+	repo := &recordingScheduleRepository{loadedRetryAttempts: []TriggerRetryAttempt{attempt}}
+	executor := &recordingPipelineExecutor{}
+	svc := New(testutil.FakeTransactionManager{Tx: &missingStandingGrant{}}, repo, executor, &recordingScheduleFireProducer{}, nil)
+
+	require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), jobs.PipelineTriggerRetryExecutionArgs{
+		OrganizationSlug: attempt.OrgSlug, ProjectSlug: attempt.ProjectSlug, EnvironmentSlug: attempt.EnvironmentSlug,
+		RetryAttemptSlug: attempt.AttemptSlug, WorkerJobID: 1,
+	}))
+	require.Equal(t, []slug.Slug{attempt.RunSlug}, executor.standingCanceled)
+	require.Empty(t, executor.versionCalls)
+	require.Equal(t, []slug.Slug{attempt.AttemptSlug}, repo.excludedRetryObligations)
+	require.Len(t, repo.completedRetryAttempts, 1)
+	require.Equal(t, model.PipelineTriggerRetryAttemptStatusFailed, repo.completedRetryAttempts[0].status)
+}
+
+func TestStandingScheduleRecoversTerminalFireAndRetryWithoutDispatch(t *testing.T) {
+	for _, status := range []string{"succeeded", "canceled"} {
+		t.Run(status, func(t *testing.T) {
+			trigger := newDueScheduleTrigger("acme", "prod", "daily-standing", "sync-users", true, "* * * * *", "UTC", nil)
+			trigger.StandingDelegated = true
+			fire := ClaimedScheduleFire{
+				Trigger: trigger, FireSlug: "fire-standing", Resuming: true,
+				Claim: ScheduleFireClaim{
+					OrgSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+					TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision,
+				},
+			}
+			attempt := TriggerRetryAttempt{
+				OrgSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+				AttemptSlug: "attempt-standing", RunSlug: "run-standing", TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision,
+				Status: model.PipelineTriggerRetryAttemptStatusRunning, StandingDelegated: true,
+			}
+			repo := &recordingScheduleRepository{claimedFires: []ClaimedScheduleFire{fire}, loadedRetryAttempts: []TriggerRetryAttempt{attempt}}
+			executor := &recordingPipelineExecutor{}
+			svc := New(testutil.FakeTransactionManager{}, repo, executor, &recordingScheduleFireProducer{}, nil)
+
+			executor.responses = []pipelineExecuteResult{{run: &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: fire.FireSlug.String(), Status: status}}}}
+			require.NoError(t, svc.ExecuteClaimedScheduleFire(t.Context(), jobs.PipelineScheduleFireExecutionArgs{
+				OrganizationSlug: trigger.OrgSlug, ProjectSlug: trigger.ProjectSlug, EnvironmentSlug: trigger.EnvironmentSlug,
+				TriggerSlug: trigger.TriggerSlug, TriggerRevision: trigger.TriggerRevision, FinalizeOnly: true,
+			}))
+			executor.responses = []pipelineExecuteResult{{run: &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{RunSlug: attempt.RunSlug.String(), Status: status}}}}
+			require.NoError(t, svc.ExecuteTriggerRetryAttempt(t.Context(), jobs.PipelineTriggerRetryExecutionArgs{
+				OrganizationSlug: attempt.OrgSlug, ProjectSlug: attempt.ProjectSlug, EnvironmentSlug: attempt.EnvironmentSlug,
+				RetryAttemptSlug: attempt.AttemptSlug, FinalizeOnly: true,
+			}))
+
+			require.Empty(t, executor.calls)
+			require.Empty(t, executor.versionCalls)
+			require.Empty(t, executor.standingCanceled)
+			require.Empty(t, executor.unadmittedFailures)
+			require.Empty(t, repo.retryAttempts)
+			require.Len(t, repo.completions, 1)
+			require.Len(t, repo.completedRetryAttempts, 1)
+			if status == "canceled" {
+				require.Equal(t, scheduleFireStatusFailed, repo.completions[0].Status)
+				require.Equal(t, model.PipelineTriggerRetryAttemptStatusFailed, repo.completedRetryAttempts[0].status)
+				require.Equal(t, []slug.Slug{attempt.AttemptSlug}, repo.excludedRetryObligations)
+			} else {
+				require.Equal(t, scheduleFireStatusSucceeded, repo.completions[0].Status)
+				require.Equal(t, model.PipelineTriggerRetryAttemptStatusSucceeded, repo.completedRetryAttempts[0].status)
+				require.Empty(t, repo.excludedRetryObligations)
+			}
+		})
+	}
+}
+
+type missingStandingGrant struct {
+	fakeScheduleDBTX
+}
+
+func (*missingStandingGrant) QueryRow(context.Context, string, ...any) pgx.Row {
+	return missingStandingGrantRow{}
+}
+
+type missingStandingGrantRow struct{}
+
+func (missingStandingGrantRow) Scan(...any) error {
+	return pgx.ErrNoRows
+}

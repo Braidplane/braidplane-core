@@ -61,6 +61,9 @@ Send `enabled: false`; for completion triggers, also send
 `execution_grant_enabled: false`. Activation remains unavailable until future
 runs can recheck the initiating grant.
 
+Delegated creation supports disabled schedules and completion triggers. This
+path never issues a webhook key; use the first-party workflow for webhooks.
+
 A mapped JSON success result uses
 the public response schema. A mapped 204 emits an empty object. Unmapped success
 statuses and non-JSON success content block a tool registration. Documented

@@ -57,7 +57,7 @@ createODCSRevision,tool,,,admitted contract document,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
-createPipelineTrigger,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+createPipelineTrigger,partial_tool,,creates a disabled schedule or completion definition without issuing credentials,,Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
@@ -240,7 +240,7 @@ restoreQuery,pending_adapter,,product state change,,Verify exact target and REST
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 revalidatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 revokeDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-revokeMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+revokeMemberInvitation,tool,,product state change,,
 revokeRoleGrant,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 rotateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 rotateDataSourceProviderGrant,workflow_stage,Provider grant rotation,starts replacement provider consent,Core and the provider consent page,Verify exact source update permission and keep the active grant until replacement consent completes

@@ -1230,9 +1230,11 @@
     },
     {
       "id": "createPipelineTrigger",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "creates a disabled schedule or completion definition with no execution grant",
+      "acceptance": "exact environment and target pipeline authority with no new execution grant or webhook credentials",
+      "pendingVariant": "Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.",
+      "tool": "create_disabled_pipeline_trigger",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
@@ -1240,7 +1242,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "pipeline_triggers:create",
@@ -1254,7 +1258,7 @@
           "pipeline_triggers:update=project_environments",
           "pipelines:read=pipelines"
         ],
-        "conditions": "pipeline_triggers:create pipelines:execute; completion grant also pipeline_triggers:update pipelines:read"
+        "conditions": "Delegated creation admits disabled schedules and completions without issuing a credential or execution grant"
       }
     },
     {
@@ -5659,9 +5663,10 @@
     },
     {
       "id": "revokeMemberInvitation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one pending invitation or records that its deadline passed",
+      "acceptance": "exact invitation scope and required audit without token material",
+      "tool": "revoke_member_invitation",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/member-invitations/{invitation_slug}/revoke",
@@ -5669,14 +5674,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "members:delete"
         ],
         "selectors": [
           "members:delete=member_invitations"
-        ]
+        ],
+        "conditions": "Revokes a pending invitation or records its expiration and audits the actor"
       }
     },
     {
@@ -9436,6 +9444,251 @@
           {
             "status": "404",
             "description": "Catalog resource or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revoke_member_invitation",
+      "operation": "revokeMemberInvitation",
+      "successStatus": "200",
+      "effect": "revokes one pending invitation or records that its deadline passed",
+      "acceptance": "exact invitation scope and required audit without token material",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/member-invitations/{invitation_slug}/revoke",
+        "description": "Revokes a pending invitation so its acceptance link can no longer grant membership.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "invitation_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the member invitation"
+                }
+              },
+              "required": [
+                "invitation_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "MemberInvitationStatus": {
+              "description": "Lifecycle state for an organization member invitation",
+              "enum": [
+                "pending",
+                "accepted",
+                "declined",
+                "revoked",
+                "expired"
+              ],
+              "examples": [
+                "pending"
+              ],
+              "type": "string"
+            },
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization member invitation. Raw invitation tokens are never included in this response.",
+          "properties": {
+            "accepted_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "accepted_user_slug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "declined_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "email": {
+              "$ref": "#/$defs/Email"
+            },
+            "expired_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "expires_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "invited_by_user_slug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last_sent_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "organization_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "revoked_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "role": {
+              "$ref": "#/$defs/MemberRole"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "$ref": "#/$defs/MemberInvitationStatus"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "organization_slug",
+            "email",
+            "role",
+            "status",
+            "invited_by_user_slug",
+            "accepted_user_slug",
+            "expires_at",
+            "last_sent_at",
+            "accepted_at",
+            "declined_at",
+            "revoked_at",
+            "expired_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Invitation revoked, or recorded as expired if its deadline passed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invitation is already in a terminal state",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Invitation access or delegated consent denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Invitation not found",
             "mediaTypes": [
               "application/json"
             ]
@@ -14696,6 +14949,1423 @@
           {
             "status": "404",
             "description": "Organization, project, environment, or trigger not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_disabled_pipeline_trigger",
+      "operation": "createPipelineTrigger",
+      "successStatus": "201",
+      "effect": "creates a disabled schedule or completion definition with no execution grant",
+      "acceptance": "exact environment and target pipeline authority with no new execution grant or webhook credentials",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewPipelineTrigger": {
+              "additionalProperties": false,
+              "description": "Request to create an environment-scoped schedule, webhook or completion trigger definition.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PipelineTriggerScheduleWithoutScheduleConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerWebhookWithoutWebhookConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerCompletionWithoutCompletionConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerCompletionWithOtherConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerOtherWithCompletionConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerScheduleWithWebhookConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerWebhookWithScheduleConfig"
+                  }
+                ]
+              },
+              "properties": {
+                "completion": {
+                  "$ref": "#/$defs/PipelineTriggerCompletionConfig"
+                },
+                "enabled": {
+                  "description": "Whether the trigger can submit future runs. Enabling requires a valid target version policy.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "retry_policy": {
+                  "$ref": "#/$defs/PipelineTriggerRetryPolicy"
+                },
+                "runtime_input_keys": {
+                  "description": "Safe per-run input keys this trigger may provide. Runtime input values are never persisted on the trigger.",
+                  "examples": [
+                    [
+                      "tenant_id",
+                      "dry_run"
+                    ]
+                  ],
+                  "items": {
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "schedule": {
+                  "$ref": "#/$defs/PipelineTriggerScheduleConfig"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug (auto-generated from name if not provided)"
+                },
+                "type": {
+                  "$ref": "#/$defs/PipelineTriggerType"
+                },
+                "version_policy": {
+                  "$ref": "#/$defs/PipelineTriggerVersionPolicy"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "enabled",
+                "pipeline_slug",
+                "version_policy",
+                "runtime_input_keys",
+                "retry_policy"
+              ],
+              "type": "object"
+            },
+            "PipelineArtifactHandoff": {
+              "additionalProperties": false,
+              "description": "Bind the exact delivered artifact from a producer sink to a pinned consumer query. Requires the success completion condition, a pinned consumer version, and an enabled execution grant.",
+              "properties": {
+                "downstream_query_step_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "upstream_sink_step_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "upstream_sink_step_slug",
+                "downstream_query_step_slug"
+              ],
+              "type": "object"
+            },
+            "PipelineCompletionCondition": {
+              "description": "Authoritative logical-root outcome after automatic retries.",
+              "enum": [
+                "success",
+                "final_failure"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerBackoffStrategy": {
+              "description": "Retry delay strategy for a pipeline trigger.",
+              "enum": [
+                "none",
+                "fixed",
+                "exponential"
+              ],
+              "examples": [
+                "exponential"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerCompletionConfig": {
+              "additionalProperties": false,
+              "description": "Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries an execution grant issued by the authorizing actor.",
+              "properties": {
+                "artifact_handoff": {
+                  "$ref": "#/$defs/PipelineArtifactHandoff"
+                },
+                "condition": {
+                  "$ref": "#/$defs/PipelineCompletionCondition"
+                },
+                "execution_grant_enabled": {
+                  "description": "Set to false to revoke pending execution authority for this trigger.",
+                  "type": "boolean"
+                },
+                "upstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "upstream_pipeline_slug",
+                "condition",
+                "execution_grant_enabled"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerCompletionWithOtherConfig": {
+              "anyOf": [
+                {
+                  "required": [
+                    "schedule"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "webhook"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "Validation-only shape rejected because completion triggers cannot include schedule or webhook config.",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "completion"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerCompletionWithoutCompletionConfig": {
+              "description": "Validation-only shape rejected because completion triggers require completion config.",
+              "not": {
+                "required": [
+                  "completion"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "type": {
+                  "enum": [
+                    "completion"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerLatestDeployedVersionPolicyWithPinnedHash": {
+              "description": "Validation-only shape rejected because latest_deployed triggers must not include pinned_version_hash.",
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "latest_deployed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode",
+                "pinned_version_hash"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerOtherWithCompletionConfig": {
+              "description": "Validation-only shape rejected because schedule and webhook triggers cannot include completion config.",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "schedule",
+                    "webhook"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "completion"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerPinnedVersionPolicyWithoutHash": {
+              "description": "Validation-only shape rejected because pinned triggers must include pinned_version_hash.",
+              "not": {
+                "required": [
+                  "pinned_version_hash"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "pinned"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerRetryFailureKind": {
+              "description": "Safe run failure category that can be retried by a trigger.",
+              "enum": [
+                "data_source",
+                "platform"
+              ],
+              "examples": [
+                "data_source"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerRetryPolicy": {
+              "additionalProperties": false,
+              "description": "Persisted retry policy used by durable trigger retry orchestration.",
+              "properties": {
+                "backoff_strategy": {
+                  "$ref": "#/$defs/PipelineTriggerBackoffStrategy"
+                },
+                "enabled": {
+                  "description": "Whether trigger retry orchestration is enabled.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "initial_delay_seconds": {
+                  "description": "Delay before the first retry attempt. Fixed backoff reuses this delay for each retry; exponential backoff starts here and grows up to max_delay_seconds.",
+                  "examples": [
+                    60
+                  ],
+                  "maximum": 86400,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "jitter": {
+                  "description": "Randomize the delay for fixed or exponential backoff between half and all of the calculated delay, after applying max_delay_seconds. Defaults to false.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "max_attempts": {
+                  "description": "Maximum attempts in a retry group, including the initial run.",
+                  "examples": [
+                    3
+                  ],
+                  "maximum": 10,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_delay_seconds": {
+                  "description": "Upper bound for retry delays when backoff is fixed or exponential. For backoff_strategy=none, both delay fields must be 0.",
+                  "examples": [
+                    3600
+                  ],
+                  "maximum": 604800,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "max_elapsed_seconds": {
+                  "anyOf": [
+                    {
+                      "description": "Optional upper bound on elapsed retry time.",
+                      "examples": [
+                        86400
+                      ],
+                      "maximum": 2592000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retryable_failure_kinds": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineTriggerRetryFailureKind"
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "enabled",
+                "max_attempts",
+                "backoff_strategy",
+                "initial_delay_seconds",
+                "max_delay_seconds",
+                "retryable_failure_kinds"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerScheduleConfig": {
+              "additionalProperties": false,
+              "description": "Schedule trigger configuration.",
+              "properties": {
+                "cron": {
+                  "description": "Five-field cron expression evaluated in timezone.",
+                  "examples": [
+                    "*/15 * * * *"
+                  ],
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "misfire_policy": {
+                  "$ref": "#/$defs/PipelineTriggerScheduleMisfirePolicy"
+                },
+                "preflight_lead_time": {
+                  "description": "Optional duration in whole minutes from 1m through 24h. Requires a calendar cron expression. A preflight refreshes source schema metadata and validates the scheduled pipeline before it runs.",
+                  "examples": [
+                    "6h"
+                  ],
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "timezone": {
+                  "description": "IANA timezone used for schedule evaluation.",
+                  "examples": [
+                    "Europe/Warsaw"
+                  ],
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cron",
+                "timezone",
+                "misfire_policy"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerScheduleMisfirePolicy": {
+              "description": "Policy for handling missed scheduled fire times, such as fires that become due while the scheduler is stopped, delayed, or backlogged.",
+              "enum": [
+                "skip",
+                "fire_once"
+              ],
+              "examples": [
+                "fire_once"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerScheduleWithWebhookConfig": {
+              "description": "Validation-only shape rejected because schedule triggers cannot include webhook config.",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "schedule"
+                  ],
+                  "type": "string"
+                },
+                "webhook": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "type",
+                "webhook"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerScheduleWithoutScheduleConfig": {
+              "description": "Validation-only shape rejected because schedule triggers must include schedule config.",
+              "not": {
+                "required": [
+                  "schedule"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "type": {
+                  "enum": [
+                    "schedule"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerType": {
+              "description": "Persisted trigger family.",
+              "enum": [
+                "schedule",
+                "webhook",
+                "completion"
+              ],
+              "examples": [
+                "schedule"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerVersionPolicy": {
+              "additionalProperties": false,
+              "description": "Selects which immutable pipeline version a trigger should run.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PipelineTriggerLatestDeployedVersionPolicyWithPinnedHash"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerPinnedVersionPolicyWithoutHash"
+                  }
+                ]
+              },
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/PipelineTriggerVersionPolicyMode"
+                },
+                "pinned_version_hash": {
+                  "description": "Full immutable pipeline version hash, or a unique short hash prefix, when mode is pinned. Omit for latest_deployed. The persisted trigger stores the resolved full hash.",
+                  "examples": [
+                    "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerVersionPolicyMode": {
+              "description": "Version selector used by a pipeline trigger.",
+              "enum": [
+                "latest_deployed",
+                "pinned"
+              ],
+              "examples": [
+                "latest_deployed"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerWebhookWithScheduleConfig": {
+              "description": "Validation-only shape rejected because webhook triggers cannot include schedule config.",
+              "properties": {
+                "schedule": {
+                  "type": "object"
+                },
+                "type": {
+                  "enum": [
+                    "webhook"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "schedule"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerWebhookWithoutWebhookConfig": {
+              "description": "Validation-only shape rejected because webhook triggers must include webhook config.",
+              "not": {
+                "required": [
+                  "webhook"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "type": {
+                  "enum": [
+                    "webhook"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "properties": {
+                "body": {
+                  "properties": {
+                    "enabled": {
+                      "const": false
+                    },
+                    "completion": {
+                      "properties": {
+                        "execution_grant_enabled": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewPipelineTrigger"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineArtifactHandoff": {
+              "additionalProperties": false,
+              "description": "Bind the exact delivered artifact from a producer sink to a pinned consumer query. Requires the success completion condition, a pinned consumer version, and an enabled execution grant.",
+              "properties": {
+                "downstream_query_step_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "upstream_sink_step_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "upstream_sink_step_slug",
+                "downstream_query_step_slug"
+              ],
+              "type": "object"
+            },
+            "PipelineCompletionCondition": {
+              "description": "Authoritative logical-root outcome after automatic retries.",
+              "enum": [
+                "success",
+                "final_failure"
+              ],
+              "type": "string"
+            },
+            "PipelineTrigger": {
+              "additionalProperties": false,
+              "description": "Environment-scoped pipeline trigger definition. Runtime input and webhook secret values are omitted from read APIs.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PipelineTriggerScheduleWithoutScheduleConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerWebhookWithoutWebhookConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerCompletionWithoutCompletionConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerCompletionWithOtherConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerOtherWithCompletionConfig"
+                  }
+                ]
+              },
+              "properties": {
+                "completion": {
+                  "$ref": "#/$defs/PipelineTriggerCompletionConfig"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "created_by_actor_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "created_by_actor_type": {
+                  "$ref": "#/$defs/EventActorType"
+                },
+                "disabled_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "retry_policy": {
+                  "$ref": "#/$defs/PipelineTriggerRetryPolicy"
+                },
+                "revision": {
+                  "description": "Monotonically increasing trigger definition revision.",
+                  "examples": [
+                    3
+                  ],
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "runtime_input_keys": {
+                  "description": "Sorted runtime input keys this trigger may provide. Values are never persisted here.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "schedule": {
+                  "$ref": "#/$defs/PipelineTriggerScheduleConfig"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "type": {
+                  "$ref": "#/$defs/PipelineTriggerType"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "updated_by_actor_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "updated_by_actor_type": {
+                  "$ref": "#/$defs/EventActorType"
+                },
+                "version_policy": {
+                  "$ref": "#/$defs/PipelineTriggerResolvedVersionPolicy"
+                },
+                "webhook": {
+                  "$ref": "#/$defs/PipelineWebhookConfig"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "type",
+                "enabled",
+                "revision",
+                "environment_slug",
+                "pipeline_slug",
+                "version_policy",
+                "runtime_input_keys",
+                "retry_policy",
+                "created_by_actor_type",
+                "updated_by_actor_type",
+                "disabled_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerBackoffStrategy": {
+              "description": "Retry delay strategy for a pipeline trigger.",
+              "enum": [
+                "none",
+                "fixed",
+                "exponential"
+              ],
+              "examples": [
+                "exponential"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerCompletionConfig": {
+              "additionalProperties": false,
+              "description": "Same-project and same-environment upstream dependency. An optional artifact handoff selects a delivered file. Each revision carries an execution grant issued by the authorizing actor.",
+              "properties": {
+                "artifact_handoff": {
+                  "$ref": "#/$defs/PipelineArtifactHandoff"
+                },
+                "condition": {
+                  "$ref": "#/$defs/PipelineCompletionCondition"
+                },
+                "execution_grant_enabled": {
+                  "description": "Set to false to revoke pending execution authority for this trigger.",
+                  "type": "boolean"
+                },
+                "upstream_pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "upstream_pipeline_slug",
+                "condition",
+                "execution_grant_enabled"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerCompletionWithOtherConfig": {
+              "anyOf": [
+                {
+                  "required": [
+                    "schedule"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "webhook"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "Validation-only shape rejected because completion triggers cannot include schedule or webhook config.",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "completion"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerCompletionWithoutCompletionConfig": {
+              "description": "Validation-only shape rejected because completion triggers require completion config.",
+              "not": {
+                "required": [
+                  "completion"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "type": {
+                  "enum": [
+                    "completion"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerOtherWithCompletionConfig": {
+              "description": "Validation-only shape rejected because schedule and webhook triggers cannot include completion config.",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "schedule",
+                    "webhook"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "completion"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerResolvedLatestDeployedVersionPolicyWithPinnedHash": {
+              "description": "Validation-only shape rejected because resolved latest_deployed trigger responses must not include pinned_version_hash.",
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "latest_deployed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode",
+                "pinned_version_hash"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerResolvedPinnedVersionPolicyWithoutHash": {
+              "description": "Validation-only shape rejected because resolved pinned trigger responses must include pinned_version_hash.",
+              "not": {
+                "required": [
+                  "pinned_version_hash"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "pinned"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerResolvedVersionPolicy": {
+              "additionalProperties": false,
+              "description": "Resolved version policy returned by trigger read APIs. Pinned policies always return the full immutable pipeline version hash.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PipelineTriggerResolvedLatestDeployedVersionPolicyWithPinnedHash"
+                  },
+                  {
+                    "$ref": "#/$defs/PipelineTriggerResolvedPinnedVersionPolicyWithoutHash"
+                  }
+                ]
+              },
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/PipelineTriggerVersionPolicyMode"
+                },
+                "pinned_version_hash": {
+                  "description": "Full immutable pipeline version hash when mode is pinned. Omitted for latest_deployed.",
+                  "examples": [
+                    "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                  ],
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerRetryFailureKind": {
+              "description": "Safe run failure category that can be retried by a trigger.",
+              "enum": [
+                "data_source",
+                "platform"
+              ],
+              "examples": [
+                "data_source"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerRetryPolicy": {
+              "additionalProperties": false,
+              "description": "Persisted retry policy used by durable trigger retry orchestration.",
+              "properties": {
+                "backoff_strategy": {
+                  "$ref": "#/$defs/PipelineTriggerBackoffStrategy"
+                },
+                "enabled": {
+                  "description": "Whether trigger retry orchestration is enabled.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "initial_delay_seconds": {
+                  "description": "Delay before the first retry attempt. Fixed backoff reuses this delay for each retry; exponential backoff starts here and grows up to max_delay_seconds.",
+                  "examples": [
+                    60
+                  ],
+                  "maximum": 86400,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "jitter": {
+                  "description": "Randomize the delay for fixed or exponential backoff between half and all of the calculated delay, after applying max_delay_seconds. Defaults to false.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "max_attempts": {
+                  "description": "Maximum attempts in a retry group, including the initial run.",
+                  "examples": [
+                    3
+                  ],
+                  "maximum": 10,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_delay_seconds": {
+                  "description": "Upper bound for retry delays when backoff is fixed or exponential. For backoff_strategy=none, both delay fields must be 0.",
+                  "examples": [
+                    3600
+                  ],
+                  "maximum": 604800,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "max_elapsed_seconds": {
+                  "anyOf": [
+                    {
+                      "description": "Optional upper bound on elapsed retry time.",
+                      "examples": [
+                        86400
+                      ],
+                      "maximum": 2592000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retryable_failure_kinds": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineTriggerRetryFailureKind"
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "enabled",
+                "max_attempts",
+                "backoff_strategy",
+                "initial_delay_seconds",
+                "max_delay_seconds",
+                "retryable_failure_kinds"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerScheduleConfig": {
+              "additionalProperties": false,
+              "description": "Schedule trigger configuration.",
+              "properties": {
+                "cron": {
+                  "description": "Five-field cron expression evaluated in timezone.",
+                  "examples": [
+                    "*/15 * * * *"
+                  ],
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "misfire_policy": {
+                  "$ref": "#/$defs/PipelineTriggerScheduleMisfirePolicy"
+                },
+                "preflight_lead_time": {
+                  "description": "Optional duration in whole minutes from 1m through 24h. Requires a calendar cron expression. A preflight refreshes source schema metadata and validates the scheduled pipeline before it runs.",
+                  "examples": [
+                    "6h"
+                  ],
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "timezone": {
+                  "description": "IANA timezone used for schedule evaluation.",
+                  "examples": [
+                    "Europe/Warsaw"
+                  ],
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cron",
+                "timezone",
+                "misfire_policy"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerScheduleMisfirePolicy": {
+              "description": "Policy for handling missed scheduled fire times, such as fires that become due while the scheduler is stopped, delayed, or backlogged.",
+              "enum": [
+                "skip",
+                "fire_once"
+              ],
+              "examples": [
+                "fire_once"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerScheduleWithoutScheduleConfig": {
+              "description": "Validation-only shape rejected because schedule triggers must include schedule config.",
+              "not": {
+                "required": [
+                  "schedule"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "type": {
+                  "enum": [
+                    "schedule"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "PipelineTriggerType": {
+              "description": "Persisted trigger family.",
+              "enum": [
+                "schedule",
+                "webhook",
+                "completion"
+              ],
+              "examples": [
+                "schedule"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerVersionPolicyMode": {
+              "description": "Version selector used by a pipeline trigger.",
+              "enum": [
+                "latest_deployed",
+                "pinned"
+              ],
+              "examples": [
+                "latest_deployed"
+              ],
+              "type": "string"
+            },
+            "PipelineTriggerWebhookWithoutWebhookConfig": {
+              "description": "Validation-only shape rejected because webhook triggers must include webhook config.",
+              "not": {
+                "required": [
+                  "webhook"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "type": {
+                  "enum": [
+                    "webhook"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "PipelineWebhookConfig": {
+              "additionalProperties": false,
+              "description": "Safe generic webhook configuration without verification secret values.",
+              "properties": {
+                "enabled_key_versions": {
+                  "items": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "input_mappings": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineWebhookInputMapping"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                "receiver_id": {
+                  "pattern": "^[A-Za-z0-9_-]{32,128}$",
+                  "type": "string"
+                },
+                "secret_configured": {
+                  "type": "boolean"
+                },
+                "verification_strategy": {
+                  "$ref": "#/$defs/PipelineWebhookVerificationStrategy"
+                }
+              },
+              "required": [
+                "receiver_id",
+                "verification_strategy",
+                "input_mappings",
+                "enabled_key_versions",
+                "secret_configured"
+              ],
+              "type": "object"
+            },
+            "PipelineWebhookInputMapping": {
+              "additionalProperties": false,
+              "description": "Maps one JSON Pointer in a verified webhook body to one declared runtime input.",
+              "properties": {
+                "json_pointer": {
+                  "maxLength": 500,
+                  "pattern": "^(|/.*)$",
+                  "type": "string"
+                },
+                "runtime_input_key": {
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "json_pointer",
+                "runtime_input_key"
+              ],
+              "type": "object"
+            },
+            "PipelineWebhookVerificationStrategy": {
+              "enum": [
+                "hmac_sha256"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Newly created trigger. Only first-party webhook creation may include its one-time verification secret.",
+          "properties": {
+            "pipeline_trigger": {
+              "$ref": "#/$defs/PipelineTrigger"
+            }
+          },
+          "required": [
+            "pipeline_trigger"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Pipeline trigger created",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid trigger definition",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, environment, pipeline, or pinned version not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Pipeline trigger slug already exists in the environment",
             "mediaTypes": [
               "application/json"
             ]
