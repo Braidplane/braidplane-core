@@ -46,6 +46,76 @@ func (s *server) prepareMCPGetPipelineTrigger(raw json.RawMessage) (MCPInvocatio
 	})
 }
 
+type mcpTriggerRetryPolicy struct {
+	api.PipelineTriggerRetryPolicy
+
+	MaxAttempts         mcpInteger  `json:"max_attempts"`
+	InitialDelaySeconds mcpInteger  `json:"initial_delay_seconds"`
+	MaxDelaySeconds     mcpInteger  `json:"max_delay_seconds"`
+	MaxElapsedSeconds   *mcpInteger `json:"max_elapsed_seconds"`
+}
+
+func (policy mcpTriggerRetryPolicy) api() api.PipelineTriggerRetryPolicy {
+	out := policy.PipelineTriggerRetryPolicy
+	// The MCP request schema bounds these values well within a signed 32-bit int.
+	out.MaxAttempts = int(policy.MaxAttempts)
+	out.InitialDelaySeconds = int(policy.InitialDelaySeconds)
+	out.MaxDelaySeconds = int(policy.MaxDelaySeconds)
+	if policy.MaxElapsedSeconds != nil {
+		out.MaxElapsedSeconds = new(int(*policy.MaxElapsedSeconds))
+	}
+	return out
+}
+
+func disabledTriggerUpdateSchema(raw json.RawMessage) (json.RawMessage, error) {
+	var schema map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, err
+	}
+	// The underlying REST definition also serves callers who can activate triggers.
+	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"properties":{
+		"enabled":{"const":false},
+		"completion":{"properties":{"execution_grant_enabled":{"const":false}}}
+	}}}}]`)
+	return json.Marshal(schema)
+}
+
+func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	type body struct {
+		api.UpdatePipelineTrigger
+		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`
+	}
+	args, err := parseMCPPipelineArgs[body, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Body.UpdatePipelineTrigger.RetryPolicy = args.Body.RetryPolicy.api()
+	update, err := updatePipelineTriggerFromAPI(args.Body.UpdatePipelineTrigger)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ctx, err = s.authorizeDelegatedTriggerUpdate(ctx, input, path.Project, path.Environment, update)
+			if err != nil {
+				return nil, err
+			}
+			trigger, err := s.pipelineTriggersService.UpdatePipelineTrigger(ctx, org, path.Project, path.Environment, path.Trigger, update, reqctx.AuditActor(ctx))
+			if err != nil {
+				return nil, err
+			}
+			return pipelineTriggerToAPI(trigger), nil
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPDeletePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
 	if err != nil {

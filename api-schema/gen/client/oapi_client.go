@@ -20110,7 +20110,7 @@ type UpdatePipelineTrigger struct {
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
 	//
-	// Example: true
+	// Example: false
 	Enabled bool `json:"enabled"`
 
 	// Name Human-readable display name
@@ -32077,7 +32077,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineTriggerWithBody Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32086,7 +32086,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineTrigger Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -36944,7 +36944,7 @@ func (c *Client) GetPipelineTrigger(ctx context.Context, slug SlugParam, project
 
 // UpdatePipelineTriggerWithBody Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36963,7 +36963,7 @@ func (c *Client) UpdatePipelineTriggerWithBody(ctx context.Context, slug SlugPar
 
 // UpdatePipelineTrigger Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57682,7 +57682,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineTriggerWithBodyWithResponse Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57691,7 +57691,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineTriggerWithResponse Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -77123,7 +77123,7 @@ func (c *ClientWithResponses) GetPipelineTriggerWithResponse(ctx context.Context
 
 // UpdatePipelineTriggerWithBodyWithResponse Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77138,7 +77138,7 @@ func (c *ClientWithResponses) UpdatePipelineTriggerWithBodyWithResponse(ctx cont
 
 // UpdatePipelineTriggerWithResponse Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

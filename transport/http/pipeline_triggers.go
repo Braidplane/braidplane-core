@@ -259,29 +259,47 @@ func (s *server) UpdatePipelineTrigger(
 	if err != nil {
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline trigger request: %v", err))
 	}
-	if update.Type == model.PipelineTriggerTypeSchedule || update.Type == model.PipelineTriggerTypeWebhook {
-		if err := s.canPipeline(c, orgSlug, projectSlug, environmentSlug, update.PipelineSlug, model.Execute); err != nil {
-			return err
+	switch {
+	case authorization.DelegatedSource(c.Context()) != "":
+		var ctx context.Context
+		ctx, err = s.authorizeDelegatedTriggerUpdate(c.Context(), s.restRelatedReadAccess(c, orgSlug).input, projectSlug, environmentSlug, update)
+		if err == nil {
+			c.SetContext(ctx)
 		}
+	case update.Type == model.PipelineTriggerTypeSchedule || update.Type == model.PipelineTriggerTypeWebhook:
+		err = s.canPipeline(c, orgSlug, projectSlug, environmentSlug, update.PipelineSlug, model.Execute)
+	case update.Type == model.PipelineTriggerTypeCompletion && update.Enabled && update.CompletionConfig != nil && update.CompletionConfig.ExecutionGrantEnabled:
+		err = s.canCompletionTrigger(c, orgSlug, projectSlug, environmentSlug, update.PipelineSlug, update.CompletionConfig)
 	}
-	if update.Type == model.PipelineTriggerTypeCompletion && update.Enabled && update.CompletionConfig != nil && update.CompletionConfig.ExecutionGrantEnabled {
-		if err := s.canCompletionTrigger(c, orgSlug, projectSlug, environmentSlug, update.PipelineSlug, update.CompletionConfig); err != nil {
-			return err
-		}
-	}
-	trigger, err := s.pipelineTriggersService.UpdatePipelineTrigger(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		triggerSlug,
-		update,
-		s.eventActor(c),
-	)
 	if err != nil {
-		return mapServiceError(err)
+		return err
+	}
+	trigger, err := s.pipelineTriggersService.UpdatePipelineTrigger(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, update, s.eventActor(c))
+	if err != nil {
+		return mapServiceErrorContext(c.Context(), err)
 	}
 	return c.JSON(pipelineTriggerToAPI(trigger))
+}
+
+func (s *server) authorizeDelegatedTriggerUpdate(ctx context.Context, input authorization.Input, project, env slug.Slug, update model.UpdatePipelineTrigger) (context.Context, error) {
+	input.Resource = model.ResourcePipelines
+	if update.Type == model.PipelineTriggerTypeSchedule || update.Type == model.PipelineTriggerTypeWebhook {
+		input.Action = model.Execute
+		input.Target = model.AuthorizationTarget{Kind: "deployed_pipelines", ProjectSlug: project, EnvironmentSlug: env, Slug: update.PipelineSlug}
+		return s.authorizeRequest(ctx, input, false)
+	}
+	if update.CompletionConfig != nil {
+		input.Action = model.Read
+		for _, pipeline := range []slug.Slug{update.CompletionConfig.UpstreamPipelineSlug, update.PipelineSlug} {
+			input.Target = model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: project, Slug: pipeline}
+			var err error
+			ctx, err = s.authorizeRequest(ctx, input, false)
+			if err != nil {
+				return ctx, err
+			}
+		}
+	}
+	return ctx, nil
 }
 
 // DeletePipelineTrigger deletes one environment-scoped pipeline trigger definition.

@@ -20109,7 +20109,7 @@ type UpdatePipelineTrigger struct {
 
 	// Enabled Whether the trigger can submit future runs. Enabling requires a valid target version policy.
 	//
-	// Example: true
+	// Example: false
 	Enabled bool `json:"enabled"`
 
 	// Name Human-readable display name

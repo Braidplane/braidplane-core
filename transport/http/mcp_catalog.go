@@ -433,6 +433,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
+		pipelinetriggersvc.ErrDelegatedTriggerActivation,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun,
 		memberssvc.ErrCannotRemoveLastAdmin,
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,

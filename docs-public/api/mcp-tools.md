@@ -199,6 +199,22 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
 
+## `update_disabled_pipeline_trigger`
+
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+
+OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+**Not covered:** Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
+
+REST responses
+
+- `200` Pipeline trigger updated
+- `400` Invalid trigger definition
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, pipeline, or pinned version not found
+
 ## `delete_pipeline_trigger`
 
 Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.

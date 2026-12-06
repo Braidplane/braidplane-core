@@ -7631,7 +7631,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update pipeline trigger
-      description: Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+      description: >-
+        Fully replaces mutable pipeline trigger definition fields and increments the trigger revision.
+        Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute,
+        including disabled definitions. Delegated completion updates require pipeline_triggers:update
+        on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers
+        must set enabled to false and must set completion.execution_grant_enabled to false when updating
+        a completion trigger.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
@@ -20905,7 +20911,7 @@ components:
         enabled:
           type: boolean
           description: Whether the trigger can submit future runs. Enabling requires a valid target version policy.
-          example: true
+          example: false
         pipeline_slug:
           $ref: '#/components/schemas/Slug'
         version_policy:
