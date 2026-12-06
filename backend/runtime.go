@@ -1481,6 +1481,9 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 					extra = extensions.MCPTools()
 				}
 				authority, _ := httpsecurity.MCPOAuthAuthority(cfg.FrontendURL)
+				app.Use(httpsecurity.MCPResourcePath, http.NewMCPOrganizationAbuseMiddleware(
+					backendLogger, abuseLimiter, cfg.AbuseControls.ExpensiveTenantAttempts, cfg.AbuseControls.ExpensiveWindow.TimeDuration(),
+				))
 				if err := coreServer.RegisterMCPEndpoint(app, authority, tokens, abuseLimiter, cfg.AbuseControls.ExpensiveClientAttempts,
 					cfg.AbuseControls.ExpensiveWindow.TimeDuration(), extra); err != nil {
 					return xerror.Wrapf("register MCP endpoint: %w", err)
