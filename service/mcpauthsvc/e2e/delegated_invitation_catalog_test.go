@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -14,9 +15,12 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 )
 
-func checkInvitationCatalog(t *testing.T, db *pgxpool.Pool, audit *projectAudit, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkInvitationCatalog(t *testing.T, db *pgxpool.Pool, audit *projectAudit, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
 	const path = "/organizations/first/member-invitations"
+	const members = "/organizations/first/members"
+	const getArgs = `{"path":{"invitation_slug":"expired-invite"}}`
+	const listArgs = `{"query":{"status":"expired","order":"asc","limit":1.0}}`
 	exec := func(statement string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), statement)
@@ -44,7 +48,10 @@ VALUES (10,19,NULL,181,'resource','member_invitations',181),(10,NULL,15,181,'res
 `)
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, path, token, "", http.StatusForbidden)
+		require.Contains(t, call(token, "list_member_invitations", listArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, call(token, "list_members", "{}", http.StatusOK), "AUTH_FORBIDDEN")
 		body := request(t, http.MethodGet, path+"/expired-invite", token, "", http.StatusOK)
+		require.JSONEq(t, body, mcpStructuredResult(t, call(token, "get_member_invitation", getArgs, http.StatusOK)))
 		var invitation api.MemberInvitation
 		require.NoError(t, json.Unmarshal([]byte(body), &invitation))
 		require.Equal(t, "expired", string(invitation.Status))
@@ -57,6 +64,7 @@ VALUES (10,19,NULL,181,'resource','member_invitations',181),(10,NULL,15,181,'res
 		require.Contains(t, body, `"accepted_user_slug":null`)
 		require.NotContains(t, body, "synthetic-invitation-secret")
 		request(t, http.MethodGet, path+"/other-expired-invite", token, "", http.StatusForbidden)
+		require.Contains(t, call(token, "get_member_invitation", `{"path":{"invitation_slug":"other-expired-invite"}}`, http.StatusOK), "AUTH_FORBIDDEN")
 		request(t, http.MethodGet, "/organizations/second/member-invitations/expired-invite", token, "", http.StatusUnauthorized)
 	}
 	exec(`
@@ -66,6 +74,7 @@ VALUES (10,19,NULL,181,'organization','organizations',10),(10,NULL,15,181,'organ
 	for _, token := range []string{user, machine} {
 		prefix := path + "?status=expired&order=asc&limit=1"
 		body := request(t, http.MethodGet, prefix, token, "", http.StatusOK)
+		require.JSONEq(t, body, mcpStructuredResult(t, call(token, "list_member_invitations", listArgs, http.StatusOK)))
 		var page api.MemberInvitationListResponse
 		require.NoError(t, json.Unmarshal([]byte(body), &page))
 		require.Len(t, page.Invitations, 1)
@@ -75,9 +84,13 @@ VALUES (10,19,NULL,181,'organization','organizations',10),(10,NULL,15,181,'organ
 		next := request(t, http.MethodGet, prefix+"&cursor="+url.QueryEscape(*page.NextCursor), token, "", http.StatusOK)
 		require.Contains(t, next, `"slug":"other-expired-invite"`)
 		require.NotContains(t, next, "foreign-invite")
+		nextArgs := fmt.Sprintf(`{"query":{"status":"expired","order":"asc","limit":1.0,"cursor":%q}}`, *page.NextCursor)
+		require.JSONEq(t, next, mcpStructuredResult(t, call(token, "list_member_invitations", nextArgs, http.StatusOK)))
 		pending := request(t, http.MethodGet, path+"?status=pending", token, "", http.StatusOK)
 		require.Contains(t, pending, `"slug":"pending-invite"`)
 		require.NotContains(t, pending, "expired-invite")
+		firstMembers := request(t, http.MethodGet, members+"?limit=1", token, "", http.StatusOK)
+		require.JSONEq(t, firstMembers, mcpStructuredResult(t, call(token, "list_members", `{"query":{"limit":1e0}}`, http.StatusOK)))
 	}
 	request(t, http.MethodPost, path+"/expired-invite/resend", writer, "", http.StatusForbidden)
 	var pendingCount int
@@ -95,4 +108,6 @@ SELECT count(*) FROM organization_member_invitations WHERE id IN (181,182,183,18
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=181`)
 	request(t, http.MethodGet, path+"/expired-invite", user, "", http.StatusForbidden)
 	request(t, http.MethodGet, path, machine, "", http.StatusForbidden)
+	require.Contains(t, call(user, "get_member_invitation", getArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	require.Contains(t, call(machine, "list_member_invitations", listArgs, http.StatusOK), "AUTH_FORBIDDEN")
 }

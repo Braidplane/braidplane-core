@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -75,14 +76,21 @@ func (s *server) ListMemberInvitations(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceMembers); err != nil {
 		return err
 	}
+	result, err := s.listMemberInvitations(c.Context(), orgSlug, params)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
 
+func (s *server) listMemberInvitations(ctx context.Context, org slug.Slug, params api.ListMemberInvitationsParams) (api.MemberInvitationListResponse, error) {
 	invitations, err := s.membersService.ListMemberInvitations(
-		c.Context(),
-		orgSlug,
+		ctx,
+		org,
 		toMemberInvitationsListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.MemberInvitationListResponse{}, err
 	}
 
 	apiInvitations := make([]api.MemberInvitation, 0, len(invitations.Items))
@@ -90,12 +98,12 @@ func (s *server) ListMemberInvitations(
 		apiInvitations = append(apiInvitations, memberInvitationToHTTP(invitation))
 	}
 
-	return c.JSON(api.MemberInvitationListResponse{
+	return api.MemberInvitationListResponse{
 		Invitations: apiInvitations,
 		HasMore:     invitations.HasMore,
 		NextCursor:  invitations.NextCursor,
 		PrevCursor:  invitations.PrevCursor,
-	})
+	}, nil
 }
 
 // GetMemberInvitation returns one organization invitation without token material.
@@ -113,12 +121,20 @@ func (s *server) GetMemberInvitation(
 		return err
 	}
 
-	invitation, err := s.membersService.GetMemberInvitation(c.Context(), orgSlug, invitationSlug)
+	invitation, err := s.getMemberInvitation(c.Context(), orgSlug, invitationSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(memberInvitationToHTTP(*invitation))
+	return c.JSON(invitation)
+}
+
+func (s *server) getMemberInvitation(ctx context.Context, org, invitationSlug slug.Slug) (api.MemberInvitation, error) {
+	invitation, err := s.membersService.GetMemberInvitation(ctx, org, invitationSlug)
+	if err != nil {
+		return api.MemberInvitation{}, err
+	}
+	return memberInvitationToHTTP(*invitation), nil
 }
 
 // ResendMemberInvitation rotates a pending invitation token and queues a new email.
