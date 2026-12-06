@@ -125,6 +125,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the organization"
 		case "updateOrganization":
 			operation = "Rename the organization"
+		case "removeMember":
+			operation = "Remove an organization member"
 		case "listProjects":
 			operation = "List projects"
 		case "getProject":

@@ -48,6 +48,23 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `remove_member`
+
+Removes a user from the organization.
+
+OpenAPI operation `removeMember` uses `DELETE /organizations/{slug}/members/{user_slug}`.
+
+REST responses
+
+- `204` Member removed
+- `404` Member not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `list_pipeline_creation_proposals`
 
 Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.

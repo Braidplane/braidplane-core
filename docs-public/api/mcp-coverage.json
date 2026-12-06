@@ -5283,9 +5283,10 @@
     },
     {
       "id": "removeMember",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "removes an exact organization membership and its active delegation",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "tool": "remove_member",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/members/{user_slug}",
@@ -5293,14 +5294,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "members:delete"
         ],
         "selectors": [
           "members:delete=members"
-        ]
+        ],
+        "conditions": "Removes the selected membership and its delegated grants; protects the last administrator"
       }
     },
     {
@@ -6654,6 +6658,76 @@
     }
   ],
   "tools": [
+    {
+      "name": "remove_member",
+      "operation": "removeMember",
+      "successStatus": "204",
+      "effect": "removes an exact organization membership and its active delegation",
+      "acceptance": "exact member scope, consent, last administrator and audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/members/{user_slug}",
+        "description": "Removes a user from the organization.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "user_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the user"
+                }
+              },
+              "required": [
+                "user_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Member removed"
+          },
+          {
+            "status": "404",
+            "description": "Member not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "list_pipeline_creation_proposals",
       "operation": "listPipelineCreationProposals",

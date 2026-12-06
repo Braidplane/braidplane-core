@@ -112,7 +112,7 @@ resendMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_
 revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key",members:delete,,members:delete=member_invitations
 listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,,members:read=organization
 createMember,POST,/organizations/:slug/members,tenant,"session, PAT, API key",members:create,,members:create=organization
-removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:delete,,members:delete=members
+removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key, delegated user, delegated machine",members:delete,Removes the selected membership and its delegated grants; protects the last administrator,members:delete=members
 updateMember,PUT,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key",members:update,,members:update=members
 listNotificationConnections,GET,/organizations/:slug/notification-connections,tenant,"session, PAT, API key, delegated user, delegated machine",alert_destinations:read,,alert_destinations:read=organization
 createNotificationConnection,POST,/organizations/:slug/notification-connections,tenant,"session, PAT, API key",alert_destinations:create,,alert_destinations:create=organization
