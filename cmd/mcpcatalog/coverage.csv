@@ -79,7 +79,7 @@ deleteEnvironmentSecret,pending_policy,,product state change,first-party secret 
 deleteOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deletePersonalAccessToken,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 deletePipelineDraft,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
-deletePipelineTrigger,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deletePipelineTrigger,tool,,deletes the selected trigger and revokes its webhook credentials,,
 deleteProject,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteQuery,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 deleteRevokedAPIKey,credential_boundary,API key security,deletes an already revoked API key record,authenticated Core session,Verify a delegated credential cannot delete the retained key record
@@ -145,7 +145,7 @@ getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider au
 getProofObservation,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofObservationPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getProofReceipt,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getQuery,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getQuery,tool,,,authorized saved statement,
 getQueryExecution,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getQueryExecutionSummary,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getRole,tool,,read,,
@@ -207,7 +207,7 @@ listProjectEnvironments,tool,,,,
 listProjects,tool,,,,
 listProofConfigurations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listProofReceipts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listQueries,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listQueries,tool,,,authorized saved statements,
 listQueryExecutions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRoleGrants,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listRolePermissionCatalog,tool,,read,,

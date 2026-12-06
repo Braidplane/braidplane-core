@@ -27,13 +27,7 @@ func checkMCPResource(t *testing.T, server *transport.Server, tokens *mcpauthsvc
 	scope := func(project string) string { return fmt.Sprintf(`{"path":{"project_slug":%q}}`, project) }
 	read := func(token, project string) string { return call(token, "get_project", scope(project), http.StatusOK) }
 	for _, token := range []string{user, machine} {
-		var reply struct {
-			Result struct {
-				Structured json.RawMessage `json:"structuredContent"`
-			} `json:"result"`
-		}
-		require.NoError(t, json.Unmarshal([]byte(read(token, "visible")), &reply))
-		require.JSONEq(t, rest(t, http.MethodGet, "/organizations/first/projects/visible", token, "", http.StatusOK), string(reply.Result.Structured))
+		require.JSONEq(t, rest(t, http.MethodGet, "/organizations/first/projects/visible", token, "", http.StatusOK), mcpStructuredResult(t, read(token, "visible")))
 		require.Contains(t, read(token, "hidden"), "AUTH_FORBIDDEN")
 		require.Contains(t, read(token, "policy-unavailable"), "INTERNAL_SERVER_ERROR")
 		require.Contains(t, call(token, "get_project", `{"path":{"slug":"second","project_slug":"visible"}}`, http.StatusOK), "VALIDATION_FAILED")

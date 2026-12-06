@@ -302,7 +302,9 @@ WHERE credential_hash = ANY($1)`, []string{
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)
 	require.NoError(t, err)
 	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
-	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, nil, nil)
+	webhookSecrets, ok := sourceStack.Credentials.(credentialssvc.PipelineWebhookSecretLifecycleService)
+	require.True(t, ok)
+	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, eventtest.NewProducer(eventsService), webhookSecrets)
 	webhookJobs, err := workerproducer.NewPipelineWebhookProducer(enqueuer)
 	require.NoError(t, err)
 	scheduleJobs, err := workerproducer.NewPipelineScheduleProducer(enqueuer)
@@ -749,7 +751,7 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 		}
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=123`)
 		t.Run("saved query definitions use source and query scopes", func(t *testing.T) {
-			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+			checkQueryCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
 		})
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {

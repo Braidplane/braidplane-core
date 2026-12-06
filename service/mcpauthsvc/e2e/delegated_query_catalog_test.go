@@ -1,20 +1,27 @@
 package e2e
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 func newQueryCatalog(t *testing.T, stack *datasourcee2e.Stack, sources datasourcessvc.Service, executor queriessvc.ConnectorExecutor) queriessvc.Service {
@@ -29,17 +36,32 @@ func newQueryCatalog(t *testing.T, stack *datasourcee2e.Stack, sources datasourc
 	return svc
 }
 
-func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService) {
 	t.Helper()
 	const (
-		catalog = "/organizations/first/data-sources/warehouse/queries"
-		foreign = "/organizations/second/data-sources/warehouse/queries"
-		query   = "/orders"
-		stored  = `{"type":"postgres","sql":"SELECT 1"}`
-		update  = `{"name":"Updated definition","query_statement":{"type":"postgres","sql":"SELECT 2"}}`
-		summary = "/organizations/first/query-execution-summary"
-		history = catalog + query + "/executions"
+		catalog     = "/organizations/first/data-sources/warehouse/queries"
+		foreign     = "/organizations/second/data-sources/warehouse/queries"
+		query       = "/orders"
+		stored      = `{"type":"postgres","sql":"SELECT 1"}`
+		update      = `{"name":"Updated definition","query_statement":{"type":"postgres","sql":"SELECT 2"}}`
+		summary     = "/organizations/first/query-execution-summary"
+		history     = catalog + query + "/executions"
+		queryArgs   = `{"path":{"ds_slug":"warehouse","query_slug":"orders"}}`
+		listArgs    = `{"path":{"ds_slug":"warehouse"}}`
+		deletedArgs = `{"path":{"ds_slug":"warehouse"},"query":{"include_deleted":true}}`
 	)
+	newInvoke := func(t *testing.T) func(string, string, string) string {
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		return func(token, name, args string) string {
+			t.Helper()
+			if token == machine {
+				return legacy(token, name, args, http.StatusOK)
+			}
+			return modern(token, name, args, http.StatusOK)
+		}
+	}
+	invoke := newInvoke(t)
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql, args...)
@@ -89,6 +111,13 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		definition := request(t, http.MethodGet, catalog+query, token, "", http.StatusOK)
 		require.Contains(t, definition, "SELECT 1")
 		require.Contains(t, definition, "Local definition")
+		if token != native {
+			require.JSONEq(t, definition, mcpStructuredResult(t, invoke(token, "get_query", queryArgs)))
+			requireQueryCatalogToolError(t, invoke(token, "get_query", `{"path":{"ds_slug":"warehouse","query_slug":"sibling"}}`), "AUTH_FORBIDDEN")
+			requireQueryCatalogToolError(t, invoke(token, "get_query", `{"path":{"ds_slug":"repository","query_slug":"orders"}}`), "AUTH_FORBIDDEN")
+			requireQueryCatalogToolError(t, invoke(token, "get_query", `{"path":{"slug":"second","ds_slug":"warehouse","query_slug":"orders"}}`), "VALIDATION_FAILED")
+			requireQueryCatalogToolError(t, invoke(token, "list_queries", listArgs), "AUTH_FORBIDDEN")
+		}
 		request(t, http.MethodGet, catalog, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, summary, token, "", http.StatusForbidden)
 		executions := request(t, http.MethodGet, history, token, "", http.StatusOK)
@@ -128,8 +157,56 @@ VALUES (10,19,NULL,92,'resource','datasources',41),(10,NULL,15,92,'resource','da
 		require.Contains(t, list, "Local definition")
 		require.NotContains(t, list, "Archived definition")
 		require.NotContains(t, list, "Foreign definition")
+		if token != native {
+			require.JSONEq(t, list, mcpStructuredResult(t, invoke(token, "list_queries", listArgs)))
+			require.JSONEq(t, request(t, http.MethodGet, catalog+"?limit=1", token, "", http.StatusOK),
+				mcpStructuredResult(t, invoke(token, "list_queries", `{"path":{"ds_slug":"warehouse"},"query":{"limit":1.0}}`)))
+			requireQueryCatalogToolError(t, invoke(token, "list_queries", deletedArgs), "AUTH_FORBIDDEN")
+		}
 		request(t, http.MethodGet, catalog+"?include_deleted=true", token, "", http.StatusForbidden)
 	}
+	t.Run("large saved definitions can use smaller MCP pages", func(t *testing.T) {
+		invoke := newInvoke(t)
+		large := `{"type":"postgres","sql":"SELECT '` + strings.Repeat("x", 34*1024) + `'"}`
+		_, err := db.Exec(t.Context(), `INSERT INTO queries (data_source_id,slug,name,data)
+SELECT 41, 'query-size-fixture-' || n, 'Query size fixture', jsonb_build_object('statement',$1::text)
+FROM generate_series(1,3) AS n`, large)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM queries WHERE data_source_id=41 AND slug IN
+('query-size-fixture-1','query-size-fixture-2','query-size-fixture-3')`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{readUser, machine} {
+			requireQueryCatalogToolError(t, invoke(token, "list_queries", listArgs), "MCP_RESULT_TOO_LARGE")
+			small := invoke(token, "list_queries", `{"path":{"ds_slug":"warehouse"},"query":{"limit":1}}`)
+			firstPage := mcpStructuredResult(t, small)
+			require.JSONEq(t, request(t, http.MethodGet, catalog+"?limit=1", token, "", http.StatusOK), firstPage)
+			var first, second, previous api.QueryListResponse
+			require.NoError(t, json.Unmarshal([]byte(firstPage), &first))
+			require.Len(t, first.Queries, 1)
+			require.NotNil(t, first.NextCursor)
+			next := fmt.Sprintf(`{"path":{"ds_slug":"warehouse"},"query":{"limit":1,"cursor":%q,"direction":"next"}}`, *first.NextCursor)
+			secondPage := mcpStructuredResult(t, invoke(token, "list_queries", next))
+			require.NoError(t, json.Unmarshal([]byte(secondPage), &second))
+			require.Len(t, second.Queries, 1)
+			require.NotEqual(t, first.Queries[0].Slug, second.Queries[0].Slug)
+			require.NotNil(t, second.PrevCursor)
+			prev := fmt.Sprintf(`{"path":{"ds_slug":"warehouse"},"query":{"limit":1,"cursor":%q,"direction":"prev"}}`, *second.PrevCursor)
+			require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, invoke(token, "list_queries", prev))), &previous))
+			require.Len(t, previous.Queries, 1)
+			require.Equal(t, first.Queries[0].Slug, previous.Queries[0].Slug)
+			require.True(t, previous.HasMore)
+			require.Nil(t, previous.PrevCursor)
+			require.NotNil(t, previous.NextCursor)
+			require.Equal(t, first.NextCursor, previous.NextCursor)
+			restPrevious := request(t, http.MethodGet,
+				catalog+"?limit=1&direction=prev&cursor="+url.QueryEscape(*second.PrevCursor), token, "", http.StatusOK)
+			require.JSONEq(t, restPrevious, mcpStructuredResult(t, invoke(token, "list_queries", prev)))
+			nextAgain := fmt.Sprintf(`{"path":{"ds_slug":"warehouse"},"query":{"limit":1,"cursor":%q,"direction":"next"}}`, *previous.NextCursor)
+			require.JSONEq(t, secondPage, mcpStructuredResult(t, invoke(token, "list_queries", nextAgain)))
+		}
+	})
 	request(t, http.MethodPost, catalog, readUser, create("blocked"), http.StatusForbidden)
 	request(t, http.MethodPost, catalog, writeUser, create("oauth-user-query"), http.StatusCreated)
 	request(t, http.MethodPost, catalog, machine, create("oauth-machine-query"), http.StatusCreated)
@@ -140,7 +217,9 @@ VALUES (10,19,NULL,92,'resource','datasources',41),(10,NULL,15,92,'resource','da
 	}
 	exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE (resource,action)=('queries','restore')`)
 	for _, token := range []string{readUser, machine} {
-		require.Contains(t, request(t, http.MethodGet, catalog+"?include_deleted=true", token, "", http.StatusOK), "Archived definition")
+		deleted := request(t, http.MethodGet, catalog+"?include_deleted=true", token, "", http.StatusOK)
+		require.Contains(t, deleted, "Archived definition")
+		require.JSONEq(t, deleted, mcpStructuredResult(t, invoke(token, "list_queries", deletedArgs)))
 		request(t, http.MethodGet, summary, token, "", http.StatusForbidden)
 	}
 	exec(`
@@ -170,4 +249,30 @@ VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organiz
 	}
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92`)
 	request(t, http.MethodGet, catalog+query, readUser, "", http.StatusForbidden)
+	for _, token := range []string{readUser, machine} {
+		requireQueryCatalogToolError(t, invoke(token, "get_query", queryArgs), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(token, "list_queries", listArgs), "AUTH_FORBIDDEN")
+	}
+}
+
+func requireQueryCatalogToolError(t *testing.T, raw, code string) {
+	t.Helper()
+	var reply struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+	require.True(t, reply.Result.IsError, "%s", raw)
+	require.Len(t, reply.Result.Content, 1)
+	require.Equal(t, "text", reply.Result.Content[0].Type)
+	var detail struct {
+		Code string `json:"code"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(reply.Result.Content[0].Text), &detail))
+	require.Equal(t, code, detail.Code)
 }

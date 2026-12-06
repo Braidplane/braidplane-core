@@ -18538,7 +18538,7 @@ type QueryExecutionSummary struct {
 
 // QueryListResponse Paginated list of queries
 type QueryListResponse struct {
-	// HasMore Whether there are more results
+	// HasMore Whether a next page is available in the requested sort order
 	//
 	// Example: false
 	HasMore bool `json:"has_more"`
@@ -46776,6 +46776,15 @@ func (response ListQueries400JSONResponse) VisitListQueriesResponse(ctx fiber.Ct
 	return ctx.JSON(&response)
 }
 
+type ListQueries403JSONResponse ErrorResponse
+
+func (response ListQueries403JSONResponse) VisitListQueriesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ListQueries404JSONResponse ErrorResponse
 
 func (response ListQueries404JSONResponse) VisitListQueriesResponse(ctx fiber.Ctx) error {
@@ -46891,6 +46900,15 @@ type GetQuery400JSONResponse ErrorResponse
 func (response GetQuery400JSONResponse) VisitGetQueryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type GetQuery403JSONResponse ErrorResponse
+
+func (response GetQuery403JSONResponse) VisitGetQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -50426,6 +50444,15 @@ type DeletePipelineTrigger404JSONResponse ErrorResponse
 func (response DeletePipelineTrigger404JSONResponse) VisitDeletePipelineTriggerResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type DeletePipelineTrigger409JSONResponse ErrorResponse
+
+func (response DeletePipelineTrigger409JSONResponse) VisitDeletePipelineTriggerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }

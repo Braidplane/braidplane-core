@@ -210,6 +210,26 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
 
+## `delete_pipeline_trigger`
+
+Deletes one environment-scoped trigger and its schedule fires, webhook deliveries, and directly attached retry attempts. Revokes webhook credentials and marks retained completion trigger revisions as revoked.
+
+OpenAPI operation `deletePipelineTrigger` uses `DELETE /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
+
+REST responses
+
+- `204` Pipeline trigger deleted
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+- `409` A retained run still references one of the trigger's webhook deliveries
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `list_pipeline_schedule_fires`
 
 Lists persisted schedule-fire diagnostics for one environment-scoped pipeline trigger.
@@ -738,6 +758,19 @@ REST responses
 }
 ```
 
+## `get_query`
+
+Retrieve details of a specific query including parameter definitions
+
+OpenAPI operation `getQuery` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}`.
+
+REST responses
+
+- `200` Query details
+- `400` Bad request
+- `403` Not authorized to read the selected query
+- `404` Query or organization not found
+
 ## `get_effective_permissions`
 
 Evaluates the shared permission policy against current bindings and a server-resolved target. An allowed permission may still require a session, credential opt-in, write admission, or an additional permission for a particular operation.
@@ -881,6 +914,19 @@ REST responses
   ]
 }
 ```
+
+## `list_queries`
+
+Return one page of saved query definitions for the selected data source. For the next page, pass `next_cursor` as `cursor` with `direction=next`. For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`. Archived definitions are excluded by default. Including them requires query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry the same request with a smaller `limit`. Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
+
+OpenAPI operation `listQueries` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries`.
+
+REST responses
+
+- `200` List of queries
+- `400` Bad request
+- `403` Not authorized to list the requested definitions or include archived queries
+- `404` Organization not found
 
 ## `preview_deployment_targets`
 
