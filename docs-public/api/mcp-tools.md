@@ -50,6 +50,61 @@ The [coverage catalog](mcp-coverage.json) includes input and output schemas, pub
 
 Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
 
+## `get_project_readiness`
+
+Evaluates persisted project requirements across enabled project environments.
+
+OpenAPI operation `getProjectReadiness` uses `GET /organizations/{slug}/projects/{project_slug}/readiness`.
+
+REST responses
+
+- `200` Environment readiness report
+- `400` Invalid path parameter
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Project not found
+
+## `get_pipeline_readiness`
+
+Evaluates persisted pipeline requirements across enabled project environments.
+
+OpenAPI operation `getPipelineReadiness` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness`.
+
+REST responses
+
+- `200` Environment readiness report
+- `400` Invalid path parameter
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Pipeline not found
+
+## `list_pipeline_validation_results`
+
+Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.
+
+
+OpenAPI operation `listPipelineValidationResults` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation-results`.
+
+REST responses
+
+- `200` List of pipeline validation results
+- `400` Invalid validation result list request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+
+## `get_pipeline_validation_result`
+
+Returns one durable non-run pipeline validation result for operator triage.
+
+OpenAPI operation `getPipelineValidationResult` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation-results/{validation_slug}`.
+
+REST responses
+
+- `200` Pipeline validation result
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Validation result not found
+
 ## `list_drift_impact_reports`
 
 Lists persisted schema drift and contract impact reports for one project.
@@ -78,148 +133,31 @@ REST responses
 - `403` Forbidden
 - `404` Report not found
 
-## `list_odcs_contracts`
+## `list_events`
 
-Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
 
-OpenAPI operation `listODCSContracts` uses `GET /organizations/{slug}/projects/{project_slug}/contracts`.
-
-REST responses
-
-- `200` Success
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
-
-## `create_odcs_contract`
-
-Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
-
-OpenAPI operation `createODCSContract` uses `POST /organizations/{slug}/projects/{project_slug}/contracts`.
+OpenAPI operation `listEvents` uses `GET /organizations/{slug}/events`.
 
 REST responses
 
-- `201` Success
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
-- `409` Duplicate identity, revision, digest, or archived contract
-
-## `get_odcs_contract`
-
-Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
-
-OpenAPI operation `getODCSContract` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
-
-REST responses
-
-- `200` Success
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
-
-## `update_odcs_contract`
-
-Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
-
-OpenAPI operation `updateODCSContract` uses `PUT /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
-
-REST responses
-
-- `200` Success
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
-- `409` Duplicate identity, revision, digest, or archived contract
-
-## `list_odcs_revisions`
-
-Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
-
-OpenAPI operation `listODCSRevisions` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
-
-REST responses
-
-- `200` Success
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
-
-## `create_odcs_revision`
-
-Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
-
-OpenAPI operation `createODCSRevision` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
-
-REST responses
-
-- `201` Success
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
-- `409` Duplicate identity, revision, digest, or archived contract
-
-## `get_odcs_revision`
-
-Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
-
-OpenAPI operation `getODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}`.
-
-REST responses
-
-- `200` Success
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
-
-## `inspect_odcs_revision`
-
-Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
-
-OpenAPI operation `inspectODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection`.
-
-REST responses
-
-- `200` Static inspection; coverage completeness and projection eligibility are separate from runtime evidence
-- `400` Invalid selection or document no longer admissible
-- `401` Authentication required
-- `403` Permission denied
-- `404` Revision not found in this organization and project
-
-## `get_odcs_artifact`
-
-Read one immutable original Git artifact for an exact revision and provenance key. Original bytes are base64 encoded and may include authored comments.
-
-OpenAPI operation `getODCSArtifact` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/artifact`.
-
-REST responses
-
-- `200` Immutable provenance and original bytes
-- `400` Invalid provenance key or path parameter
-- `401` Authentication required
+- `200` Paginated list of durable event records
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
-- `404` Artifact not found for this revision and provenance key
 
-## `preview_odcs_revision_impact`
+## `list_security_audit_events`
 
-Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
+List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
 
-OpenAPI operation `previewODCSRevisionImpact` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact`.
+OpenAPI operation `listSecurityAuditEvents` uses `GET /organizations/{slug}/security-audit-events`.
 
 REST responses
 
-- `200` Revision changes and affected pipeline ports
-- `400` Invalid input
-- `401` Authentication required
-- `403` Permission denied
-- `404` Catalog resource or project not found
+- `200` Paginated list of retained security audit events
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
 
 ## `revoke_member_invitation`
 
@@ -384,13 +322,13 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or trigger not found
 
-## `create_disabled_pipeline_trigger`
+## `create_pipeline_trigger`
 
-Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 
 OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
 
-**Not covered:** Delegated activation needs future worker reauthorization and webhook creation needs first-party delivery of its one-time secret.
+**Not covered:** Schedule retries and preflight need exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 
 REST responses
 
@@ -401,13 +339,13 @@ REST responses
 - `404` Organization, project, environment, pipeline, or pinned version not found
 - `409` Pipeline trigger slug already exists in the environment
 
-## `update_disabled_pipeline_trigger`
+## `update_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
-**Not covered:** Delegated activation and completion execution grants need the initiating grant bound to future worker execution.
+**Not covered:** Schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.
 
 REST responses
 
@@ -1126,6 +1064,33 @@ REST responses
 }
 ```
 
+## `get_query_execution`
+
+Retrieves details for one retained query execution. If MCP returns `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
+
+OpenAPI operation `getQueryExecution` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug}`.
+
+REST responses
+
+- `200` Query execution details
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+- `404` Query execution, query, or organization not found
+
+## `get_query_execution_summary`
+
+Returns the latest recorded successful saved-query execution in the organization without result payloads. An empty summary does not prove that no query has ever run. Recorded executions do not certify read-only provider behavior or distinguish every pipeline reuse from direct execution.
+
+OpenAPI operation `getQueryExecutionSummary` uses `GET /organizations/{slug}/query-execution-summary`.
+
+REST responses
+
+- `200` Latest recorded successful saved-query execution
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+
 ## `get_query`
 
 Retrieve details of a specific query including parameter definitions
@@ -1265,6 +1230,149 @@ REST responses
 - `200` List of environment secret metadata
 - `404` Organization or environment not found
 
+## `list_odcs_contracts`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSContracts` uses `GET /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSContract` uses `POST /organizations/{slug}/projects/{project_slug}/contracts`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `getODCSContract` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `update_odcs_contract`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `updateODCSContract` uses `PUT /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `list_odcs_revisions`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `listODCSRevisions` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `create_odcs_revision`
+
+Project-owned ODCS catalog. Recorded revisions are immutable and do not imply semantic validation.
+
+OpenAPI operation `createODCSRevision` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions`.
+
+REST responses
+
+- `201` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+- `409` Duplicate identity, revision, digest, or archived contract
+
+## `get_odcs_revision`
+
+Requires projects:read on the selected contract. Recorded revisions do not imply semantic validation.
+
+OpenAPI operation `getODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}`.
+
+REST responses
+
+- `200` Success
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
+## `inspect_odcs_revision`
+
+Requires projects:read on the selected contract. Returns inert admitted canonical JSON and static compiler coverage for an exact revision and optional object selection. No authored reference is fetched or executed. Enforced means compiled constraints, never a passed runtime check. Without an object selection no executable projection is available. Legacy documents failing current admission are not exposed by this operation.
+
+OpenAPI operation `inspectODCSRevision` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/inspection`.
+
+REST responses
+
+- `200` Static inspection; coverage completeness and projection eligibility are separate from runtime evidence
+- `400` Invalid selection or document no longer admissible
+- `401` Authentication required
+- `403` Permission denied
+- `404` Revision not found in this organization and project
+
+## `get_odcs_artifact`
+
+Read one immutable original Git artifact for an exact revision and provenance key. Original bytes are base64 encoded and may include authored comments.
+
+OpenAPI operation `getODCSArtifact` uses `GET /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/revisions/{revision_slug}/artifact`.
+
+REST responses
+
+- `200` Immutable provenance and original bytes
+- `400` Invalid provenance key or path parameter
+- `401` Authentication required
+- `403` Forbidden
+- `404` Artifact not found for this revision and provenance key
+
+## `preview_odcs_revision_impact`
+
+Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.
+
+OpenAPI operation `previewODCSRevisionImpact` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/{contract_slug}/impact`.
+
+REST responses
+
+- `200` Revision changes and affected pipeline ports
+- `400` Invalid input
+- `401` Authentication required
+- `403` Permission denied
+- `404` Catalog resource or project not found
+
 ## `list_environments`
 
 Lists runtime environment catalog entries in the organization. Deleted entries are excluded unless requested.
@@ -1350,6 +1458,20 @@ REST responses
   ]
 }
 ```
+
+## `list_query_executions`
+
+Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+
+OpenAPI operation `listQueryExecutions` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions`.
+
+REST responses
+
+- `200` List of query executions
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` The caller lacks the required scope for this query execution read
+- `404` Query or organization not found
 
 ## `list_queries`
 

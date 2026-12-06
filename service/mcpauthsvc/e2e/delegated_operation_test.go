@@ -463,7 +463,7 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 	})
 	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		checkAuditCatalog(t, db, readOnly, machineToken, nativeKey, request)
+		checkAuditCatalog(t, db, readOnly, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("effective permissions intersect current facts with the exact grant", func(t *testing.T) {
 		const discovery = "/authorization/permissions"
@@ -534,6 +534,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
+	})
+	t.Run("readiness requires each bound source, environment and operation", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkReadinessCatalog(t, db, readOnly, machineToken, nativeKey, request, server, tokens)
 	})
 	t.Run("Proof observation reads require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
