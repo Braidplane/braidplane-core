@@ -47053,6 +47053,24 @@ func (response ListQueryExecutions400JSONResponse) VisitListQueryExecutionsRespo
 	return ctx.JSON(&response)
 }
 
+type ListQueryExecutions401JSONResponse ErrorResponse
+
+func (response ListQueryExecutions401JSONResponse) VisitListQueryExecutionsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListQueryExecutions403JSONResponse ErrorResponse
+
+func (response ListQueryExecutions403JSONResponse) VisitListQueryExecutionsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ListQueryExecutions404JSONResponse ErrorResponse
 
 func (response ListQueryExecutions404JSONResponse) VisitListQueryExecutionsResponse(ctx fiber.Ctx) error {
@@ -47087,6 +47105,24 @@ type GetQueryExecution400JSONResponse ErrorResponse
 func (response GetQueryExecution400JSONResponse) VisitGetQueryExecutionResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type GetQueryExecution401JSONResponse ErrorResponse
+
+func (response GetQueryExecution401JSONResponse) VisitGetQueryExecutionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetQueryExecution403JSONResponse ErrorResponse
+
+func (response GetQueryExecution403JSONResponse) VisitGetQueryExecutionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -54159,6 +54195,24 @@ type GetQueryExecutionSummary400JSONResponse ErrorResponse
 func (response GetQueryExecutionSummary400JSONResponse) VisitGetQueryExecutionSummaryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type GetQueryExecutionSummary401JSONResponse ErrorResponse
+
+func (response GetQueryExecutionSummary401JSONResponse) VisitGetQueryExecutionSummaryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetQueryExecutionSummary403JSONResponse ErrorResponse
+
+func (response GetQueryExecutionSummary403JSONResponse) VisitGetQueryExecutionSummaryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }

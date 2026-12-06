@@ -62,6 +62,9 @@ func checkQueryCatalog(t *testing.T, db *pgxpool.Pool, readUser, writeUser, mach
 		}
 	}
 	invoke := newInvoke(t)
+	executionArgs := func(query, run string) string {
+		return fmt.Sprintf(`{"path":{"ds_slug":"warehouse","query_slug":%q,"execution_slug":%q}}`, query, run)
+	}
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql, args...)
@@ -97,6 +100,11 @@ WHERE e.query_id=101 AND e.slug='local-success';
 `)
 	for _, token := range []string{readUser, machine} {
 		require.Contains(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK), "synthetic-authorized-row")
+		require.JSONEq(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK),
+			mcpStructuredResult(t, invoke(token, "get_query_execution", executionArgs("orders", "local-success"))))
+		requireQueryCatalogToolError(t, invoke(token, "get_query_execution", executionArgs("orders", "local-error")), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(token, "get_query_execution", executionArgs("sibling", "local-success")), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(token, "list_query_executions", queryArgs), "AUTH_FORBIDDEN")
 		request(t, http.MethodGet, history+"/local-error", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, history, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, catalog+"/sibling/executions/local-success", token, "", http.StatusForbidden)
@@ -141,6 +149,20 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		} else {
 			require.Contains(t, executions, "The saved query execution failed.")
 			require.NotContains(t, executions, "synthetic-private-")
+			require.JSONEq(t, executions, mcpStructuredResult(t, invoke(token, "list_query_executions", queryArgs)))
+			require.JSONEq(t, failedSQL, mcpStructuredResult(t, invoke(token, "get_query_execution", executionArgs("orders", "local-sql-limit"))))
+			const firstArgs = `{"path":{"ds_slug":"warehouse","query_slug":"orders"},"query":{"limit":1.0}}`
+			first := mcpStructuredResult(t, invoke(token, "list_query_executions", firstArgs))
+			require.JSONEq(t, request(t, http.MethodGet, history+"?limit=1", token, "", http.StatusOK), first)
+			var page api.QueryExecutionListResponse
+			require.NoError(t, json.Unmarshal([]byte(first), &page))
+			require.Len(t, page.Executions, 1)
+			require.NotNil(t, page.NextCursor)
+			nextArgs := fmt.Sprintf(`{"path":{"ds_slug":"warehouse","query_slug":"orders"},"query":{"limit":1,"cursor":%q,"direction":"next"}}`, *page.NextCursor)
+			require.JSONEq(t, request(t, http.MethodGet, history+"?limit=1&direction=next&cursor="+url.QueryEscape(*page.NextCursor), token, "", http.StatusOK),
+				mcpStructuredResult(t, invoke(token, "list_query_executions", nextArgs)))
+			requireQueryCatalogToolError(t, invoke(token, "get_query_execution_summary", "{}"), "AUTH_FORBIDDEN")
+
 		}
 	}
 	create := func(identity string) string {
@@ -233,6 +255,7 @@ VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organiz
 		require.NotContains(t, result, "archived-success")
 		require.NotContains(t, result, "foreign-success")
 		require.NotContains(t, result, "synthetic-private-")
+		require.JSONEq(t, result, mcpStructuredResult(t, invoke(token, "get_query_execution_summary", "{}")))
 		request(t, http.MethodGet, "/organizations/second/query-execution-summary", token, "", http.StatusUnauthorized)
 		require.Contains(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK), "synthetic-authorized-row")
 	}
