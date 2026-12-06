@@ -3269,7 +3269,6 @@
       "id": "getProofObservation",
       "status": "tool",
       "effects": "reads retained observation job status",
-      "sensitiveChannel": "audited retained observation status",
       "acceptance": "audited delegated user with exact observation scope",
       "tool": "get_proof_observation",
       "policy": {
@@ -3294,7 +3293,6 @@
       "id": "getProofObservationPolicy",
       "status": "tool",
       "effects": "reads the observation policy for one project environment",
-      "sensitiveChannel": "audited environment observation policy",
       "acceptance": "audited delegated user with exact environment scope",
       "tool": "get_proof_observation_policy",
       "policy": {
