@@ -11702,6 +11702,7 @@ type PipelineRunRecord struct {
 	ArtifactDelivery       *PipelineArtifactDeliveryEvidence `json:"artifact_delivery,omitempty"`
 	ArtifactHandoff        *PipelineCompletionDecision       `json:"artifact_handoff,omitempty"`
 	Composition            *PipelineRunCompositionInspection `json:"composition,omitempty"`
+	DiagnosticsTruncated   *bool                             `json:"diagnostics_truncated,omitempty"`
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 	Metadata               PipelineRunMetadata               `json:"metadata"`
 	ProofLink              *ProofLifecycleLink               `json:"proof_link"`
@@ -48599,6 +48600,8 @@ type DeletePipelineTriggerResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -48614,6 +48617,11 @@ func (r DeletePipelineTriggerResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeletePipelineTriggerResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeletePipelineTriggerResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -61537,6 +61545,13 @@ func ParseDeletePipelineTriggerResponse(rsp *http.Response) (*DeletePipelineTrig
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 

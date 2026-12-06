@@ -9,6 +9,9 @@ var (
 	// ErrPipelineTriggerNotFound indicates that the trigger does not exist in the requested environment.
 	ErrPipelineTriggerNotFound = pipelinetriggers.ErrPipelineTriggerNotFound
 
+	// ErrWebhookTriggerRetainedRun indicates that a retained run still depends on a delivery.
+	ErrWebhookTriggerRetainedRun = pipelinetriggers.ErrWebhookTriggerRetainedRun
+
 	// ErrPipelineTriggerSlugTaken indicates that a trigger slug already exists in the requested environment.
 	ErrPipelineTriggerSlugTaken = pipelinetriggers.ErrPipelineTriggerSlugTaken
 

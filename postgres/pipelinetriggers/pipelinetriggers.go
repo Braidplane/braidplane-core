@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -291,6 +292,10 @@ func (r *repository) DeletePipelineTrigger(
 		TriggerSlug:     triggerSlug,
 	})
 	if err != nil {
+		var constraint *pgconn.PgError
+		if xerror.As(err, &constraint) && constraint.ConstraintName == "fk_pipeline_runs_source_webhook_delivery" {
+			return ErrWebhookTriggerRetainedRun.With(err)
+		}
 		return xerror.Unexpected().With(err)
 	}
 	if rowsAffected == 0 {

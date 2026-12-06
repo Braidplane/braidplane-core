@@ -15769,6 +15769,9 @@ type PipelineRunRecord struct {
 	// Composition Safe projection of the exact stored deployment selected by this run. Contains no operation bodies, document fields, runtime values or credentials. Historical reads preserve the exact recorded selection.
 	Composition *PipelineRunCompositionInspection `json:"composition,omitempty"`
 
+	// DiagnosticsTruncated The response omitted some diagnostic entries to fit the transport limit.
+	DiagnosticsTruncated *bool `json:"diagnostics_truncated,omitempty"`
+
 	// IncrementalDiagnostics Sanitized detailed incremental diagnostics for run detail surfaces.
 	IncrementalDiagnostics PipelineRunIncrementalDiagnostics `json:"incremental_diagnostics"`
 
@@ -49879,6 +49882,15 @@ type DeletePipelineTrigger404JSONResponse ErrorResponse
 func (response DeletePipelineTrigger404JSONResponse) VisitDeletePipelineTriggerResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type DeletePipelineTrigger409JSONResponse ErrorResponse
+
+func (response DeletePipelineTrigger409JSONResponse) VisitDeletePipelineTriggerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }
