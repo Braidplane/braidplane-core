@@ -20,11 +20,11 @@ import (
 
 type creationMemoryRepo struct {
 	row  *pipelinecreations.Row
-	list func(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, int) ([]*pipelinecreations.Row, error)
+	list func(context.Context, postgres.DBTX, slug.Slug, slug.Slug, model.ListRequest) ([]*pipelinecreations.Row, error)
 }
 
-func (r *creationMemoryRepo) List(ctx context.Context, db postgres.DBTX, org, project, _, after slug.Slug, limit int) ([]*pipelinecreations.Row, error) {
-	return r.list(ctx, db, org, project, after, limit)
+func (r *creationMemoryRepo) List(ctx context.Context, db postgres.DBTX, org, project, _ slug.Slug, req model.ListRequest) ([]*pipelinecreations.Row, error) {
+	return r.list(ctx, db, org, project, req)
 }
 
 func (r *creationMemoryRepo) Create(_ context.Context, _ postgres.DBTX, _, _ slug.Slug, row *pipelinecreations.Row) (bool, error) {
@@ -78,25 +78,25 @@ func TestCreationListBoundsAndVerifiesRecordedDefinitions(t *testing.T) {
 	svc, repo, _, _, _ := creationFixture(t, allowAuthorizationService{})
 	created, err := svc.Create(t.Context(), "acme", "project", "alice", model.UserEventActor("alice"), testPipelineSpec())
 	require.NoError(t, err)
-	repo.list = func(_ context.Context, _ postgres.DBTX, org, project, after slug.Slug, limit int) ([]*pipelinecreations.Row, error) {
+	repo.list = func(_ context.Context, _ postgres.DBTX, org, project slug.Slug, req model.ListRequest) ([]*pipelinecreations.Row, error) {
 		require.Equal(t, slug.Slug("acme"), org)
 		require.Equal(t, slug.Slug("project"), project)
-		require.Equal(t, slug.Slug("creation-before"), after)
-		require.Equal(t, 2, limit)
+		require.Equal(t, "creation-before", req.Cursor)
+		require.Equal(t, 2, req.Limit)
 		return []*pipelinecreations.Row{repo.row, nil}, nil
 	}
-	page, err := svc.List(t.Context(), "acme", "project", "", "creation-before", 1)
+	page, err := svc.List(t.Context(), "acme", "project", "", model.ListRequest{Cursor: "creation-before", Limit: 1})
 	require.NoError(t, err)
 	require.True(t, page.HasMore)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, created.Slug, page.Items[0].Slug)
 	require.Equal(t, created.SpecHash, page.Items[0].SpecHash)
 	for _, limit := range []int{0, -1, 101} {
-		_, err := svc.List(t.Context(), "acme", "project", "", "", limit)
+		_, err := svc.List(t.Context(), "acme", "project", "", model.ListRequest{Limit: limit})
 		require.Error(t, err)
 	}
 	repo.row.Request = []byte(`{}`)
-	_, err = svc.List(t.Context(), "acme", "project", "", "creation-before", 1)
+	_, err = svc.List(t.Context(), "acme", "project", "", model.ListRequest{Cursor: "creation-before", Limit: 1})
 	require.ErrorContains(t, err, "identity is inconsistent")
 }
 

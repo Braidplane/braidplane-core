@@ -22,8 +22,10 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
+	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
@@ -32,7 +34,7 @@ import (
 const (
 	MCPCatalogVersion         = "1"
 	mcpCatalogPageSize        = 8
-	mcpMaxToolDefinitionBytes = 32 * 1024
+	mcpMaxToolDefinitionBytes = 48 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
 	mcpEnvelopeAllowance      = 1024
 )
@@ -52,6 +54,7 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
+	CheckPurpose              string
 	Action                    model.Action
 	Resource                  model.Resource
 	Target                    model.AuthorizationTarget
@@ -76,6 +79,16 @@ type mcpCatalogEntry struct {
 	input, output  *jsonschema.Schema
 	encodedSize    int
 	definitionHash [sha256.Size]byte
+}
+
+type mcpPolicyInputKey struct{}
+
+func mcpAuthorizedInput(ctx context.Context) (authorization.Input, error) {
+	input, ok := ctx.Value(mcpPolicyInputKey{}).(authorization.Input)
+	if !ok || input.OrgSlug == nil {
+		return authorization.Input{}, xerror.Unexpected().Detail("MCP adapter is missing its authorized operation")
+	}
+	return input, nil
 }
 
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
@@ -312,7 +325,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	policyInput := authorization.Input{
 		Operation: entry.PolicyOperation, Source: principal.Source(), OrgSlug: &principal.Organization,
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
-		Resource: invocation.Resource, Target: invocation.Target,
+		Resource: invocation.Resource, Target: invocation.Target, CheckPurpose: invocation.CheckPurpose,
 		ProjectDataSourceBindings: invocation.projectDataSourceBindings,
 	}
 	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
@@ -324,7 +337,17 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(value)
-	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
+	if err != nil {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
+	}
+	if len(output) > mcpMaxToolResultBytes {
+		message := "Tool result exceeds the MCP size limit"
+		if entry.PolicyOperation == "introspectDataSourceSchema" {
+			message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+		}
+		return mcpToolError("MCP_RESULT_TOO_LARGE", message)
+	}
+	if !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
 	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
@@ -353,6 +376,7 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 			return nil, err
 		}
 	}
+	ctx = context.WithValue(ctx, mcpPolicyInputKey{}, policyInput)
 	return invocation.Execute(ctx, *policyInput.OrgSlug)
 }
 
@@ -423,9 +447,13 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		proofreceiptsvc.ErrObservationAuditUnavailable,
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
+		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
+		pipelinetriggersvc.ErrWebhookTriggerRetainedRun,
+		memberssvc.ErrCannotRemoveLastAdmin, memberssvc.ErrInvitationNotPending,
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
+		errCachedSchemaCursor,
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

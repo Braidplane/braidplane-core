@@ -168,21 +168,25 @@ func TestBuildBoundaryCursors(t *testing.T) {
 		assert.Equal(t, "v1_s1", *prev)
 	})
 
-	t.Run("BuildsPrevWithoutIncomingCursorForPrevDirection", func(t *testing.T) {
-		t.Parallel()
-
-		items := []item{{value: "v1", slug: "s1"}}
-		next, prev := BuildBoundaryCursors(
-			items,
-			ListRequest{Direction: ListDirectionPrev, SortBy: ListSortCreatedAt},
-			false,
-			cursorParts,
-		)
-
-		assert.Nil(t, next)
-		require.NotNil(t, prev)
-		assert.Equal(t, "v1_s1", *prev)
-	})
+	for _, tc := range []struct {
+		name                       string
+		cursor                     string
+		overflow, hasNext, hasPrev bool
+	}{
+		{name: "back to first page", cursor: "boundary", hasNext: true},
+		{name: "back to middle page", cursor: "boundary", overflow: true, hasNext: true, hasPrev: true},
+		{name: "last page", overflow: true, hasPrev: true},
+		{name: "last page is the only page"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			items := []item{{value: "v1", slug: "s1"}}
+			next, prev := BuildBoundaryCursors(items, ListRequest{
+				Cursor: tc.cursor, Direction: ListDirectionPrev,
+			}, tc.overflow, cursorParts)
+			assert.Equal(t, tc.hasNext, next != nil)
+			assert.Equal(t, tc.hasPrev, prev != nil)
+		})
+	}
 }
 
 func TestEncodeCursor(t *testing.T) {

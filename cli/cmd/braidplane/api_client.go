@@ -244,12 +244,14 @@ func (c *cliAPIClient) listPipelineVersions(
 	ctx context.Context,
 	projectSlug string,
 	pipelineSlug string,
+	params *api.ListPipelineVersionsParams,
 ) (*api.PipelineVersionListResponse, error) {
 	resp, err := c.openapi.ListPipelineVersionsWithResponse(
 		ctx,
 		c.organization,
 		projectSlug,
 		pipelineSlug,
+		params,
 	)
 	if err != nil {
 		return nil, xerror.Wrapf("list pipeline versions: %w", err)

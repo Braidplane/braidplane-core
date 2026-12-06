@@ -1,0 +1,382 @@
+package e2e
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+)
+
+func TestStandingTriggerDelegationKeepsItsOrigin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := t.Context()
+	pool := e2edb.OpenPostgresPool(t, "standing trigger OAuth origin")
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(ctx)) })
+	exec := func(statement string) {
+		t.Helper()
+		_, err := tx.Exec(ctx, statement)
+		require.NoError(t, err)
+	}
+
+	exec(`
+INSERT INTO organizations (id, name, slug) VALUES (81200, 'Fixture tenant', 'standing-fixture'), (81201, 'Other tenant', 'other-standing');
+INSERT INTO projects (id, organization_id, name, slug) VALUES (81200, 81200, 'Fixture', 'project'), (81201, 81201, 'Other', 'project');
+INSERT INTO environments (id, organization_id, name, slug) VALUES (81200, 81200, 'Fixture', 'env'), (81201, 81201, 'Other', 'env');
+INSERT INTO project_environments (id, organization_id, project_id, environment_id)
+VALUES (81200, 81200, 81200, 81200), (81201, 81201, 81201, 81201);
+INSERT INTO roles (id, organization_id, name, slug) VALUES (81200, 81200, 'Fixture', 'standing-role');
+INSERT INTO users (id, slug, email, role, verified_at)
+VALUES (81200, 'standing-user', 'standing-user@example.test', 'user', now());
+INSERT INTO organization_members (id, organization_id, user_id, role_id) VALUES (81200, 81200, 81200, 81200);
+INSERT INTO api_keys (id, organization_id, name, slug, token_hash, token_prefix, role_id)
+VALUES (81200, 81200, 'Fixture', 'standing-key', 'synthetic-standing-key', 'standing', 81200);
+INSERT INTO mcp_oauth_machine_clients (issuer, audience, client_id, client_secret_hash, api_key_id, api_key_token_hash, operation_scope_keys, expires_at)
+VALUES ('https://issuer.example.test', 'https://resource.example.test', 'standing-machine', repeat('a',64), 81200,
+    'synthetic-standing-key', ARRAY['fixture-scope'], now() + interval '1 hour');
+INSERT INTO mcp_oauth_grants (issuer, audience, client_id, member_id, authentication_version, operation_scope_keys, expires_at)
+SELECT 'https://issuer.example.test', 'https://resource.example.test', 'standing-user-client', 81200, authentication_version,
+    ARRAY['fixture-scope'], now() + interval '1 hour' FROM users WHERE id=81200;
+INSERT INTO mcp_oauth_grants (issuer, audience, client_id, machine_client_id, expires_at)
+VALUES ('https://issuer.example.test', 'https://resource.example.test', 'standing-machine', 'standing-machine', now() + interval '1 minute');
+INSERT INTO pipeline_specs (id, project_id, slug, spec_jsonb, source_path, source_ref, last_applied_commit)
+VALUES (81200, 81200, 'pipe', '{}', 'pipeline.yml', 'main', 'fixture'), (81201, 81201, 'pipe', '{}', 'pipeline.yml', 'main', 'fixture');
+INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_hash) VALUES (81200,81200,'pipe','fixture-version');
+INSERT INTO pipeline_deployments (project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type)
+VALUES (81200,81200,'pipe',81200,'system');
+INSERT INTO pipeline_compiled_plans (project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization)
+VALUES (81200,'pipe','standing-plan','fixture-version',1,'{}'::bytea);
+INSERT INTO pipeline_deployment_resolutions (project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
+VALUES (81200,81200,'pipe','standing-plan','standing-resolution','{"targets":[{"data_source":"standing-source"}]}'::bytea);
+INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','update'),('pipelines','execute') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permissions
+WHERE (resource,action) IN (('pipeline_triggers','update'),('pipelines','execute'));
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (81200,81200,NULL,81200,'organization','organizations',81200),
+    (81200,NULL,81200,81200,'organization','organizations',81200);
+INSERT INTO pipeline_triggers (id, project_id, project_environment_id, pipeline_id, pipeline_slug, slug, name, trigger_type,
+    enabled, revision, version_policy, schedule_cron, schedule_timezone, schedule_misfire_policy, created_by_actor_type, updated_by_actor_type)
+VALUES (81200, 81200, 81200, 81200, 'pipe', 'user-schedule', 'User schedule', 'schedule', true, 2, 'latest_deployed', '0 0 * * *', 'UTC', 'skip', 'system', 'system'),
+    (81201, 81200, 81200, 81200, 'pipe', 'machine-schedule', 'Machine schedule', 'schedule', true, 2, 'latest_deployed', '0 0 * * *', 'UTC', 'skip', 'system', 'system'),
+    (81202, 81201, 81201, 81201, 'pipe', 'user-schedule', 'Foreign schedule', 'schedule', true, 2, 'latest_deployed', '0 0 * * *', 'UTC', 'skip', 'system', 'system');
+`)
+	const (
+		operation   = "updatePipelineTrigger"
+		issuer      = "https://issuer.example.test"
+		audience    = "https://resource.example.test"
+		userHash    = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		machineHash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	)
+	userScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
+	machineScope := authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation)
+	require.NotEmpty(t, userScope)
+	require.NotEmpty(t, machineScope)
+	execArgs := func(statement string, args ...any) {
+		t.Helper()
+		_, err := tx.Exec(ctx, statement, args...)
+		require.NoError(t, err)
+	}
+	execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE member_id=81200", []string{userScope})
+	execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+	execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE machine_client_id='standing-machine'", []string{machineScope})
+	var userGrantID, machineGrantID int64
+	require.NoError(t, tx.QueryRow(ctx, "SELECT grant_id FROM mcp_oauth_grants WHERE member_id=81200").Scan(&userGrantID))
+	require.NoError(t, tx.QueryRow(ctx, "SELECT grant_id FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'").Scan(&machineGrantID))
+	execArgs(`
+INSERT INTO mcp_oauth_credentials (credential_hash,grant_id,kind,redirect_uri,challenge,expires_at)
+VALUES ($1,$2,'access','','',now()+interval '1 minute'), ($3,$4,'access','','',now()+interval '1 minute')`, userHash, userGrantID, machineHash, machineGrantID)
+
+	userTarget := authorization.StandingTriggerTarget{
+		Org: "standing-fixture", Project: "project", Environment: "env", Trigger: "user-schedule", Revision: 2, Pipeline: "pipe",
+	}
+	machineTarget := userTarget
+	machineTarget.Trigger = "machine-schedule"
+	userPrincipal := authorization.DelegatedPrincipal{Organization: userTarget.Org, User: "standing-user", PrincipalID: "member:81200"}
+	machinePrincipal := authorization.DelegatedPrincipal{Organization: userTarget.Org, APIKey: "standing-key", PrincipalID: "api_key:81200"}
+	requestContext := func(principal authorization.DelegatedPrincipal, scope string, grantID int64, hash string) context.Context {
+		verified := authorization.WithDelegatedPrincipal(ctx, principal, []string{scope}, func(context.Context, postgres.DBTX) error { return nil })
+		return authorization.WithDelegatedCredential(verified, grantID, issuer, audience, hash)
+	}
+	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(userPrincipal, userScope, userGrantID, userHash), tx, userTarget, operation))
+	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(machinePrincipal, machineScope, machineGrantID, machineHash), tx, machineTarget, operation))
+	for target, wanted := range map[authorization.StandingTriggerTarget]authorization.DelegatedPrincipal{
+		userTarget: userPrincipal, machineTarget: machinePrincipal,
+	} {
+		principal, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
+		require.NoError(t, err)
+		require.Equal(t, wanted, principal)
+	}
+
+	queries := dbgen.New(tx)
+	lookup := dbgen.FindStandingTriggerDelegationParams{
+		OrgSlug: userTarget.Org, ProjectSlug: userTarget.Project, EnvironmentSlug: userTarget.Environment,
+		TriggerSlug: userTarget.Trigger, TriggerRevision: userTarget.Revision, PipelineSlug: userTarget.Pipeline.String(),
+	}
+
+	user, err := queries.FindStandingTriggerDelegation(ctx, lookup)
+	require.NoError(t, err)
+	require.True(t, user.CurrentRevision.Bool)
+	require.Equal(t, "standing-user", user.UserSlug)
+	require.Empty(t, user.ApiKeySlug)
+	require.Equal(t, []string{userScope}, user.OperationScopeKeys)
+	machineLookup := lookup
+	machineLookup.TriggerSlug = "machine-schedule"
+	machine, err := queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.True(t, machine.CurrentRevision.Bool)
+	require.Equal(t, "standing-key", machine.ApiKeySlug)
+	require.Empty(t, machine.UserSlug)
+
+	other := lookup
+	other.OrgSlug = "other-standing"
+	_, err = queries.FindStandingTriggerDelegation(ctx, other)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	wrongPipeline := lookup
+	wrongPipeline.PipelineSlug = "other-pipe"
+	user, err = queries.FindStandingTriggerDelegation(ctx, wrongPipeline)
+	require.NoError(t, err)
+	require.False(t, user.CurrentRevision.Bool)
+
+	repo := pipelinetriggers.NewRepository()
+	due, err := repo.ListDueScheduleTriggersForSystem(ctx, tx)
+	require.NoError(t, err)
+	require.Contains(t, standingDueTriggerSlugs(due), machineTarget.Trigger)
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	fireRef := pipelinetriggers.ScheduleFireExecutionRef{
+		OrgSlug: machineTarget.Org, ProjectSlug: machineTarget.Project, EnvironmentSlug: machineTarget.Environment,
+		TriggerSlug: machineTarget.Trigger, TriggerRevision: machineTarget.Revision, ScheduledFireAt: now,
+	}
+	fireClaim, err := repo.ClaimScheduleFire(ctx, tx, pipelinetriggers.ScheduleFireClaim{
+		OrgSlug: fireRef.OrgSlug, ProjectSlug: fireRef.ProjectSlug, EnvironmentSlug: fireRef.EnvironmentSlug,
+		TriggerSlug: fireRef.TriggerSlug, TriggerRevision: fireRef.TriggerRevision,
+		ScheduledFireAt: now, ActualFireAt: now, MisfireResult: model.PipelineTriggerScheduleMisfireResultOnTime,
+	})
+	require.NoError(t, err)
+	require.True(t, fireClaim.Claimed)
+
+	var jobID int64
+	require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind, queue, args, state, attempt, max_attempts, attempted_at)
+VALUES ('pipeline_schedule_fire_execution', 'pipeline_schedule', jsonb_build_object(
+    'organization_slug', 'standing-fixture', 'project_slug', 'project', 'environment_slug', 'env',
+    'trigger_slug', 'machine-schedule', 'trigger_revision', 2, 'scheduled_fire_at', $1::text),
+    'running', 1, 1, now())
+RETURNING id`, now.Format(time.RFC3339Nano)).Scan(&jobID))
+	execArgs(`
+INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
+    api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
+    source_type, source_root_run_slug, source_schedule_trigger_slug, source_schedule_trigger_revision,
+    source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id, deployment_id, deployment_resolution_digest)
+VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', $1, 'env', 'queued', 0, '', '{}',
+    'schedule', $1, 'machine-schedule', 2, $2, $2, $3,
+    (SELECT id FROM pipeline_deployments WHERE project_environment_id=81200 AND pipeline_slug='pipe'), 'standing-resolution')`,
+		fireClaim.FireSlug, now, jobID)
+	principal, err := authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.NoError(t, err)
+	require.Equal(t, machinePrincipal, principal)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, -1)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, userTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, "different-occurrence", jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = args || '{\"finalize_only\":true}'::jsonb WHERE id=$1", jobID)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = (args - 'finalize_only') || '{\"scheduled_fire_at\":\"invalid\"}'::jsonb WHERE id=$1", jobID)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = jsonb_set(args, '{scheduled_fire_at}', to_jsonb($2::text)) WHERE id=$1", jobID, now.Format(time.RFC3339Nano))
+
+	var retryJobID int64
+	require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind, queue, args, state, attempt, max_attempts, attempted_at)
+VALUES ('pipeline_trigger_retry_execution', 'pipeline_retry', jsonb_build_object(
+    'organization_slug', 'standing-fixture', 'project_slug', 'project', 'environment_slug', 'env',
+    'retry_attempt_slug', 'retry-attempt'), 'running', 1, 1, now())
+RETURNING id`).Scan(&retryJobID))
+	execArgs(`
+INSERT INTO pipeline_trigger_retry_attempts (project_environment_id, pipeline_trigger_id, attempt_slug, status,
+    trigger_revision, pipeline_slug, version_policy, pipeline_version_spec_hash, source_type,
+    source_summary, source_entrypoint, source_actor_type, source_schedule_scheduled_fire_at,
+    source_schedule_actual_fire_at, root_run_slug, retry_of_run_slug, run_slug, attempt_number, scheduled_at)
+SELECT 81200, id, 'retry-attempt', 'queued', 2, 'pipe', 'latest_deployed', 'fixture-version', 'schedule',
+    'synthetic schedule retry', 'schedule', 'system', $2, $2, $1, $1, 'retry-run', 2, $2
+FROM pipeline_triggers WHERE project_environment_id = 81200 AND slug = 'machine-schedule'`, fireClaim.FireSlug, now)
+	execArgs(`
+INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_id, pipeline_version_spec_hash,
+    api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
+    source_type, source_attempt_number, source_root_run_slug, source_retry_of_run_slug, source_schedule_trigger_slug,
+    source_schedule_trigger_revision, source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id)
+VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', 'retry-run', 'env', 'queued', 0, '', '{}',
+    'schedule', 2, $1, $1, 'machine-schedule', 2, $2, $2, $3)`, fireClaim.FireSlug, now, retryJobID)
+	principal, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	require.NoError(t, err)
+	require.Equal(t, machinePrincipal, principal)
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = args || '{\"finalize_only\":true}'::jsonb WHERE id=$1", retryJobID)
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE river_job SET args = args - 'finalize_only' WHERE id=$1", retryJobID)
+	execArgs("UPDATE pipeline_runs SET source_retry_of_run_slug = 'different-run' WHERE project_environment_id=81200 AND run_slug='retry-run'")
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	execArgs("UPDATE pipeline_runs SET source_retry_of_run_slug = $1 WHERE project_environment_id=81200 AND run_slug='retry-run'", fireClaim.FireSlug)
+
+	// A machine belongs to its registration, so losing a short-lived access grant does not end the schedule.
+	exec("DELETE FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'")
+	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.Equal(t, "standing-key", machine.ApiKeySlug)
+	principal, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.NoError(t, err)
+	require.Equal(t, machinePrincipal, principal)
+
+	publication := authorization.WithStandingSchedulePublication(ctx, machineTarget, fireClaim.FireSlug, jobID)
+	require.True(t, authorization.HasQueuedPublication(publication))
+	ownedJobID, replay, standing := authorization.QueuedConnectorJob(publication)
+	require.Equal(t, jobID, ownedJobID)
+	require.False(t, replay)
+	require.True(t, standing)
+	txManager := testutil.FakeTransactionManager{Tx: tx}
+	published := false
+	publish := func(context.Context, postgres.DBTX) error {
+		published = true
+		return nil
+	}
+	require.NoError(t, authorization.RunQueuedPublication(publication, txManager, publish))
+	require.True(t, published)
+
+	exec(`
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload)
+VALUES (81200,81200,'standing-http-key','static_secret','http','active','synthetic'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+VALUES (81200,81200,81200,'standing-source','Standing source','http','{}',true);
+`)
+	requestID, requestClaim := uuid.New(), uuid.New()
+	execArgs(`
+INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,kind,request_ciphertext,deadline_at,expires_at)
+VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+interval '10 minutes',now()+interval '1 hour')`,
+		requestID.String(), requestClaim.String())
+	digest := sha256.Sum256([]byte("{}"))
+	connector := executionrequests.PipelineConnectorTarget{
+		JobID: jobID, StandingSchedule: true, Source: "standing-source", Credential: "standing-http-key",
+		Type: model.DataSourceTypeHTTP, ConfigDigest: hex.EncodeToString(digest[:]), ConnectionRevision: 1,
+	}
+	require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE id=81200").Scan(&connector.CredentialRevision))
+	requests := executionrequests.Repository{}
+	bound, err := requests.BindDelegatedPipelineConnector(ctx, tx, requestID, connector)
+	require.NoError(t, err)
+	require.False(t, bound, "pre-admission run and fire cannot call providers")
+	execArgs("UPDATE pipeline_runs SET status='running' WHERE project_environment_id=81200 AND run_slug=$1", fireClaim.FireSlug)
+	execArgs("UPDATE pipeline_schedule_fires SET status='running' WHERE project_environment_id=81200 AND fire_slug=$1", fireClaim.FireSlug)
+	nativeConnector := connector
+	nativeConnector.StandingSchedule = false
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, nativeConnector)
+	require.NoError(t, err)
+	require.False(t, bound, "token-bound dispatch cannot claim a standing run")
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, connector)
+	require.NoError(t, err)
+	require.True(t, bound)
+	execArgs("UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1", requestID.String())
+	readProviderFacts := func() executionrequests.PipelineConnectorAuthorization {
+		t.Helper()
+		facts, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, requestClaim, connector, "standing", "standing")
+		require.NoError(t, err)
+		return facts
+	}
+	facts := readProviderFacts()
+	require.Equal(t, machineScope, facts.StandingScope)
+	require.Equal(t, machinePrincipal.PrincipalID, facts.Pipeline.PrincipalID)
+	require.Equal(t, "pipeline_triggers:81201", facts.StandingUpdate.TargetID)
+	require.False(t, facts.StandingCreate.Valid)
+	refused, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, requestClaim, connector, userScope, machineScope)
+	require.NoError(t, err)
+	require.False(t, refused.Pipeline.Valid)
+
+	// The still-active registration cannot use a permission that has been removed.
+	exec(`DELETE FROM role_permissions rp USING permissions p
+WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pipelines','execute')`)
+	_, err = authorization.CheckStandingTriggerDelegation(ctx, tx, machineTarget)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	_, err = authorization.CheckStandingScheduleRun(ctx, tx, machineTarget, fireClaim.FireSlug, jobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	_, err = authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", retryJobID)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	published = false
+	require.ErrorIs(t, authorization.RunQueuedPublication(publication, txManager, publish), authorization.ErrQueuedAuthorityLost)
+	require.False(t, published)
+	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, readProviderFacts().Pipeline)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	exec(`INSERT INTO role_permissions (role_id,permission_id)
+SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute')`)
+	exec(`DELETE FROM role_permissions rp USING permissions p
+WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pipeline_triggers','update')`)
+	allowed, err = authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelineTriggers, readProviderFacts().StandingUpdate)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	exec(`INSERT INTO role_permissions (role_id,permission_id)
+SELECT 81200,id FROM permissions WHERE (resource,action)=('pipeline_triggers','update')`)
+
+	// Revocation and purge both keep the marker that bars native fallback.
+	exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE member_id=81200")
+	user, err = queries.FindStandingTriggerDelegation(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, "member:81200", user.PrincipalID)
+	require.Empty(t, user.UserSlug)
+	exec("DELETE FROM mcp_oauth_grants WHERE member_id=81200")
+	user, err = queries.FindStandingTriggerDelegation(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, "member:81200", user.PrincipalID)
+	require.Empty(t, user.UserSlug)
+
+	exec("UPDATE mcp_oauth_machine_clients SET operation_scope_keys='{}' WHERE client_id='standing-machine'")
+	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.Empty(t, machine.ApiKeySlug)
+	require.False(t, readProviderFacts().Pipeline.Valid)
+	execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+	exec("UPDATE pipeline_triggers SET enabled=false, revision=3 WHERE id=81201")
+	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.False(t, machine.CurrentRevision.Bool)
+	require.Equal(t, "api_key:81200", machine.PrincipalID)
+	machineLookup.TriggerRevision = 3
+	_, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	fire, err := repo.LoadClaimedScheduleFire(ctx, tx, fireRef)
+	require.NoError(t, err)
+	require.Equal(t, fireClaim.FireSlug, fire.FireSlug)
+	require.True(t, fire.Trigger.StandingDelegated)
+}
+
+func standingDueTriggerSlugs(triggers []pipelinetriggers.DueScheduleTrigger) []slug.Slug {
+	var slugs []slug.Slug
+	for _, trigger := range triggers {
+		if trigger.OrgSlug == "standing-fixture" && trigger.StandingDelegated {
+			slugs = append(slugs, trigger.TriggerSlug)
+		}
+	}
+	return slugs
+}
