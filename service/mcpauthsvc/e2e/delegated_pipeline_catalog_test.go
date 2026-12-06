@@ -107,11 +107,12 @@ func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine,
 	version := versions + "/" + strings.Repeat("a", 64)
 	versionArgs := withPath(pipelineArgs, "spec_hash", strings.Repeat("a", 64))
 	reportArgs := withPath(projectArgs, "report_slug", "local-drift")
+	validationArgs := withPath(environmentArgs, "validation_slug", "local-validation")
 	filteredReports := strings.TrimSuffix(projectArgs, "}") + `,"query":{"pipeline_slug":"catalog","limit":1.0}}`
-	legacyDrift := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
-	callDrift := func(token, name, args string) string {
+	legacyReporting := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+	callReporting := func(token, name, args string) string {
 		if token == machine {
-			return legacyDrift(token, name, args, http.StatusOK)
+			return legacyReporting(token, name, args, http.StatusOK)
 		}
 		return invoke(token, name, args)
 	}
@@ -243,8 +244,9 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 			denied(t, token, "get_successful_run_recency", strings.Replace(deploymentArgs, "catalog-qa", "catalog-staging", 1))
 			denied(t, token, "get_pipeline_operational_capabilities", "{}")
 			denied(t, token, "format_pipeline_spec", `{"body":`+string(formatRequest)+`}`)
-			require.Contains(t, callDrift(token, "list_drift_impact_reports", filteredReports), "AUTH_FORBIDDEN")
-			require.Contains(t, callDrift(token, "get_drift_impact_report", reportArgs), "AUTH_FORBIDDEN")
+			require.Contains(t, callReporting(token, "list_drift_impact_reports", filteredReports), "AUTH_FORBIDDEN")
+			require.Contains(t, callReporting(token, "get_drift_impact_report", reportArgs), "AUTH_FORBIDDEN")
+			require.Contains(t, callReporting(token, "get_pipeline_validation_result", validationArgs), "AUTH_FORBIDDEN")
 		}
 		request(t, http.MethodGet, strings.Replace(deploymentTarget, "catalog-qa", "catalog-staging", 1)+"/successful-run-recency", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, deploymentList, token, "", http.StatusForbidden)
@@ -353,15 +355,15 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 				if path == report {
 					name, args = "get_drift_impact_report", reportArgs
 				}
-				require.JSONEq(t, detail, mcpStructuredResult(t, callDrift(token, name, args)))
+				require.JSONEq(t, detail, mcpStructuredResult(t, callReporting(token, name, args)))
 			}
 		}
 		request(t, http.MethodGet, reports, token, "", http.StatusForbidden)
 		request(t, http.MethodGet, reports+"?pipeline_slug=missing", token, "", http.StatusForbidden)
 		if token != native {
-			require.Contains(t, callDrift(token, "list_drift_impact_reports", projectArgs), "AUTH_FORBIDDEN")
-			require.Contains(t, callDrift(token, "list_drift_impact_reports", strings.Replace(filteredReports, `"pipeline_slug":"catalog"`, `"pipeline_slug":"missing"`, 1)), "AUTH_FORBIDDEN")
-			require.Contains(t, callDrift(token, "get_drift_impact_report", strings.Replace(reportArgs, `"project_slug":"visible"`, `"project_slug":"hidden"`, 1)), "AUTH_FORBIDDEN")
+			require.Contains(t, callReporting(token, "list_drift_impact_reports", projectArgs), "AUTH_FORBIDDEN")
+			require.Contains(t, callReporting(token, "list_drift_impact_reports", strings.Replace(filteredReports, `"pipeline_slug":"catalog"`, `"pipeline_slug":"missing"`, 1)), "AUTH_FORBIDDEN")
+			require.Contains(t, callReporting(token, "get_drift_impact_report", strings.Replace(reportArgs, `"project_slug":"visible"`, `"project_slug":"hidden"`, 1)), "AUTH_FORBIDDEN")
 		}
 		request(t, http.MethodGet, strings.Replace(reports, "/visible/", "/hidden/", 1)+"/hidden-drift", token, "", http.StatusForbidden)
 		status := request(t, http.MethodGet, validation, token, "", http.StatusOK)
@@ -370,6 +372,10 @@ VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organ
 			require.Contains(t, status, "synthetic-private-validation")
 		} else {
 			require.NotContains(t, status, "synthetic-private-validation")
+			require.JSONEq(t, status, mcpStructuredResult(t, callReporting(token, "get_pipeline_validation_result", validationArgs)))
+			require.Contains(t, callReporting(token, "list_pipeline_validation_results", environmentArgs), "AUTH_FORBIDDEN")
+			wrongEnvironment := strings.Replace(validationArgs, `"environment_slug":"catalog-qa"`, `"environment_slug":"catalog-staging"`, 1)
+			require.Contains(t, callReporting(token, "get_pipeline_validation_result", wrongEnvironment), "AUTH_FORBIDDEN")
 		}
 		request(t, http.MethodGet, validations, token, "", http.StatusForbidden)
 	}
@@ -463,6 +469,10 @@ VALUES (10,19,NULL,72,'project','projects',11),(10,NULL,15,72,'project','project
 		require.NotContains(t, history, "foreign-validation")
 		if token != native {
 			require.NotContains(t, history, "synthetic-private-validation")
+			require.JSONEq(t, history, mcpStructuredResult(t, callReporting(token, "list_pipeline_validation_results", environmentArgs)))
+			filtered := request(t, http.MethodGet, validations+"?limit=1&pipeline_slug=catalog", token, "", http.StatusOK)
+			filter := strings.TrimSuffix(environmentArgs, "}") + `,"query":{"limit":1e0,"pipeline_slug":"catalog"}}`
+			require.JSONEq(t, filtered, mcpStructuredResult(t, callReporting(token, "list_pipeline_validation_results", filter)))
 		}
 	}
 	t.Run("creation proposal reads are filtered by owner before pagination", func(t *testing.T) {

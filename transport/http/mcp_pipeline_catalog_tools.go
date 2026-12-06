@@ -19,6 +19,7 @@ type mcpPipelinePath struct {
 	Pipeline    slug.Slug `json:"pipeline_slug"`
 	Creation    slug.Slug `json:"creation_slug"`
 	Report      slug.Slug `json:"report_slug"`
+	Validation  slug.Slug `json:"validation_slug"`
 	SpecHash    string    `json:"spec_hash"`
 	Digest      string    `json:"digest"`
 }
@@ -37,7 +38,7 @@ func parseMCPPipelineArgs[Body, Query any](raw json.RawMessage) (mcpPipelineArgs
 	if _, err := slug.New(args.Path.Project.String()); err != nil {
 		return args, err
 	}
-	for _, value := range []slug.Slug{args.Path.Environment, args.Path.Pipeline, args.Path.Creation, args.Path.Report} {
+	for _, value := range []slug.Slug{args.Path.Environment, args.Path.Pipeline, args.Path.Creation, args.Path.Report, args.Path.Validation} {
 		if value != "" {
 			if _, err := slug.New(value.String()); err != nil {
 				return args, err

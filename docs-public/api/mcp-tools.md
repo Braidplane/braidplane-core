@@ -48,6 +48,31 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+## `list_pipeline_validation_results`
+
+Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.
+
+
+OpenAPI operation `listPipelineValidationResults` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation-results`.
+
+REST responses
+
+- `200` List of pipeline validation results
+- `400` Invalid validation result list request
+- `403` Forbidden
+
+## `get_pipeline_validation_result`
+
+Returns one durable non-run pipeline validation result for operator triage.
+
+OpenAPI operation `getPipelineValidationResult` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation-results/{validation_slug}`.
+
+REST responses
+
+- `200` Pipeline validation result
+- `403` Forbidden
+- `404` Validation result not found
+
 ## `list_drift_impact_reports`
 
 Lists persisted schema drift and contract impact reports for one project.

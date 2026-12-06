@@ -441,39 +441,47 @@ func (s *server) ListPipelineValidationResults(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
+	result, err := s.listPipelineValidationHistory(c.Context(), orgSlug, projectSlug, environmentSlug, s.pipelineValidationHistoryPrincipal(c), params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listPipelineValidationHistory(ctx context.Context, org, project, env slug.Slug, principal pipelinesvc.ValidationHistoryPrincipal, params api.ListPipelineValidationResultsParams) (api.PipelineValidationResultListResponse, error) {
 	if params.Limit != nil && *params.Limit < 0 {
-		return apierror.ValidationFailed("limit must be zero or greater")
+		return api.PipelineValidationResultListResponse{}, apierror.ValidationFailed("limit must be zero or greater")
 	}
 
 	filters := pipelinesvc.PipelineValidationResultFilters{}
 	if params.PipelineSlug != nil {
 		pipelineSlug, err := slug.New(*params.PipelineSlug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
+			return api.PipelineValidationResultListResponse{}, apierror.ValidationFailed(fmt.Sprintf("Invalid pipeline slug: %v", err))
 		}
 		filters.PipelineSlug = &pipelineSlug
 	}
 	listReq := model.ListRequest{Limit: int(ptr.Value(params.Limit))}
 	response, err := s.pipelinesService.ListValidationResults(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		s.pipelineValidationHistoryPrincipal(c),
+		ctx,
+		org,
+		project,
+		env,
+		principal,
 		filters,
 		listReq,
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineValidationResultListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
 	results := make([]api.PipelineValidationResultRecord, len(response.Items))
 	for i, item := range response.Items {
-		results[i] = pipelineValidationStatus(c, item)
+		results[i] = pipelineValidationStatus(ctx, item)
 	}
-	return c.JSON(api.PipelineValidationResultListResponse{
+	return api.PipelineValidationResultListResponse{
 		ValidationResults: results,
-	})
+	}, nil
 }
 
 // GetPipelineValidationResult returns one durable non-run validation history record.
@@ -504,19 +512,19 @@ func (s *server) GetPipelineValidationResult(
 		return err
 	}
 
-	record, err := s.pipelinesService.GetValidationResult(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		s.pipelineValidationHistoryPrincipal(c),
-		validationSlug,
-	)
+	response, err := s.getPipelineValidationHistory(c.Context(), orgSlug, projectSlug, environmentSlug, validationSlug, s.pipelineValidationHistoryPrincipal(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
-	return c.JSON(pipelineValidationStatus(c, record))
+func (s *server) getPipelineValidationHistory(ctx context.Context, org, project, env, validation slug.Slug, principal pipelinesvc.ValidationHistoryPrincipal) (api.PipelineValidationResultRecord, error) {
+	record, err := s.pipelinesService.GetValidationResult(ctx, org, project, env, principal, validation)
+	if err != nil {
+		return api.PipelineValidationResultRecord{}, err
+	}
+	return pipelineValidationStatus(ctx, record), nil
 }
 
 // ListDriftImpactReports returns persisted drift and contract impact reports for a project.
@@ -2633,9 +2641,9 @@ func toAPIPipelineValidationDiagnostics(
 	return diagnostics
 }
 
-func pipelineValidationStatus(c fiber.Ctx, record *pipelinesvc.PipelineValidationResultRecord) api.PipelineValidationResultRecord {
+func pipelineValidationStatus(ctx context.Context, record *pipelinesvc.PipelineValidationResultRecord) api.PipelineValidationResultRecord {
 	status := toAPIPipelineValidationResultRecord(record)
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(ctx) != "" {
 		status.Diagnostics = []api.PipelineValidationDiagnostic{}
 		status.ImpactReportSlug = nil
 	}
