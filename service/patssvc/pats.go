@@ -53,7 +53,7 @@ func (s *service) ListPersonalAccessTokens(
 
 	return model.ListResponse[model.PersonalAccessToken]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

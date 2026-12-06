@@ -48,9 +48,96 @@ The product version is separate from the protocol revision and catalog format. B
 
 The [coverage catalog](mcp-coverage.json) includes input and output schemas, public operations, browser workflow stages and pending coverage.
 
+Set up data sources in Core’s **Data sources** screen. Use its forms to test draft settings and enter or replace credentials. For an OAuth connection, complete provider consent in the browser. Keep credentials and consent codes out of MCP tool arguments.
+
+## `remove_member`
+
+Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
+
+OpenAPI operation `removeMember` uses `DELETE /organizations/{slug}/members/{user_slug}`.
+
+REST responses
+
+- `204` Member removed
+- `400` Invalid member selector or attempted removal of the last administrator
+- `401` Authentication required or credential is bound to another organization
+- `403` The caller lacks permission or write consent
+- `404` Member not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `get_role`
+
+Returns the role identified by its slug.
+
+OpenAPI operation `getRole` uses `GET /organizations/{slug}/roles/{role_slug}`.
+
+REST responses
+
+- `200` Role details
+- `404` Role not found
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2025-10-04T10:30:00Z",
+  "deleted_at": null,
+  "is_default": false,
+  "name": "Editor",
+  "permissions": [
+    {
+      "action": "read",
+      "resource": "members"
+    }
+  ],
+  "slug": "editor",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
+## `list_role_permission_catalog`
+
+List permissions that can be assigned to organization roles
+
+OpenAPI operation `listRolePermissionCatalog` uses `GET /organizations/{slug}/authorization/permission-catalog`.
+
+REST responses
+
+- `200` Grantable permissions with display labels
+- `401` Authentication required
+- `403` Organization role read permission required
+
+## `get_project_repository_setup`
+
+Inspect resumable project repository setup
+
+OpenAPI operation `getProjectRepositorySetup` uses `GET /organizations/{slug}/projects/{project_slug}/repository-setup`.
+
+REST responses
+
+- `200` Durable setup progress without provider credentials
+- `204` No repository setup has started
+- `404` Project not found
+
+## `get_project_repository_setup_attempt`
+
+Inspect an exact current or abandoned repository setup attempt
+
+OpenAPI operation `getProjectRepositorySetupAttempt` uses `GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}`.
+
+REST responses
+
+- `200` Safe attempt details scoped to this project
+- `404` Attempt not found in this project
+
 ## `list_pipeline_creation_proposals`
 
-Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 
 OpenAPI operation `listPipelineCreationProposals` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
 
@@ -81,6 +168,7 @@ OpenAPI operation `listPipelineTriggers` uses `GET /organizations/{slug}/project
 REST responses
 
 - `200` List of pipeline triggers
+- `400` Invalid pagination parameters or cursor
 - `401` Authentication required
 - `403` Forbidden
 - `404` Organization, project, or environment not found
@@ -100,7 +188,7 @@ REST responses
 
 ## `create_disabled_pipeline_trigger`
 
-Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false, and must set completion.execution_grant_enabled to false for completion definitions. Webhook creation uses the first-party path that delivers the one-time verification secret.
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can create schedule and completion definitions with enabled set to false. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Set completion.execution_grant_enabled to false. Webhook creation uses the first-party path that delivers the one-time verification secret.
 
 OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
 
@@ -117,7 +205,7 @@ REST responses
 
 ## `update_disabled_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers must set enabled to false, and must set completion.execution_grant_enabled to false when updating a completion trigger.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Delegated callers must set enabled to false and must set completion.execution_grant_enabled to false when updating a completion trigger.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
@@ -287,13 +375,14 @@ REST responses
 
 ## `list_pipeline_versions`
 
-Lists persisted versions for a pipeline, newest first.
+Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineVersions` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions`.
 
 REST responses
 
 - `200` List of pipeline versions
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Pipeline not found
 
@@ -312,13 +401,14 @@ REST responses
 
 ## `list_pipeline_deployments`
 
-Lists deployed pipeline version pointers for one project environment.
+Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineDeployments` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments`.
 
 REST responses
 
 - `200` Pipeline deployments in the environment
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Environment not found
 
@@ -699,6 +789,19 @@ REST responses
 
 - `200` Installation connector descriptors
 - `403` Data source read permission is required
+
+## `prepare_data_source_setup`
+
+Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+
+OpenAPI operation `prepareDataSourceSetup` uses `GET /organizations/{slug}/data-source-setup`.
+
+REST responses
+
+- `200` Setup information for the authorized organization
+- `401` Authentication required
+- `403` Data source create permission is required
+- `503` Data source setup is unavailable on this installation
 
 ## `list_environment_runtime_variables`
 

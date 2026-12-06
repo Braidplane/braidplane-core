@@ -58,24 +58,10 @@ func (s *service) ListNotifications(
 			return item.LastSeenAt.Format(time.RFC3339Nano), item.Slug.String()
 		},
 	)
-	responseHasMore := hasMore
-	if normalized.Direction == model.ListDirectionPrev &&
-		normalized.Cursor != "" &&
-		len(ret) > 0 {
-		responseHasMore = true
-		last := ret[len(ret)-1]
-		nextCursor = model.EncodeCursor(
-			last.LastSeenAt.Format(time.RFC3339Nano),
-			last.Slug.String(),
-		)
-		if !hasMore {
-			prevCursor = nil
-		}
-	}
 
 	return model.ListResponse[*model.NotificationListItem]{
 		Items:      ret,
-		HasMore:    responseHasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
