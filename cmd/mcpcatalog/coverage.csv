@@ -46,7 +46,7 @@ connectNotificationConnection,workflow_stage,Provider authorization,product stat
 createAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-createDataSource,workflow_stage,Data source setup,creates a source from its configuration and credentials,Core data-source form,Verify organization create permission and deny direct delegated credential submission
+createDataSource,workflow_stage,Data source setup,creates a source from its configuration and credentials,prepare_data_source_setup opens the Core form,Verify organization create permission and deny direct delegated credential submission
 createDataSourceRef,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 createEnvironment,tool,,,,
 createMember,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
@@ -214,6 +214,7 @@ listRolePermissionCatalog,tool,,read,,
 listRoles,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 previewODCSRevisionImpact,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 previewPipelineDeployment,tool,,,,
@@ -256,7 +257,7 @@ startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,produ
 startProviderConnectorInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startProviderDataSourceInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 testAlertDestination,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
-testDataSourceConnection,workflow_stage,Data source setup,tests draft connection settings without creating a source,Core data-source form,Verify a draft test keeps credentials in the authorized setup path and creates no source
+testDataSourceConnection,workflow_stage,Data source setup,tests draft connection settings without creating a source,prepare_data_source_setup opens the Core form,Verify a draft test keeps credentials in the authorized setup path and creates no source
 testStoredDataSourceConnection,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity

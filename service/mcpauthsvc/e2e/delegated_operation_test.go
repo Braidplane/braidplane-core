@@ -317,7 +317,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
-		"", "", false, false, nil)
+		"https://api.example.test", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
@@ -385,6 +385,49 @@ WHERE credential_hash = ANY($1)`, []string{
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("first-party data source setup", func(t *testing.T) {
+		const path = "/data-source-setup"
+		const tool = "prepare_data_source_setup"
+		const settings = `"type":"postgres","config":{"host":"db.example.test","port":5432,"database":"app","ssl_mode":"verify-full"},"credentials":{"username":"fixture","password":"synthetic-setup-value"}`
+		enabled, err := connector.NewRegistry([]string{"postgres"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(enabled)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		_, err = db.Exec(t.Context(), `
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6177,10,'Data source creator','source-setup-creator');
+INSERT INTO permissions (resource,action) VALUES ('datasources','create') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 6177,id FROM permissions WHERE (resource,action)=('datasources','create');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'organization','organizations',10);
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=6177`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{writer, machineToken} {
+			setup := request(t, http.MethodGet, first+path, token, "", http.StatusOK)
+			require.JSONEq(t, `{"setup_url":"https://api.example.test/orgs/first/data-sources?create=true#create-data-source"}`, setup)
+			require.JSONEq(t, setup, mcpStructuredResult(t, modern(token, tool, "{}", http.StatusOK)))
+			require.JSONEq(t, setup, mcpStructuredResult(t, legacy(token, tool, "{}", http.StatusOK)))
+			request(t, http.MethodGet, second+path, token, "", http.StatusUnauthorized)
+			request(t, http.MethodPost, first+"/data-sources/test-connection", token, "{"+settings+"}", http.StatusForbidden)
+			request(t, http.MethodPost, first+"/data-sources", token, `{"slug":"setup-fixture","name":"Setup fixture",`+settings+"}", http.StatusForbidden)
+		}
+		require.Contains(t, modern(reader, tool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, request(t, http.MethodGet, first+path, nativeKey, "", http.StatusOK), `"connectors"`)
+		var count int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM data_sources WHERE organization_id=10 AND slug='setup-fixture'`).Scan(&count))
+		require.Zero(t, count)
+		server.WithConnectorRegistry(nil)
+		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		request(t, http.MethodGet, first+path, writer, "", http.StatusServiceUnavailable)
+	})
 	t.Run("invitation reads use effective expiration without writing", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkInvitationCatalog(t, db, invitationAudit, readOnly, userToken, machineToken, nativeKey, request)
