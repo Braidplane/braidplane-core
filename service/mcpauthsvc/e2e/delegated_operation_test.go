@@ -708,6 +708,8 @@ VALUES (10,19,NULL,16,'organization','organizations',10),(10,NULL,15,16,'organiz
 SELECT jsonb_agg(jsonb_build_object('id','fixture-'||n,'path','/fixture-'||n,'method','GET',
     'description',repeat('é',31),'diagnostics',jsonb_build_array('synthetic-private-diagnostic')) ORDER BY n)
 FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
+			var largeSchema json.RawMessage
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT schema_data FROM schema_metadata WHERE data_source_id=44`).Scan(&largeSchema))
 			var initialCursor string
 			for _, token := range subjects {
 				full := request(t, http.MethodGet, first+cachedSchema, token, "", http.StatusOK)
@@ -761,7 +763,9 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 				require.JSONEq(t, unpaged, request(t, http.MethodGet, first+cachedSchemaPage, token, "", http.StatusBadRequest))
 				require.Contains(t, call(token, pageTool, cacheArgs, http.StatusOK), "VALIDATION_FAILED")
 			}
-			exec(updateCache, original)
+			exec(`UPDATE schema_metadata
+				SET schema_data=jsonb_set($1::jsonb, '{payload,operations,0,description}', to_jsonb('changed visible description'::text))
+				WHERE data_source_id=44`, largeSchema)
 			for _, token := range subjects {
 				args := fmt.Sprintf(`{"path":{"ds_slug":"http-cache"},"query":{"cursor":%q}}`, initialCursor)
 				require.Contains(t, call(token, pageTool, args, http.StatusOK), "CACHED_SCHEMA_CURSOR_INVALID")

@@ -185,7 +185,7 @@ REST responses
 
 ## `get_data_source`
 
-Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. Responses for sessions, PATs, and API keys may include stored diagnostics.
+Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.
 
 OpenAPI operation `getDataSource` uses `GET /organizations/{slug}/data-sources/{ds_slug}`.
 

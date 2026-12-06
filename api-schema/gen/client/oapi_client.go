@@ -30825,7 +30825,7 @@ type ClientInterface interface {
 
 	// GetDataSource Get a data source
 	//
-	// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. Responses for sessions, PATs, and API keys may include stored diagnostics.
+	// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug} (the `GetDataSource` operationId).
 	GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34372,7 +34372,7 @@ func (c *Client) DeleteDataSource(ctx context.Context, slug SlugParam, dsSlug Da
 
 // GetDataSource Get a data source
 //
-// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. Responses for sessions, PATs, and API keys may include stored diagnostics.
+// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug} (the `GetDataSource` operationId).
 func (c *Client) GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56063,7 +56063,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetDataSourceWithResponse Get a data source
 	//
-	// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. Responses for sessions, PATs, and API keys may include stored diagnostics.
+	// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -74621,7 +74621,7 @@ func (c *ClientWithResponses) DeleteDataSourceWithResponse(ctx context.Context, 
 
 // GetDataSourceWithResponse Get a data source
 //
-// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. Responses for sessions, PATs, and API keys may include stored diagnostics.
+// Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.
 //
 // Returns a wrapper object for the known response body format(s).
 //
