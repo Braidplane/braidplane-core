@@ -80,6 +80,34 @@ REST responses
 - `404` Control or scoped resource not found
 - `503` Required observation access audit could not be recorded
 
+## `list_drift_impact_reports`
+
+Lists persisted schema drift and contract impact reports for one project.
+With pipeline_slug, the request requires pipelines:read on that pipeline.
+Without it, the request requires pipelines:read on the project.
+Both requests require organization-wide datasources:read.
+
+
+OpenAPI operation `listDriftImpactReports` uses `GET /organizations/{slug}/projects/{project_slug}/drift-impact-reports`.
+
+REST responses
+
+- `200` Drift and impact reports
+- `403` Forbidden
+- `404` Organization or project not found
+
+## `get_drift_impact_report`
+
+Fetches one persisted schema drift or contract impact report.
+
+OpenAPI operation `getDriftImpactReport` uses `GET /organizations/{slug}/projects/{project_slug}/drift-impact-reports/{report_slug}`.
+
+REST responses
+
+- `200` Drift or impact report
+- `403` Forbidden
+- `404` Report not found
+
 ## `revoke_member_invitation`
 
 Revokes a pending invitation so its acceptance link can no longer grant membership.
