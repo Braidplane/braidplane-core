@@ -46,12 +46,38 @@ func (s *server) prepareMCPGetPipelineTrigger(raw json.RawMessage) (MCPInvocatio
 	})
 }
 
+type mcpTriggerRetryPolicy struct {
+	api.PipelineTriggerRetryPolicy
+
+	MaxAttempts         mcpInteger  `json:"max_attempts"`
+	InitialDelaySeconds mcpInteger  `json:"initial_delay_seconds"`
+	MaxDelaySeconds     mcpInteger  `json:"max_delay_seconds"`
+	MaxElapsedSeconds   *mcpInteger `json:"max_elapsed_seconds"`
+}
+
+func (policy mcpTriggerRetryPolicy) api() api.PipelineTriggerRetryPolicy {
+	out := policy.PipelineTriggerRetryPolicy
+	// The MCP request schema bounds these values well within a signed 32-bit int.
+	out.MaxAttempts = int(policy.MaxAttempts)
+	out.InitialDelaySeconds = int(policy.InitialDelaySeconds)
+	out.MaxDelaySeconds = int(policy.MaxDelaySeconds)
+	if policy.MaxElapsedSeconds != nil {
+		out.MaxElapsedSeconds = new(int(*policy.MaxElapsedSeconds))
+	}
+	return out
+}
+
 func (s *server) prepareMCPUpdateDisabledPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPPipelineArgs[api.UpdatePipelineTrigger, struct{}](raw)
+	type body struct {
+		api.UpdatePipelineTrigger
+		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`
+	}
+	args, err := parseMCPPipelineArgs[body, struct{}](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
-	update, err := updatePipelineTriggerFromAPI(args.Body)
+	args.Body.UpdatePipelineTrigger.RetryPolicy = args.Body.RetryPolicy.api()
+	update, err := updatePipelineTriggerFromAPI(args.Body.UpdatePipelineTrigger)
 	if err != nil {
 		return MCPInvocation{}, err
 	}

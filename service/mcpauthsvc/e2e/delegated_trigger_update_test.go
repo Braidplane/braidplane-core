@@ -80,7 +80,12 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		if entry.invoke == nil {
 			result = request(t, http.MethodPut, path+entry.trigger, entry.token, entry.body, http.StatusOK)
 		} else {
-			result = mcpStructuredResult(t, entry.invoke(entry.token, tool, args(entry.trigger, entry.body), http.StatusOK))
+			numericForms := strings.NewReplacer(
+				`"max_attempts":1`, `"max_attempts":1.0`,
+				`"initial_delay_seconds":0`, `"initial_delay_seconds":0e0`,
+				`"max_delay_seconds":0`, `"max_delay_seconds":0.0,"max_elapsed_seconds":6e1`,
+			)
+			result = mcpStructuredResult(t, entry.invoke(entry.token, tool, args(entry.trigger, numericForms.Replace(entry.body)), http.StatusOK))
 		}
 		require.Contains(t, result, `"enabled":false`)
 		require.JSONEq(t, result, request(t, http.MethodGet, path+entry.trigger, entry.token, "", http.StatusOK))
