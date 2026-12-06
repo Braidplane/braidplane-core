@@ -728,6 +728,24 @@
           "type": "string"
         }
       },
+      "TriggerHistoryCursorParam": {
+        "description": "",
+        "in": "query",
+        "name": "cursor",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "TriggerListCursorParam": {
+        "description": "",
+        "in": "query",
+        "name": "cursor",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
       "UserSlugParam": {
         "description": "",
         "in": "path",
@@ -27898,7 +27916,7 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "$ref": "#/components/parameters/CursorParam"
+            "$ref": "#/components/parameters/TriggerListCursorParam"
           }
         ],
         "responses": {
@@ -28248,7 +28266,7 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "$ref": "#/components/parameters/CursorParam"
+            "$ref": "#/components/parameters/TriggerHistoryCursorParam"
           },
           {
             "$ref": "#/components/parameters/PageDirectionParam"
@@ -28479,7 +28497,7 @@
             "$ref": "#/components/parameters/LimitParam"
           },
           {
-            "$ref": "#/components/parameters/CursorParam"
+            "$ref": "#/components/parameters/TriggerHistoryCursorParam"
           },
           {
             "$ref": "#/components/parameters/PageDirectionParam"

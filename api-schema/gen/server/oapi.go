@@ -20562,6 +20562,12 @@ type SecurityAuditEventPageDirectionParam string
 // SlugParam Example: acme-corp
 type SlugParam = string
 
+// TriggerHistoryCursorParam defines model for TriggerHistoryCursorParam.
+type TriggerHistoryCursorParam = string
+
+// TriggerListCursorParam defines model for TriggerListCursorParam.
+type TriggerListCursorParam = string
+
 // UserSlugParam URL-friendly identifier
 //
 // Example: acme-corp
@@ -21409,8 +21415,8 @@ type ListPipelineTriggersParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass next_cursor from the previous page to fetch the next page of trigger definitions.
+	Cursor *TriggerListCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListPipelineWebhookDeliveriesParams defines parameters for ListPipelineWebhookDeliveries.
@@ -21418,8 +21424,8 @@ type ListPipelineWebhookDeliveriesParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass next_cursor with direction next, or prev_cursor with direction prev.
+	Cursor *TriggerHistoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Direction Page direction (next for forward navigation, prev for backward navigation)
 	Direction *ListPipelineWebhookDeliveriesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
@@ -21433,8 +21439,8 @@ type ListPipelineScheduleFiresParams struct {
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Pass next_cursor with direction next, or prev_cursor with direction prev.
+	Cursor *TriggerHistoryCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Direction Page direction (next for forward navigation, prev for backward navigation)
 	Direction *ListPipelineScheduleFiresParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`

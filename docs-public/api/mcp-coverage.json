@@ -9255,13 +9255,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Pass next_cursor from the previous page to fetch the next page of trigger definitions."
                 },
                 "limit": {
                   "allOf": [
@@ -10910,13 +10907,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Pass next_cursor with direction next, or prev_cursor with direction prev."
                 },
                 "direction": {
                   "allOf": [
@@ -11323,13 +11317,10 @@
                 "cursor": {
                   "allOf": [
                     {
-                      "examples": [
-                        "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
-                      ],
                       "type": "string"
                     }
                   ],
-                  "description": "Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter."
+                  "description": "Pass next_cursor with direction next, or prev_cursor with direction prev."
                 },
                 "direction": {
                   "allOf": [

@@ -7348,7 +7348,7 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/TriggerListCursorParam'
       responses:
         '200':
           description: List of pipeline triggers
@@ -7628,7 +7628,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/PipelineTriggerSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/TriggerHistoryCursorParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
@@ -7674,7 +7674,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/PipelineTriggerSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/TriggerHistoryCursorParam'
         - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
@@ -10361,6 +10361,22 @@ components:
       schema:
         type: string
         example: "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
+
+    TriggerListCursorParam:
+      name: cursor
+      in: query
+      description: Pass next_cursor from the previous page to fetch the next page of trigger definitions.
+      required: false
+      schema:
+        type: string
+
+    TriggerHistoryCursorParam:
+      name: cursor
+      in: query
+      description: Pass next_cursor with direction next, or prev_cursor with direction prev.
+      required: false
+      schema:
+        type: string
 
     OrderParam:
       name: order
