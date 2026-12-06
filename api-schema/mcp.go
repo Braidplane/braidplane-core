@@ -63,6 +63,13 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 	out := map[string]any{}
 	for key, value := range src {
 		switch key {
+		case "x-go-type", "x-go-type-skip-optional-pointer": // Generator hints do not change the JSON contract.
+		case "x-mcp-scalar":
+			if value != true || src["type"] != nil || src["nullable"] == true ||
+				src["allOf"] != nil || src["oneOf"] != nil || src["anyOf"] != nil {
+				return nil, xerror.Unexpected().Detail("invalid MCP scalar schema")
+			}
+			out["type"] = []string{"string", "boolean", "number"}
 		case "$ref":
 			ref, _ := value.(string)
 			name, local := strings.CutPrefix(ref, "#/components/schemas/")
@@ -156,7 +163,7 @@ func (e schemaExport) convert(raw any) (map[string]any, error) {
 		}
 	}
 	// Core rejects null for an untyped 3.0 schema unless a composition admits it.
-	if src["type"] == nil && src["$ref"] == nil && src["allOf"] == nil && src["oneOf"] == nil && src["anyOf"] == nil {
+	if out["type"] == nil && src["$ref"] == nil && src["allOf"] == nil && src["oneOf"] == nil && src["anyOf"] == nil {
 		out["type"] = []string{"object", "array", "string", "number", "boolean"}
 	}
 	if src["nullable"] == true {

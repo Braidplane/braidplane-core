@@ -54,34 +54,41 @@ func (s *server) ListEvents(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceEvents); err != nil {
 		return err
 	}
-
-	filters, err := toEventFilters(params)
+	result, err := s.listEvents(c.Context(), orgSlug, params)
 	if err != nil {
 		return err
 	}
+	return c.JSON(result)
+}
+
+func (s *server) listEvents(ctx context.Context, org slug.Slug, params api.ListEventsParams) (api.EventListResponse, error) {
+	filters, err := toEventFilters(params)
+	if err != nil {
+		return api.EventListResponse{}, err
+	}
 
 	response, err := s.eventsService.ListEvents(
-		c.Context(),
-		orgSlug,
+		ctx,
+		org,
 		filters,
 		toEventsListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.EventListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
 	events := make([]api.EventRecord, len(response.Items))
-	delegated := authorization.DelegatedSource(c.Context()) != ""
+	delegated := authorization.DelegatedSource(ctx) != ""
 	for i, item := range response.Items {
 		events[i] = toAPIEventRecord(eventForPrincipal(item, delegated))
 	}
 
-	return c.JSON(api.EventListResponse{
+	return api.EventListResponse{
 		Events:     events,
 		HasMore:    response.HasMore,
 		NextCursor: response.NextCursor,
 		PrevCursor: response.PrevCursor,
-	})
+	}, nil
 }
 
 // ListSecurityAuditEvents returns retained organization security audit records.
@@ -98,21 +105,28 @@ func (s *server) ListSecurityAuditEvents(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceEvents); err != nil {
 		return err
 	}
-
-	delegated := authorization.DelegatedSource(c.Context()) != ""
-	filters, err := toSecurityAuditEventFilters(securityAuditListFilterParams(params), delegated)
+	result, err := s.listSecurityAuditEvents(c.Context(), orgSlug, params)
 	if err != nil {
 		return err
 	}
+	return c.JSON(result)
+}
+
+func (s *server) listSecurityAuditEvents(ctx context.Context, org slug.Slug, params api.ListSecurityAuditEventsParams) (api.EventListResponse, error) {
+	delegated := authorization.DelegatedSource(ctx) != ""
+	filters, err := toSecurityAuditEventFilters(securityAuditListFilterParams(params), delegated)
+	if err != nil {
+		return api.EventListResponse{}, err
+	}
 
 	response, err := s.eventsService.ListEvents(
-		c.Context(),
-		orgSlug,
+		ctx,
+		org,
 		filters,
 		toSecurityAuditEventsListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.EventListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
 	events := make([]api.EventRecord, len(response.Items))
@@ -120,19 +134,19 @@ func (s *server) ListSecurityAuditEvents(
 		events[i] = toAPIEventRecord(eventForPrincipal(item, delegated))
 	}
 
-	retentionPolicy, err := s.orgService.GetRetentionPolicy(c.Context(), orgSlug)
+	retentionPolicy, err := s.orgService.GetRetentionPolicy(ctx, org)
 	if err != nil {
-		return mapServiceError(err)
+		return api.EventListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 	retentionDays := retentionPolicy.EventLogRetentionDays
 
-	return c.JSON(api.EventListResponse{
+	return api.EventListResponse{
 		Events:                events,
 		HasMore:               response.HasMore,
 		NextCursor:            response.NextCursor,
 		PrevCursor:            response.PrevCursor,
 		EventLogRetentionDays: &retentionDays,
-	})
+	}, nil
 }
 
 // ExportSecurityAuditEvents exports matching retained security audit records as deterministic CSV.

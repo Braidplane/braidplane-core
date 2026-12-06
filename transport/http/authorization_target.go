@@ -26,16 +26,10 @@ func routeAuthorizationTarget(c fiber.Ctx, resource model.Resource) model.Author
 	case model.ResourceOrganizations:
 		return empty
 	case model.ResourceDataSources:
-		if c.Params("data_source_ref_slug") != "" {
-			target.ParentSlug = slug.Slug(c.Params("pipeline_slug"))
-			kind := "data_source_refs"
-			if env != "" {
-				kind = "data_source_bindings"
-				if c.Method() == fiber.MethodPut {
-					kind += "_upsert"
-				}
-			}
-			return object(kind, "data_source_ref_slug")
+		ref := slug.Slug(c.Params("data_source_ref_slug"))
+		pipeline := slug.Slug(c.Params("pipeline_slug"))
+		if ref != "" {
+			return dataSourceBindingTarget(project, pipeline, env, ref, c.Method() == fiber.MethodPut)
 		}
 		if source != "" {
 			return object("datasources", "ds_slug")
@@ -44,23 +38,14 @@ func routeAuthorizationTarget(c fiber.Ctx, resource model.Resource) model.Author
 			// A project can reference a shared source without owning it.
 			return empty
 		}
-		if c.Params("pipeline_slug") != "" {
-			target.EnvironmentSlug = ""
-			return object("pipelines", "pipeline_slug")
-		}
+		return dataSourceBindingTarget(project, pipeline, env, "", false)
 	case model.ResourceQueries:
 		if source == "" {
 			return empty
 		}
-		if c.Params("query_slug") != "" {
-			target.DataSourceSlug = source
-			if c.Params("execution_slug") != "" {
-				target.ParentSlug = slug.Slug(c.Params("query_slug"))
-				return object("query_executions", "execution_slug")
-			}
-			return object("queries", "query_slug")
-		}
-		return object("datasources", "ds_slug")
+		target = queryAuthorizationTarget(source, slug.Slug(c.Params("query_slug")), slug.Slug(c.Params("execution_slug")))
+		target.ProjectSlug, target.EnvironmentSlug = project, env
+		return target
 	case model.ResourceProjects:
 		if c.Params("contract_slug") != "" {
 			return object("contracts", "contract_slug")
@@ -171,6 +156,38 @@ func (s *server) canPipeline(c fiber.Ctx, org, project, env, pipeline slug.Slug,
 	return s.canTarget(c, org, action, model.ResourcePipelines, model.AuthorizationTarget{Kind: kind, Slug: pipeline, ProjectSlug: project, EnvironmentSlug: env})
 }
 
+func queryAuthorizationTarget(source, query, execution slug.Slug) model.AuthorizationTarget {
+	switch {
+	case query == "":
+		return model.AuthorizationTarget{Kind: "datasources", Slug: source}
+	case execution == "":
+		return model.AuthorizationTarget{Kind: "queries", Slug: query, DataSourceSlug: source}
+	default:
+		return model.AuthorizationTarget{Kind: "query_executions", Slug: execution, ParentSlug: query, DataSourceSlug: source}
+	}
+}
+
 func isProjectBindingRoute(path string) bool {
 	return strings.Contains(path, "/data-source-refs") || strings.Contains(path, "/data-source-bindings")
+}
+
+func dataSourceBindingTarget(project, pipeline, env, ref slug.Slug, upsert bool) model.AuthorizationTarget {
+	switch {
+	case ref != "" && env != "":
+		kind := "data_source_bindings"
+		if upsert {
+			kind = "data_source_bindings_upsert"
+		}
+		return model.AuthorizationTarget{Kind: kind, ProjectSlug: project, ParentSlug: pipeline, EnvironmentSlug: env, Slug: ref}
+	case ref != "":
+		return model.AuthorizationTarget{Kind: "data_source_refs", ProjectSlug: project, ParentSlug: pipeline, Slug: ref}
+	case pipeline != "":
+		return model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: project, Slug: pipeline}
+	case project != "" && env != "":
+		return model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: project, EnvironmentSlug: env}
+	case project != "":
+		return model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project}
+	default:
+		return model.AuthorizationTarget{}
+	}
 }

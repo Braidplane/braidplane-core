@@ -170,11 +170,19 @@ func (s *server) GetOrganizationRetentionPolicy(c fiber.Ctx, slugParam api.SlugP
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceOrganizations); err != nil {
 		return err
 	}
-	policy, err := s.orgService.GetRetentionPolicy(c.Context(), orgSlug)
+	policy, err := s.getOrganizationRetentionPolicy(c.Context(), orgSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(retentionPolicyToHTTP(policy))
+	return c.JSON(policy)
+}
+
+func (s *server) getOrganizationRetentionPolicy(ctx context.Context, org slug.Slug) (api.OrganizationRetentionPolicy, error) {
+	policy, err := s.orgService.GetRetentionPolicy(ctx, org)
+	if err != nil {
+		return api.OrganizationRetentionPolicy{}, err
+	}
+	return retentionPolicyToHTTP(policy), nil
 }
 
 func (s *server) UpdateOrganizationRetentionPolicy(c fiber.Ctx, slugParam api.SlugParam) error {
@@ -189,13 +197,19 @@ func (s *server) UpdateOrganizationRetentionPolicy(c fiber.Ctx, slugParam api.Sl
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	policy, err := s.orgService.UpdateRetentionPolicy(
-		c.Context(), orgSlug, s.eventActor(c), retentionPolicyFromHTTP(req),
-	)
+	policy, err := s.updateOrganizationRetentionPolicy(c.Context(), orgSlug, req)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(retentionPolicyToHTTP(policy))
+	return c.JSON(policy)
+}
+
+func (s *server) updateOrganizationRetentionPolicy(ctx context.Context, org slug.Slug, req api.OrganizationRetentionPolicy) (api.OrganizationRetentionPolicy, error) {
+	policy, err := s.orgService.UpdateRetentionPolicy(ctx, org, reqctx.AuditActor(ctx), retentionPolicyFromHTTP(req))
+	if err != nil {
+		return api.OrganizationRetentionPolicy{}, err
+	}
+	return retentionPolicyToHTTP(policy), nil
 }
 
 func (s *server) ListOrganizationRetentionRuns(c fiber.Ctx, slugParam api.SlugParam) error {
@@ -206,27 +220,34 @@ func (s *server) ListOrganizationRetentionRuns(c fiber.Ctx, slugParam api.SlugPa
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceOrganizations); err != nil {
 		return err
 	}
-
-	if _, err := s.orgService.GetOrganization(c.Context(), orgSlug); err != nil {
-		return mapServiceError(err)
-	}
-	runs, err := s.retentionService.ListMaintenanceRuns(c.Context(), orgSlug)
+	result, err := s.listOrganizationRetentionRuns(c.Context(), orgSlug)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listOrganizationRetentionRuns(ctx context.Context, org slug.Slug) (api.OrganizationRetentionRunList, error) {
+	if _, err := s.orgService.GetOrganization(ctx, org); err != nil {
+		return api.OrganizationRetentionRunList{}, err
+	}
+	runs, err := s.retentionService.ListMaintenanceRuns(ctx, org)
+	if err != nil {
+		return api.OrganizationRetentionRunList{}, err
 	}
 
 	apiRuns := make([]api.OrganizationRetentionRun, 0, len(runs))
 	for _, run := range runs {
 		apiRuns = append(apiRuns, retentionRunToHTTP(run))
 	}
-	return c.JSON(api.OrganizationRetentionRunList{
+	return api.OrganizationRetentionRunList{
 		Schedule: api.OrganizationRetentionSchedule{
 			Cadence:   api.OrganizationRetentionScheduleCadenceDaily,
 			Timezone:  api.OrganizationRetentionScheduleTimezoneUTC,
 			NextRunAt: retentionsvc.NextRunAt(time.Now()),
 		},
 		Runs: apiRuns,
-	})
+	}, nil
 }
 
 func retentionPolicyToHTTP(policy model.OrganizationRetentionPolicy) api.OrganizationRetentionPolicy {

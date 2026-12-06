@@ -128,11 +128,19 @@ func (s *server) AbandonProjectRepositorySetup(c fiber.Ctx, orgParam api.SlugPar
 	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "pipeline.reconcile", false); err != nil {
 		return err
 	}
-	result, err := s.repositorySetupService.Abandon(c.Context(), org, project, setup, bool(req.PreserveResources), s.eventActor(c))
+	result, err := s.abandonProjectRepositorySetup(c.Context(), org, project, setup, bool(req.PreserveResources), s.eventActor(c))
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
-	return c.JSON(projectRepositorySetupStatus(c.Context(), result))
+	return c.JSON(result)
+}
+
+func (s *server) abandonProjectRepositorySetup(ctx context.Context, org, project, setup slug.Slug, preserveResources bool, actor model.EventActor) (api.ProjectRepositorySetup, error) {
+	result, err := s.repositorySetupService.Abandon(ctx, org, project, setup, preserveResources, actor)
+	if err != nil {
+		return api.ProjectRepositorySetup{}, err
+	}
+	return projectRepositorySetupStatus(ctx, result), nil
 }
 
 func (s *server) CompleteProjectRepositoryGitHubAuthorization(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam) error {

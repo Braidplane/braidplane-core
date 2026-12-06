@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,9 +11,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func checkCompletionCatalog(t *testing.T, db *pgxpool.Pool, user, machine string, request func(*testing.T, string, string, string, string, int) string) {
+func checkCompletionCatalog(t *testing.T, db *pgxpool.Pool, user, machine string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
 	const runs = "/organizations/first/projects/visible/environments/catalog-qa/runs"
+	tools := map[string]string{"": "get_pipeline_run", "/completion": "get_pipeline_run_completion", "/connected": "get_pipeline_run_connected"}
+	parity := func(token, run, route string) string {
+		t.Helper()
+		expected := request(t, http.MethodGet, runs+"/"+run+route, token, "", http.StatusOK)
+		actual := call(token, tools[route], mcpRetainedRunArgs(run), http.StatusOK)
+		require.JSONEq(t, expected, mcpStructuredResult(t, actual))
+		return expected
+	}
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -73,14 +82,16 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,132,'resource','pipelines',78),(10,NULL,15,132,'resource','pipelines',78);
 `)
 	for _, token := range []string{user, machine} {
-		request(t, http.MethodGet, runs+"/retained", token, "", http.StatusOK)
+		detail := parity(token, "retained", "")
+		require.Contains(t, detail, `"replay_safety":{"blocked_reason":"","blocked_sink":"","status":"blocked"}`)
 		request(t, http.MethodGet, runs+"/connected-child", token, "", http.StatusForbidden)
 		for _, route := range []string{"/completion", "/connected"} {
-			visible := request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK)
+			visible := parity(token, "retained", route)
 			require.Contains(t, visible, "retained")
 			require.NotContains(t, visible, "connected-child")
 			require.NotContains(t, visible, "retained-trigger")
 			request(t, http.MethodGet, runs+"/connected-child"+route, token, "", http.StatusForbidden)
+			require.Contains(t, call(token, tools[route], mcpRetainedRunArgs("connected-child"), http.StatusOK), "AUTH_FORBIDDEN")
 			request(t, http.MethodGet, strings.Replace(runs, "/first/", "/second/", 1)+"/foreign-run"+route, token, "", http.StatusUnauthorized)
 		}
 	}
@@ -94,7 +105,7 @@ VALUES (10,19,NULL,131,'resource','pipelines',78),(10,NULL,15,131,'resource','pi
 `)
 	for _, token := range []string{user, machine} {
 		for _, route := range []string{"/completion", "/connected"} {
-			visible := request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK)
+			visible := parity(token, "retained", route)
 			require.Contains(t, visible, `"child_run_slug":"connected-child"`)
 			require.NotContains(t, visible, "trigger_disabled")
 			require.NotContains(t, visible, "recreated-trigger")
@@ -107,7 +118,7 @@ VALUES (10,19,NULL,132,'resource','pipeline_triggers',131),(10,NULL,15,132,'reso
 `)
 	for _, token := range []string{user, machine} {
 		for _, route := range []string{"/completion", "/connected"} {
-			visible := request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK)
+			visible := parity(token, "retained", route)
 			require.Contains(t, visible, `"child_run_slug":"connected-child"`)
 			require.Contains(t, visible, "trigger_disabled")
 			require.NotContains(t, visible, "deployment_missing")
@@ -140,7 +151,7 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 133,id FROM permissi
 `)
 	for _, token := range []string{user, machine} {
 		for _, route := range []string{"", "/completion"} {
-			require.NotContains(t, request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK), receipt)
+			require.NotContains(t, parity(token, "retained", route), receipt)
 		}
 	}
 	exec(`
@@ -149,7 +160,7 @@ VALUES (10,19,NULL,133,'resource','datasources',151),(10,NULL,15,133,'resource',
 `)
 	for _, token := range []string{user, machine} {
 		for _, route := range []string{"", "/completion", "/connected"} {
-			visible := request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK)
+			visible := parity(token, "retained", route)
 			require.Contains(t, visible, receipt)
 			require.Contains(t, visible, "orders-"+receipt+".csv")
 			require.NotContains(t, visible, "fixture-private")
@@ -164,7 +175,7 @@ VALUES (10,19,NULL,133,'resource','datasources',152),(10,NULL,15,133,'resource',
 `)
 	for _, token := range []string{user, machine} {
 		for _, route := range []string{"", "/completion"} {
-			require.NotContains(t, request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK), receipt)
+			require.NotContains(t, parity(token, "retained", route), receipt)
 		}
 	}
 	exec(`
@@ -176,18 +187,29 @@ VALUES (11,71,78,repeat('c',64),'v1','completion-target','connected-child','cata
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, runs+"/connected-child", token, "", http.StatusOK)
 		for _, route := range []string{"/completion", "/connected"} {
-			require.NotContains(t, request(t, http.MethodGet, runs+"/retained"+route, token, "", http.StatusOK), `"child_run_slug":"connected-child"`)
+			require.NotContains(t, parity(token, "retained", route), `"child_run_slug":"connected-child"`)
 			require.NotContains(t, request(t, http.MethodGet, runs+"/connected-child"+route, token, "", http.StatusOK), "retained-trigger")
 		}
 	}
 	t.Run("retry history separates recorded trigger and run authority", func(t *testing.T) {
-		checkDelegatedRetryHistory(t, db, runs, user, machine, request)
+		checkDelegatedRetryHistory(t, db, runs, user, machine, request, call)
 	})
 }
 
-func checkDelegatedRetryHistory(t *testing.T, db *pgxpool.Pool, runs, user, machine string, request func(*testing.T, string, string, string, string, int) string) {
+func mcpRetainedRunArgs(run string) string {
+	return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa","run_slug":%q}}`, run)
+}
+
+func checkDelegatedRetryHistory(t *testing.T, db *pgxpool.Pool, runs, user, machine string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
 	const retryPath = "/retry-root/trigger-retry-attempts"
+	parity := func(token string) string {
+		t.Helper()
+		expected := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
+		actual := call(token, "list_pipeline_run_trigger_retry_attempts", mcpRetainedRunArgs("retry-root"), http.StatusOK)
+		require.JSONEq(t, expected, mcpStructuredResult(t, actual))
+		return expected
+	}
 	exec := func(sql string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), sql)
@@ -223,7 +245,7 @@ VALUES (71,134,'pending-schedule-retry','queued',2,'catalog','latest_deployed',r
         NULL,'completion-retry-root','completion-retry-root','reserved-completion-retry',2,now(),NULL,NULL,'recreated-trigger');
 `)
 	for _, token := range []string{user, machine} {
-		require.JSONEq(t, `{"retry_attempts":[]}`, request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK))
+		require.JSONEq(t, `{"retry_attempts":[]}`, parity(token))
 		completion := request(t, http.MethodGet, runs+"/completion-retry-root/trigger-retry-attempts", token, "", http.StatusOK)
 		require.Contains(t, completion, "pending-completion-retry")
 		require.NotContains(t, completion, "reserved-completion-retry")
@@ -234,7 +256,7 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,132,'resource','pipelines',71),(10,NULL,15,132,'resource','pipelines',71);
 `)
 	for _, token := range []string{user, machine} {
-		retries := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
+		retries := parity(token)
 		require.Contains(t, retries, "pending-schedule-retry")
 		require.NotContains(t, retries, "reserved-retry-run")
 		require.NotContains(t, retries, "private-")
@@ -245,7 +267,7 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,132,'resource','pipeline_triggers',134),(10,NULL,15,132,'resource','pipeline_triggers',134);
 `)
 	for _, token := range []string{user, machine} {
-		retries := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
+		retries := parity(token)
 		require.NotContains(t, retries, "historical-schedule-retry")
 	}
 	exec(`
@@ -255,7 +277,7 @@ FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) a(
 WHERE r.project_environment_id=71 AND r.run_slug='persisted-retry';
 `)
 	for _, token := range []string{user, machine} {
-		retries := request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK)
+		retries := parity(token)
 		require.Contains(t, retries, "historical-schedule-retry")
 		require.Contains(t, retries, `"run_slug":"persisted-retry"`)
 		request(t, http.MethodPost, runs+"/retry-root:recover", token, "{}", http.StatusForbidden)
@@ -271,6 +293,6 @@ FROM pipeline_runs r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) a(
 WHERE r.project_environment_id=71 AND r.run_slug='retry-root';
 `)
 	for _, token := range []string{user, machine} {
-		require.JSONEq(t, `{"retry_attempts":[]}`, request(t, http.MethodGet, runs+retryPath, token, "", http.StatusOK))
+		require.JSONEq(t, `{"retry_attempts":[]}`, parity(token))
 	}
 }

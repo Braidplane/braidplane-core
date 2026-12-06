@@ -1679,6 +1679,19 @@ paths:
       description: Includes grants added to members and API keys. Their primary organization roles are managed separately.
       operationId: listRoleGrants
       tags: [roles]
+      parameters:
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
+        - name: subject_kind
+          in: query
+          schema:
+            type: string
+            enum: [member, api_key]
+        - name: subject_slug
+          in: query
+          schema:
+            $ref: '#/components/schemas/Slug'
       responses:
         '200':
           description: Role grants
@@ -1686,6 +1699,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RoleGrantList'
+        '400':
+          description: Invalid pagination parameters, cursor, or subject filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Organization role read permission required
     post:
@@ -1791,6 +1810,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization not found
           content:
@@ -1829,6 +1854,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization not found
           content:
@@ -1853,6 +1884,12 @@ paths:
                 $ref: '#/components/schemas/OrganizationRetentionRunList'
         '403':
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -1936,7 +1973,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2138,7 +2175,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2372,6 +2409,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Required permission missing
           content:
@@ -2386,6 +2429,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Attempt is running, attached or no longer current
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Repository setup operation limit reached
           content:
             application/json:
               schema:
@@ -2545,7 +2594,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2744,7 +2793,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2880,7 +2929,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -3014,6 +3063,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceRef'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, or pipeline not found
           content:
@@ -3039,6 +3100,7 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of data source refs
@@ -3046,6 +3108,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceRefListResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or project not found
           content:
@@ -3072,6 +3146,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceRef'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, pipeline, or data source ref not found
           content:
@@ -3103,7 +3189,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/DataSourceRef'
         '400':
-          description: Update would make existing environment bindings incompatible
+          description: Invalid request or missing or incorrect protected-environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -3134,6 +3232,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, pipeline, or data source ref not found
           content:
@@ -3154,6 +3264,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of environment data source bindings
@@ -3161,6 +3272,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceBindingListResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, or environment not found
           content:
@@ -3188,6 +3311,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DataSourceBinding'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, pipeline, environment, ref, or binding not found
           content:
@@ -3220,7 +3355,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/DataSourceBinding'
         '400':
-          description: Concrete data source is incompatible with the logical ref contract
+          description: Invalid request or missing or incorrect protected-environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -3255,6 +3402,18 @@ paths:
           description: Environment data source binding deleted
         '400':
           description: Invalid delete request or protected environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -3404,6 +3563,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitation'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Invitation access or delegated consent denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Invitation not found
           content:
@@ -3447,11 +3618,29 @@ paths:
         - $ref: '#/components/parameters/InvitationSlugParam'
       responses:
         '200':
-          description: Invitation revoked
+          description: Invitation revoked, or recorded as expired if its deadline passed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitation'
+        '400':
+          description: Invitation is already in a terminal state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Invitation access or delegated consent denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Invitation not found
           content:
@@ -3611,7 +3800,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Remove a member
-      description: Removes a user from the organization.
+      description: Removes a user from the organization and revokes their delegated access. Also deletes their pipeline drafts and Core pipeline creation proposal records in that organization.
       tags:
         - members
       operationId: removeMember
@@ -3621,6 +3810,24 @@ paths:
       responses:
         '204':
           description: Member removed
+        '400':
+          description: Invalid member selector or attempted removal of the last administrator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or credential is bound to another organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks permission or write consent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Member not found
           content:
@@ -4116,6 +4323,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/data-source-setup:
+    get:
+      summary: Prepare data source setup
+      description: Returns a link to the signed-in Core form for testing a draft connection and creating a data source. Requires data source create permission.
+      tags: [data-sources]
+      operationId: prepareDataSourceSetup
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+      responses:
+        '200':
+          description: Setup information for the authorized organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceSetup'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Data source create permission is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Data source setup is unavailable on this installation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/data-sources:
     post:
       summary: Create a data source
@@ -4182,7 +4423,10 @@ paths:
     get:
       summary: List data sources
       description: >-
-        Lists all data sources in the organization. Delegated callers need organization-scoped data-source read permission.
+        Returns one page of data sources in the organization. For the next page, pass
+        `next_cursor` as `cursor` with `direction=next`. For the previous page, pass
+        `prev_cursor` as `cursor` with `direction=prev`.
+        Delegated callers need organization-scoped data-source read permission.
         Delegated responses include public connector settings and omit raw diagnostics.
         Responses for sessions, PATs, and API keys may include stored diagnostics.
       tags:
@@ -4233,7 +4477,7 @@ paths:
                     schema_status: ready
                     schema: {schema_type: sql, type: mysql, tables: []}
                     last_tested_at: "2025-10-03T15:20:00Z"
-                    test_error: "Connection timeout"
+                    test_error: "Connection test failed."
                     created_at: "2025-10-03T09:15:00Z"
                     updated_at: "2025-10-03T15:20:00Z"
                 has_more: false
@@ -4348,6 +4592,9 @@ paths:
       description: >-
         Retrieves a data source by slug. Delegated callers need read permission on the selected data source.
         Delegated responses include public connector settings and omit raw diagnostics.
+        When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema.
+        If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation.
+        Token refresh preserves the approved operations.
         Responses for sessions, PATs, and API keys may include stored diagnostics.
       tags:
         - data-sources
@@ -5180,7 +5427,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/schema:
     get:
       summary: Get cached data source schema
-      description: Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import.
+      description: Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
       tags:
         - data-sources
       operationId: introspectDataSourceSchema
@@ -5291,10 +5538,66 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/data-sources/{ds_slug}/schema/page:
+    get:
+      summary: Read a page of the cached data source schema
+      description: Returns part of the authorized cached schema without contacting the provider. Append each schema_fragment in order and decode the complete JSON after the last page. If the cached schema changes between requests, restart without a cursor.
+      tags:
+        - data-sources
+      operationId: getCachedDataSourceSchemaPage
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+        - name: cursor
+          in: query
+          description: The next_cursor from the previous page. Omit to start reading the schema.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 96
+      responses:
+        '200':
+          description: The next fragment of cached schema JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CachedDataSourceSchemaPage'
+        '400':
+          description: The cursor is invalid, the cached schema has changed, or the cached schema cannot be rendered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Data source access or delegated consent denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/data-sources/{ds_slug}/queries:
     get:
       summary: List queries
-      description: List all queries for a data source in the organization
+      description: >-
+        Return one page of saved query definitions for the selected data source.
+        For the next page, pass `next_cursor` as `cursor` with `direction=next`.
+        For the previous page, pass `prev_cursor` as `cursor` with `direction=prev`.
+        Archived definitions are excluded by default. Including them requires
+        query restore permission. If MCP returns `MCP_RESULT_TOO_LARGE` without
+        a page or cursor, retry the same request with a smaller `limit`.
+        Use the authorized REST endpoint if a single definition still exceeds the MCP limit.
       tags:
         - queries
       operationId: listQueries
@@ -5322,6 +5625,12 @@ paths:
                 $ref: '#/components/schemas/QueryListResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not authorized to list the requested definitions or include archived queries
           content:
             application/json:
               schema:
@@ -5452,6 +5761,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not authorized to read the selected query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Query or organization not found
           content:
@@ -5520,6 +5835,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the saved query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Query not found
           content:
@@ -5543,6 +5870,18 @@ paths:
           description: Query restored successfully
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the saved query
           content:
             application/json:
               schema:
@@ -5609,11 +5948,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions:
     get:
       summary: List query executions
-      description: List execution history for a specific query
+      description: >-
+        Lists retained executions of one saved query. If MCP returns
+        `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller
+        `limit`. Use the authorized REST endpoint if a single execution still
+        exceeds the MCP limit.
       tags:
         - queries
       operationId: listQueryExecutions
@@ -5639,6 +5994,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Query or organization not found
           content:
@@ -5649,7 +6016,9 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions/{execution_slug}:
     get:
       summary: Get query execution
-      description: Retrieve details of a specific query execution
+      description: >-
+        Retrieves details for one retained query execution. If MCP returns
+        `MCP_RESULT_TOO_LARGE`, use the authorized REST read for that execution.
       tags:
         - queries
       operationId: getQueryExecution
@@ -5667,6 +6036,18 @@ paths:
                 $ref: '#/components/schemas/QueryExecutionRecord'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller lacks the required scope for this query execution read
           content:
             application/json:
               schema:
@@ -5775,16 +6156,15 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipeline-creations:
     get:
       summary: List recorded first-pipeline proposals
-      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
       operationId: listPipelineCreationProposals
       tags: [pipelines]
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - name: cursor
-          in: query
-          schema: { $ref: '#/components/schemas/Slug' }
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: Recorded proposals and continuation cursor
@@ -5964,6 +6344,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -5990,6 +6376,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineValidationResultRecord'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -6741,7 +7133,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          description: Unauthorized - user not authenticated
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -6784,7 +7176,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          description: Unauthorized - user not authenticated
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -7085,7 +7477,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions:
     get:
       summary: List pipeline versions
-      description: Lists persisted versions for a pipeline, newest first.
+      description: Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
       tags:
         - pipelines
       operationId: listPipelineVersions
@@ -7093,6 +7485,9 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/PipelineSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of pipeline versions
@@ -7100,6 +7495,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineVersionListResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7255,7 +7656,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments:
     get:
       summary: List pipeline deployments
-      description: Lists deployed pipeline version pointers for one project environment.
+      description: Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
       tags:
         - pipelines
       operationId: listPipelineDeployments
@@ -7263,6 +7664,9 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: Pipeline deployments in the environment
@@ -7270,6 +7674,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineDeploymentListResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7286,7 +7696,17 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers:
     post:
       summary: Create pipeline trigger
-      description: Creates an environment-scoped trigger definition for a pipeline. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Webhook secrets are returned only in this response.
+      description: >-
+        Creates an environment-scoped trigger definition. Schedule and webhook definitions
+        require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
+        Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning
+        the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment.
+        Disable schedule preflight and automatic retries for this form of activation.
+        Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
+        authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
+        project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
+        downstream deployment. Keep the completion trigger and its execution grant disabled.
+        Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines
       operationId: createPipelineTrigger
@@ -7349,6 +7769,17 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
+        - name: pipeline_slug
+          in: query
+          description: Limit results to triggers for this pipeline.
+          schema:
+            $ref: '#/components/schemas/Slug'
+        - name: enabled
+          in: query
+          description: Include only triggers with this enabled state.
+          schema:
+            type: boolean
       responses:
         '200':
           description: List of pipeline triggers
@@ -7358,6 +7789,12 @@ paths:
                 $ref: '#/components/schemas/PipelineTriggerListResponse'
         '401':
           description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
           content:
             application/json:
               schema:
@@ -7493,7 +7930,16 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update pipeline trigger
-      description: Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions.
+      description: >-
+        Fully replaces mutable pipeline trigger definition fields and increments the trigger revision.
+        Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute,
+        including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using
+        latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain
+        that resolution after redeployment. Disable schedule preflight and automatic retries for this form of activation.
+        Each enabled revision uses the originating user grant or machine
+        registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled.
+        Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
+        on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
@@ -7541,7 +7987,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete pipeline trigger
-      description: Deletes one environment-scoped pipeline trigger definition.
+      description: >-
+        Deletes one environment-scoped trigger and its schedule fires, webhook
+        deliveries, and directly attached retry attempts. Revokes webhook credentials and
+        marks retained completion trigger revisions as revoked.
       tags:
         - pipelines
       operationId: deletePipelineTrigger
@@ -7567,6 +8016,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, environment, or trigger not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: A retained run still references one of the trigger's webhook deliveries
           content:
             application/json:
               schema:
@@ -8370,7 +8826,7 @@ paths:
         - $ref: '#/components/parameters/OrderParam'
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -8483,6 +8939,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -8521,6 +8983,12 @@ paths:
                 $ref: '#/components/schemas/EventListResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -8633,6 +9101,18 @@ paths:
                 $ref: '#/components/schemas/NotificationListResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -8792,6 +9272,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or notification not found
           content:
@@ -8819,6 +9311,18 @@ paths:
                 $ref: '#/components/schemas/AlertDeliveryAttemptListResponse'
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected resource
           content:
             application/json:
               schema:
@@ -9228,7 +9732,7 @@ paths:
   /organizations/{slug}/alert-policy-source-metadata:
     get:
       summary: List alert policy source metadata
-      description: Lists API-discoverable event source entity/action metadata and scoped source-ref choices for alert policy selectors.
+      description: Lists event source entity and action metadata for alert policy selectors. Requires organization-level `alert_policies:read`. Specifying `source_kind` to list observed source references also requires organization-level `events:read`.
       tags:
         - notifications
       operationId: listAlertPolicySourceMetadata
@@ -10356,11 +10860,10 @@ components:
     CursorParam:
       name: cursor
       in: query
-      description: Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+      description: Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
       required: false
       schema:
         type: string
-        example: "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
 
     OrderParam:
       name: order
@@ -10377,7 +10880,7 @@ components:
     PageDirectionParam:
       name: direction
       in: query
-      description: Page direction (next for forward navigation, prev for backward navigation)
+      description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
       required: false
       schema:
         type: string
@@ -12229,7 +12732,8 @@ components:
           type: array
           items: { $ref: '#/components/schemas/PipelineCreationProposal' }
         has_more: { type: boolean }
-        next_cursor: { $ref: '#/components/schemas/Slug' }
+        next_cursor: { type: string }
+        prev_cursor: { type: string }
 
     PipelineCreationProposal:
       type: object
@@ -12889,6 +13393,21 @@ components:
         - created_at
         - updated_at
 
+    DataSourceSetup:
+      type: object
+      additionalProperties: false
+      required: [setup_url]
+      properties:
+        setup_url:
+          type: string
+          format: uri
+          description: First-party browser URL that requires its own signed-in session.
+        connectors:
+          type: array
+          description: Installation connector definitions for native callers rendering the setup form.
+          items:
+            $ref: '#/components/schemas/ConnectorDescriptor'
+
     DataSourceRefCapability:
       type: string
       description: Required behavior a concrete data source must support to satisfy a logical ref.
@@ -13325,6 +13844,9 @@ components:
       required: [grants]
       properties:
         grants: {type: array, items: {$ref: '#/components/schemas/RoleGrant'}}
+        has_more: {type: boolean}
+        next_cursor: {type: string}
+        prev_cursor: {type: string}
 
     NewOrgRole:
       type: object
@@ -15089,6 +15611,9 @@ components:
           $ref: '#/components/schemas/DataSourceSchemaStatus'
         schema_diagnostic:
           $ref: '#/components/schemas/DataSourceSchemaDiagnostic'
+        schema_included:
+          type: boolean
+          description: False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
         schema:
           $ref: '#/components/schemas/IntrospectSchemaResponse'
         last_tested_at:
@@ -15931,6 +16456,20 @@ components:
         - name
         - columns
 
+    CachedDataSourceSchemaPage:
+      type: object
+      additionalProperties: false
+      required: [schema_fragment]
+      properties:
+        schema_fragment:
+          type: string
+          maxLength: 16384
+          description: A fragment of the UTF-8 cached schema JSON. A fragment may start or end inside a JSON value.
+        next_cursor:
+          type: string
+          maxLength: 96
+          description: Pass this cursor to retrieve the next fragment. Its absence indicates the last page.
+
     IntrospectSchemaResponse:
       oneOf:
         - $ref: '#/components/schemas/SQLSchemaResponse'
@@ -16638,6 +17177,7 @@ components:
           description: Object-only dot path in the JSON response body; maximum 16 segments. Missing fields and non-object traversal fail acknowledgement.
         equals:
           x-go-type: json.RawMessage
+          x-mcp-scalar: true
           description: Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.
 
     HTTPPagination:
@@ -17426,7 +17966,7 @@ components:
             $ref: '#/components/schemas/Query'
         has_more:
           type: boolean
-          description: Whether there are more results
+          description: Whether a next page is available in the requested sort order
           example: false
         next_cursor:
           type: string
@@ -19066,6 +19606,8 @@ components:
         - type: integer
         - type: number
           format: double
+          not:
+            type: integer
         - type: boolean
         - type: object
           additionalProperties: true
@@ -19655,6 +20197,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PipelineVersionRef'
+        has_more:
+          type: boolean
+          description: Whether there is a next page. Present for paged requests.
+        next_cursor:
+          type: string
+          description: Opaque cursor for the next page, when available.
+        prev_cursor:
+          type: string
+          description: Opaque cursor for the previous page, when available.
       required:
         - versions
 
@@ -20180,6 +20731,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PipelineDeployment'
+        has_more:
+          type: boolean
+          description: Whether there is a next page. Present for paged requests.
+        next_cursor:
+          type: string
+          description: Opaque cursor for the next page, when available.
+        prev_cursor:
+          type: string
+          description: Opaque cursor for the previous page, when available.
       required:
         - deployments
 
@@ -20668,7 +21228,7 @@ components:
         enabled:
           type: boolean
           description: Whether the trigger can submit future runs. Enabling requires a valid target version policy.
-          example: true
+          example: false
         pipeline_slug:
           $ref: '#/components/schemas/Slug'
         version_policy:
@@ -20720,7 +21280,7 @@ components:
         enabled:
           type: boolean
           description: Whether the trigger can submit future runs. Enabling requires a valid target version policy.
-          example: true
+          example: false
         pipeline_slug:
           $ref: '#/components/schemas/Slug'
         version_policy:
@@ -20827,7 +21387,7 @@ components:
 
     PipelineTriggerIssuanceResponse:
       type: object
-      description: Newly created trigger plus optional one-time webhook secret issuance.
+      description: Newly created trigger. Only first-party webhook creation may include its one-time verification secret.
       additionalProperties: false
       properties:
         pipeline_trigger:
@@ -22176,7 +22736,7 @@ components:
     PipelineRunConnected:
       type: object
       additionalProperties: false
-      description: Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. Continue deeper inspection from a visible boundary run using this endpoint; very wide branches may still exceed the decision limit. Missing, denied or retained-away context is omitted without hidden identities or totals.
+      description: Bounded historical causal component, with logical runs grouping automatic attempts. No global execution outcome is inferred. At most 40 nodes and 100 distinct dispatch decisions are returned. A visible boundary run can be inspected separately when present. The MCP size limit may leave only the selected run in a truncated result. Missing, denied or retained-away context is omitted without hidden identities or totals.
       properties:
         selected_run_slug:
           $ref: '#/components/schemas/Slug'
@@ -23348,6 +23908,9 @@ components:
           $ref: '#/components/schemas/PipelineCompletionDecision'
         composition:
           $ref: '#/components/schemas/PipelineRunCompositionInspection'
+        diagnostics_truncated:
+          type: boolean
+          description: The response omitted diagnostic or composition entries to fit the transport limit.
         metadata:
           $ref: '#/components/schemas/PipelineRunMetadata'
         timeline:
@@ -24672,7 +25235,9 @@ components:
               $ref: '#/components/schemas/FilePayloadMetadata'
             rows:
               type: array
-              description: Result rows (each row is a key-value map). Empty for file output; records are serialized in the retained file instead.
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.
               items:
                 type: object
                 additionalProperties: true
@@ -24689,7 +25254,8 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names (optional metadata)
+              nullable: true
+              description: Column names, or null when the result has no column metadata.
               items:
                 type: string
               example: ["id", "email", "last_login_at"]
@@ -24737,11 +25303,12 @@ components:
             operation_type:
               type: string
               description: MongoDB operation that was executed
-              enum: [find, aggregate, count_documents, insert_one, update_one, delete_one, update_many, delete_many]
+              enum: [find, aggregate, count_documents, insert_one, insert_many, update_one, delete_one, update_many, delete_many]
               example: "find"
             documents:
               type: array
-              description: Result documents (for find/aggregate operations)
+              nullable: true
+              description: Result documents for find or aggregate operations, or null when no document array was returned.
               items:
                 type: object
                 additionalProperties: true
@@ -24892,7 +25459,9 @@ components:
               example: search
             rows:
               type: array
-              description: Normalized result rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Normalized result rows, or null when the result has no row array.
               items:
                 type: object
                 additionalProperties: true
@@ -24909,7 +25478,9 @@ components:
               example: 2
             column_names:
               type: array
-              description: Column names present in the rows
+              nullable: true
+              x-go-type-skip-optional-pointer: true
+              description: Column names present in the rows, or null when the result has no column metadata.
               items:
                 type: string
               example: [hs_object_id, email, firstname]
@@ -24982,7 +25553,8 @@ components:
               example: "/exports/users-2026-03-21.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25081,7 +25653,8 @@ components:
               example: "data/2026-04-01/users.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25180,7 +25753,8 @@ components:
               example: "exports/users-2026-03-21.csv"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true
@@ -25282,7 +25856,8 @@ components:
               example: "file-id"
             rows:
               type: array
-              description: Parsed data rows (read operation)
+              nullable: true
+              description: Parsed data rows for tabular reads, or null when the operation returns no tabular rows.
               items:
                 type: object
                 additionalProperties: true

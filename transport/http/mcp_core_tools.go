@@ -38,6 +38,12 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if err != nil {
 			return nil, err
 		}
+		if tool.Operation == "createPipelineTrigger" || tool.Operation == "updatePipelineTrigger" {
+			contract.InputSchema, err = delegatedTriggerToolSchema(contract.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+		}
 		tools = append(tools, MCPPublicToolContract{tool.Name, tool.Operation, tool.SuccessStatus, tool.Effect, tool.Acceptance, contract})
 	}
 	return tools, nil
@@ -68,12 +74,25 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_alert_policy", "getAlertPolicy", "200", "reads one alert policy", "exact policy scope", nil},
 	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
 	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
+	{"get_project_readiness", "getProjectReadiness", "200", "evaluates readiness of saved pipelines across a project’s environments", "project scope and independent access to related saved operations", nil},
+	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
+	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
+	{"get_pipeline_validation_result", "getPipelineValidationResult", "200", "reads the status of one retained validation result", "exact result scope and redacted diagnostics", nil},
+	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
+	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
+	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
+	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
+	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
+	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
+	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
 	{"list_notifications", "listNotifications", "200", "lists authorized notification records", "organization scope and page parity", nil},
 	{"get_notification", "getNotification", "200", "reads one notification record", "exact notification scope", nil},
 	{"list_notification_delivery_attempts", "listNotificationDeliveryAttempts", "200", "lists delivery status for one notification", "exact notification scope and provider diagnostic redaction", nil},
 	{"list_alert_delivery_attempts", "listAlertDeliveryAttempts", "200", "lists recent delivery status for selected notifications", "organization scope, per-notification limits and provider diagnostic redaction", nil},
 	{"acknowledge_notification", "acknowledgeNotification", "200", "marks a notification acknowledged", "write consent, notification scope and actor attribution", nil},
 	{"resolve_notification", "resolveNotification", "200", "resolves a notification", "write consent, notification scope and actor attribution", nil},
+	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
+	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
 		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
@@ -82,8 +101,33 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
+	{
+		"abandon_project_repository_setup", "abandonProjectRepositorySetup", "200", "archives an exact incomplete setup attempt and keeps existing repository resources", "organization, project and attempt update authority, preservation consent and redacted provider URLs",
+		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
+	},
 	{"list_pipeline_creation_proposals", "listPipelineCreationProposals", "200", "lists the delegated user's retained creation proposals", "owner restriction applied before pagination", mcpDelegatedProposalOmissions},
 	{"get_pipeline_creation_proposal", "getPipelineCreationProposal", "200", "reads one retained creation proposal initiated by the delegated user", "member isolation and redacted provider metadata", mcpDelegatedProposalOmissions},
+	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
+	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
+	{
+		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule or disabled completion trigger", "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
+		[]apischema.MCPFieldOmission{
+			{Component: "NewPipelineTrigger", Property: "webhook", FromInput: true},
+			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},
+		},
+	},
+	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule under the calling grant", "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules", nil},
+	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery", "exact trigger authority with write consent and required webhook audit", nil},
+	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
+	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
+	{"get_pipeline_webhook_delivery", "getPipelineWebhookDelivery", "200", "reads one authorized webhook delivery diagnostic", "recorded revision scope and payload isolation", nil},
+	{
+		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details", "exact run scope and retained evidence redaction",
+		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
+	},
+	{"get_pipeline_run_completion", "getPipelineRunCompletion", "200", "reads completion and retry outcomes for a retained run within the MCP response limit", "exact attempt and stored trigger scopes", nil},
+	{"get_pipeline_run_connected", "getPipelineRunConnected", "200", "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run", "graph excludes unauthorized retained relationships", nil},
+	{"list_pipeline_run_trigger_retry_attempts", "listPipelineRunTriggerRetryAttempts", "200", "lists durable trigger retry attempts for one run", "stored trigger revision and related run scope", nil},
 	{"list_pipelines", "listPipelines", "200", "lists persisted pipelines in the selected project", "project catalog scope and page parity", nil},
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
 	{"get_pipeline_draft", "getPipelineDraft", "200", "reads the delegated member's draft for one pipeline", "draft owner scope and redacted provider diagnostics", nil},
@@ -104,15 +148,40 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"delete_runtime_variable_definition", "deleteRuntimeVariableDefinition", "204", "deletes an organization default and preserves environment overrides", "definition scope and confirmation of protected environments", nil},
 	{"disable_project_environment", "disableProjectEnvironment", "204", "removes a project's opt-in to a runtime environment", "association scope and protected confirmation", nil},
 	{"enable_project_environment", "enableProjectEnvironment", "200", "enables an environment for a project and can set the project default", "project scope and protected confirmation", nil},
+	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
+	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
+	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
 	{"get_environment", "getEnvironment", "200", "reads metadata for one organization environment", "resource scope and tenant isolation", nil},
 	{"get_environment_runtime_variable", "getEnvironmentRuntimeVariable", "200", "reads one non-secret runtime variable override", "resource scope and value parity", nil},
 	{"get_environment_secret_metadata", "getEnvironmentSecret", "200", "reads metadata for one secret without retrieving its value", "exact secret metadata scope and value isolation", nil},
+	{"get_organization_retention_policy", "getOrganizationRetentionPolicy", "200", "reads the organization's published data retention policy", "organization scope and policy parity", nil},
+	{"list_organization_retention_runs", "listOrganizationRetentionRuns", "200", "lists retained maintenance outcomes and the next scheduled run", "organization scope with internal job IDs omitted", nil},
+	{"update_organization_retention_policy", "updateOrganizationRetentionPolicy", "200", "updates the organization's policy for later scheduled maintenance", "write consent, organization scope and policy parity", nil},
 	{"get_organization", "getOrganization", "200", "reads the organization bound to this grant", "bound tenant discovery and REST parity", nil},
 	{"create_project", "createProject", "201", "creates a project with the installation's usual defaults", "organization scope, project admission and actor attribution", nil},
 	{"update_project", "updateProject", "200", "updates the name of the selected project", "exact project scope, write consent and actor attribution", nil},
 	{"get_project", "getProject", "200", "reads project metadata", "resource-scoped project read parity", nil},
+	{"get_query_execution", "getQueryExecution", "200", "reads a retained execution using delegated result redaction", "exact execution scope and result parity", nil},
+	{"get_query_execution_summary", "getQueryExecutionSummary", "200", "reads the latest successful saved-query execution identity", "organization scope and identity parity", nil},
+	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
+	{"archive_query", "deleteQuery", "204", "archives a saved query using Core soft deletion", "exact query scope, write consent and actor attribution", nil},
+	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
 	{"list_connector_descriptors", "listConnectorDescriptors", "200", "reads installation metadata without contacting connectors", "configured connector methods and optional registry", nil},
+	{"create_data_source_ref", "createDataSourceRef", "201", "creates a logical reference in one pipeline", "pipeline scope and audited creation", nil},
+	{"delete_data_source_binding", "deleteDataSourceBinding", "204", "removes a binding in one project environment", "binding scope and protected confirmation", nil},
+	{"delete_data_source_ref", "deleteDataSourceRef", "204", "removes a logical reference and any unprotected bindings", "reference scope and protected cascade denial", nil},
+	{"get_data_source_binding", "getDataSourceBinding", "200", "reads one binding and its concrete source identity", "exact binding scope and metadata parity", nil},
+	{"get_data_source_ref", "getDataSourceRef", "200", "reads one logical reference", "exact reference scope and tenant isolation", nil},
+	{"list_data_source_bindings", "listDataSourceBindings", "200", "lists bindings for one enabled project environment", "project environment scope and page parity", nil},
+	{"list_data_source_refs", "listDataSourceRefs", "200", "lists references across one project's pipelines", "project scope and page parity", nil},
+	{"update_data_source_ref", "updateDataSourceRef", "200", "replaces logical reference metadata while preserving binding compatibility", "reference scope and protected confirmation", nil},
+	{"upsert_data_source_binding", "upsertDataSourceBinding", "200", "binds an organization-owned source to a logical pipeline reference in one environment", "binding write and concrete source read scope with protected confirmation", nil},
+	{"list_data_sources", "listDataSources", "200", "lists organization data source metadata with delegated redaction", "organization scope and page parity", nil},
+	{
+		"prepare_data_source_setup", "prepareDataSourceSetup", "200", "returns the first-party form link without passing credentials", "organization create permission and an available connector with independent browser authentication",
+		[]apischema.MCPFieldOmission{{Component: "DataSourceSetup", Property: "connectors"}},
+	},
 	{"list_environment_runtime_variables", "listEnvironmentRuntimeVariables", "200", "lists non-secret overrides for one environment", "environment scope and page parity", nil},
 	{"list_environment_secret_metadata", "listEnvironmentSecrets", "200", "lists secret metadata without retrieving secret values", "environment scope and value isolation", nil},
 	{"list_environments", "listEnvironments", "200", "lists the organization's paginated environment catalog", "organization scope and page parity", nil},
@@ -122,6 +191,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_project_environments", "listProjectEnvironments", "200", "lists environments enabled for one project", "project scope and environment discovery", nil},
 	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
+	{"list_query_executions", "listQueryExecutions", "200", "lists retained executions using delegated result redaction", "query scope, pagination and result parity", nil},
+	{"list_queries", "listQueries", "200", "lists saved query definitions for one source", "source scope and separate restore permission for deleted definitions", nil},
 	{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
@@ -137,35 +208,85 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 }
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	orgsAvailable := func() bool { return s.orgService != nil }
 	notificationsAvailable := func() bool { return s.notificationsService != nil }
 	notificationsWritable := func() bool { return notificationsAvailable() && s.admissionService != nil }
+	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
+	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
+	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
+	queriesAvailable := func() bool { return s.queriesService != nil }
+	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
 	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
+	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
+	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
+	readinessAvailable := func() bool {
+		return pipelinesAvailable() && s.environmentsService != nil && s.dataSourceRefsService != nil && s.queriesService != nil
+	}
 	environmentsAvailable := func() bool { return s.environmentsService != nil }
 	environmentsWritable := func() bool { return environmentsAvailable() && s.admissionService != nil }
+	eventsAvailable := func() bool { return s.eventsService != nil }
+	runEvidenceAvailable := func() bool { return pipelinesAvailable() && s.pipelineTriggersService != nil }
 	projectWritesAvailable := func() bool { return s.projectsService != nil && s.admissionService != nil }
 	adapters := map[string]struct {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
-		"listAlertDestinations":              {s.prepareMCPListAlertDestinations, notificationsAvailable},
-		"getAlertDestination":                {s.prepareMCPGetAlertDestination, notificationsAvailable},
-		"listAlertPolicies":                  {s.prepareMCPListAlertPolicies, notificationsAvailable},
-		"getAlertPolicy":                     {s.prepareMCPGetAlertPolicy, notificationsAvailable},
-		"listAlertPolicySourceMetadata":      {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},
-		"listNotificationConnections":        {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
-		"listNotifications":                  {s.prepareMCPListNotifications, notificationsAvailable},
-		"getNotification":                    {s.prepareMCPGetNotification, notificationsAvailable},
-		"listNotificationDeliveryAttempts":   {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},
-		"listAlertDeliveryAttempts":          {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
-		"acknowledgeNotification":            {s.prepareMCPAcknowledgeNotification, notificationsWritable},
-		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
+		"listAlertDestinations":               {s.prepareMCPListAlertDestinations, notificationsAvailable},
+		"getAlertDestination":                 {s.prepareMCPGetAlertDestination, notificationsAvailable},
+		"listAlertPolicies":                   {s.prepareMCPListAlertPolicies, notificationsAvailable},
+		"getAlertPolicy":                      {s.prepareMCPGetAlertPolicy, notificationsAvailable},
+		"listAlertPolicySourceMetadata":       {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},
+		"listNotificationConnections":         {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
+		"listEvents":                          {s.prepareMCPListEvents, eventsAvailable},
+		"listSecurityAuditEvents":             {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
+		"revokeMemberInvitation":              {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},
+		"listPipelineTriggers":                {s.prepareMCPListPipelineTriggers, triggersAvailable},
+		"getPipelineTrigger":                  {s.prepareMCPGetPipelineTrigger, triggersAvailable},
+		"createPipelineTrigger":               {s.prepareMCPCreatePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
+		"updatePipelineTrigger":               {s.prepareMCPUpdatePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
+		"deletePipelineTrigger":               {s.prepareMCPDeletePipelineTrigger, func() bool { return triggersAvailable() && s.admissionService != nil }},
+		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},
+		"listPipelineWebhookDeliveries":       {s.prepareMCPListPipelineWebhookDeliveries, webhooksAvailable},
+		"getPipelineWebhookDelivery":          {s.prepareMCPGetPipelineWebhookDelivery, webhooksAvailable},
+		"getPipelineRun":                      {s.prepareMCPGetPipelineRun, runEvidenceAvailable},
+		"getPipelineRunCompletion":            {s.prepareMCPGetPipelineRunCompletion, runEvidenceAvailable},
+		"getPipelineRunConnected":             {s.prepareMCPGetPipelineRunConnected, runEvidenceAvailable},
+		"listPipelineRunTriggerRetryAttempts": {s.prepareMCPListPipelineRunTriggerRetryAttempts, runEvidenceAvailable},
+		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
+		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
+		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
+		"createDataSourceRef":                 {s.prepareMCPCreateDataSourceRef, bindingsWritable},
+		"deleteDataSourceBinding":             {s.prepareMCPDeleteDataSourceBinding, bindingsWritable},
+		"deleteDataSourceRef":                 {s.prepareMCPDeleteDataSourceRef, bindingsWritable},
+		"getDataSourceBinding":                {s.prepareMCPGetDataSourceBinding, bindingsAvailable},
+		"getDataSourceRef":                    {s.prepareMCPGetDataSourceRef, bindingsAvailable},
+		"listDataSourceBindings":              {s.prepareMCPListDataSourceBindings, bindingsAvailable},
+		"listDataSourceRefs":                  {s.prepareMCPListDataSourceRefs, bindingsAvailable},
+		"updateDataSourceRef":                 {s.prepareMCPUpdateDataSourceRef, bindingsWritable},
+		"upsertDataSourceBinding":             {s.prepareMCPUpsertDataSourceBinding, bindingsWritable},
+		"listDataSources":                     {s.prepareMCPListDataSources, dataSourcesAvailable},
+		"getQueryExecution":                   {s.prepareMCPGetQueryExecution, queriesAvailable},
+		"getQueryExecutionSummary":            {s.prepareMCPQueryExecutionSummary, queriesAvailable},
+		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
+		"deleteQuery":                         {s.prepareMCPArchiveQuery, queryWritesAvailable},
+		"restoreQuery":                        {s.prepareMCPRestoreQuery, queryWritesAvailable},
+		"listQueryExecutions":                 {s.prepareMCPListQueryExecutions, queriesAvailable},
+		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
+
 		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
+		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
+		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
+		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},
+		"getPipelineValidationResult":        {s.prepareMCPGetPipelineValidationResult, pipelinesAvailable},
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
+		"getProjectReadiness":                {s.prepareMCPReadiness, func() bool { return readinessAvailable() && s.projectsService != nil }},
+		"getPipelineReadiness":               {s.prepareMCPReadiness, readinessAvailable},
 		"getPipeline":                        {s.prepareMCPGetPipeline, pipelinesAvailable},
 		"getPipelineDraft":                   {s.prepareMCPGetPipelineDraft, pipelinesAvailable},
 		"listPipelineVersions":               {s.prepareMCPListPipelineVersions, pipelinesAvailable},
@@ -181,6 +302,19 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},
 		"updateProject":                      {s.prepareMCPUpdateProject, projectWritesAvailable},
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
+		"getMemberInvitation":                {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
+		"removeMember":                       {s.prepareMCPRemoveMember, func() bool { return s.membersService != nil && s.admissionService != nil }},
+		"listNotifications":                  {s.prepareMCPListNotifications, notificationsAvailable},
+		"getNotification":                    {s.prepareMCPGetNotification, notificationsAvailable},
+		"listNotificationDeliveryAttempts":   {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},
+		"listAlertDeliveryAttempts":          {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
+		"acknowledgeNotification":            {s.prepareMCPAcknowledgeNotification, notificationsWritable},
+		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
+		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
+		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
+		"getOrganizationRetentionPolicy":     {s.prepareMCPGetOrganizationRetentionPolicy, orgsAvailable},
+		"listOrganizationRetentionRuns":      {s.prepareMCPListOrganizationRetentionRuns, func() bool { return orgsAvailable() && s.retentionService != nil }},
+		"updateOrganizationRetentionPolicy":  {s.prepareMCPUpdateOrganizationRetentionPolicy, func() bool { return orgsAvailable() && s.admissionService != nil }},
 		"getOrganization":                    {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
 		"comparePipelineDeployment":          {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
 		"listPipelineRuns":                   {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
@@ -189,23 +323,27 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
 		effectivePermissionsOperation:        {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
 		"listConnectorDescriptors":           {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
-		"updateOrganization":                 {s.prepareMCPUpdateOrganization, func() bool { return s.orgService != nil && s.admissionService != nil }},
-		"createEnvironment":                  {s.prepareMCPCreateEnvironment, environmentsWritable},
-		"disableProjectEnvironment":          {s.prepareMCPDisableProjectEnvironment, environmentsWritable},
-		"enableProjectEnvironment":           {s.prepareMCPEnableProjectEnvironment, environmentsWritable},
-		"getEnvironment":                     {s.prepareMCPGetEnvironment, environmentsAvailable},
-		"listEnvironments":                   {s.prepareMCPListEnvironments, environmentsAvailable},
-		"listProjectEnvironments":            {s.prepareMCPListProjectEnvironments, environmentsAvailable},
-		"updateEnvironment":                  {s.prepareMCPUpdateEnvironment, environmentsWritable},
-		"deleteEnvironmentRuntimeVariable":   {s.prepareMCPDeleteEnvironmentRuntimeVariable, environmentsWritable},
-		"getEnvironmentRuntimeVariable":      {s.prepareMCPGetEnvironmentRuntimeVariable, environmentsAvailable},
-		"getEnvironmentSecret":               {s.prepareMCPGetEnvironmentSecret, environmentsAvailable},
-		"listEnvironmentRuntimeVariables":    {s.prepareMCPListEnvironmentRuntimeVariables, environmentsAvailable},
-		"listEnvironmentSecrets":             {s.prepareMCPListEnvironmentSecrets, environmentsAvailable},
-		"upsertEnvironmentRuntimeVariable":   {s.prepareMCPUpsertEnvironmentRuntimeVariable, environmentsWritable},
-		"compareRuntimeVariables":            {s.prepareMCPCompareRuntimeVariables, environmentsAvailable},
-		"upsertRuntimeVariableDefinition":    {s.prepareMCPUpsertRuntimeVariableDefinition, environmentsWritable},
-		"deleteRuntimeVariableDefinition":    {s.prepareMCPDeleteRuntimeVariableDefinition, environmentsWritable},
+		"prepareDataSourceSetup": {s.prepareMCPDataSourceSetup, func() bool {
+			_, ok := s.dataSourceSetupAuthority()
+			return ok
+		}},
+		"updateOrganization":               {s.prepareMCPUpdateOrganization, func() bool { return s.orgService != nil && s.admissionService != nil }},
+		"createEnvironment":                {s.prepareMCPCreateEnvironment, environmentsWritable},
+		"disableProjectEnvironment":        {s.prepareMCPDisableProjectEnvironment, environmentsWritable},
+		"enableProjectEnvironment":         {s.prepareMCPEnableProjectEnvironment, environmentsWritable},
+		"getEnvironment":                   {s.prepareMCPGetEnvironment, environmentsAvailable},
+		"listEnvironments":                 {s.prepareMCPListEnvironments, environmentsAvailable},
+		"listProjectEnvironments":          {s.prepareMCPListProjectEnvironments, environmentsAvailable},
+		"updateEnvironment":                {s.prepareMCPUpdateEnvironment, environmentsWritable},
+		"deleteEnvironmentRuntimeVariable": {s.prepareMCPDeleteEnvironmentRuntimeVariable, environmentsWritable},
+		"getEnvironmentRuntimeVariable":    {s.prepareMCPGetEnvironmentRuntimeVariable, environmentsAvailable},
+		"getEnvironmentSecret":             {s.prepareMCPGetEnvironmentSecret, environmentsAvailable},
+		"listEnvironmentRuntimeVariables":  {s.prepareMCPListEnvironmentRuntimeVariables, environmentsAvailable},
+		"listEnvironmentSecrets":           {s.prepareMCPListEnvironmentSecrets, environmentsAvailable},
+		"upsertEnvironmentRuntimeVariable": {s.prepareMCPUpsertEnvironmentRuntimeVariable, environmentsWritable},
+		"compareRuntimeVariables":          {s.prepareMCPCompareRuntimeVariables, environmentsAvailable},
+		"upsertRuntimeVariableDefinition":  {s.prepareMCPUpsertRuntimeVariableDefinition, environmentsWritable},
+		"deleteRuntimeVariableDefinition":  {s.prepareMCPDeleteRuntimeVariableDefinition, environmentsWritable},
 	}
 	contracts, err := PublicMCPToolContracts()
 	if err != nil {
