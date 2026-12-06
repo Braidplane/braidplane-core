@@ -152,6 +152,32 @@ VALUES (10,19,NULL,192,'organization','organizations',10),(10,NULL,15,192,'organ
 		require.NotContains(t, list, "fixture-private")
 		require.JSONEq(t, list, mcpStructuredResult(t, call(token, listTool, listArgs, http.StatusOK)))
 	}
+	t.Run("audit failure withholds the receipt and list", func(t *testing.T) {
+		exec(`
+CREATE FUNCTION reject_proof_receipt_audit() RETURNS trigger LANGUAGE plpgsql
+AS $$ BEGIN RAISE EXCEPTION 'synthetic proof receipt audit failure'; END; $$;
+CREATE TRIGGER reject_proof_receipt_audit BEFORE INSERT ON events FOR EACH ROW
+WHEN (NEW.metadata->>'proof_receipt_slug' = 'delegated-proof') EXECUTE FUNCTION reject_proof_receipt_audit();
+`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DROP TRIGGER reject_proof_receipt_audit ON events; DROP FUNCTION reject_proof_receipt_audit()`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{user, machine} {
+			for _, entry := range []struct{ path, tool, args string }{
+				{receiptPath, getTool, getArgs},
+				{path + "?limit=1", listTool, listArgs},
+			} {
+				response := request(t, http.MethodGet, entry.path, token, "", http.StatusServiceUnavailable)
+				require.Contains(t, response, "PROOF_OBSERVATION_AUDIT_UNAVAILABLE")
+				require.NotContains(t, response, "proof-repository")
+				response = call(token, entry.tool, entry.args, http.StatusOK)
+				require.Contains(t, response, "PROOF_OBSERVATION_AUDIT_UNAVAILABLE")
+				require.NotContains(t, response, "structuredContent")
+				require.NotContains(t, response, "proof-repository")
+			}
+		}
+	})
 	exec(`UPDATE data_sources SET config='{"repository":{"id":"77"}}' WHERE id=191;`)
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, receiptPath, token, "", http.StatusForbidden)

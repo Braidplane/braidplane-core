@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
@@ -36,6 +37,9 @@ func (s *server) ListProofReceipts(c fiber.Ctx, slugParam api.SlugParam, project
 	}
 	scope := proofreceiptsvc.ObservationScope{Organization: orgSlug, Project: projectSlug, Environment: environmentSlug}
 	result, err := s.listProofReceipts(c.Context(), scope, s.eventActor(c), params)
+	if xerror.Is(err, proofreceiptsvc.ErrObservationAuditUnavailable) {
+		return mapProofObservationErrorContext(c.Context(), err)
+	}
 	if err != nil {
 		return err
 	}
@@ -52,7 +56,7 @@ func (s *server) listProofReceipts(ctx context.Context, scope proofreceiptsvc.Ob
 	receipts := make([]api.ProofReceipt, len(response.Items))
 	for i, receipt := range response.Items {
 		if err := proofreceiptsvc.AuditReceiptRead(ctx, s.eventsService, scope, actor, receipt.Receipt.ID); err != nil {
-			return api.ProofReceiptListResponse{}, mapProofObservationErrorContext(ctx, err)
+			return api.ProofReceiptListResponse{}, err
 		}
 		receipts[i] = toAPIProofReceipt(receipt)
 	}
@@ -80,6 +84,9 @@ func (s *server) GetProofReceipt(c fiber.Ctx, slugParam api.SlugParam, projectSl
 	result, err := s.getProofReceipt(c.Context(), scope, s.eventActor(c), receiptSlug, func(_ context.Context, target model.AuthorizationTarget, id int64) error {
 		return s.authorizeRetainedTarget(c, orgSlug, model.ResourceDataSources, target, "", id) //nolint:contextcheck // REST authorization retains its Fiber route and principal.
 	})
+	if xerror.Is(err, proofreceiptsvc.ErrObservationAuditUnavailable) {
+		return mapProofObservationErrorContext(c.Context(), err)
+	}
 	if err != nil {
 		return err
 	}
@@ -103,7 +110,7 @@ func (s *server) getProofReceipt(ctx context.Context, scope proofreceiptsvc.Obse
 		}
 	}
 	if err := proofreceiptsvc.AuditReceiptRead(ctx, s.eventsService, scope, actor, id); err != nil {
-		return api.ProofReceipt{}, mapProofObservationErrorContext(ctx, err)
+		return api.ProofReceipt{}, err
 	}
 	return toAPIProofReceipt(receipt), nil
 }
