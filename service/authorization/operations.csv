@@ -81,6 +81,7 @@ purgeQuery,DELETE,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug
 restoreQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/restore,tenant,"session, PAT, API key, delegated user, delegated machine",queries:restore,,queries:restore=queries
 restoreDataSource,POST,/organizations/:slug/data-sources/:ds_slug/restore,tenant,"session, PAT, API key",datasources:restore,,datasources:restore=datasources
 introspectDataSourceSchema,GET,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=datasources
+getCachedDataSourceSchemaPage,GET,/organizations/:slug/data-sources/:ds_slug/schema/page,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=datasources
 refreshDataSourceSchema,POST,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:update,Delegated jobs recheck the initiating grant before work and cache publication,datasources:update=datasources
 getSnowflakeOnboarding,GET,/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding,tenant,"session, PAT, API key",datasources:read,,datasources:read=datasources
 testStoredDataSourceConnection,POST,/organizations/:slug/data-sources/:ds_slug/test-connection,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
@@ -110,7 +111,7 @@ listMemberInvitations,GET,/organizations/:slug/member-invitations,tenant,"sessio
 createMemberInvitation,POST,/organizations/:slug/member-invitations,tenant,"session, PAT, API key",members:create,,members:create=organization
 getMemberInvitation,GET,/organizations/:slug/member-invitations/:invitation_slug,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,Delegated reads derive expiration from the deadline,members:read=member_invitations
 resendMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/resend,tenant,"session, PAT, API key",members:update,,members:update=member_invitations
-revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key",members:delete,,members:delete=member_invitations
+revokeMemberInvitation,POST,/organizations/:slug/member-invitations/:invitation_slug/revoke,tenant,"session, PAT, API key, delegated user, delegated machine",members:delete,Revokes a pending invitation or records its expiration and audits the actor,members:delete=member_invitations
 listMembers,GET,/organizations/:slug/members,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,,members:read=organization
 createMember,POST,/organizations/:slug/members,tenant,"session, PAT, API key",members:create,,members:create=organization
 removeMember,DELETE,/organizations/:slug/members/:user_slug,tenant,"session, PAT, API key, delegated user, delegated machine",members:delete,Removes the selected membership and its delegated grants; protects the last administrator,members:delete=members

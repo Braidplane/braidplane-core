@@ -335,10 +335,17 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	output, err := json.Marshal(value)
-	if len(output) > mcpMaxToolResultBytes {
-		return mcpToolError("MCP_RESULT_TOO_LARGE", "Tool result exceeds the MCP size limit")
+	if err != nil {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
-	if err != nil || !validMCPValue(entry.output, output) {
+	if len(output) > mcpMaxToolResultBytes {
+		message := "Tool result exceeds the MCP size limit"
+		if entry.PolicyOperation == "introspectDataSourceSchema" {
+			message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+		}
+		return mcpToolError("MCP_RESULT_TOO_LARGE", message)
+	}
+	if !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
 	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
@@ -435,10 +442,11 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun,
-		memberssvc.ErrCannotRemoveLastAdmin,
+		memberssvc.ErrCannotRemoveLastAdmin, memberssvc.ErrInvitationNotPending,
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
+		errCachedSchemaCursor,
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

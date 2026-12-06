@@ -87,6 +87,8 @@ INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
        "http":{"status_code":401,"headers":{"Set-Cookie":"synthetic-private-cookie"},"body":{"error":"synthetic-private-body"}}}','2026-01-02 00:00:00Z'),
     (101,'local-sql-limit','failed','{"result_type":"SQL","vendor_type":"postgres","duration_ms":7,
        "error":"synthetic-private-limit-diagnostic","sql":{"column_names":["value"],"rows":[{"value":"synthetic-private-limit-row"}],"row_count":2}}','2026-01-02 12:00:00Z'),
+    (101,'local-file-export','success','{"result_type":"WorkspaceFile","vendor_type":"google_workspace","duration_ms":9,
+       "workspace_file":{"operation":"export","format":"file","name":"synthetic.pdf","mime_type":"application/pdf"}}','2025-12-30 00:00:00Z'),
     (102,'archived-success','success','{}','2026-01-03 00:00:00Z'),
     (103,'foreign-success','success','{}','2026-01-04 00:00:00Z'),
     (105,'sibling-error','failed','{}','2026-01-04 00:00:00Z');
@@ -131,6 +133,7 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 		executions := request(t, http.MethodGet, history, token, "", http.StatusOK)
 		require.Contains(t, executions, "synthetic-authorized-row")
 		require.Contains(t, executions, "synthetic-authorized-http")
+		require.Contains(t, executions, "local-file-export")
 		require.Contains(t, executions, "local-error")
 		require.Contains(t, executions, "local-http-rejected")
 		require.Contains(t, executions, "local-sql-limit")
@@ -150,6 +153,10 @@ VALUES (10,19,NULL,92,'resource','queries',101),(10,NULL,15,92,'resource','queri
 			require.Contains(t, executions, "The saved query execution failed.")
 			require.NotContains(t, executions, "synthetic-private-")
 			require.JSONEq(t, executions, mcpStructuredResult(t, invoke(token, "list_query_executions", queryArgs)))
+			file := request(t, http.MethodGet, history+"/local-file-export", token, "", http.StatusOK)
+			require.Contains(t, file, `"result_type":"workspace_file"`)
+			require.Contains(t, file, `"rows":null`)
+			require.JSONEq(t, file, mcpStructuredResult(t, invoke(token, "get_query_execution", executionArgs("orders", "local-file-export"))))
 			require.JSONEq(t, failedSQL, mcpStructuredResult(t, invoke(token, "get_query_execution", executionArgs("orders", "local-sql-limit"))))
 			const firstArgs = `{"path":{"ds_slug":"warehouse","query_slug":"orders"},"query":{"limit":1.0}}`
 			first := mcpStructuredResult(t, invoke(token, "list_query_executions", firstArgs))

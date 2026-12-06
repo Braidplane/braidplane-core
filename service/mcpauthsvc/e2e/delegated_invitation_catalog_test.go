@@ -25,9 +25,9 @@ func checkInvitationCatalog(t *testing.T, db *pgxpool.Pool, audit *projectAudit,
 	}
 	t.Cleanup(func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `
-DELETE FROM authorization_scoped_grants WHERE role_id=181;
+DELETE FROM authorization_scoped_grants WHERE role_id IN (181,185);
 DELETE FROM organization_member_invitations WHERE id IN (181,182,183,184);
-DELETE FROM roles WHERE id=181;
+DELETE FROM roles WHERE id IN (181,185);
 `)
 		require.NoError(t, err)
 	})
@@ -103,4 +103,36 @@ SELECT count(*) FROM organization_member_invitations WHERE id IN (181,182,183,18
 	require.Contains(t, denied, `"isError":true`)
 	require.Contains(t, denied, "AUTH_FORBIDDEN")
 	request(t, http.MethodGet, path, machine, "", http.StatusForbidden)
+
+	const revoke = "revoke_member_invitation"
+	const pendingArgs = `{"path":{"invitation_slug":"pending-invite"}}`
+	const elapsedArgs = `{"path":{"invitation_slug":"other-expired-invite"}}`
+	exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (185,10,'Exact invitation revoker','invitation-revoker');
+INSERT INTO permissions (resource,action) VALUES ('members','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 185,id FROM permissions WHERE (resource,action) IN (('members','read'),('members','delete'));
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,185,'resource','member_invitations',183),(10,NULL,15,185,'resource','member_invitations',182);
+`)
+	for _, denied := range []struct{ token, args, slug string }{
+		{user, pendingArgs, "pending-invite"}, {writer, elapsedArgs, "other-expired-invite"}, {machine, pendingArgs, "pending-invite"},
+	} {
+		require.Contains(t, call(denied.token, revoke, denied.args, http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodPost, path+"/"+denied.slug+"/revoke", denied.token, "", http.StatusForbidden)
+	}
+	request(t, http.MethodPost, "/organizations/second/member-invitations/expired-invite/revoke", writer, "", http.StatusUnauthorized)
+	revoked := mcpStructuredResult(t, call(writer, revoke, pendingArgs, http.StatusOK))
+	require.Contains(t, revoked, `"status":"revoked"`)
+	require.Contains(t, revoked, `"invited_by_user_slug":null`)
+	require.NotContains(t, revoked, "synthetic-invitation-secret")
+	require.JSONEq(t, revoked, request(t, http.MethodGet, path+"/pending-invite", writer, "", http.StatusOK))
+	require.Contains(t, call(writer, revoke, pendingArgs, http.StatusOK), "MEMBER_INVITATION_NOT_PENDING")
+	require.Contains(t, request(t, http.MethodPost, path+"/pending-invite/revoke", writer, "", http.StatusBadRequest), "MEMBER_INVITATION_NOT_PENDING")
+	expired := mcpStructuredResult(t, call(machine, revoke, elapsedArgs, http.StatusOK))
+	require.Contains(t, expired, `"status":"expired"`)
+	require.JSONEq(t, expired, request(t, http.MethodGet, path+"/other-expired-invite", machine, "", http.StatusOK))
+	require.Equal(t, []model.EventActor{model.SystemEventActor(), model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors)
+	var foreignStatus string
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT status FROM organization_member_invitations WHERE id=184`).Scan(&foreignStatus))
+	require.Equal(t, "pending", foreignStatus)
 }
