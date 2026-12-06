@@ -3,10 +3,13 @@ package e2e
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
@@ -33,7 +36,7 @@ func checkAuditCatalog(t *testing.T, db *pgxpool.Pool, user, machine, native str
 	}
 	t.Cleanup(func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `
-DELETE FROM events WHERE slug IN ('fixture-activity','fixture-audit','fixture-foreign-audit');
+DELETE FROM events WHERE slug IN ('fixture-activity','fixture-audit','fixture-foreign-audit') OR entity_slug='fixture-event-paging';
 DELETE FROM authorization_scoped_grants WHERE role_id=182;
 DELETE FROM roles WHERE id=182;
 `)
@@ -100,6 +103,43 @@ VALUES (10,19,NULL,182,'organization','organizations',10),(10,NULL,15,182,'organ
 	for _, path := range []string{audit, export} {
 		result := request(t, http.MethodGet, path+"?request_id=fixture-private-request", native, "", http.StatusOK)
 		require.Contains(t, result, "fixture-private-audit-metadata")
+	}
+	exec(`
+INSERT INTO events (organization_id,slug,actor_type,entity_type,entity_slug,action,event_class)
+VALUES (10,'fixture-page-activity-one','system','project','fixture-event-paging','update','activity'),
+       (10,'fixture-page-activity-two','system','project','fixture-event-paging','update','activity'),
+       (10,'fixture-page-audit-one','system','project','fixture-event-paging','update','security_audit'),
+       (10,'fixture-page-audit-two','system','project','fixture-event-paging','update','security_audit');
+`)
+	for _, token := range []string{user, machine} {
+		for _, target := range []struct{ tool, path string }{{activityTool, activity}, {auditTool, audit}} {
+			readPage := func(direction, cursor string) api.EventListResponse {
+				t.Helper()
+				query := map[string]any{"entity_slug": "fixture-event-paging", "limit": 1, "direction": direction}
+				suffix := "?entity_slug=fixture-event-paging&limit=1&direction=" + direction
+				if cursor != "" {
+					query["cursor"] = cursor
+					suffix += "&cursor=" + url.QueryEscape(cursor)
+				}
+				wire, err := json.Marshal(map[string]any{"query": query})
+				require.NoError(t, err)
+				result := mcpStructuredResult(t, call(token, target.tool, string(wire)))
+				require.JSONEq(t, request(t, http.MethodGet, target.path+suffix, token, "", http.StatusOK), result)
+				var page api.EventListResponse
+				require.NoError(t, json.Unmarshal([]byte(result), &page))
+				require.Len(t, page.Events, 1)
+				return page
+			}
+			first := readPage("next", "")
+			require.NotNil(t, first.NextCursor)
+			second := readPage("next", *first.NextCursor)
+			require.NotNil(t, second.PrevCursor)
+			require.Equal(t, first, readPage("prev", *second.PrevCursor))
+			last := readPage("prev", "")
+			require.NotNil(t, last.PrevCursor)
+			require.Nil(t, last.NextCursor)
+			require.False(t, last.HasMore)
+		}
 	}
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=182 AND scope='organization'`)
 	request(t, http.MethodGet, audit, user, "", http.StatusForbidden)
