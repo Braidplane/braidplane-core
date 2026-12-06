@@ -105,6 +105,15 @@ func MCPOperationSchema(operationID, successStatus string, omissions ...MCPField
 	return projector.Operation(operationID, successStatus, omissions...)
 }
 
+// MCPOptionalOperationResult projects a REST object response and an explicitly mapped empty 204.
+func MCPOptionalOperationResult(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
+	projector, err := mcpSource()
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+	return projector.operation(operationID, successStatus, true, omissions)
+}
+
 // NewMCPProjector binds the conversion to a supplied OpenAPI document. An
 // operation or path marked x-internal can use internal schema components and
 // stays local to this projector. The caller selects operations for its catalog.
@@ -158,6 +167,10 @@ func newMCPProjector(source []byte, includeInternal bool) (*MCPProjector, error)
 
 // Operation projects a selected operation with its reviewed schema omissions.
 func (p *MCPProjector) Operation(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
+	return p.operation(operationID, successStatus, false, omissions)
+}
+
+func (p *MCPProjector) operation(operationID, successStatus string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	location, found := p.operations[operationID]
 	if !p.includeInternal && (!found || location.internal) {
 		return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
@@ -177,7 +190,7 @@ func (p *MCPProjector) Operation(operationID, successStatus string, omissions ..
 	}
 	doc := p.doc
 	doc.internal = location.internal
-	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, omissions)
+	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, optionalResult, omissions)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
 	}
@@ -185,7 +198,7 @@ func (p *MCPProjector) Operation(operationID, successStatus string, omissions ..
 	return contract, nil
 }
 
-func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	parameters := map[string]mcpParameter{}
 	for _, group := range [][]mcpParameter{inherited, operation.Parameters} {
 		seen := map[string]bool{}
@@ -261,7 +274,7 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required), doc.internal)
+	input, err := exportMCPSchema(inputComponents, mcpObject(fields, required), doc.internal, false)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("input schema: %w", err)
 	}
@@ -271,6 +284,7 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		return MCPOperationContract{}, err
 	}
 
+	emptyResponse := false
 	for _, status := range slices.Sorted(maps.Keys(operation.Responses)) {
 		value := operation.Responses[status]
 		response, err := resolveMCPRef(value, value.Ref, "responses", doc.Components.Responses)
@@ -282,6 +296,10 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			Status: status, Description: response.Description, MediaTypes: slices.Sorted(maps.Keys(response.Content)), Example: media.Example,
 		})
 		if !strings.HasPrefix(status, "2") {
+			continue
+		}
+		if optionalResult && status == "204" && status != successStatus && len(response.Content) == 0 {
+			emptyResponse = true
 			continue
 		}
 		if status != successStatus {
@@ -307,10 +325,16 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		if schema["type"] != "object" || schema["nullable"] == true {
 			return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s requires a reviewed MCP result object", status)
 		}
-		contract.OutputSchema, err = exportMCPSchema(outputComponents, schema, doc.internal)
+		if optionalResult {
+			schema = map[string]any{"type": "object", "anyOf": []any{schema, mcpObject(map[string]any{}, nil)}}
+		}
+		contract.OutputSchema, err = exportMCPSchema(outputComponents, schema, doc.internal, true)
 		if err != nil {
 			return MCPOperationContract{}, xerror.Wrapf("output schema: %w", err)
 		}
+	}
+	if optionalResult && !emptyResponse {
+		return MCPOperationContract{}, xerror.Unexpected().Detail("MCP empty result requires a separate content-free 204 response")
 	}
 	if contract.OutputSchema == nil {
 		return MCPOperationContract{}, xerror.Unexpected().Detailf("missing success response %s", successStatus)
