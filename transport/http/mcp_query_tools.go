@@ -1,9 +1,11 @@
 package http
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -119,7 +121,7 @@ func (s *server) prepareMCPCreateQuery(raw json.RawMessage) (MCPInvocation, erro
 		return MCPInvocation{}, err
 	}
 	var body api.NewQuery
-	if err := decodeMCPQueryWriteBody(args.Body, &body); err != nil {
+	if err := json.Unmarshal(args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
 	return MCPInvocation{
@@ -152,7 +154,7 @@ func (s *server) prepareMCPUpdateQuery(raw json.RawMessage) (MCPInvocation, erro
 		return MCPInvocation{}, err
 	}
 	var body api.UpdateQuery
-	if err := decodeMCPQueryWriteBody(args.Body, &body); err != nil {
+	if err := json.Unmarshal(args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
 	return MCPInvocation{
@@ -165,51 +167,75 @@ func (s *server) prepareMCPUpdateQuery(raw json.RawMessage) (MCPInvocation, erro
 	}, nil
 }
 
-func decodeMCPQueryWriteBody(raw json.RawMessage, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var object map[string]any
-	if err := decoder.Decode(&object); err != nil {
-		return err
+// normalizeMCPIntegers adapts schema-declared integers for Go's typed decoders while preserving freeform JSON numbers.
+func normalizeMCPIntegers(schema *jsonschema.Schema, value any) (any, error) {
+	if schema == nil {
+		return value, nil
 	}
-	// JSON Schema treats integral decimals and exponents as integers. Other numbers retain their original JSON representation.
-	if err := normalizeMCPQueryIntegers(object, "row_limit", "timeout_seconds"); err != nil {
-		return err
+	var err error
+	if schema.Ref != nil {
+		value, err = normalizeMCPIntegers(schema.Ref, value)
+		if err != nil {
+			return nil, err
+		}
 	}
-	for _, name := range []string{"expected_input_contract", "output_contract"} {
-		contract, _ := object[name].(map[string]any)
-		fields, _ := contract["fields"].([]any)
-		for _, rawField := range fields {
-			field, _ := rawField.(map[string]any)
-			if err := normalizeMCPQueryIntegers(field, "precision", "scale"); err != nil {
-				return err
+	for _, branch := range schema.AllOf {
+		value, err = normalizeMCPIntegers(branch, value)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Use a single matching branch so an untyped alternative cannot change the representation of a number.
+	for _, alternatives := range [][]*jsonschema.Schema{schema.OneOf, schema.AnyOf} {
+		var selected *jsonschema.Schema
+		for _, branch := range alternatives {
+			if branch.Validate(value) == nil {
+				if selected != nil {
+					selected = nil
+					break
+				}
+				selected = branch
 			}
-			validations, _ := field["validations"].(map[string]any)
-			if err := normalizeMCPQueryIntegers(validations, "min_length", "max_length"); err != nil {
-				return err
+		}
+		if selected != nil {
+			value, err = normalizeMCPIntegers(selected, value)
+			if err != nil {
+				return nil, err
 			}
 		}
 	}
-	encoded, err := json.Marshal(object)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(encoded, target)
-}
-
-func normalizeMCPQueryIntegers(object map[string]any, fields ...string) error {
-	for _, field := range fields {
-		raw, ok := object[field].(json.Number)
-		if !ok {
-			continue
+	switch input := value.(type) {
+	case json.Number:
+		if schema.Types != nil {
+			types := schema.Types.ToStrings()
+			if slices.Contains(types, "integer") && !slices.Contains(types, "number") {
+				var integer mcpInteger
+				if err := integer.UnmarshalJSON([]byte(input)); err != nil {
+					return nil, err
+				}
+				return int64(integer), nil
+			}
 		}
-		var value mcpInteger
-		if err := value.UnmarshalJSON([]byte(raw)); err != nil {
-			return err
+	case map[string]any:
+		for name, child := range input {
+			property := schema.Properties[name]
+			if property == nil {
+				property, _ = schema.AdditionalProperties.(*jsonschema.Schema)
+			}
+			input[name], err = normalizeMCPIntegers(property, child)
+			if err != nil {
+				return nil, err
+			}
 		}
-		object[field] = int64(value)
+	case []any:
+		for i, child := range input {
+			input[i], err = normalizeMCPIntegers(schema.Items2020, child)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
-	return nil
+	return value, nil
 }
 
 type mcpQueryExecutionPath struct {

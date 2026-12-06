@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
@@ -70,11 +72,53 @@ func TestMCPSchemaBoundsNumbers(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, validMCPValue(schema, []byte(`{"values":[1.0,1e2]}`)))
 	require.False(t, validMCPValue(schema, []byte(`{"values":[1.5]}`)))
-	args, err := mcpToolArguments(schema, json.RawMessage(`{"values":[2],"values":[1.0,1e2]}`))
+	args, err := mcpToolArguments(schema, json.RawMessage(`{"values":[2],"values":[1.0,1e2]}`), false)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"values":[1,100]}`, string(args))
 	require.Equal(t, 1, strings.Count(string(args), `"values"`))
 	require.False(t, validMCPValue(schema, []byte(`{"values":[`+strings.Repeat("1", 1025)+`]}`)))
+}
+
+func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
+	contracts, err := PublicMCPToolContracts()
+	require.NoError(t, err)
+	for _, tool := range contracts {
+		if tool.Operation != "createQuery" && tool.Operation != "updateQuery" {
+			continue
+		}
+		t.Run(tool.Name, func(t *testing.T) {
+			schema, err := compileMCPObject(tool.Contract.InputSchema)
+			require.NoError(t, err)
+			path := `{"ds_slug":"fixture"}`
+			if tool.Operation == "updateQuery" {
+				path = `{"ds_slug":"fixture","query_slug":"fixture"}`
+			}
+			for _, test := range []struct {
+				statement string
+				want      []string
+			}{
+				{`{"type":"stripe","object_type":"customers","limit":2e1}`, []string{`"limit":20`}},
+				{`{"type":"google_workspace","resource":"spreadsheet","operation":"read","spreadsheet_id":"synthetic-sheet","worksheet_id":1.0,"range":"A1:B2"}`, []string{`"worksheet_id":1`}},
+				{`{"type":"mongodb","collection":"fixture","operation":"find","filter":{"limit":1.0},"projection":{"rank":1e0}}`, []string{`"limit":1.0`, `"rank":1`}},
+				{`{"type":"http","method":"POST","path":"/fixture","acknowledgement":{"status_codes":[2e2],"success":[{"path":"count","equals":1.0}]}}`, []string{`"status_codes":[200]`, `"equals":1.0`}},
+			} {
+				raw := fmt.Appendf(nil, `{"path":%s,"body":{"name":"Fixture","query_statement":%s}}`, path, test.statement)
+				bound, err := mcpToolArguments(schema, raw, true)
+				require.NoError(t, err, "%s", test.statement)
+				var args struct {
+					Body api.NewQuery `json:"body"`
+				}
+				require.NoError(t, json.Unmarshal(bound, &args))
+				data, err := buildQueryData(args.Body.QueryStatement, nil, nil)
+				require.NoError(t, err)
+				var saved queryDataJSON
+				require.NoError(t, json.Unmarshal(data, &saved))
+				for _, field := range test.want {
+					require.Regexp(t, regexp.QuoteMeta(field)+`[,}]`, saved.Statement)
+				}
+			}
+		})
+	}
 }
 
 func TestMCPStreamableHTTP(t *testing.T) {
