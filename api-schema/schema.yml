@@ -19336,6 +19336,8 @@ components:
         - type: integer
         - type: number
           format: double
+          not:
+            type: integer
         - type: boolean
         - type: object
           additionalProperties: true
