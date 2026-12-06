@@ -1,0 +1,220 @@
+package e2e
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+)
+
+func TestStandingTriggerDelegationKeepsItsOrigin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := t.Context()
+	pool := e2edb.OpenPostgresPool(t, "standing trigger OAuth origin")
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(ctx)) })
+	exec := func(statement string) {
+		t.Helper()
+		_, err := tx.Exec(ctx, statement)
+		require.NoError(t, err)
+	}
+
+	exec(`
+INSERT INTO organizations (id, name, slug) VALUES (81200, 'Fixture tenant', 'standing-fixture'), (81201, 'Other tenant', 'other-standing');
+INSERT INTO projects (id, organization_id, name, slug) VALUES (81200, 81200, 'Fixture', 'project'), (81201, 81201, 'Other', 'project');
+INSERT INTO environments (id, organization_id, name, slug) VALUES (81200, 81200, 'Fixture', 'env'), (81201, 81201, 'Other', 'env');
+INSERT INTO project_environments (id, organization_id, project_id, environment_id)
+VALUES (81200, 81200, 81200, 81200), (81201, 81201, 81201, 81201);
+INSERT INTO roles (id, organization_id, name, slug) VALUES (81200, 81200, 'Fixture', 'standing-role');
+INSERT INTO users (id, slug, email, role, verified_at)
+VALUES (81200, 'standing-user', 'standing-user@example.test', 'user', now());
+INSERT INTO organization_members (id, organization_id, user_id, role_id) VALUES (81200, 81200, 81200, 81200);
+INSERT INTO api_keys (id, organization_id, name, slug, token_hash, token_prefix, role_id)
+VALUES (81200, 81200, 'Fixture', 'standing-key', 'synthetic-standing-key', 'standing', 81200);
+INSERT INTO mcp_oauth_machine_clients (issuer, audience, client_id, client_secret_hash, api_key_id, api_key_token_hash, operation_scope_keys, expires_at)
+VALUES ('https://issuer.example.test', 'https://resource.example.test', 'standing-machine', repeat('a',64), 81200,
+    'synthetic-standing-key', ARRAY['fixture-scope'], now() + interval '1 hour');
+INSERT INTO mcp_oauth_grants (issuer, audience, client_id, member_id, authentication_version, operation_scope_keys, expires_at)
+SELECT 'https://issuer.example.test', 'https://resource.example.test', 'standing-user-client', 81200, authentication_version,
+    ARRAY['fixture-scope'], now() + interval '1 hour' FROM users WHERE id=81200;
+INSERT INTO mcp_oauth_grants (issuer, audience, client_id, machine_client_id, expires_at)
+VALUES ('https://issuer.example.test', 'https://resource.example.test', 'standing-machine', 'standing-machine', now() + interval '1 minute');
+INSERT INTO pipeline_specs (id, project_id, slug, spec_jsonb, source_path, source_ref, last_applied_commit)
+VALUES (81200, 81200, 'pipe', '{}', 'pipeline.yml', 'main', 'fixture'), (81201, 81201, 'pipe', '{}', 'pipeline.yml', 'main', 'fixture');
+INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_hash) VALUES (81200,81200,'pipe','fixture-version');
+INSERT INTO pipeline_deployments (project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type)
+VALUES (81200,81200,'pipe',81200,'system');
+INSERT INTO permissions (resource,action) VALUES ('pipeline_triggers','update'),('pipelines','execute') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permissions
+WHERE (resource,action) IN (('pipeline_triggers','update'),('pipelines','execute'));
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (81200,81200,NULL,81200,'organization','organizations',81200),
+    (81200,NULL,81200,81200,'organization','organizations',81200);
+INSERT INTO pipeline_triggers (id, project_id, project_environment_id, pipeline_id, pipeline_slug, slug, name, trigger_type,
+    enabled, revision, version_policy, schedule_cron, schedule_timezone, schedule_misfire_policy, created_by_actor_type, updated_by_actor_type)
+VALUES (81200, 81200, 81200, 81200, 'pipe', 'user-schedule', 'User schedule', 'schedule', true, 2, 'latest_deployed', '0 0 * * *', 'UTC', 'skip', 'system', 'system'),
+    (81201, 81200, 81200, 81200, 'pipe', 'machine-schedule', 'Machine schedule', 'schedule', true, 2, 'latest_deployed', '0 0 * * *', 'UTC', 'skip', 'system', 'system'),
+    (81202, 81201, 81201, 81201, 'pipe', 'user-schedule', 'Foreign schedule', 'schedule', true, 2, 'latest_deployed', '0 0 * * *', 'UTC', 'skip', 'system', 'system');
+`)
+	const (
+		operation   = "updatePipelineTrigger"
+		issuer      = "https://issuer.example.test"
+		audience    = "https://resource.example.test"
+		userHash    = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		machineHash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	)
+	userScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
+	machineScope := authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation)
+	require.NotEmpty(t, userScope)
+	require.NotEmpty(t, machineScope)
+	execArgs := func(statement string, args ...any) {
+		t.Helper()
+		_, err := tx.Exec(ctx, statement, args...)
+		require.NoError(t, err)
+	}
+	execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE member_id=81200", []string{userScope})
+	execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+	execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE machine_client_id='standing-machine'", []string{machineScope})
+	var userGrantID, machineGrantID int64
+	require.NoError(t, tx.QueryRow(ctx, "SELECT grant_id FROM mcp_oauth_grants WHERE member_id=81200").Scan(&userGrantID))
+	require.NoError(t, tx.QueryRow(ctx, "SELECT grant_id FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'").Scan(&machineGrantID))
+	execArgs(`
+INSERT INTO mcp_oauth_credentials (credential_hash,grant_id,kind,redirect_uri,challenge,expires_at)
+VALUES ($1,$2,'access','','',now()+interval '1 minute'), ($3,$4,'access','','',now()+interval '1 minute')`, userHash, userGrantID, machineHash, machineGrantID)
+
+	userTarget := authorization.StandingTriggerTarget{
+		Org: "standing-fixture", Project: "project", Environment: "env", Trigger: "user-schedule", Revision: 2, Pipeline: "pipe",
+	}
+	machineTarget := userTarget
+	machineTarget.Trigger = "machine-schedule"
+	userPrincipal := authorization.DelegatedPrincipal{Organization: userTarget.Org, User: "standing-user", PrincipalID: "member:81200"}
+	machinePrincipal := authorization.DelegatedPrincipal{Organization: userTarget.Org, APIKey: "standing-key", PrincipalID: "api_key:81200"}
+	requestContext := func(principal authorization.DelegatedPrincipal, scope string, grantID int64, hash string) context.Context {
+		verified := authorization.WithDelegatedPrincipal(ctx, principal, []string{scope}, func(context.Context, postgres.DBTX) error { return nil })
+		return authorization.WithDelegatedCredential(verified, grantID, issuer, audience, hash)
+	}
+	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(userPrincipal, userScope, userGrantID, userHash), tx, userTarget, operation))
+	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(machinePrincipal, machineScope, machineGrantID, machineHash), tx, machineTarget, operation))
+	for target, wanted := range map[authorization.StandingTriggerTarget]authorization.DelegatedPrincipal{
+		userTarget: userPrincipal, machineTarget: machinePrincipal,
+	} {
+		principal, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
+		require.NoError(t, err)
+		require.Equal(t, wanted, principal)
+	}
+
+	queries := dbgen.New(tx)
+	lookup := dbgen.FindStandingTriggerDelegationParams{
+		OrgSlug: userTarget.Org, ProjectSlug: userTarget.Project, EnvironmentSlug: userTarget.Environment,
+		TriggerSlug: userTarget.Trigger, TriggerRevision: userTarget.Revision, PipelineSlug: userTarget.Pipeline.String(),
+	}
+
+	user, err := queries.FindStandingTriggerDelegation(ctx, lookup)
+	require.NoError(t, err)
+	require.True(t, user.CurrentRevision.Bool)
+	require.Equal(t, "standing-user", user.UserSlug)
+	require.Empty(t, user.ApiKeySlug)
+	require.Equal(t, []string{userScope}, user.OperationScopeKeys)
+	machineLookup := lookup
+	machineLookup.TriggerSlug = "machine-schedule"
+	machine, err := queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.True(t, machine.CurrentRevision.Bool)
+	require.Equal(t, "standing-key", machine.ApiKeySlug)
+	require.Empty(t, machine.UserSlug)
+
+	other := lookup
+	other.OrgSlug = "other-standing"
+	_, err = queries.FindStandingTriggerDelegation(ctx, other)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	wrongPipeline := lookup
+	wrongPipeline.PipelineSlug = "other-pipe"
+	user, err = queries.FindStandingTriggerDelegation(ctx, wrongPipeline)
+	require.NoError(t, err)
+	require.False(t, user.CurrentRevision.Bool)
+
+	repo := pipelinetriggers.NewRepository()
+	due, err := repo.ListDueScheduleTriggersForSystem(ctx, tx)
+	require.NoError(t, err)
+	require.Contains(t, standingDueTriggerSlugs(due), machineTarget.Trigger)
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	fireRef := pipelinetriggers.ScheduleFireExecutionRef{
+		OrgSlug: machineTarget.Org, ProjectSlug: machineTarget.Project, EnvironmentSlug: machineTarget.Environment,
+		TriggerSlug: machineTarget.Trigger, TriggerRevision: machineTarget.Revision, ScheduledFireAt: now,
+	}
+	fireClaim, err := repo.ClaimScheduleFire(ctx, tx, pipelinetriggers.ScheduleFireClaim{
+		OrgSlug: fireRef.OrgSlug, ProjectSlug: fireRef.ProjectSlug, EnvironmentSlug: fireRef.EnvironmentSlug,
+		TriggerSlug: fireRef.TriggerSlug, TriggerRevision: fireRef.TriggerRevision,
+		ScheduledFireAt: now, ActualFireAt: now, MisfireResult: model.PipelineTriggerScheduleMisfireResultOnTime,
+	})
+	require.NoError(t, err)
+	require.True(t, fireClaim.Claimed)
+
+	// A machine belongs to its registration, so losing a short-lived access grant does not end the schedule.
+	exec("DELETE FROM mcp_oauth_grants WHERE machine_client_id='standing-machine'")
+	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.Equal(t, "standing-key", machine.ApiKeySlug)
+
+	// The still-active registration cannot use a permission that has been removed.
+	exec(`DELETE FROM role_permissions rp USING permissions p
+WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pipelines','execute')`)
+	_, err = authorization.CheckStandingTriggerDelegation(ctx, tx, machineTarget)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	exec(`INSERT INTO role_permissions (role_id,permission_id)
+SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute')`)
+
+	// Revocation and purge both keep the marker that bars native fallback.
+	exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE member_id=81200")
+	user, err = queries.FindStandingTriggerDelegation(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, "member:81200", user.PrincipalID)
+	require.Empty(t, user.UserSlug)
+	exec("DELETE FROM mcp_oauth_grants WHERE member_id=81200")
+	user, err = queries.FindStandingTriggerDelegation(ctx, lookup)
+	require.NoError(t, err)
+	require.Equal(t, "member:81200", user.PrincipalID)
+	require.Empty(t, user.UserSlug)
+
+	exec("UPDATE mcp_oauth_machine_clients SET operation_scope_keys='{}' WHERE client_id='standing-machine'")
+	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.Empty(t, machine.ApiKeySlug)
+	execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+	exec("UPDATE pipeline_triggers SET enabled=false, revision=3 WHERE id=81201")
+	machine, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.NoError(t, err)
+	require.False(t, machine.CurrentRevision.Bool)
+	require.Equal(t, "api_key:81200", machine.PrincipalID)
+	machineLookup.TriggerRevision = 3
+	_, err = queries.FindStandingTriggerDelegation(ctx, machineLookup)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	fire, err := repo.LoadClaimedScheduleFire(ctx, tx, fireRef)
+	require.NoError(t, err)
+	require.Equal(t, fireClaim.FireSlug, fire.FireSlug)
+	require.True(t, fire.Trigger.StandingDelegated)
+}
+
+func standingDueTriggerSlugs(triggers []pipelinetriggers.DueScheduleTrigger) []slug.Slug {
+	var slugs []slug.Slug
+	for _, trigger := range triggers {
+		if trigger.OrgSlug == "standing-fixture" && trigger.StandingDelegated {
+			slugs = append(slugs, trigger.TriggerSlug)
+		}
+	}
+	return slugs
+}
