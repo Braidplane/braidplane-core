@@ -431,7 +431,8 @@ WHERE queue=$2 AND kind='pipeline_schedule_fire_execution' AND args->>'organizat
 		standing := enqueue(standingAt)
 		failedAt := standingAt.Add(24 * time.Hour)
 		abandonedAt := failedAt.Add(24 * time.Hour)
-		proofAt := abandonedAt.Add(24 * time.Hour)
+		uncertainAt := abandonedAt.Add(24 * time.Hour)
+		proofAt := uncertainAt.Add(24 * time.Hour)
 		revokedAt := proofAt.Add(24 * time.Hour)
 		ref := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: revokedAt}
 		before := queryExecutor.Snapshot()
@@ -536,6 +537,39 @@ WHERE pe.id=run.project_environment_id AND o.slug=$1 AND run.run_slug=$2`, orgSl
 		require.NoError(t, pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1)",
 			abandonedRef.FireSlug()).Scan(&hasClosure))
 		require.False(t, hasClosure)
+
+		uncertain := enqueue(uncertainAt)
+		uncertainRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: uncertainAt}
+		require.NoError(t, pipelineSvc.StartQueuedRun(ctx, orgSlug, projectSlug, environmentSlug, uncertainRef.FireSlug(), uncertainAt))
+		require.NoError(t, triggerRepo.MarkScheduleFireRunning(ctx, pool, pipelinetriggers.ScheduleFireExecutionRef{
+			OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
+			TriggerSlug: standingSlug, TriggerRevision: 1, ScheduledFireAt: uncertainAt,
+		}))
+		// Model terminal persistence followed by a crash before updating the schedule fire.
+		_, err = pool.Exec(ctx, `
+UPDATE pipeline_runs run SET status='failed', ended_at=NOW(),
+    pipeline_version_id=$3, pipeline_version_spec_hash=$4,
+    timeline=timeline || '{"status":"failed","revision":2,"failure":{"outcome_uncertain":true,"automatic_retry_prohibited":true}}'::jsonb
+FROM project_environments pe JOIN organizations o ON o.id=pe.organization_id
+WHERE pe.id=run.project_environment_id AND o.slug=$1 AND run.run_slug=$2`, orgSlug, uncertainRef.FireSlug(), version.ID, version.SpecHash)
+		require.NoError(t, err)
+		pending, err = triggerRepo.ListPendingRunFinalizationsForSystem(ctx, pool)
+		require.NoError(t, err)
+		require.True(t, slices.ContainsFunc(pending, func(ref pipelinetriggers.PendingRunFinalization) bool {
+			return ref.OrgSlug == orgSlug && ref.TriggerSlug == standingSlug && ref.ScheduledAt.Equal(uncertainAt)
+		}))
+		uncertain.FinalizeOnly = true
+		require.NoError(t, restarted.ExecuteClaimedScheduleFire(ctx, uncertain))
+		uncertainFire := requireScheduleFireCompletion(ctx, t, pool, orgSlug, projectSlug, environmentSlug, standingSlug, 1, uncertainAt)
+		require.Equal(t, "failed", uncertainFire.status)
+		require.NoError(t, triggerRepo.ReconcileLogicalRunFinalizationsForSystem(ctx, pool))
+		var hasRetryOrClosure bool
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM pipeline_trigger_retry_attempts WHERE retry_of_run_slug=$1)
+    OR EXISTS (SELECT 1 FROM pipeline_run_logical_closures WHERE final_attempt_run_slug=$1)`,
+			uncertainRef.FireSlug()).Scan(&hasRetryOrClosure))
+		require.False(t, hasRetryOrClosure)
+		require.Equal(t, before+1, queryExecutor.Snapshot())
 
 		proof := enqueue(proofAt)
 		proofRef := pipelineschedulesvc.ScheduleFireClaim{TriggerSlug: standingSlug, ScheduledFireAt: proofAt}

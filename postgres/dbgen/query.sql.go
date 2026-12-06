@@ -23915,8 +23915,9 @@ JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = owners.pipeline_slu
 WHERE pe.deleted_at IS NULL AND e.deleted_at IS NULL
     AND (
         (NOT obligation.outcome_uncertain AND (NOT obligation.excluded OR obligation.exclusion_reason = 'canceled'))
-        OR (owners.standing_schedule AND obligation.source_type = 'schedule'
-            AND obligation.attempt_status = 'canceled' AND obligation.excluded AND obligation.exclusion_reason = 'canceled')
+        OR (owners.standing_schedule AND obligation.source_type = 'schedule' AND obligation.outcome_uncertain
+            AND ((obligation.attempt_status = 'failed' AND NOT obligation.excluded)
+                OR (obligation.attempt_status = 'canceled' AND obligation.excluded AND obligation.exclusion_reason = 'canceled')))
     )
 ORDER BY obligation.id
 LIMIT 100

@@ -1288,7 +1288,7 @@ func (s *Service) completeExecutedFireTx(
 
 // A running owner may have crashed after terminal persistence. Missing or live
 // attempts stay unresolved; lease expiry is not permission to repeat effects.
-func (s *Service) loadTerminalAttempt(ctx context.Context, org, project, environment slug.Slug, runSlug string, allowUncertainCancellation bool) (*pipelinesvc.PipelineRunDetail, error) {
+func (s *Service) loadTerminalAttempt(ctx context.Context, org, project, environment slug.Slug, runSlug string, allowUncertainFailure bool) (*pipelinesvc.PipelineRunDetail, error) {
 	run, err := s.executor.GetRun(ctx, org, project, environment, runSlug)
 	if err != nil {
 		return nil, xerror.Wrapf("load attempt for finalization: %w", err)
@@ -1297,7 +1297,7 @@ func (s *Service) loadTerminalAttempt(ctx context.Context, org, project, environ
 		return nil, xerror.Unexpected().Detail("logical run finalization is awaiting a terminal attempt")
 	}
 	if run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain &&
-		(!allowUncertainCancellation || run.Metadata.Status != "canceled") {
+		(!allowUncertainFailure || run.Metadata.Status == "succeeded") {
 		return nil, xerror.Unexpected().Detail("logical run finalization is awaiting a certain outcome")
 	}
 	return run, nil

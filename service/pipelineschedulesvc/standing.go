@@ -113,7 +113,7 @@ func (s *Service) refuseStandingRetry(ctx context.Context, attempt TriggerRetryA
 	})
 }
 
-// Finalize the retained owner fire even when cancellation left the provider outcome uncertain.
+// Finalize the retained owner fire even if its failed or canceled run has an uncertain provider outcome.
 func (s *Service) finalizeStandingFire(ctx context.Context, fire ClaimedScheduleFire) error {
 	run, err := s.loadTerminalAttempt(ctx, fire.Claim.OrgSlug, fire.Claim.ProjectSlug, fire.Claim.EnvironmentSlug, fire.FireSlug.String(), true)
 	if err != nil {

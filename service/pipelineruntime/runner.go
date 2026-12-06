@@ -2847,7 +2847,7 @@ func (r *Runner) Run(
 		// Once terminal, this run no longer owns the worker's publication authority.
 		if err := saveCheckpoint(ctx, nil); err != nil {
 			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
-				return nil, err
+				return nil, xerror.Join(err, runErr)
 			}
 			logging.LogError(ctx, "save checkpoint", err)
 		}
