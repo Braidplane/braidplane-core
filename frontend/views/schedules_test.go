@@ -139,36 +139,23 @@ func TestScheduleSelectionHrefPreservesEnvironmentAndFilters(t *testing.T) {
 	}
 }
 
-func TestFilterPipelineScheduleTriggers(t *testing.T) {
+func TestScheduleListPageHrefKeepsScopeAndFilters(t *testing.T) {
 	t.Parallel()
-
-	triggers := []api.PipelineTrigger{
-		{Slug: "nightly-users", PipelineSlug: "sync-users", Enabled: true},
-		{Slug: "paused-orders", PipelineSlug: "sync-orders", Enabled: false},
+	filters := PipelineScheduleFilters{
+		PipelineSlug: "sync-orders", Enabled: "paused", ListCursor: "incoming", ListDirection: "next",
 	}
-	tests := []struct {
-		name      string
-		filters   PipelineScheduleFilters
-		wantSlugs []api.Slug
-	}{
-		{
-			name:      "FiltersPausedPipeline",
-			filters:   PipelineScheduleFilters{PipelineSlug: "sync-orders", Enabled: "paused"},
-			wantSlugs: []api.Slug{"paused-orders"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			filtered := FilterPipelineScheduleTriggers(triggers, tt.filters)
-			require.Len(t, filtered, len(tt.wantSlugs))
-			for i, wantSlug := range tt.wantSlugs {
-				require.Equal(t, wantSlug, filtered[i].Slug)
-			}
-		})
-	}
+	href := scheduleListPageHref("acme", "operations", "prod", filters, new("prev+cursor"), "prev")
+	parsed, err := url.Parse(href)
+	require.NoError(t, err)
+	require.Equal(t, "/orgs/acme/projects/operations/schedules", parsed.Path)
+	require.Equal(t, url.Values{
+		"environment_slug": {"prod"},
+		"pipeline_slug":    {"sync-orders"},
+		"enabled":          {"paused"},
+		"list_cursor":      {"prev+cursor"},
+		"list_direction":   {"prev"},
+	}, parsed.Query())
+	require.Empty(t, scheduleListPageHref("acme", "operations", "prod", filters, nil, "next"))
 }
 
 func TestScheduleFireStateLabels(t *testing.T) {

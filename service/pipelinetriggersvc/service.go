@@ -27,7 +27,7 @@ type Service interface {
 	ListPipelineTriggers(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
-		req model.ListRequest,
+		req model.PipelineTriggerListRequest,
 	) (model.ListResponse[model.PipelineTrigger], error)
 	ListPipelineScheduleFires(
 		ctx context.Context,

@@ -158,14 +158,14 @@ func TestService_PipelineDeploymentsAreEnvironmentScoped_Integration(t *testing.
 	resolutionPost(t, app, comparePath(orgASlug, "missing", "dev"), v2, http.StatusNotFound, nil)
 	resolutionPost(t, app, comparePath(orgBSlug, defaultProjectSlug, "dev"), v2, http.StatusNotFound, nil)
 
-	devDeployments, err := svc.ListDeployments(ctx, orgASlug, defaultProjectSlug, must.Slug("dev"))
+	devDeployments, err := svc.ListDeployments(ctx, orgASlug, defaultProjectSlug, must.Slug("dev"), nil)
 	require.NoError(t, err)
-	require.Len(t, devDeployments, 1)
-	require.Equal(t, pipelineSlug, devDeployments[0].PipelineSlug)
+	require.Len(t, devDeployments.Items, 1)
+	require.Equal(t, pipelineSlug, devDeployments.Items[0].PipelineSlug)
 
-	missingDeployments, err := svc.ListDeployments(ctx, orgASlug, defaultProjectSlug, must.Slug("missing"))
+	missingDeployments, err := svc.ListDeployments(ctx, orgASlug, defaultProjectSlug, must.Slug("missing"), nil)
 	require.ErrorIs(t, err, pipelinesvc.ErrProjectEnvironmentNotFound)
-	require.Nil(t, missingDeployments)
+	require.Empty(t, missingDeployments.Items)
 
 	expectedDevSpecHash := (*v1Spec.CurrentVersionSpecHash)[:12]
 	devDeployment, err = svc.Deploy(

@@ -147,7 +147,7 @@ func (s *service) ListEnvironmentSecrets(
 
 	return model.ListResponse[model.EnvironmentSecret]{
 		Items:      secrets,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
