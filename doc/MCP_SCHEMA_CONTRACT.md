@@ -130,6 +130,7 @@ cursor to find runs in the requested time window. Use `read_run_progress` for
 the selected run and follow its event cursor to find the failed step. Cite the
 step and failure category when recorded.
 
+CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
 

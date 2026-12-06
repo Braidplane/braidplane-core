@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +14,32 @@ import (
 
 func TestMCPCatalogFreshness(t *testing.T) {
 	require.NoError(t, generate("../..", true))
+}
+
+func TestMCPCatalogCheckRejectsStaleCommittedFiles(t *testing.T) {
+	rootDir := t.TempDir()
+	root, err := os.OpenRoot(rootDir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, root.Close()) })
+	for _, name := range []string{"service/authorization/operations.csv", "frontend/authorization_matrix.csv", catalogPath, referencePath} {
+		contents, err := os.ReadFile(filepath.Join("../..", name))
+		require.NoError(t, err)
+		require.NoError(t, root.MkdirAll(filepath.Dir(name), 0o750))
+		require.NoError(t, root.WriteFile(name, contents, 0o600))
+	}
+	for _, name := range []string{catalogPath, referencePath} {
+		t.Run(name, func(t *testing.T) {
+			original, err := root.ReadFile(name)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, root.WriteFile(name, original, 0o600)) })
+			stale := []byte("stale catalog artifact\n")
+			require.NoError(t, root.WriteFile(name, stale, 0o600))
+			require.ErrorContains(t, generate(rootDir, true), name+" is stale")
+			contents, err := root.ReadFile(name)
+			require.NoError(t, err)
+			require.Equal(t, stale, contents)
+		})
+	}
 }
 
 func TestMCPClassificationRejectsCoverageDrift(t *testing.T) {
