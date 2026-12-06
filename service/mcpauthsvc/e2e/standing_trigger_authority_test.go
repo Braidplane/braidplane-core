@@ -250,7 +250,7 @@ INSERT INTO pipeline_runs (project_id, project_environment_id, pipeline_version_
     api_version, pipeline_slug, run_slug, source_environment_slug, status, duration_ms, step_slug, timeline,
     source_type, source_attempt_number, source_root_run_slug, source_retry_of_run_slug, source_schedule_trigger_slug,
     source_schedule_trigger_revision, source_schedule_scheduled_fire_at, source_schedule_actual_fire_at, worker_job_id)
-VALUES (81200, 81200, 81200, 'fixture-version', 'v1', 'pipe', 'retry-run', 'env', 'queued', 0, '', '{}',
+VALUES (81200, 81200, NULL, NULL, 'v1', 'pipe', 'retry-run', 'env', 'queued', 0, '', '{}',
     'schedule', 2, $1, $1, 'machine-schedule', 2, $2, $2, $3)`, retryRoot.FireSlug, retryAt, retryJobID)
 	checkRetry := func(job int64) (authorization.DelegatedPrincipal, authorization.StandingScheduleDeployment, error) {
 		return authorization.CheckStandingScheduleRetry(ctx, tx, machineTarget, "retry-attempt", "retry-run", job)
@@ -368,6 +368,45 @@ VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+inter
 	require.NoError(t, err)
 	require.False(t, refused.Pipeline.Valid)
 
+	retryRequest, retryClaim := uuid.New(), uuid.New()
+	execArgs(`
+INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,kind,request_ciphertext,deadline_at,expires_at)
+VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+interval '10 minutes',now()+interval '1 hour')`,
+		retryRequest.String(), retryClaim.String())
+	retryConnector := connector
+	retryConnector.JobID = retryJobID
+	bindRetryProvider := func(target executionrequests.PipelineConnectorTarget) bool {
+		t.Helper()
+		bound, err := requests.BindDelegatedPipelineConnector(ctx, tx, retryRequest, target)
+		require.NoError(t, err)
+		return bound
+	}
+	require.False(t, bindRetryProvider(retryConnector), "queued standing retries cannot call providers")
+	exec("UPDATE pipeline_trigger_retry_attempts SET status='running' WHERE attempt_slug='retry-attempt'")
+	execArgs(`UPDATE pipeline_runs SET status='running', pipeline_version_id=81200, pipeline_version_spec_hash='fixture-version',
+    timeline='{"revision":1}'::jsonb, deployment_id=$1, deployment_revision=1, deployment_resolution_digest='sha256:' || repeat('b',64)
+WHERE project_environment_id=81200 AND run_slug='retry-run'`, deploymentID)
+	require.False(t, bindRetryProvider(retryConnector), "the same version with another capture is forbidden")
+	execArgs("UPDATE pipeline_runs SET deployment_resolution_digest=$1 WHERE project_environment_id=81200 AND run_slug='retry-run'", captureDigest)
+	nativeRetryConnector := retryConnector
+	nativeRetryConnector.StandingSchedule = false
+	require.False(t, bindRetryProvider(nativeRetryConnector), "token-bound dispatch cannot claim a standing retry")
+	require.True(t, bindRetryProvider(retryConnector))
+	execArgs("UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1", retryRequest.String())
+	readRetryProviderFacts := func() executionrequests.PipelineConnectorAuthorization {
+		t.Helper()
+		facts, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, retryRequest, retryClaim, retryConnector, "standing", "standing")
+		require.NoError(t, err)
+		return facts
+	}
+	retryFacts := readRetryProviderFacts()
+	require.Equal(t, machinePrincipal.PrincipalID, retryFacts.Pipeline.PrincipalID)
+	require.Equal(t, "pipeline_triggers:81201", retryFacts.StandingUpdate.TargetID)
+	execArgs(`UPDATE river_job SET args = args || '{"finalize_only":true}'::jsonb WHERE id=$1`, retryJobID)
+	require.False(t, readRetryProviderFacts().Pipeline.Valid, "a finalizer cannot release credentials for a retry")
+	execArgs("UPDATE river_job SET args = args - 'finalize_only' WHERE id=$1", retryJobID)
+	require.True(t, readRetryProviderFacts().Pipeline.Valid)
+
 	// A provider claim for a pinned schedule must match the capture even when the version is unchanged.
 	execArgs(`UPDATE pipeline_schedule_fires SET version_policy='pinned', pinned_version_hash='fixture-version'
 WHERE project_environment_id=81200 AND fire_slug=$1`, fireClaim.FireSlug)
@@ -396,6 +435,9 @@ WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pip
 	require.ErrorIs(t, authorization.RunQueuedPublication(publication, txManager, publish), authorization.ErrQueuedAuthorityLost)
 	require.False(t, published)
 	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, readProviderFacts().Pipeline)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	allowed, err = authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, readRetryProviderFacts().Pipeline)
 	require.NoError(t, err)
 	require.False(t, allowed)
 	exec(`INSERT INTO role_permissions (role_id,permission_id)
