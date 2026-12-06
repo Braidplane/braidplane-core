@@ -75,8 +75,7 @@ class AdmitCoreCITest(unittest.TestCase):
 
     def test_each_e2e_shard_must_succeed(self):
         run, jobs = fixture()
-        for shard in range(4):
-            name = f"go-e2e ({shard})"
+        for name in (job["name"] for job in jobs["jobs"] if job["name"].startswith("go-e2e (")):
             for condition in ("missing", "failure", "skipped"):
                 changed = copy.deepcopy(jobs)
                 if condition == "missing":
@@ -84,7 +83,7 @@ class AdmitCoreCITest(unittest.TestCase):
                     changed["total_count"] = len(changed["jobs"])
                 else:
                     next(job for job in changed["jobs"] if job["name"] == name)["conclusion"] = condition
-                with self.subTest(shard=shard, condition=condition), self.assertRaises(ValueError):
+                with self.subTest(shard=name, condition=condition), self.assertRaises(ValueError):
                     self.execute(run, changed)
 
     def test_legacy_aggregate_cannot_replace_e2e_shards(self):
