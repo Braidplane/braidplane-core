@@ -983,6 +983,46 @@ REST responses
 - `200` Environment secret metadata
 - `404` Organization, environment, or environment secret not found
 
+## `get_organization_retention_policy`
+
+Returns the effective organization-owned runtime retention policy.
+
+OpenAPI operation `getOrganizationRetentionPolicy` uses `GET /organizations/{slug}/retention`.
+
+REST responses
+
+- `200` Effective retention policy
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Organization not found
+
+## `list_organization_retention_runs`
+
+Returns sanitized product-level outcomes for system-managed organization retention maintenance.
+
+OpenAPI operation `listOrganizationRetentionRuns` uses `GET /organizations/{slug}/retention/runs`.
+
+REST responses
+
+- `200` Retention maintenance schedule and recent runs
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Organization not found
+
+## `update_organization_retention_policy`
+
+Replaces the organization-owned runtime retention policy.
+
+OpenAPI operation `updateOrganizationRetentionPolicy` uses `PUT /organizations/{slug}/retention`.
+
+REST responses
+
+- `200` Updated effective retention policy
+- `400` Invalid retention policy
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Organization not found
+
 ## `get_organization`
 
 Returns the organization identified by its slug.

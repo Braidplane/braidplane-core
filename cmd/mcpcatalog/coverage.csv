@@ -120,7 +120,7 @@ getODCSRevision,pending_adapter,,read,,Verify exact target and REST parity befor
 getOrganization,tool,,,,
 getOrganizationGitHubAppConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 getOrganizationGitLabConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
-getOrganizationRetentionPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getOrganizationRetentionPolicy,tool,,read,,
 getPersonalAccessToken,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getPipeline,tool,,,authored spec and authorized member draft,
 getPipelineCompiledPlan,tool,,,retained identity only,
@@ -191,7 +191,7 @@ listNotifications,pending_adapter,,read,,Verify exact target and REST parity bef
 listODCSContracts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listODCSRevisions,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-listOrganizationRetentionRuns,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listOrganizationRetentionRuns,tool,,read,,
 listOrganizations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 listPersonalAccessTokens,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 listPipelineCreationProposals,tool,,,owner restriction before pagination and provider metadata redaction,
@@ -270,7 +270,7 @@ updateEnvironment,tool,,,,
 updateMember,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateODCSContract,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
 updateOrganization,tool,,,,
-updateOrganizationRetentionPolicy,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds an enabled schedule revision to its originating authorization,,Schedule retries and preflight need exact standing worker binding. Webhook and completion activation need future worker reauthorization.

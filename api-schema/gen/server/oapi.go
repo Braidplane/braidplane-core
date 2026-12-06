@@ -54638,6 +54638,15 @@ func (response GetOrganizationRetentionPolicy200JSONResponse) VisitGetOrganizati
 	return ctx.JSON(&response)
 }
 
+type GetOrganizationRetentionPolicy401JSONResponse ErrorResponse
+
+func (response GetOrganizationRetentionPolicy401JSONResponse) VisitGetOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type GetOrganizationRetentionPolicy403JSONResponse ErrorResponse
 
 func (response GetOrganizationRetentionPolicy403JSONResponse) VisitGetOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
@@ -54683,6 +54692,15 @@ func (response UpdateOrganizationRetentionPolicy400JSONResponse) VisitUpdateOrga
 	return ctx.JSON(&response)
 }
 
+type UpdateOrganizationRetentionPolicy401JSONResponse ErrorResponse
+
+func (response UpdateOrganizationRetentionPolicy401JSONResponse) VisitUpdateOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateOrganizationRetentionPolicy403JSONResponse ErrorResponse
 
 func (response UpdateOrganizationRetentionPolicy403JSONResponse) VisitUpdateOrganizationRetentionPolicyResponse(ctx fiber.Ctx) error {
@@ -54714,6 +54732,15 @@ type ListOrganizationRetentionRuns200JSONResponse OrganizationRetentionRunList
 func (response ListOrganizationRetentionRuns200JSONResponse) VisitListOrganizationRetentionRunsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListOrganizationRetentionRuns401JSONResponse ErrorResponse
+
+func (response ListOrganizationRetentionRuns401JSONResponse) VisitListOrganizationRetentionRunsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }

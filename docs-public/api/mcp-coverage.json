@@ -2736,9 +2736,10 @@
     },
     {
       "id": "getOrganizationRetentionPolicy",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads the organization's published data retention policy",
+      "acceptance": "organization scope and policy parity",
+      "tool": "get_organization_retention_policy",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/retention",
@@ -4474,9 +4475,10 @@
     },
     {
       "id": "listOrganizationRetentionRuns",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists retained maintenance outcomes and the next scheduled run",
+      "acceptance": "organization scope with internal job IDs omitted",
+      "tool": "list_organization_retention_runs",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/retention/runs",
@@ -6392,9 +6394,10 @@
     },
     {
       "id": "updateOrganizationRetentionPolicy",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "updates the organization's policy for later scheduled maintenance",
+      "acceptance": "write consent, organization scope and policy parity",
+      "tool": "update_organization_retention_policy",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/retention",
@@ -37740,6 +37743,480 @@
           {
             "status": "404",
             "description": "Organization, environment, or environment secret not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_organization_retention_policy",
+      "operation": "getOrganizationRetentionPolicy",
+      "successStatus": "200",
+      "effect": "reads the organization's published data retention policy",
+      "acceptance": "organization scope and policy parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/retention",
+        "description": "Returns the effective organization-owned runtime retention policy.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+          "properties": {
+            "event_log_retention_days": {
+              "description": "Number of days to retain durable event logs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "query_execution_retention_days": {
+              "description": "Number of days to retain saved query executions.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "replay_checkpoint_retention_days": {
+              "description": "Number of days to retain replay checkpoints.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "run_history_retention_days": {
+              "description": "Number of days to retain completed pipeline runs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query_execution_retention_days",
+            "replay_checkpoint_retention_days",
+            "run_history_retention_days",
+            "event_log_retention_days"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Effective retention policy",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_organization_retention_runs",
+      "operation": "listOrganizationRetentionRuns",
+      "successStatus": "200",
+      "effect": "lists retained maintenance outcomes and the next scheduled run",
+      "acceptance": "organization scope with internal job IDs omitted",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/retention/runs",
+        "description": "Returns sanitized product-level outcomes for system-managed organization retention maintenance.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "OrganizationRetentionOutcome": {
+              "additionalProperties": false,
+              "description": "Product-level records removed by one retention maintenance attempt.",
+              "properties": {
+                "event_logs_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "pipeline_runs_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "query_executions_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replay_checkpoints_deleted": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "query_executions_deleted",
+                "replay_checkpoints_deleted",
+                "pipeline_runs_deleted",
+                "event_logs_deleted"
+              ],
+              "type": "object"
+            },
+            "OrganizationRetentionPolicy": {
+              "additionalProperties": false,
+              "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+              "properties": {
+                "event_log_retention_days": {
+                  "description": "Number of days to retain durable event logs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "query_execution_retention_days": {
+                  "description": "Number of days to retain saved query executions.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "replay_checkpoint_retention_days": {
+                  "description": "Number of days to retain replay checkpoints.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "run_history_retention_days": {
+                  "description": "Number of days to retain completed pipeline runs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "query_execution_retention_days",
+                "replay_checkpoint_retention_days",
+                "run_history_retention_days",
+                "event_log_retention_days"
+              ],
+              "type": "object"
+            },
+            "OrganizationRetentionRun": {
+              "additionalProperties": false,
+              "description": "Sanitized tenant-facing outcome of a system-managed retention maintenance attempt.",
+              "properties": {
+                "attempt": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "completed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "failure_code": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "maintenance_failed",
+                        "invalid_policy"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "outcome": {
+                  "$ref": "#/$defs/OrganizationRetentionOutcome"
+                },
+                "policy_snapshot": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/OrganizationRetentionPolicy"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "started_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "succeeded",
+                    "failed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "status",
+                "attempt",
+                "policy_snapshot",
+                "outcome",
+                "failure_code",
+                "started_at",
+                "completed_at"
+              ],
+              "type": "object"
+            },
+            "OrganizationRetentionSchedule": {
+              "additionalProperties": false,
+              "description": "Product-owned retention maintenance schedule.",
+              "properties": {
+                "cadence": {
+                  "enum": [
+                    "daily"
+                  ],
+                  "type": "string"
+                },
+                "next_run_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "timezone": {
+                  "enum": [
+                    "UTC"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cadence",
+                "timezone",
+                "next_run_at"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Recent system-managed retention maintenance history for one organization.",
+          "properties": {
+            "runs": {
+              "items": {
+                "$ref": "#/$defs/OrganizationRetentionRun"
+              },
+              "type": "array"
+            },
+            "schedule": {
+              "$ref": "#/$defs/OrganizationRetentionSchedule"
+            }
+          },
+          "required": [
+            "schedule",
+            "runs"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Retention maintenance schedule and recent runs",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_organization_retention_policy",
+      "operation": "updateOrganizationRetentionPolicy",
+      "successStatus": "200",
+      "effect": "updates the organization's policy for later scheduled maintenance",
+      "acceptance": "write consent, organization scope and policy parity",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/retention",
+        "description": "Replaces the organization-owned runtime retention policy.",
+        "inputSchema": {
+          "$defs": {
+            "OrganizationRetentionPolicy": {
+              "additionalProperties": false,
+              "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+              "properties": {
+                "event_log_retention_days": {
+                  "description": "Number of days to retain durable event logs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "query_execution_retention_days": {
+                  "description": "Number of days to retain saved query executions.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "replay_checkpoint_retention_days": {
+                  "description": "Number of days to retain replay checkpoints.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "run_history_retention_days": {
+                  "description": "Number of days to retain completed pipeline runs.",
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "query_execution_retention_days",
+                "replay_checkpoint_retention_days",
+                "run_history_retention_days",
+                "event_log_retention_days"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/OrganizationRetentionPolicy"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Organization-owned runtime retention policy. Project and pipeline overrides are not supported.",
+          "properties": {
+            "event_log_retention_days": {
+              "description": "Number of days to retain durable event logs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "query_execution_retention_days": {
+              "description": "Number of days to retain saved query executions.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "replay_checkpoint_retention_days": {
+              "description": "Number of days to retain replay checkpoints.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "run_history_retention_days": {
+              "description": "Number of days to retain completed pipeline runs.",
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query_execution_retention_days",
+            "replay_checkpoint_retention_days",
+            "run_history_retention_days",
+            "event_log_retention_days"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Updated effective retention policy",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid retention policy",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
             "mediaTypes": [
               "application/json"
             ]
