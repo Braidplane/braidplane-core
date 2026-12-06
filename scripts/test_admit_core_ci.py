@@ -15,7 +15,7 @@ def fixture():
            "head_branch": "main", "head_sha": "a" * 40, "head_repository": {"full_name": "Example/core"},
            "status": "completed", "conclusion": "success", "html_url": "https://github.com/Example/core/actions/runs/123"}
     names = {"verify (lint)", "verify (test)", "docs", "browser", "bruno", "community-gate", "containers",
-             "go-e2e (0)", "go-e2e (1)", "go-e2e (2)", "go-e2e (3)",
+             "go-e2e (0)", "go-e2e (1)", "go-e2e (2)", "go-e2e (3)", "go-e2e (4)",
 }
     jobs = {"total_count": len(names), "jobs": [{"name": name, "status": "completed", "conclusion": "success",
              "labels": ["ubuntu-24.04"], "runner_group_name": "GitHub Actions"} for name in sorted(names)]}
@@ -75,8 +75,7 @@ class AdmitCoreCITest(unittest.TestCase):
 
     def test_each_e2e_shard_must_succeed(self):
         run, jobs = fixture()
-        for shard in range(4):
-            name = f"go-e2e ({shard})"
+        for name in (job["name"] for job in jobs["jobs"] if job["name"].startswith("go-e2e (")):
             for condition in ("missing", "failure", "skipped"):
                 changed = copy.deepcopy(jobs)
                 if condition == "missing":
@@ -84,7 +83,7 @@ class AdmitCoreCITest(unittest.TestCase):
                     changed["total_count"] = len(changed["jobs"])
                 else:
                     next(job for job in changed["jobs"] if job["name"] == name)["conclusion"] = condition
-                with self.subTest(shard=shard, condition=condition), self.assertRaises(ValueError):
+                with self.subTest(shard=name, condition=condition), self.assertRaises(ValueError):
                     self.execute(run, changed)
 
     def test_legacy_aggregate_cannot_replace_e2e_shards(self):
