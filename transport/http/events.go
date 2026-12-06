@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -253,12 +254,19 @@ func (s *server) ListAlertPolicySourceMetadata(
 		}
 	}
 
-	response, err := s.eventsService.ListSourceMetadata(c.Context(), orgSlug, filters)
+	response, err := s.listAlertPolicySourceMetadata(c.Context(), orgSlug, filters)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(response)
+}
 
-	return c.JSON(toAPIAlertPolicySourceMetadataResponse(response))
+func (s *server) listAlertPolicySourceMetadata(ctx context.Context, org slug.Slug, filters eventssvc.SourceMetadataFilters) (api.AlertPolicySourceMetadataResponse, error) {
+	response, err := s.eventsService.ListSourceMetadata(ctx, org, filters)
+	if err != nil {
+		return api.AlertPolicySourceMetadataResponse{}, err
+	}
+	return toAPIAlertPolicySourceMetadataResponse(response), nil
 }
 
 func toEventFilters(params api.ListEventsParams) (eventssvc.ListEventsFilters, error) {

@@ -97,8 +97,8 @@ executeQuery,pending_adapter,,queued work or provider effects,,Bind the guarded 
 exportSecurityAuditEvents,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 formatPipelineSpec,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getAPIKey,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-getAlertDestination,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-getAlertPolicy,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+getAlertDestination,tool,,,exact destination and redacted legacy configuration,
+getAlertPolicy,tool,,,exact alert policy,
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 getDataSource,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 getDataSourceBinding,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
@@ -160,9 +160,9 @@ inspectODCSRevision,pending_adapter,,read,,Verify exact target and REST parity b
 introspectDataSourceSchema,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 listAlertDeliveryAttempts,tool,,,bounded recent delivery status without raw diagnostics,
-listAlertDestinations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listAlertPolicies,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listAlertPolicySourceMetadata,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listAlertDestinations,tool,,,organization scope and redacted legacy configuration,
+listAlertPolicies,tool,,,organization-scoped policy catalog,
+listAlertPolicySourceMetadata,tool,,,separately authorized event source references,
 listConnectorDescriptors,tool,,,,
 listDataSourceBindings,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listDataSourceBranches,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
@@ -184,7 +184,7 @@ listInventoryUsers,pending_policy,,read,,Define and verify separate instance aut
 listMemberInvitations,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listMembers,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
-listNotificationConnections,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter
+listNotificationConnections,tool,,,safe connection metadata only,
 listNotificationDeliveryAttempts,tool,,,exact notification delivery status without raw diagnostics,
 listNotifications,tool,,,organization notification catalog,
 listODCSContracts,pending_adapter,,read,,Verify exact target and REST parity before enabling the MCP adapter

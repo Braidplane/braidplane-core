@@ -8837,8 +8837,10 @@ type AlertDestinationType string
 // AlertPolicy Alert policy that selects notification records and binds delivery destinations.
 type AlertPolicy struct {
 	// CreatedAt Example: 2025-10-04T12:34:56Z
-	CreatedAt        Timestamp `json:"created_at"`
-	DestinationSlugs []Slug    `json:"destination_slugs"`
+	CreatedAt Timestamp `json:"created_at"`
+
+	// DestinationSlugs The remaining destinations. This list can be empty after a destination is deleted.
+	DestinationSlugs []Slug `json:"destination_slugs"`
 
 	// Enabled Example: true
 	Enabled         bool          `json:"enabled"`

@@ -277,32 +277,39 @@ func (s *server) ListAlertDestinations(
 	if err != nil {
 		return err
 	}
+	result, err := s.listAlertDestinations(c.Context(), principal, orgSlug, params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(result)
+}
 
+func (s *server) listAlertDestinations(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org slug.Slug, params api.ListAlertDestinationsParams) (api.AlertDestinationListResponse, error) {
 	response, err := s.notificationsService.ListAlertDestinations(
-		c.Context(),
+		ctx,
 		principal,
-		orgSlug,
+		org,
 		toAlertDestinationsListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.AlertDestinationListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
 	destinations := make([]api.AlertDestination, 0, len(response.Items))
 	for _, destination := range response.Items {
-		item, err := alertDestinationReadResponse(c, destination)
+		item, err := alertDestinationReadResponse(ctx, destination)
 		if err != nil {
-			return err
+			return api.AlertDestinationListResponse{}, err
 		}
 		destinations = append(destinations, item)
 	}
 
-	return c.JSON(api.AlertDestinationListResponse{
+	return api.AlertDestinationListResponse{
 		AlertDestinations: destinations,
 		HasMore:           response.HasMore,
 		NextCursor:        response.NextCursor,
 		PrevCursor:        response.PrevCursor,
-	})
+	}, nil
 }
 
 // CreateAlertDestination creates one tenant-scoped alert destination.
@@ -356,16 +363,19 @@ func (s *server) GetAlertDestination(
 		return err
 	}
 
-	destination, err := s.notificationsService.GetAlertDestination(c.Context(), principal, orgSlug, destinationSlug)
-	if err != nil {
-		return mapServiceError(err)
-	}
-
-	response, err := alertDestinationReadResponse(c, destination)
+	response, err := s.getAlertDestination(c.Context(), principal, orgSlug, destinationSlug)
 	if err != nil {
 		return err
 	}
 	return c.JSON(response)
+}
+
+func (s *server) getAlertDestination(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destinationSlug slug.Slug) (api.AlertDestination, error) {
+	destination, err := s.notificationsService.GetAlertDestination(ctx, principal, org, destinationSlug)
+	if err != nil {
+		return api.AlertDestination{}, mapServiceErrorContext(ctx, err)
+	}
+	return alertDestinationReadResponse(ctx, destination)
 }
 
 // UpdateAlertDestination replaces one tenant-scoped alert destination.
@@ -485,15 +495,22 @@ func (s *server) ListAlertPolicies(
 	if err != nil {
 		return err
 	}
+	result, err := s.listAlertPolicies(c.Context(), principal, orgSlug, params)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
 
+func (s *server) listAlertPolicies(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org slug.Slug, params api.ListAlertPoliciesParams) (api.AlertPolicyListResponse, error) {
 	response, err := s.notificationsService.ListAlertPolicies(
-		c.Context(),
+		ctx,
 		principal,
-		orgSlug,
+		org,
 		toAlertPoliciesListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.AlertPolicyListResponse{}, err
 	}
 
 	policies := make([]api.AlertPolicy, 0, len(response.Items))
@@ -501,12 +518,12 @@ func (s *server) ListAlertPolicies(
 		policies = append(policies, toAPIAlertPolicy(policy))
 	}
 
-	return c.JSON(api.AlertPolicyListResponse{
+	return api.AlertPolicyListResponse{
 		AlertPolicies: policies,
 		HasMore:       response.HasMore,
 		NextCursor:    response.NextCursor,
 		PrevCursor:    response.PrevCursor,
-	})
+	}, nil
 }
 
 // CreateAlertPolicy creates one tenant-scoped alert policy and destination bindings.
@@ -563,12 +580,20 @@ func (s *server) GetAlertPolicy(
 		return err
 	}
 
-	policy, err := s.notificationsService.GetAlertPolicy(c.Context(), principal, orgSlug, policySlug)
+	policy, err := s.getAlertPolicy(c.Context(), principal, orgSlug, policySlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPIAlertPolicy(policy))
+	return c.JSON(policy)
+}
+
+func (s *server) getAlertPolicy(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, policySlug slug.Slug) (api.AlertPolicy, error) {
+	policy, err := s.notificationsService.GetAlertPolicy(ctx, principal, org, policySlug)
+	if err != nil {
+		return api.AlertPolicy{}, err
+	}
+	return toAPIAlertPolicy(policy), nil
 }
 
 // UpdateAlertPolicy replaces one tenant-scoped alert policy and its destination bindings.
@@ -1148,9 +1173,9 @@ func toAPIAlertDestination(destination *model.AlertDestination) api.AlertDestina
 	}
 }
 
-func alertDestinationReadResponse(c fiber.Ctx, destination *model.AlertDestination) (api.AlertDestination, error) {
+func alertDestinationReadResponse(ctx context.Context, destination *model.AlertDestination) (api.AlertDestination, error) {
 	response := toAPIAlertDestination(destination)
-	if authorization.DelegatedSource(c.Context()) == "" {
+	if authorization.DelegatedSource(ctx) == "" {
 		return response, nil
 	}
 	// Re-encode the known adapter shape to drop fields in older stored records.

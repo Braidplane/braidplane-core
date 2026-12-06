@@ -24123,9 +24123,9 @@ components:
           $ref: '#/components/schemas/AlertPolicySourceRef'
         destination_slugs:
           type: array
+          description: The remaining destinations. This list can be empty after a destination is deleted.
           items:
             $ref: '#/components/schemas/Slug'
-          minItems: 1
         enabled:
           type: boolean
           example: true

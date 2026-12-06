@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"net/http"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
@@ -19,15 +20,23 @@ func (s *server) ListNotificationConnections(c fiber.Ctx, rawOrg api.SlugParam) 
 	if err := s.canOrg(c, org, model.Read, model.ResourceAlertDestinations); err != nil {
 		return err
 	}
-	connections, err := s.credentialsService.ListNotificationConnections(c.Context(), org)
+	result, err := s.listNotificationConnections(c.Context(), org)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listNotificationConnections(ctx context.Context, org slug.Slug) ([]api.NotificationConnection, error) {
+	connections, err := s.credentialsService.ListNotificationConnections(ctx, org)
+	if err != nil {
+		return nil, err
 	}
 	result := make([]api.NotificationConnection, 0, len(connections))
 	for _, connection := range connections {
 		result = append(result, notificationConnectionToHTTP(connection))
 	}
-	return c.JSON(result)
+	return result, nil
 }
 
 func (s *server) CreateNotificationConnection(c fiber.Ctx, rawOrg api.SlugParam) error {

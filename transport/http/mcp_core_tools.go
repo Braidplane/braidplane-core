@@ -34,7 +34,7 @@ type MCPPublicToolContract struct {
 func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	tools := make([]MCPPublicToolContract, 0, len(mcpCoreToolDefinitions))
 	for _, tool := range mcpCoreToolDefinitions {
-		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		contract, err := coreMCPOperationSchema(tool)
 		if err != nil {
 			return nil, err
 		}
@@ -43,7 +43,20 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 	return tools, nil
 }
 
+func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, error) {
+	if tool.Operation == "listNotificationConnections" {
+		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, "connections")
+	}
+	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+}
+
 var mcpCoreToolDefinitions = []mcpCoreTool{
+	{"list_alert_destinations", "listAlertDestinations", "200", "lists authorized alert destinations", "organization scope and legacy configuration redaction", nil},
+	{"get_alert_destination", "getAlertDestination", "200", "reads one alert destination", "exact destination scope and legacy configuration redaction", nil},
+	{"list_alert_policies", "listAlertPolicies", "200", "lists authorized alert policies", "organization scope and page parity", nil},
+	{"get_alert_policy", "getAlertPolicy", "200", "reads one alert policy", "exact policy scope", nil},
+	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
+	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
 	{"list_notifications", "listNotifications", "200", "lists authorized notification records", "organization scope and page parity", nil},
 	{"get_notification", "getNotification", "200", "reads one notification record", "exact notification scope", nil},
 	{"list_notification_delivery_attempts", "listNotificationDeliveryAttempts", "200", "lists delivery status for one notification", "exact notification scope and provider diagnostic redaction", nil},
@@ -95,6 +108,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"listAlertDestinations":            {s.prepareMCPListAlertDestinations, notificationsAvailable},
+		"getAlertDestination":              {s.prepareMCPGetAlertDestination, notificationsAvailable},
+		"listAlertPolicies":                {s.prepareMCPListAlertPolicies, notificationsAvailable},
+		"getAlertPolicy":                   {s.prepareMCPGetAlertPolicy, notificationsAvailable},
+		"listAlertPolicySourceMetadata":    {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},
+		"listNotificationConnections":      {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
 		"listNotifications":                {s.prepareMCPListNotifications, notificationsAvailable},
 		"getNotification":                  {s.prepareMCPGetNotification, notificationsAvailable},
 		"listNotificationDeliveryAttempts": {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},

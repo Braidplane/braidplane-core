@@ -57,10 +57,11 @@ type MCPInvocation struct {
 	Execute          func(context.Context, slug.Slug) (any, error)
 }
 
-// MCPAdditionalCheck checks another target for the same action and resource.
+// MCPAdditionalCheck checks another target under the same operation. An omitted resource inherits the primary resource.
 type MCPAdditionalCheck struct {
-	Target  model.AuthorizationTarget
-	Purpose string
+	Resource model.Resource
+	Target   model.AuthorizationTarget
+	Purpose  string
 }
 
 type mcpCatalogEntry struct {
@@ -312,8 +313,12 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return safeMCPToolError(err)
 	}
 	for _, check := range invocation.AdditionalChecks {
-		policyInput.Target, policyInput.CheckPurpose = check.Target, check.Purpose
-		ctx, err = s.authorizeRequest(ctx, policyInput, false)
+		input := policyInput
+		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Resource != model.ResourceUnknown {
+			input.Resource = check.Resource
+		}
+		ctx, err = s.authorizeRequest(ctx, input, false)
 		if err != nil {
 			return safeMCPToolError(err)
 		}
