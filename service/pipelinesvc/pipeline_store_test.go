@@ -456,6 +456,7 @@ func (f *fakePipelineReferenceRepo) ListVersions(
 	ctx context.Context,
 	_ postgres.DBTX,
 	orgSlug, _, pipelineSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*pipelinesrepo.PipelineVersion, error) {
 	if f.listVersionsFn != nil {
 		return f.listVersionsFn(ctx, orgSlug, pipelineSlug)
@@ -502,6 +503,7 @@ func (f *fakePipelineReferenceRepo) ListDeployments(
 	ctx context.Context,
 	_ postgres.DBTX,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
+	req model.ListRequest,
 ) ([]*pipelinesrepo.PipelineDeployment, error) {
 	if f.listDeploymentsFn != nil {
 		return f.listDeploymentsFn(ctx, orgSlug, projectSlug, environmentSlug)

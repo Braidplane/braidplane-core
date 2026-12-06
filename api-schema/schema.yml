@@ -1679,6 +1679,19 @@ paths:
       description: Includes grants added to members and API keys. Their primary organization roles are managed separately.
       operationId: listRoleGrants
       tags: [roles]
+      parameters:
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
+        - name: subject_kind
+          in: query
+          schema:
+            type: string
+            enum: [member, api_key]
+        - name: subject_slug
+          in: query
+          schema:
+            $ref: '#/components/schemas/Slug'
       responses:
         '200':
           description: Role grants
@@ -1686,6 +1699,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RoleGrantList'
+        '400':
+          description: Invalid pagination parameters, cursor, or subject filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Organization role read permission required
     post:
@@ -1936,7 +1955,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2138,7 +2157,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2545,7 +2564,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2744,7 +2763,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -2880,7 +2899,7 @@ paths:
             example: desc
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -3039,6 +3058,7 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of data source refs
@@ -3154,6 +3174,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of environment data source bindings
@@ -5775,16 +5796,15 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipeline-creations:
     get:
       summary: List recorded first-pipeline proposals
-      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+      description: Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
       operationId: listPipelineCreationProposals
       tags: [pipelines]
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/LimitParam'
-        - name: cursor
-          in: query
-          schema: { $ref: '#/components/schemas/Slug' }
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: Recorded proposals and continuation cursor
@@ -7085,7 +7105,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions:
     get:
       summary: List pipeline versions
-      description: Lists persisted versions for a pipeline, newest first.
+      description: Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
       tags:
         - pipelines
       operationId: listPipelineVersions
@@ -7093,6 +7113,9 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/PipelineSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: List of pipeline versions
@@ -7100,6 +7123,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineVersionListResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7255,7 +7284,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments:
     get:
       summary: List pipeline deployments
-      description: Lists deployed pipeline version pointers for one project environment.
+      description: Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
       tags:
         - pipelines
       operationId: listPipelineDeployments
@@ -7263,6 +7292,9 @@ paths:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
       responses:
         '200':
           description: Pipeline deployments in the environment
@@ -7270,6 +7302,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineDeploymentListResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7349,6 +7387,17 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PageDirectionParam'
+        - name: pipeline_slug
+          in: query
+          description: Limit results to triggers for this pipeline.
+          schema:
+            $ref: '#/components/schemas/Slug'
+        - name: enabled
+          in: query
+          description: Include only triggers with this enabled state.
+          schema:
+            type: boolean
       responses:
         '200':
           description: List of pipeline triggers
@@ -7358,6 +7407,12 @@ paths:
                 $ref: '#/components/schemas/PipelineTriggerListResponse'
         '401':
           description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Invalid pagination parameters or cursor
           content:
             application/json:
               schema:
@@ -8370,7 +8425,7 @@ paths:
         - $ref: '#/components/parameters/OrderParam'
         - name: direction
           in: query
-          description: Page direction (next for forward navigation, prev for backward navigation)
+          description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
           required: false
           schema:
             type: string
@@ -10356,11 +10411,10 @@ components:
     CursorParam:
       name: cursor
       in: query
-      description: Cursor for pagination (from previous response's next_cursor). Format depends on sort_by parameter.
+      description: Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
       required: false
       schema:
         type: string
-        example: "2025-10-04T12:34:56Z_987e6543-e21b-34c5-d678-123456789abc"
 
     OrderParam:
       name: order
@@ -10377,7 +10431,7 @@ components:
     PageDirectionParam:
       name: direction
       in: query
-      description: Page direction (next for forward navigation, prev for backward navigation)
+      description: Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page.
       required: false
       schema:
         type: string
@@ -12229,7 +12283,8 @@ components:
           type: array
           items: { $ref: '#/components/schemas/PipelineCreationProposal' }
         has_more: { type: boolean }
-        next_cursor: { $ref: '#/components/schemas/Slug' }
+        next_cursor: { type: string }
+        prev_cursor: { type: string }
 
     PipelineCreationProposal:
       type: object
@@ -13325,6 +13380,9 @@ components:
       required: [grants]
       properties:
         grants: {type: array, items: {$ref: '#/components/schemas/RoleGrant'}}
+        has_more: {type: boolean}
+        next_cursor: {type: string}
+        prev_cursor: {type: string}
 
     NewOrgRole:
       type: object
@@ -19655,6 +19713,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PipelineVersionRef'
+        has_more:
+          type: boolean
+          description: Whether there is a next page. Present for paged requests.
+        next_cursor:
+          type: string
+          description: Opaque cursor for the next page, when available.
+        prev_cursor:
+          type: string
+          description: Opaque cursor for the previous page, when available.
       required:
         - versions
 
@@ -20180,6 +20247,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PipelineDeployment'
+        has_more:
+          type: boolean
+          description: Whether there is a next page. Present for paged requests.
+        next_cursor:
+          type: string
+          description: Opaque cursor for the next page, when available.
+        prev_cursor:
+          type: string
+          description: Opaque cursor for the previous page, when available.
       required:
         - deployments
 

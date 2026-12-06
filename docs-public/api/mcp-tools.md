@@ -73,7 +73,7 @@ REST responses
 
 ## `list_pipeline_creation_proposals`
 
-Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. The cursor is the last creation slug returned. Delegated users see proposals they initiated, with provider review links and branch details omitted.
+Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
 
 OpenAPI operation `listPipelineCreationProposals` uses `GET /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
 
@@ -133,13 +133,14 @@ REST responses
 
 ## `list_pipeline_versions`
 
-Lists persisted versions for a pipeline, newest first.
+Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineVersions` uses `GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions`.
 
 REST responses
 
 - `200` List of pipeline versions
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Pipeline not found
 
@@ -158,13 +159,14 @@ REST responses
 
 ## `list_pipeline_deployments`
 
-Lists deployed pipeline version pointers for one project environment.
+Lists deployed pipeline version pointers for one project environment. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
 
 OpenAPI operation `listPipelineDeployments` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-deployments`.
 
 REST responses
 
 - `200` Pipeline deployments in the environment
+- `400` Invalid pagination parameters or cursor
 - `403` Forbidden
 - `404` Environment not found
 

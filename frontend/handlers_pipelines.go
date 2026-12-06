@@ -1520,26 +1520,38 @@ func (r *Router) listPipelineDeploymentsViaAPI(
 	projectSlug string,
 	environmentSlug string,
 ) (*api.PipelineDeploymentListResponse, int, *api.ErrorResponse, error) {
-	resp, err := r.apiClient.ListPipelineDeploymentsWithResponse(
-		ctx,
-		organizationSlug,
-		projectSlugForAPI(projectSlug),
-		environmentSlug,
-		frontendRequestEditor(ctx, cookieHeader),
-	)
-	if err != nil {
-		return nil, http.StatusInternalServerError, nil, xerror.Unexpected().With(err)
+	params := &api.ListPipelineDeploymentsParams{Limit: new(api.LimitParam(100))}
+	result := &api.PipelineDeploymentListResponse{Deployments: []api.PipelineDeployment{}}
+	seen := map[string]bool{}
+	for {
+		resp, err := r.apiClient.ListPipelineDeploymentsWithResponse(
+			ctx,
+			organizationSlug,
+			projectSlugForAPI(projectSlug),
+			environmentSlug,
+			params,
+			frontendRequestEditor(ctx, cookieHeader),
+		)
+		if err != nil {
+			return nil, http.StatusInternalServerError, nil, xerror.Unexpected().With(err)
+		}
+		if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
+			return nil, resp.StatusCode(), parseAPIErrorResponse(resp.Body), xerror.Unexpected().Detailf(
+				"list pipeline deployments api returned status %d",
+				resp.StatusCode(),
+			)
+		}
+		result.Deployments = append(result.Deployments, resp.JSON200.Deployments...)
+		if resp.JSON200.HasMore == nil || !*resp.JSON200.HasMore {
+			return result, http.StatusOK, nil, nil
+		}
+		cursor := resp.JSON200.NextCursor
+		if cursor == nil || *cursor == "" || seen[*cursor] {
+			return nil, http.StatusInternalServerError, nil, xerror.Unexpected().Detail("invalid deployment pagination cursor")
+		}
+		seen[*cursor] = true
+		params.Cursor = cursor
 	}
-
-	if resp.StatusCode() == http.StatusOK && resp.JSON200 != nil {
-		return resp.JSON200, http.StatusOK, nil, nil
-	}
-
-	errResp := parseAPIErrorResponse(resp.Body)
-	return nil, resp.StatusCode(), errResp, xerror.Unexpected().Detailf(
-		"list pipeline deployments api returned status %d",
-		resp.StatusCode(),
-	)
 }
 
 // getPipelineDeploymentViaAPI loads one environment-scoped deployment pointer through the generated API client.
