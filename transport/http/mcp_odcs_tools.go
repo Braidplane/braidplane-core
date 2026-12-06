@@ -25,7 +25,7 @@ type mcpODCSArgs[Query any] struct {
 
 func validateRawMCPODCSBody(operation string, raw json.RawMessage) error {
 	switch operation {
-	case "createODCSContract", "updateODCSContract", "createODCSRevision":
+	case "createODCSContract", "updateODCSContract", "createODCSRevision", "previewODCSRevisionImpact":
 		var args struct {
 			Body json.RawMessage `json:"body"`
 		}
@@ -197,11 +197,30 @@ func (s *server) prepareMCPPreviewODCSRevisionImpact(raw json.RawMessage) (MCPIn
 	if err != nil {
 		return MCPInvocation{}, err
 	}
-	var body api.ODCSRevisionImpactRequest
+	type planSelection struct {
+		api.ODCSImpactPlanSelection
+		ProjectionInput *mcpInteger `json:"projection_input"`
+	}
+	var body struct {
+		api.ODCSRevisionImpactRequest
+		FromPlan *planSelection `json:"from_plan"`
+		ToPlan   *planSelection `json:"to_plan"`
+	}
 	if err := decodeODCSBody(args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
-	impact, err := odcsRevisionImpactRequest(body)
+	selectionToAPI := func(selection *planSelection) *api.ODCSImpactPlanSelection {
+		if selection == nil {
+			return nil
+		}
+		if selection.ProjectionInput != nil {
+			selection.ODCSImpactPlanSelection.ProjectionInput = new(int(*selection.ProjectionInput))
+		}
+		return &selection.ODCSImpactPlanSelection
+	}
+	request := body.ODCSRevisionImpactRequest
+	request.FromPlan, request.ToPlan = selectionToAPI(body.FromPlan), selectionToAPI(body.ToPlan)
+	impact, err := odcsRevisionImpactRequest(request)
 	if err != nil {
 		return MCPInvocation{}, err
 	}

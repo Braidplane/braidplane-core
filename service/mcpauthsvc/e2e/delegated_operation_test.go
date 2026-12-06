@@ -947,6 +947,9 @@ VALUES (10,19,NULL,81,'project','projects',11),(10,NULL,15,81,'project','project
 			admission.afterWriteCheck = nil
 			require.Equal(t, 1, admissionChecks)
 			require.JSONEq(t, preview, mcpStructuredResult(t, reply))
+			const duplicateField = `{"from_revision_slug":"v1","to_revision_slug":"v2","to_revision_slug":"v2"}`
+			request(t, http.MethodPost, first+impactPath, token, duplicateField, http.StatusBadRequest)
+			require.Contains(t, previewMCP(token, duplicateField), "VALIDATION_FAILED")
 			request(t, http.MethodPost, second+impactPath, token, requestBody, http.StatusUnauthorized)
 			// With both pipeline targets authorized, the request reaches retained plan lookup.
 			missingPlan := fmt.Sprintf(`{"from_revision_slug":"v1","to_revision_slug":"v2",
@@ -956,7 +959,8 @@ VALUES (10,19,NULL,81,'project','projects',11),(10,NULL,15,81,'project','project
 			require.Contains(t, previewMCP(token, missingPlan), "VALIDATION_FAILED")
 			missingPlanTarget := strings.Replace(missingPlan, `"to_plan":{"pipeline_slug":"impact-candidate"`, `"to_plan":{"pipeline_slug":"missing"`, 1)
 			request(t, http.MethodPost, first+impactPath, token, missingPlanTarget, http.StatusForbidden)
-			require.Contains(t, previewMCP(token, missingPlanTarget), "AUTH_FORBIDDEN")
+			decimalProjection := strings.ReplaceAll(missingPlanTarget, `"digest":`, `"projection_input":0.0,"digest":`)
+			require.Contains(t, previewMCP(token, decimalProjection), "AUTH_FORBIDDEN")
 		}
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=14 AND target_kind='contracts'
 AND target_id=(SELECT id FROM odcs_contracts WHERE organization_id=10 AND project_id=11 AND slug='impact-orders')`)
