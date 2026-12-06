@@ -2,7 +2,6 @@ package views
 
 import (
 	"fmt"
-	"strings"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 )
@@ -211,18 +210,5 @@ templ EventsPageContent(
 			</table>
 		</div>
 	}
-	if prevCursor != "" || hasMore {
-		<div class="mt-6 flex items-center justify-end gap-2">
-			if prevCursor != "" {
-				<a class="btn btn-sm btn-outline" href={ templ.URL(buildEventsListHref(orgSlug, prevCursor, "prev", filters)) }>Previous</a>
-			} else {
-				<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-			}
-			if hasMore && strings.TrimSpace(nextCursor) != "" {
-				<a class="btn btn-sm btn-outline" href={ templ.URL(buildEventsListHref(orgSlug, nextCursor, "next", filters)) }>Next</a>
-			} else {
-				<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-			}
-		</div>
-	}
+	@PageNavigation("Event pages", pageLink(prevCursor, buildEventsListHref(orgSlug, prevCursor, "prev", filters)), pageLink(nextCursor, buildEventsListHref(orgSlug, nextCursor, "next", filters)), "")
 }

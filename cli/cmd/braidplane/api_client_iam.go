@@ -8,8 +8,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-func (c *cliAPIClient) listRoleGrants(ctx context.Context) (*api.RoleGrantList, error) {
-	resp, err := c.openapi.ListRoleGrantsWithResponse(ctx, c.organization)
+func (c *cliAPIClient) listRoleGrants(ctx context.Context, params *api.ListRoleGrantsParams) (*api.RoleGrantList, error) {
+	resp, err := c.openapi.ListRoleGrantsWithResponse(ctx, c.organization, params)
 	if err != nil {
 		return nil, xerror.Wrapf("list role grants: %w", err)
 	}

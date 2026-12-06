@@ -1,9 +1,11 @@
 package apischema
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/apischema"
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
@@ -138,6 +140,24 @@ func TestMCPQueryParameterOmissionLeavesRESTSourceIntact(t *testing.T) {
 	require.Contains(t, string(projected.InputSchema), `"entity_slug"`)
 	_, err = MCPOperationSchema("listSecurityAuditEvents", "200", MCPFieldOmission{QueryParameter: "fixture-absent"})
 	require.ErrorContains(t, err, "cannot omit optional MCP query parameter")
+}
+
+func TestMCPHTTPAcknowledgementRequiresScalarValue(t *testing.T) {
+	raw, err := MCPObjectSchema("HTTPAcknowledgementCheck")
+	require.NoError(t, err)
+	schema := compileExport(t, raw)
+	for _, value := range []any{"ok", true, 1.5, json.Number("1e309")} {
+		require.NoError(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+	for _, value := range []any{nil, map[string]any{}, []any{}} {
+		require.Error(t, schema.Validate(map[string]any{"path": "status", "equals": value}))
+	}
+
+	rest, err := openapi3.NewLoader().LoadFromData(Source())
+	require.NoError(t, err)
+	require.NoError(t, rest.Components.Schemas["HTTPAcknowledgementCheck"].Value.VisitJSON(map[string]any{
+		"path": "status", "equals": json.Number("1e309"),
+	}))
 }
 
 func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {

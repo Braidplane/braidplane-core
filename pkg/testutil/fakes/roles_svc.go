@@ -11,7 +11,7 @@ import (
 type RolesService struct {
 	RevokeRoleGrantFn           func(ctx context.Context, orgSlug, grantSlug slug.Slug, actor model.EventActor) error
 	CreateRoleGrantFn           func(ctx context.Context, orgSlug slug.Slug, actor model.EventActor, grant model.NewRoleGrant) (*model.RoleGrant, error)
-	ListRoleGrantsFn            func(ctx context.Context, orgSlug slug.Slug) ([]model.RoleGrant, error)
+	ListRoleGrantsFn            func(ctx context.Context, orgSlug slug.Slug, req model.RoleGrantListRequest) (model.ListResponse[model.RoleGrant], error)
 	CreateRoleWithPermissionsFn func(ctx context.Context, orgSlug slug.Slug, actor model.EventActor, newRole model.NewRole, perms []model.RolePermission) (*model.OrgRole, error)
 	CreateDefaultRolesFn        func(ctx context.Context, orgSlug slug.Slug) error
 	UpdateRoleWithPermissionsFn func(ctx context.Context, orgSlug, roleSlug slug.Slug, actor model.EventActor, update model.UpdateRole, perms []model.RolePermission) error
@@ -128,8 +128,8 @@ func (f *RolesService) ListRolePermissions(
 	return []model.RolePermission{}, nil
 }
 
-func (f *RolesService) ListRoleGrants(ctx context.Context, orgSlug slug.Slug) ([]model.RoleGrant, error) {
-	return f.ListRoleGrantsFn(ctx, orgSlug)
+func (f *RolesService) ListRoleGrants(ctx context.Context, orgSlug slug.Slug, req model.RoleGrantListRequest) (model.ListResponse[model.RoleGrant], error) {
+	return f.ListRoleGrantsFn(ctx, orgSlug, req)
 }
 
 func (f *RolesService) CreateRoleGrant(ctx context.Context, orgSlug slug.Slug, actor model.EventActor, grant model.NewRoleGrant) (*model.RoleGrant, error) {

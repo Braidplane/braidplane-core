@@ -2,16 +2,19 @@ package frontend
 
 import (
 	"encoding/json"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+	"github.com/Braidplane/braidplane-core/frontend/views"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/session"
@@ -271,6 +274,71 @@ func TestODCSCatalogInspection(t *testing.T) {
 			if scenario != "Consumers" && scenario != "ProjectionInputs" {
 				require.Zero(t, impactCalls.Load())
 			}
+		})
+	}
+}
+
+func TestODCSCatalogPagesPreserveSelectorAndDefinitionReturn(t *testing.T) {
+	t.Parallel()
+	const catalog = "/orgs/acme-hq/projects/ops/contracts"
+	const backend = "/api/organizations/acme-hq/projects/ops/contracts"
+	const definition = "/orgs/acme-hq/projects/ops/pipelines/daily-sync?section=definition#definition-inspector"
+
+	for _, tc := range []struct {
+		name, path, contract, items, label string
+	}{
+		{name: "contracts", path: backend, items: "contracts", label: "Contract pages"},
+		{name: "revisions", path: backend + "/orders/revisions", contract: "orders", items: "revisions", label: "Revision pages"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if handleTestAdminRolePermissions(w, r) {
+					return
+				}
+				if r.URL.Path == "/api/organizations" {
+					writeJSON(w, `{"organizations":[{"slug":"acme-hq","name":"Acme","member_role":"admin"}]}`)
+					return
+				}
+				if r.URL.Path != tc.path {
+					http.NotFound(w, r)
+					return
+				}
+				assert.Equal(t, "before+cursor", r.URL.Query().Get("cursor"))
+				assert.Equal(t, "prev", r.URL.Query().Get("direction"))
+				assert.Equal(t, "20", r.URL.Query().Get("limit"))
+				writeJSON(w, `{"`+tc.items+`":[],"has_more":true,"next_cursor":"after+cursor"}`)
+			}))
+			t.Cleanup(server.Close)
+
+			store := session.NewStore()
+			router, err := newHandlerTestRouter(server.URL, slog.New(slog.DiscardHandler), store)
+			require.NoError(t, err)
+			app := fiber.New()
+			registerTestSessionRoute(app, store)
+			router.RegisterRoutes(app, CommunityPresentation{})
+
+			query := url.Values{
+				"selector": {"1"}, "cursor": {"before+cursor"}, "direction": {"prev"}, "definition_return": {definition},
+			}
+			if tc.contract != "" {
+				query.Set("contract", tc.contract)
+			}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, catalog+"?"+query.Encode(), nil)
+			req.Header.Set("Cookie", getAuthenticatedSessionCookie(t, app))
+			resp, err := app.Test(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Contains(t, string(body), `aria-label="`+tc.label+`"`)
+			require.Contains(t, string(body), `disabled>Previous</button>`)
+
+			query.Set("cursor", "after+cursor")
+			query.Set("direction", "next")
+			query.Set("definition_return", views.DefinitionReturnHref(definition, "acme-hq", "ops"))
+			require.Contains(t, string(body), `href="`+html.EscapeString(catalog+"?"+query.Encode())+`"`)
+			require.Contains(t, string(body), `hx-push-url="false"`)
 		})
 	}
 }

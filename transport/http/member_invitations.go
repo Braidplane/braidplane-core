@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -113,12 +114,20 @@ func (s *server) GetMemberInvitation(
 		return err
 	}
 
-	invitation, err := s.membersService.GetMemberInvitation(c.Context(), orgSlug, invitationSlug)
+	invitation, err := s.getMemberInvitation(c.Context(), orgSlug, invitationSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(memberInvitationToHTTP(*invitation))
+	return c.JSON(invitation)
+}
+
+func (s *server) getMemberInvitation(ctx context.Context, org, invitationSlug slug.Slug) (api.MemberInvitation, error) {
+	invitation, err := s.membersService.GetMemberInvitation(ctx, org, invitationSlug)
+	if err != nil {
+		return api.MemberInvitation{}, err
+	}
+	return memberInvitationToHTTP(*invitation), nil
 }
 
 // ResendMemberInvitation rotates a pending invitation token and queues a new email.

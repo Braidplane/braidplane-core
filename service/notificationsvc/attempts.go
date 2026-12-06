@@ -72,7 +72,7 @@ func (s *service) ListAlertDeliveryAttempts(
 
 	return model.ListResponse[*model.AlertDeliveryAttempt]{
 		Items:      ret,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil

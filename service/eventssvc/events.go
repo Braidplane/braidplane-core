@@ -3,7 +3,6 @@ package eventssvc
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
@@ -161,20 +160,14 @@ func (s *service) ListEvents(
 	}
 
 	ret, hasMore := model.FinalizePage(ret, normalized)
-	cursorParts := func(item *model.Event, _ string) (string, string) {
-		return item.OccurredAt.Format(time.RFC3339Nano), item.Slug.String()
-	}
-	nextCursor, prevCursor := model.BuildBoundaryCursors(ret, normalized, hasMore, cursorParts)
-	if normalized.Direction == model.ListDirectionPrev {
-		nextCursor = nil
-		if normalized.Cursor != "" && len(ret) > 0 {
-			value, name := cursorParts(ret[len(ret)-1], normalized.SortBy)
-			nextCursor = model.EncodeCursor(value, name)
-		}
-		if !hasMore {
-			prevCursor = nil
-		}
-	}
+	nextCursor, prevCursor := model.BuildBoundaryCursors(
+		ret,
+		normalized,
+		hasMore,
+		func(item *model.Event, _ string) (value, slugValue string) {
+			return item.OccurredAt.Format("2006-01-02T15:04:05.999999999Z07:00"), item.Slug.String()
+		},
+	)
 
 	return model.ListResponse[*model.Event]{
 		Items:      ret,

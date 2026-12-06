@@ -1602,7 +1602,7 @@ func (f *fakeDataSourceRefsService) DeleteDataSourceRefsForPipeline(
 type fakePipelineTriggersService struct {
 	CreatePipelineTriggerFn               func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.NewPipelineTrigger, model.EventActor) (*model.PipelineTrigger, error)
 	GetPipelineTriggerFn                  func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.PipelineTrigger, error)
-	ListPipelineTriggersFn                func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) (model.ListResponse[model.PipelineTrigger], error)
+	ListPipelineTriggersFn                func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.PipelineTriggerListRequest) (model.ListResponse[model.PipelineTrigger], error)
 	ListPipelineScheduleFiresFn           func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) (pipelinetriggersvc.ScheduleFireList, error)
 	ListPipelineRunTriggerRetryAttemptsFn func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) ([]model.PipelineTriggerRetryAttempt, error)
 	UpdatePipelineTriggerFn               func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.UpdatePipelineTrigger, model.EventActor) (*model.PipelineTrigger, error)
@@ -1635,7 +1635,7 @@ func (f *fakePipelineTriggersService) GetPipelineTrigger(
 func (f *fakePipelineTriggersService) ListPipelineTriggers(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
-	req model.ListRequest,
+	req model.PipelineTriggerListRequest,
 ) (model.ListResponse[model.PipelineTrigger], error) {
 	if f.ListPipelineTriggersFn != nil {
 		return f.ListPipelineTriggersFn(ctx, orgSlug, projectSlug, environmentSlug, req)
@@ -2351,7 +2351,8 @@ type fakePipelinesService struct {
 	ListVersionsFn func(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
-	) ([]*pipelinesvc.PipelineVersionSummary, error)
+		req *model.ListRequest,
+	) (model.ListResponse[*pipelinesvc.PipelineVersionSummary], error)
 	GetVersionFn func(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug slug.Slug,
@@ -2360,7 +2361,8 @@ type fakePipelinesService struct {
 	ListDeploymentsFn func(
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug slug.Slug,
-	) ([]*pipelinesvc.PipelineDeploymentDetail, error)
+		req *model.ListRequest,
+	) (model.ListResponse[*pipelinesvc.PipelineDeploymentDetail], error)
 	CompareDeploymentFn func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, json.RawMessage) (*pipelinesvc.PipelineDeploymentComparison, error)
 	PreviewDeploymentFn func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, pipelinesvc.DeployPipelineRequest) (*pipelinesvc.PipelineDeploymentPreview, error)
 	GetDeploymentFn     func(
@@ -2590,12 +2592,13 @@ func (f *fakePipelinesService) RefreshDraftProposal(
 func (f *fakePipelinesService) ListVersions(
 	ctx context.Context,
 	orgSlug, projectSlug, pipelineSlug slug.Slug,
-) ([]*pipelinesvc.PipelineVersionSummary, error) {
+	req *model.ListRequest,
+) (model.ListResponse[*pipelinesvc.PipelineVersionSummary], error) {
 	if f.ListVersionsFn != nil {
-		return f.ListVersionsFn(ctx, orgSlug, projectSlug, pipelineSlug)
+		return f.ListVersionsFn(ctx, orgSlug, projectSlug, pipelineSlug, req)
 	}
 
-	return nil, errFakePipelinesServiceFnNotSet
+	return model.ListResponse[*pipelinesvc.PipelineVersionSummary]{}, errFakePipelinesServiceFnNotSet
 }
 
 func (f *fakePipelinesService) GetVersion(
@@ -2613,12 +2616,13 @@ func (f *fakePipelinesService) GetVersion(
 func (f *fakePipelinesService) ListDeployments(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
-) ([]*pipelinesvc.PipelineDeploymentDetail, error) {
+	req *model.ListRequest,
+) (model.ListResponse[*pipelinesvc.PipelineDeploymentDetail], error) {
 	if f.ListDeploymentsFn != nil {
-		return f.ListDeploymentsFn(ctx, orgSlug, projectSlug, environmentSlug)
+		return f.ListDeploymentsFn(ctx, orgSlug, projectSlug, environmentSlug, req)
 	}
 
-	return nil, errFakePipelinesServiceFnNotSet
+	return model.ListResponse[*pipelinesvc.PipelineDeploymentDetail]{}, errFakePipelinesServiceFnNotSet
 }
 
 func (f *fakePipelinesService) CompareDeployment(

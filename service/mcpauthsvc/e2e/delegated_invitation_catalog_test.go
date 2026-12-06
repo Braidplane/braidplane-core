@@ -14,9 +14,10 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 )
 
-func checkInvitationCatalog(t *testing.T, db *pgxpool.Pool, audit *projectAudit, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string) {
+func checkInvitationCatalog(t *testing.T, db *pgxpool.Pool, audit *projectAudit, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
 	t.Helper()
 	const path = "/organizations/first/member-invitations"
+	const getArgs = `{"path":{"invitation_slug":"expired-invite"}}`
 	exec := func(statement string) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), statement)
@@ -45,6 +46,7 @@ VALUES (10,19,NULL,181,'resource','member_invitations',181),(10,NULL,15,181,'res
 	for _, token := range []string{user, machine} {
 		request(t, http.MethodGet, path, token, "", http.StatusForbidden)
 		body := request(t, http.MethodGet, path+"/expired-invite", token, "", http.StatusOK)
+		require.JSONEq(t, body, mcpStructuredResult(t, call(token, "get_member_invitation", getArgs, http.StatusOK)))
 		var invitation api.MemberInvitation
 		require.NoError(t, json.Unmarshal([]byte(body), &invitation))
 		require.Equal(t, "expired", string(invitation.Status))
@@ -57,6 +59,9 @@ VALUES (10,19,NULL,181,'resource','member_invitations',181),(10,NULL,15,181,'res
 		require.Contains(t, body, `"accepted_user_slug":null`)
 		require.NotContains(t, body, "synthetic-invitation-secret")
 		request(t, http.MethodGet, path+"/other-expired-invite", token, "", http.StatusForbidden)
+		denied := call(token, "get_member_invitation", `{"path":{"invitation_slug":"other-expired-invite"}}`, http.StatusOK)
+		require.Contains(t, denied, `"isError":true`)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
 		request(t, http.MethodGet, "/organizations/second/member-invitations/expired-invite", token, "", http.StatusUnauthorized)
 	}
 	exec(`
@@ -94,5 +99,8 @@ SELECT count(*) FROM organization_member_invitations WHERE id IN (181,182,183,18
 	require.Equal(t, "expired", storedStatus)
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=181`)
 	request(t, http.MethodGet, path+"/expired-invite", user, "", http.StatusForbidden)
+	denied := call(user, "get_member_invitation", getArgs, http.StatusOK)
+	require.Contains(t, denied, `"isError":true`)
+	require.Contains(t, denied, "AUTH_FORBIDDEN")
 	request(t, http.MethodGet, path, machine, "", http.StatusForbidden)
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -15,7 +16,7 @@ import (
 )
 
 type pipelineCreationService interface {
-	List(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int) (*pipelinesvc.CreationProposalPage, error)
+	List(context.Context, slug.Slug, slug.Slug, slug.Slug, model.ListRequest) (*pipelinesvc.CreationProposalPage, error)
 	Create(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, *pipelinespec.Pipeline) (*pipelinesvc.CreationProposal, error)
 	Get(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinesvc.CreationProposal, error)
 }
@@ -37,33 +38,24 @@ func (s *server) ListPipelineCreationProposals(c fiber.Ctx, orgParam api.SlugPar
 }
 
 func (s *server) listPipelineCreationProposals(ctx context.Context, org, project, owner slug.Slug, params api.ListPipelineCreationProposalsParams) (api.PipelineCreationProposalListResponse, error) {
-	var after slug.Slug
-	if params.Cursor != nil {
-		cursor, err := slug.New(*params.Cursor)
-		if err != nil {
-			return api.PipelineCreationProposalListResponse{}, apierror.ValidationFailed("invalid creation cursor")
-		}
-		after = cursor
-	}
 	limit := 20
 	if params.Limit != nil {
 		limit = int(*params.Limit)
 	}
-	page, err := s.pipelineCreationsService.List(ctx, org, project, owner, after, limit)
+	req := model.ListRequest{
+		Limit: limit, Cursor: ptr.Value(params.Cursor), Direction: string(ptr.Value(params.Direction)),
+	}
+	page, err := s.pipelineCreationsService.List(ctx, org, project, owner, req)
 	if err != nil {
 		return api.PipelineCreationProposalListResponse{}, mapServiceErrorContext(ctx, err)
 	}
-	response := api.PipelineCreationProposalListResponse{PipelineCreations: make([]api.PipelineCreationProposal, 0, len(page.Items)), HasMore: page.HasMore}
+	response := api.PipelineCreationProposalListResponse{PipelineCreations: make([]api.PipelineCreationProposal, 0, len(page.Items)), HasMore: page.HasMore, NextCursor: page.NextCursor, PrevCursor: page.PrevCursor}
 	for _, proposal := range page.Items {
 		item, err := pipelineCreationToHTTP(proposal, owner != "")
 		if err != nil {
 			return api.PipelineCreationProposalListResponse{}, mapServiceErrorContext(ctx, err)
 		}
 		response.PipelineCreations = append(response.PipelineCreations, item)
-	}
-	if page.HasMore && len(page.Items) > 0 {
-		cursor := page.Items[len(page.Items)-1].Slug.String()
-		response.NextCursor = &cursor
 	}
 	return response, nil
 }
