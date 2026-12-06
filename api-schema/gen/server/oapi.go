@@ -46964,6 +46964,24 @@ func (response DeleteQuery400JSONResponse) VisitDeleteQueryResponse(ctx fiber.Ct
 	return ctx.JSON(&response)
 }
 
+type DeleteQuery401JSONResponse ErrorResponse
+
+func (response DeleteQuery401JSONResponse) VisitDeleteQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteQuery403JSONResponse ErrorResponse
+
+func (response DeleteQuery403JSONResponse) VisitDeleteQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteQuery404JSONResponse ErrorResponse
 
 func (response DeleteQuery404JSONResponse) VisitDeleteQueryResponse(ctx fiber.Ctx) error {
@@ -47319,6 +47337,24 @@ type RestoreQuery400JSONResponse ErrorResponse
 func (response RestoreQuery400JSONResponse) VisitRestoreQueryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type RestoreQuery401JSONResponse ErrorResponse
+
+func (response RestoreQuery401JSONResponse) VisitRestoreQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RestoreQuery403JSONResponse ErrorResponse
+
+func (response RestoreQuery403JSONResponse) VisitRestoreQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
