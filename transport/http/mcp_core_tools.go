@@ -77,6 +77,12 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_member_invitations", "listMemberInvitations", "200", "lists organization invitations with their effective expiration status", "organization scope and bidirectional pagination without token material", nil},
 	{"get_member_invitation", "getMemberInvitation", "200", "reads the effective status of one invitation", "exact invitation scope and read-only expiration", nil},
 	{"remove_member", "removeMember", "204", "removes an exact organization membership, revokes its delegated access, and deletes its pipeline drafts and creation proposal records", "exact member scope, consent, last administrator and audit", nil},
+	{"list_notifications", "listNotifications", "200", "lists authorized notification records", "organization scope and page parity", nil},
+	{"get_notification", "getNotification", "200", "reads one notification record", "exact notification scope", nil},
+	{"list_notification_delivery_attempts", "listNotificationDeliveryAttempts", "200", "lists delivery status for one notification", "exact notification scope and provider diagnostic redaction", nil},
+	{"list_alert_delivery_attempts", "listAlertDeliveryAttempts", "200", "lists recent delivery status for selected notifications", "organization scope, per-notification limits and provider diagnostic redaction", nil},
+	{"acknowledge_notification", "acknowledgeNotification", "200", "marks a notification acknowledged", "write consent, notification scope and actor attribution", nil},
+	{"resolve_notification", "resolveNotification", "200", "resolves a notification", "write consent, notification scope and actor attribution", nil},
 	{"list_roles", "listRoles", "200", "lists one page of roles and their permissions", "organization scope and separate authorization for archived roles", nil},
 	{"list_role_grants", "listRoleGrants", "200", "lists one page of additional role grants, optionally filtered by subject", "organization scope, subject filtering and paging parity", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
@@ -209,6 +215,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 
 func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	orgsAvailable := func() bool { return s.orgService != nil }
+	notificationsAvailable := func() bool { return s.notificationsService != nil }
+	notificationsWritable := func() bool { return notificationsAvailable() && s.admissionService != nil }
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
 	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
@@ -304,6 +312,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listMemberInvitations":              {s.prepareMCPListMemberInvitations, func() bool { return s.membersService != nil }},
 		"getMemberInvitation":                {s.prepareMCPGetMemberInvitation, func() bool { return s.membersService != nil }},
 		"removeMember":                       {s.prepareMCPRemoveMember, func() bool { return s.membersService != nil && s.admissionService != nil }},
+		"listNotifications":                  {s.prepareMCPListNotifications, notificationsAvailable},
+		"getNotification":                    {s.prepareMCPGetNotification, notificationsAvailable},
+		"listNotificationDeliveryAttempts":   {s.prepareMCPListNotificationDeliveryAttempts, notificationsAvailable},
+		"listAlertDeliveryAttempts":          {s.prepareMCPListAlertDeliveryAttempts, notificationsAvailable},
+		"acknowledgeNotification":            {s.prepareMCPAcknowledgeNotification, notificationsWritable},
+		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
 		"listRoles":                          {s.prepareMCPListRoles, func() bool { return s.rolesService != nil }},
 		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},

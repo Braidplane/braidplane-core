@@ -519,9 +519,10 @@
     },
     {
       "id": "acknowledgeNotification",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "marks a notification acknowledged",
+      "acceptance": "write consent, notification scope and actor attribution",
+      "tool": "acknowledge_notification",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/notifications/{notification_slug}/acknowledge",
@@ -2577,9 +2578,10 @@
     },
     {
       "id": "getNotification",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "reads one notification record",
+      "acceptance": "exact notification scope",
+      "tool": "get_notification",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/notifications/{notification_slug}",
@@ -3748,9 +3750,10 @@
     },
     {
       "id": "listAlertDeliveryAttempts",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists recent delivery status for selected notifications",
+      "acceptance": "organization scope, per-notification limits and provider diagnostic redaction",
+      "tool": "list_alert_delivery_attempts",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/alert-delivery-attempts",
@@ -4368,9 +4371,10 @@
     },
     {
       "id": "listNotificationDeliveryAttempts",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists delivery status for one notification",
+      "acceptance": "exact notification scope and provider diagnostic redaction",
+      "tool": "list_notification_delivery_attempts",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/notifications/{notification_slug}/delivery-attempts",
@@ -4392,9 +4396,10 @@
     },
     {
       "id": "listNotifications",
-      "status": "pending_adapter",
-      "effects": "read",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "lists authorized notification records",
+      "acceptance": "organization scope and page parity",
+      "tool": "list_notifications",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/notifications",
@@ -5576,9 +5581,10 @@
     },
     {
       "id": "resolveNotification",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "resolves a notification",
+      "acceptance": "write consent, notification scope and actor attribution",
+      "tool": "resolve_notification",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/notifications/{notification_slug}/resolve",
@@ -12945,6 +12951,2596 @@
           {
             "status": "404",
             "description": "Member not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_notifications",
+      "operation": "listNotifications",
+      "successStatus": "200",
+      "effect": "lists authorized notification records",
+      "acceptance": "organization scope and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/notifications",
+        "description": "List tenant-scoped generic notification records for operator review. Resolved notifications are excluded unless a resolved lifecycle filter is requested.",
+        "inputSchema": {
+          "$defs": {
+            "AlertPolicySourceAction": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Optional notification source action selector. Null or omitted matches any source action.",
+                  "examples": [
+                    "execute"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceKind": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "examples": [
+                    "pipeline_run"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceRef": {
+              "anyOf": [
+                {
+                  "description": "Optional selector for the selected source entity/action. Null or omitted matches any source ref.",
+                  "examples": [
+                    "daily-ledger"
+                  ],
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "lifecycle_state": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationLifecycleState"
+                    }
+                  ],
+                  "description": "Filter by notification lifecycle state. Omit to list active unresolved notifications."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "notification_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationType"
+                    }
+                  ],
+                  "description": "Filter by notification type"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "severity": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationSeverity"
+                    }
+                  ],
+                  "description": "Filter by notification severity"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "notification_last_seen_at",
+                      "enum": [
+                        "notification_last_seen_at"
+                      ],
+                      "examples": [
+                        "notification_last_seen_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                },
+                "source_action": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/AlertPolicySourceAction"
+                    }
+                  ],
+                  "description": "Filter by notification source action. Requires source_kind when provided."
+                },
+                "source_kind": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/AlertPolicySourceKind"
+                    }
+                  ],
+                  "description": "Filter by notification source entity type."
+                },
+                "source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/AlertPolicySourceRef"
+                    }
+                  ],
+                  "description": "Filter by generic source ref or pipeline slug source ref."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchStatus": {
+              "description": "Notification-owned dispatch handoff status for a destination",
+              "enum": [
+                "unknown",
+                "queued"
+              ],
+              "examples": [
+                "queued"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchSummary": {
+              "additionalProperties": false,
+              "description": "Renderable notification dispatch handoff state for one destination. It never includes provider delivery outcomes, raw provider responses, or secret material.",
+              "properties": {
+                "destination_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "queued_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/$defs/NotificationDispatchStatus"
+                }
+              },
+              "required": [
+                "destination_slug",
+                "status",
+                "queued_at"
+              ],
+              "type": "object"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationRecord": {
+              "description": "Generic notification record safe for operator display. Dedupe fingerprints and raw source payloads are intentionally not exposed.",
+              "properties": {
+                "acknowledged_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "dispatch_statuses": {
+                  "items": {
+                    "$ref": "#/$defs/NotificationDispatchSummary"
+                  },
+                  "type": "array"
+                },
+                "first_seen_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "last_occurrence_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "last_seen_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "lifecycle_state": {
+                  "$ref": "#/$defs/NotificationLifecycleState"
+                },
+                "notification_type": {
+                  "$ref": "#/$defs/NotificationType"
+                },
+                "occurrence_count": {
+                  "examples": [
+                    3
+                  ],
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "resolved_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "safe_metadata": {
+                  "additionalProperties": true,
+                  "description": "Sanitized display metadata safe for operator review.",
+                  "type": "object"
+                },
+                "severity": {
+                  "$ref": "#/$defs/NotificationSeverity"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "source_action": {
+                  "$ref": "#/$defs/EventAction"
+                },
+                "source_entity_type": {
+                  "$ref": "#/$defs/EventEntityType"
+                },
+                "source_event_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "source_refs": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Safe source references used to link to related evidence.",
+                  "type": "object"
+                },
+                "summary": {
+                  "description": "Short safe operator-facing summary.",
+                  "examples": [
+                    "Pipeline users-sync failed in production"
+                  ],
+                  "type": "string"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "notification_type",
+                "severity",
+                "lifecycle_state",
+                "summary",
+                "source_event_slug",
+                "source_entity_type",
+                "source_action",
+                "source_refs",
+                "safe_metadata",
+                "occurrence_count",
+                "first_seen_at",
+                "last_seen_at",
+                "last_occurrence_at",
+                "dispatch_statuses",
+                "acknowledged_at",
+                "resolved_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of generic notification records",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-03-16T18:40:00Z_notification-abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notifications": {
+              "items": {
+                "$ref": "#/$defs/NotificationRecord"
+              },
+              "type": "array"
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-03-16T18:20:00Z_notification-xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "notifications",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Paginated list of generic notification records",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_notification",
+      "operation": "getNotification",
+      "successStatus": "200",
+      "effect": "reads one notification record",
+      "acceptance": "exact notification scope",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/notifications/{notification_slug}",
+        "description": "Retrieve one tenant-scoped generic notification record by slug.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "notification_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the notification record"
+                }
+              },
+              "required": [
+                "notification_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchStatus": {
+              "description": "Notification-owned dispatch handoff status for a destination",
+              "enum": [
+                "unknown",
+                "queued"
+              ],
+              "examples": [
+                "queued"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchSummary": {
+              "additionalProperties": false,
+              "description": "Renderable notification dispatch handoff state for one destination. It never includes provider delivery outcomes, raw provider responses, or secret material.",
+              "properties": {
+                "destination_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "queued_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/$defs/NotificationDispatchStatus"
+                }
+              },
+              "required": [
+                "destination_slug",
+                "status",
+                "queued_at"
+              ],
+              "type": "object"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Generic notification record safe for operator display. Dedupe fingerprints and raw source payloads are intentionally not exposed.",
+          "properties": {
+            "acknowledged_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "dispatch_statuses": {
+              "items": {
+                "$ref": "#/$defs/NotificationDispatchSummary"
+              },
+              "type": "array"
+            },
+            "first_seen_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "last_occurrence_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "last_seen_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "lifecycle_state": {
+              "$ref": "#/$defs/NotificationLifecycleState"
+            },
+            "notification_type": {
+              "$ref": "#/$defs/NotificationType"
+            },
+            "occurrence_count": {
+              "examples": [
+                3
+              ],
+              "minimum": 1,
+              "type": "integer"
+            },
+            "resolved_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "safe_metadata": {
+              "additionalProperties": true,
+              "description": "Sanitized display metadata safe for operator review.",
+              "type": "object"
+            },
+            "severity": {
+              "$ref": "#/$defs/NotificationSeverity"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "source_action": {
+              "$ref": "#/$defs/EventAction"
+            },
+            "source_entity_type": {
+              "$ref": "#/$defs/EventEntityType"
+            },
+            "source_event_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "source_refs": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Safe source references used to link to related evidence.",
+              "type": "object"
+            },
+            "summary": {
+              "description": "Short safe operator-facing summary.",
+              "examples": [
+                "Pipeline users-sync failed in production"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "notification_type",
+            "severity",
+            "lifecycle_state",
+            "summary",
+            "source_event_slug",
+            "source_entity_type",
+            "source_action",
+            "source_refs",
+            "safe_metadata",
+            "occurrence_count",
+            "first_seen_at",
+            "last_seen_at",
+            "last_occurrence_at",
+            "dispatch_statuses",
+            "acknowledged_at",
+            "resolved_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Generic notification record",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Not authorized to read notifications",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or notification not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_notification_delivery_attempts",
+      "operation": "listNotificationDeliveryAttempts",
+      "successStatus": "200",
+      "effect": "lists delivery status for one notification",
+      "acceptance": "exact notification scope and provider diagnostic redaction",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/notifications/{notification_slug}/delivery-attempts",
+        "description": "List tenant-scoped alert delivery attempt diagnostics for one notification record. The response exposes safe delivery state and metadata only, not raw provider responses or secret material.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "notification_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the notification record"
+                }
+              },
+              "required": [
+                "notification_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "alert_delivery_attempt_created_at",
+                      "enum": [
+                        "alert_delivery_attempt_created_at"
+                      ],
+                      "examples": [
+                        "alert_delivery_attempt_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort alert delivery attempts by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDeliveryAttempt": {
+              "additionalProperties": false,
+              "description": "Alert-owned delivery attempt diagnostic row for one notification and destination. Provider response metadata is sanitized and must not contain raw provider responses or secret material.",
+              "properties": {
+                "alert_policy_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "destination_name": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "Operations Email"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "destination_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "destination_type": {
+                  "$ref": "#/$defs/AlertDestinationType"
+                },
+                "error_category": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "EMAIL_DELIVERY_FAILED"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error_message": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "SMTP delivery failed"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failed_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "notification_record_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "provider_attempt": {
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "provider_response_metadata": {
+                  "additionalProperties": true,
+                  "description": "Sanitized provider execution metadata safe for API and UI display.",
+                  "type": "object"
+                },
+                "queued_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "sent_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "$ref": "#/$defs/AlertDeliveryAttemptStatus"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "notification_record_slug",
+                "alert_policy_slug",
+                "destination_slug",
+                "destination_name",
+                "destination_type",
+                "status",
+                "provider_attempt",
+                "provider_response_metadata",
+                "error_category",
+                "error_message",
+                "queued_at",
+                "sent_at",
+                "failed_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "AlertDeliveryAttemptStatus": {
+              "description": "Alert delivery attempt execution state",
+              "enum": [
+                "unknown",
+                "queued",
+                "sent",
+                "failed"
+              ],
+              "examples": [
+                "sent"
+              ],
+              "type": "string"
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Paginated list of alert delivery attempt diagnostics",
+          "properties": {
+            "alert_delivery_attempts": {
+              "items": {
+                "$ref": "#/$defs/AlertDeliveryAttempt"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "examples": [
+                    "2026-03-16T18:40:00Z_alert-delivery-abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "examples": [
+                    "2026-03-16T18:20:00Z_alert-delivery-xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "alert_delivery_attempts",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Paginated list of alert delivery attempts for the notification",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or notification not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_alert_delivery_attempts",
+      "operation": "listAlertDeliveryAttempts",
+      "successStatus": "200",
+      "effect": "lists recent delivery status for selected notifications",
+      "acceptance": "organization scope, per-notification limits and provider diagnostic redaction",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/alert-delivery-attempts",
+        "description": "List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "limit_per_notification": {
+                  "allOf": [
+                    {
+                      "default": 5,
+                      "examples": [
+                        5
+                      ],
+                      "maximum": 10,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of recent alert delivery attempts to return per notification."
+                },
+                "notification_slugs": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        [
+                          "pipeline-run-failed",
+                          "warehouse-sync-degraded"
+                        ]
+                      ],
+                      "items": {
+                        "$ref": "#/$defs/Slug"
+                      },
+                      "maxItems": 50,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  ],
+                  "description": "Notification record slugs for a bounded bulk diagnostics read."
+                }
+              },
+              "required": [
+                "notification_slugs"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDeliveryAttempt": {
+              "additionalProperties": false,
+              "description": "Alert-owned delivery attempt diagnostic row for one notification and destination. Provider response metadata is sanitized and must not contain raw provider responses or secret material.",
+              "properties": {
+                "alert_policy_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "destination_name": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "Operations Email"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "destination_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "destination_type": {
+                  "$ref": "#/$defs/AlertDestinationType"
+                },
+                "error_category": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "EMAIL_DELIVERY_FAILED"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error_message": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "SMTP delivery failed"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failed_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "notification_record_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "provider_attempt": {
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "provider_response_metadata": {
+                  "additionalProperties": true,
+                  "description": "Sanitized provider execution metadata safe for API and UI display.",
+                  "type": "object"
+                },
+                "queued_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "sent_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "$ref": "#/$defs/AlertDeliveryAttemptStatus"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "notification_record_slug",
+                "alert_policy_slug",
+                "destination_slug",
+                "destination_name",
+                "destination_type",
+                "status",
+                "provider_attempt",
+                "provider_response_metadata",
+                "error_category",
+                "error_message",
+                "queued_at",
+                "sent_at",
+                "failed_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "AlertDeliveryAttemptStatus": {
+              "description": "Alert delivery attempt execution state",
+              "enum": [
+                "unknown",
+                "queued",
+                "sent",
+                "failed"
+              ],
+              "examples": [
+                "sent"
+              ],
+              "type": "string"
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Bounded recent alert delivery diagnostics for the requested notifications",
+          "properties": {
+            "alert_delivery_attempts": {
+              "items": {
+                "$ref": "#/$defs/AlertDeliveryAttempt"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "alert_delivery_attempts",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Recent alert delivery attempts for the requested notifications",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected resource",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "acknowledge_notification",
+      "operation": "acknowledgeNotification",
+      "successStatus": "200",
+      "effect": "marks a notification acknowledged",
+      "acceptance": "write consent, notification scope and actor attribution",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/notifications/{notification_slug}/acknowledge",
+        "description": "Mark one tenant-scoped notification record as operator-acknowledged while keeping it active until producer or operator resolution.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "notification_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the notification record"
+                }
+              },
+              "required": [
+                "notification_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchStatus": {
+              "description": "Notification-owned dispatch handoff status for a destination",
+              "enum": [
+                "unknown",
+                "queued"
+              ],
+              "examples": [
+                "queued"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchSummary": {
+              "additionalProperties": false,
+              "description": "Renderable notification dispatch handoff state for one destination. It never includes provider delivery outcomes, raw provider responses, or secret material.",
+              "properties": {
+                "destination_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "queued_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/$defs/NotificationDispatchStatus"
+                }
+              },
+              "required": [
+                "destination_slug",
+                "status",
+                "queued_at"
+              ],
+              "type": "object"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Generic notification record safe for operator display. Dedupe fingerprints and raw source payloads are intentionally not exposed.",
+          "properties": {
+            "acknowledged_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "dispatch_statuses": {
+              "items": {
+                "$ref": "#/$defs/NotificationDispatchSummary"
+              },
+              "type": "array"
+            },
+            "first_seen_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "last_occurrence_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "last_seen_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "lifecycle_state": {
+              "$ref": "#/$defs/NotificationLifecycleState"
+            },
+            "notification_type": {
+              "$ref": "#/$defs/NotificationType"
+            },
+            "occurrence_count": {
+              "examples": [
+                3
+              ],
+              "minimum": 1,
+              "type": "integer"
+            },
+            "resolved_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "safe_metadata": {
+              "additionalProperties": true,
+              "description": "Sanitized display metadata safe for operator review.",
+              "type": "object"
+            },
+            "severity": {
+              "$ref": "#/$defs/NotificationSeverity"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "source_action": {
+              "$ref": "#/$defs/EventAction"
+            },
+            "source_entity_type": {
+              "$ref": "#/$defs/EventEntityType"
+            },
+            "source_event_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "source_refs": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Safe source references used to link to related evidence.",
+              "type": "object"
+            },
+            "summary": {
+              "description": "Short safe operator-facing summary.",
+              "examples": [
+                "Pipeline users-sync failed in production"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "notification_type",
+            "severity",
+            "lifecycle_state",
+            "summary",
+            "source_event_slug",
+            "source_entity_type",
+            "source_action",
+            "source_refs",
+            "safe_metadata",
+            "occurrence_count",
+            "first_seen_at",
+            "last_seen_at",
+            "last_occurrence_at",
+            "dispatch_statuses",
+            "acknowledged_at",
+            "resolved_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Acknowledged notification record",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Not authorized to update notifications",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or notification not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "resolve_notification",
+      "operation": "resolveNotification",
+      "successStatus": "200",
+      "effect": "resolves a notification",
+      "acceptance": "write consent, notification scope and actor attribution",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/notifications/{notification_slug}/resolve",
+        "description": "Mark one tenant-scoped notification record as resolved and remove it from the active notification list. Later matching producer observations create a new active record.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "notification_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the notification record"
+                }
+              },
+              "required": [
+                "notification_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchStatus": {
+              "description": "Notification-owned dispatch handoff status for a destination",
+              "enum": [
+                "unknown",
+                "queued"
+              ],
+              "examples": [
+                "queued"
+              ],
+              "type": "string"
+            },
+            "NotificationDispatchSummary": {
+              "additionalProperties": false,
+              "description": "Renderable notification dispatch handoff state for one destination. It never includes provider delivery outcomes, raw provider responses, or secret material.",
+              "properties": {
+                "destination_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "queued_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/$defs/NotificationDispatchStatus"
+                }
+              },
+              "required": [
+                "destination_slug",
+                "status",
+                "queued_at"
+              ],
+              "type": "object"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Generic notification record safe for operator display. Dedupe fingerprints and raw source payloads are intentionally not exposed.",
+          "properties": {
+            "acknowledged_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "dispatch_statuses": {
+              "items": {
+                "$ref": "#/$defs/NotificationDispatchSummary"
+              },
+              "type": "array"
+            },
+            "first_seen_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "last_occurrence_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "last_seen_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "lifecycle_state": {
+              "$ref": "#/$defs/NotificationLifecycleState"
+            },
+            "notification_type": {
+              "$ref": "#/$defs/NotificationType"
+            },
+            "occurrence_count": {
+              "examples": [
+                3
+              ],
+              "minimum": 1,
+              "type": "integer"
+            },
+            "resolved_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "safe_metadata": {
+              "additionalProperties": true,
+              "description": "Sanitized display metadata safe for operator review.",
+              "type": "object"
+            },
+            "severity": {
+              "$ref": "#/$defs/NotificationSeverity"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "source_action": {
+              "$ref": "#/$defs/EventAction"
+            },
+            "source_entity_type": {
+              "$ref": "#/$defs/EventEntityType"
+            },
+            "source_event_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "source_refs": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Safe source references used to link to related evidence.",
+              "type": "object"
+            },
+            "summary": {
+              "description": "Short safe operator-facing summary.",
+              "examples": [
+                "Pipeline users-sync failed in production"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "notification_type",
+            "severity",
+            "lifecycle_state",
+            "summary",
+            "source_event_slug",
+            "source_entity_type",
+            "source_action",
+            "source_refs",
+            "safe_metadata",
+            "occurrence_count",
+            "first_seen_at",
+            "last_seen_at",
+            "last_occurrence_at",
+            "dispatch_statuses",
+            "acknowledged_at",
+            "resolved_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Resolved notification record",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Not authorized to update notifications",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or notification not found",
             "mediaTypes": [
               "application/json"
             ]

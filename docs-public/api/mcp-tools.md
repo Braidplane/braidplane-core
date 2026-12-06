@@ -277,6 +277,88 @@ REST responses
 {}
 ```
 
+## `list_notifications`
+
+List tenant-scoped generic notification records for operator review. Resolved notifications are excluded unless a resolved lifecycle filter is requested.
+
+OpenAPI operation `listNotifications` uses `GET /organizations/{slug}/notifications`.
+
+REST responses
+
+- `200` Paginated list of generic notification records
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+
+## `get_notification`
+
+Retrieve one tenant-scoped generic notification record by slug.
+
+OpenAPI operation `getNotification` uses `GET /organizations/{slug}/notifications/{notification_slug}`.
+
+REST responses
+
+- `200` Generic notification record
+- `400` Bad request
+- `401` Authentication required
+- `403` Not authorized to read notifications
+- `404` Organization or notification not found
+
+## `list_notification_delivery_attempts`
+
+List tenant-scoped alert delivery attempt diagnostics for one notification record. The response exposes safe delivery state and metadata only, not raw provider responses or secret material.
+
+OpenAPI operation `listNotificationDeliveryAttempts` uses `GET /organizations/{slug}/notifications/{notification_slug}/delivery-attempts`.
+
+REST responses
+
+- `200` Paginated list of alert delivery attempts for the notification
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+- `404` Organization or notification not found
+
+## `list_alert_delivery_attempts`
+
+List recent tenant-scoped alert delivery attempt diagnostics for a bounded set of notification records. This bounded response has no continuation cursor. Use the per-notification delivery attempts list to page through older attempts. MCP clients that receive MCP_RESULT_TOO_LARGE can split notification_slugs or lower limit_per_notification and retry.
+
+OpenAPI operation `listAlertDeliveryAttempts` uses `GET /organizations/{slug}/alert-delivery-attempts`.
+
+REST responses
+
+- `200` Recent alert delivery attempts for the requested notifications
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Insufficient permission for the selected resource
+
+## `acknowledge_notification`
+
+Mark one tenant-scoped notification record as operator-acknowledged while keeping it active until producer or operator resolution.
+
+OpenAPI operation `acknowledgeNotification` uses `POST /organizations/{slug}/notifications/{notification_slug}/acknowledge`.
+
+REST responses
+
+- `200` Acknowledged notification record
+- `400` Bad request
+- `401` Authentication required
+- `403` Not authorized to update notifications
+- `404` Organization or notification not found
+
+## `resolve_notification`
+
+Mark one tenant-scoped notification record as resolved and remove it from the active notification list. Later matching producer observations create a new active record.
+
+OpenAPI operation `resolveNotification` uses `POST /organizations/{slug}/notifications/{notification_slug}/resolve`.
+
+REST responses
+
+- `200` Resolved notification record
+- `400` Bad request
+- `401` Authentication required
+- `403` Not authorized to update notifications
+- `404` Organization or notification not found
+
 ## `list_roles`
 
 Lists active roles in the organization. Archived roles are excluded unless requested for recovery.

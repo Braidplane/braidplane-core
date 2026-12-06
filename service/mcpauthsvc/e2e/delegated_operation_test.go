@@ -68,6 +68,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
+	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -291,7 +292,21 @@ WHERE credential_hash = ANY($1)`, []string{
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil)
 	slackTest := newQueuedSlackTest(t, db)
-	notificationService := newNotificationCatalog(txm, enqueuer, slackTest.adapter)
+	type lifecycleEvent struct {
+		Actor  model.EventActor
+		Action model.EventAction
+	}
+	var notificationEvents []lifecycleEvent
+	var notificationAuditErrors []error
+	notificationAudit := notificationsvc.LifecycleEventProducerFunc(func(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, event eventrecorder.Event) {
+		record, err := event.EventRecord()
+		if err != nil {
+			notificationAuditErrors = append(notificationAuditErrors, err)
+			return
+		}
+		notificationEvents = append(notificationEvents, lifecycleEvent{actor, record.Action})
+	})
+	notificationService := newNotificationCatalog(txm, enqueuer, slackTest.adapter, notificationAudit)
 	eventsService := eventssvc.New(txm, events.New(), nil)
 	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
 	require.NoError(t, err)
@@ -582,7 +597,14 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request)
+		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(t *testing.T) mcpFixtureCall {
+			return newMCPFixtureCall(t, server, tokens)
+		})
+		require.Empty(t, notificationAuditErrors)
+		require.Equal(t, []lifecycleEvent{
+			{model.UserEventActor("member"), model.EventActionAcknowledge},
+			{model.APIKeyEventActor("worker"), model.EventActionResolve},
+		}, notificationEvents)
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

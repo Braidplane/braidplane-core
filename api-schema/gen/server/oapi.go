@@ -18714,6 +18714,9 @@ type ReadinessVariable struct {
 // ReadinessVariableSource defines model for ReadinessVariable.Source.
 type ReadinessVariableSource string
 
+// RecentAlertDeliveryAttemptListResponse Bounded recent alert delivery diagnostics for the requested notifications
+type RecentAlertDeliveryAttemptListResponse = AlertDeliveryAttemptListResponse
+
 // RecoverPipelineRunRequest defines model for RecoverPipelineRunRequest.
 type RecoverPipelineRunRequest struct {
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
@@ -44816,7 +44819,7 @@ type ListAlertDeliveryAttemptsResponseObject interface {
 	VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error
 }
 
-type ListAlertDeliveryAttempts200JSONResponse AlertDeliveryAttemptListResponse
+type ListAlertDeliveryAttempts200JSONResponse RecentAlertDeliveryAttemptListResponse
 
 func (response ListAlertDeliveryAttempts200JSONResponse) VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
@@ -44830,6 +44833,24 @@ type ListAlertDeliveryAttempts400JSONResponse ErrorResponse
 func (response ListAlertDeliveryAttempts400JSONResponse) VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type ListAlertDeliveryAttempts401JSONResponse ErrorResponse
+
+func (response ListAlertDeliveryAttempts401JSONResponse) VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListAlertDeliveryAttempts403JSONResponse ErrorResponse
+
+func (response ListAlertDeliveryAttempts403JSONResponse) VisitListAlertDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -49187,6 +49208,24 @@ func (response ListNotifications400JSONResponse) VisitListNotificationsResponse(
 	return ctx.JSON(&response)
 }
 
+type ListNotifications401JSONResponse ErrorResponse
+
+func (response ListNotifications401JSONResponse) VisitListNotificationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListNotifications403JSONResponse ErrorResponse
+
+func (response ListNotifications403JSONResponse) VisitListNotificationsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetNotificationRequestObject struct {
 	Slug             SlugParam             `json:"slug"`
 	NotificationSlug NotificationSlugParam `json:"notification_slug"`
@@ -49319,6 +49358,24 @@ type ListNotificationDeliveryAttempts400JSONResponse ErrorResponse
 func (response ListNotificationDeliveryAttempts400JSONResponse) VisitListNotificationDeliveryAttemptsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type ListNotificationDeliveryAttempts401JSONResponse ErrorResponse
+
+func (response ListNotificationDeliveryAttempts401JSONResponse) VisitListNotificationDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListNotificationDeliveryAttempts403JSONResponse ErrorResponse
+
+func (response ListNotificationDeliveryAttempts403JSONResponse) VisitListNotificationDeliveryAttemptsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }

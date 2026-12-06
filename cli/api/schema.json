@@ -18123,6 +18123,30 @@
         ],
         "type": "object"
       },
+      "RecentAlertDeliveryAttemptListResponse": {
+        "additionalProperties": false,
+        "description": "",
+        "properties": {
+          "alert_delivery_attempts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertDeliveryAttempt"
+            },
+            "type": "array"
+          },
+          "has_more": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alert_delivery_attempts",
+          "has_more"
+        ],
+        "type": "object",
+        "x-go-type": "AlertDeliveryAttemptListResponse"
+      },
       "RecoverPipelineRunRequest": {
         "additionalProperties": false,
         "properties": {
@@ -21330,13 +21354,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertDeliveryAttemptListResponse"
+                  "$ref": "#/components/schemas/RecentAlertDeliveryAttemptListResponse"
                 }
               }
             },
             "description": ""
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -26184,6 +26228,26 @@
               }
             },
             "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
           }
         }
       }
@@ -26359,6 +26423,26 @@
             "description": ""
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {

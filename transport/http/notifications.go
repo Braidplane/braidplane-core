@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -38,19 +39,27 @@ func (s *server) ListNotifications(
 		return err
 	}
 
-	filters, err := toNotificationFilters(params)
+	result, err := s.listNotifications(c.Context(), orgSlug, params)
 	if err != nil {
 		return err
 	}
+	return c.JSON(result)
+}
+
+func (s *server) listNotifications(ctx context.Context, org slug.Slug, params api.ListNotificationsParams) (api.NotificationListResponse, error) {
+	filters, err := toNotificationFilters(params)
+	if err != nil {
+		return api.NotificationListResponse{}, err
+	}
 
 	response, err := s.notificationsService.ListNotifications(
-		c.Context(),
-		orgSlug,
+		ctx,
+		org,
 		filters,
 		toNotificationsListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.NotificationListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
 	notifications := make([]api.NotificationRecord, len(response.Items))
@@ -58,12 +67,12 @@ func (s *server) ListNotifications(
 		notifications[i] = toAPINotificationRecord(item)
 	}
 
-	return c.JSON(api.NotificationListResponse{
+	return api.NotificationListResponse{
 		Notifications: notifications,
 		HasMore:       response.HasMore,
 		NextCursor:    response.NextCursor,
 		PrevCursor:    response.PrevCursor,
-	})
+	}, nil
 }
 
 // GetNotification returns one display-safe generic notification record.
@@ -81,12 +90,20 @@ func (s *server) GetNotification(
 		return err
 	}
 
-	notification, err := s.notificationsService.GetNotification(c.Context(), orgSlug, notificationSlug)
+	notification, err := s.getNotification(c.Context(), orgSlug, notificationSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPINotificationRecord(notification))
+	return c.JSON(notification)
+}
+
+func (s *server) getNotification(ctx context.Context, org, notification slug.Slug) (api.NotificationRecord, error) {
+	record, err := s.notificationsService.GetNotification(ctx, org, notification)
+	if err != nil {
+		return api.NotificationRecord{}, err
+	}
+	return toAPINotificationRecord(record), nil
 }
 
 // ListNotificationDeliveryAttempts returns alert-owned delivery diagnostics for one notification.
@@ -105,27 +122,35 @@ func (s *server) ListNotificationDeliveryAttempts(
 		return err
 	}
 
+	result, err := s.listNotificationDeliveryAttempts(c.Context(), orgSlug, notificationSlug, params)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listNotificationDeliveryAttempts(ctx context.Context, org, notification slug.Slug, params api.ListNotificationDeliveryAttemptsParams) (api.AlertDeliveryAttemptListResponse, error) {
 	response, err := s.notificationsService.ListAlertDeliveryAttempts(
-		c.Context(),
-		orgSlug,
-		notificationSlug,
+		ctx,
+		org,
+		notification,
 		toAlertDeliveryAttemptsListRequest(params),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.AlertDeliveryAttemptListResponse{}, err
 	}
 
 	attempts := make([]api.AlertDeliveryAttempt, 0, len(response.Items))
 	for _, attempt := range response.Items {
-		attempts = append(attempts, alertDeliveryStatus(c, attempt))
+		attempts = append(attempts, alertDeliveryStatus(ctx, attempt))
 	}
 
-	return c.JSON(api.AlertDeliveryAttemptListResponse{
+	return api.AlertDeliveryAttemptListResponse{
 		AlertDeliveryAttempts: attempts,
 		HasMore:               response.HasMore,
 		NextCursor:            response.NextCursor,
 		PrevCursor:            response.PrevCursor,
-	})
+	}, nil
 }
 
 // AcknowledgeNotification marks one tenant-scoped notification as operator-acknowledged.
@@ -134,30 +159,7 @@ func (s *server) AcknowledgeNotification(
 	slugParam api.SlugParam,
 	notificationSlugParam api.NotificationSlugParam,
 ) error {
-	orgSlug, notificationSlug, err := parseOrgAndResourceSlug(slugParam, notificationSlugParam, "notification")
-	if err != nil {
-		return err
-	}
-
-	if err := s.canOrg(c, orgSlug, model.Update, model.ResourceNotifications); err != nil {
-		return err
-	}
-	principal, err := s.alertManagementPrincipal(c)
-	if err != nil {
-		return err
-	}
-
-	notification, err := s.notificationsService.AcknowledgeNotification(
-		c.Context(),
-		principal,
-		orgSlug,
-		notificationSlug,
-	)
-	if err != nil {
-		return mapServiceError(err)
-	}
-
-	return c.JSON(toAPINotificationRecord(notification))
+	return s.changeNotificationLifecycle(c, slugParam, notificationSlugParam, notificationsvc.Service.AcknowledgeNotification)
 }
 
 // ResolveNotification closes one tenant-scoped notification and removes it from the active list.
@@ -166,7 +168,13 @@ func (s *server) ResolveNotification(
 	slugParam api.SlugParam,
 	notificationSlugParam api.NotificationSlugParam,
 ) error {
-	orgSlug, notificationSlug, err := parseOrgAndResourceSlug(slugParam, notificationSlugParam, "notification")
+	return s.changeNotificationLifecycle(c, slugParam, notificationSlugParam, notificationsvc.Service.ResolveNotification)
+}
+
+type notificationLifecycleAction func(notificationsvc.Service, context.Context, notificationsvc.AlertManagementPrincipal, slug.Slug, slug.Slug) (*model.NotificationListItem, error)
+
+func (s *server) changeNotificationLifecycle(c fiber.Ctx, orgParam api.SlugParam, notificationParam api.NotificationSlugParam, change notificationLifecycleAction) error {
+	orgSlug, notificationSlug, err := parseOrgAndResourceSlug(orgParam, notificationParam, "notification")
 	if err != nil {
 		return err
 	}
@@ -179,17 +187,20 @@ func (s *server) ResolveNotification(
 		return err
 	}
 
-	notification, err := s.notificationsService.ResolveNotification(
-		c.Context(),
-		principal,
-		orgSlug,
-		notificationSlug,
-	)
+	response, err := s.applyNotificationLifecycle(c.Context(), principal, orgSlug, notificationSlug, change)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(toAPINotificationRecord(notification))
+	return c.JSON(response)
+}
+
+func (s *server) applyNotificationLifecycle(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, notification slug.Slug, change notificationLifecycleAction) (api.NotificationRecord, error) {
+	record, err := change(s.notificationsService, ctx, principal, org, notification)
+	if err != nil {
+		return api.NotificationRecord{}, err
+	}
+	return toAPINotificationRecord(record), nil
 }
 
 // ListAlertDeliveryAttempts returns capped delivery diagnostics for multiple notifications.
@@ -207,37 +218,45 @@ func (s *server) ListAlertDeliveryAttempts(
 		return err
 	}
 
-	notificationSlugs, err := notificationSlugsFromParam(params.NotificationSlugs)
+	result, err := s.listAlertDeliveryAttempts(c.Context(), orgSlug, params)
 	if err != nil {
 		return err
+	}
+	return c.JSON(result)
+}
+
+func (s *server) listAlertDeliveryAttempts(ctx context.Context, org slug.Slug, params api.ListAlertDeliveryAttemptsParams) (api.AlertDeliveryAttemptListResponse, error) {
+	notificationSlugs, err := notificationSlugsFromParam(params.NotificationSlugs)
+	if err != nil {
+		return api.AlertDeliveryAttemptListResponse{}, err
 	}
 	limitPerNotification := defaultAlertDeliveryAttemptsPerNotification
 	if params.LimitPerNotification != nil {
 		limitPerNotification = *params.LimitPerNotification
 	}
 	if limitPerNotification <= 0 || limitPerNotification > maxAlertDeliveryAttemptsPerNotification {
-		return apierror.ValidationFailed("limit_per_notification must be between 1 and 10")
+		return api.AlertDeliveryAttemptListResponse{}, apierror.ValidationFailed("limit_per_notification must be between 1 and 10")
 	}
 
 	attempts, err := s.notificationsService.ListRecentAlertDeliveryAttemptsForRecords(
-		c.Context(),
-		orgSlug,
+		ctx,
+		org,
 		notificationSlugs,
 		limitPerNotification,
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.AlertDeliveryAttemptListResponse{}, mapServiceErrorContext(ctx, err)
 	}
 
 	apiAttempts := make([]api.AlertDeliveryAttempt, 0, len(attempts))
 	for _, attempt := range attempts {
-		apiAttempts = append(apiAttempts, alertDeliveryStatus(c, attempt))
+		apiAttempts = append(apiAttempts, alertDeliveryStatus(ctx, attempt))
 	}
 
-	return c.JSON(api.AlertDeliveryAttemptListResponse{
+	return api.AlertDeliveryAttemptListResponse{
 		AlertDeliveryAttempts: apiAttempts,
 		HasMore:               false,
-	})
+	}, nil
 }
 
 // ListAlertDestinations returns tenant-scoped alert destinations for management.
@@ -1339,9 +1358,9 @@ func toAPIAlertDeliveryAttempt(attempt *model.AlertDeliveryAttempt) api.AlertDel
 	}
 }
 
-func alertDeliveryStatus(c fiber.Ctx, attempt *model.AlertDeliveryAttempt) api.AlertDeliveryAttempt {
+func alertDeliveryStatus(ctx context.Context, attempt *model.AlertDeliveryAttempt) api.AlertDeliveryAttempt {
 	status := toAPIAlertDeliveryAttempt(attempt)
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(ctx) != "" {
 		status.AlertPolicySlug, status.DestinationSlug, status.DestinationName = nil, nil, nil
 		status.ErrorCategory, status.ErrorMessage = nil, nil
 		status.ProviderResponseMetadata = map[string]any{}
