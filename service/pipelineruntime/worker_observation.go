@@ -9,7 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-func (r *Runner) observeWorker(ctx context.Context, req RunRequest, lastSuccess time.Time, interval time.Duration) (context.Context, func() error, context.CancelFunc) {
+func (r *Runner) observeWorker(ctx context.Context, req RunRequest, lastSuccess time.Time, interval time.Duration, runRowWrites *sync.Mutex) (context.Context, func() error, context.CancelFunc) {
 	executionCtx, cancelExecution := context.WithCancelCause(ctx)
 	observationCtx, cancelObservation := context.WithCancel(executionCtx)
 	done := make(chan error, 1)
@@ -22,9 +22,16 @@ func (r *Runner) observeWorker(ctx context.Context, req RunRequest, lastSuccess 
 				done <- nil
 				return
 			case <-ticker.C:
+				runRowWrites.Lock()
+				if observationCtx.Err() != nil {
+					runRowWrites.Unlock()
+					done <- nil
+					return
+				}
 				writeCtx, cancel := context.WithTimeout(observationCtx, interval)
 				err := r.store.ObserveWorker(writeCtx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, req.RunSlug, r.clock.Now().UTC())
 				cancel()
+				runRowWrites.Unlock()
 				if err == nil {
 					lastSuccess = r.clock.Now()
 					continue
