@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -77,30 +78,37 @@ func (s *server) CreateProject(c fiber.Ctx, slugParam api.SlugParam) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
+	result, err := s.createProject(c.Context(), orgSlug, req)
+	if err != nil {
+		return err
+	}
+	return c.Status(fiber.StatusCreated).JSON(result)
+}
 
+func (s *server) createProject(ctx context.Context, org slug.Slug, req api.NewProject) (api.Project, error) {
 	var projectSlug slug.Slug
 	if req.Slug != nil {
 		parsedSlug, err := slug.New(*req.Slug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid project slug: %v", err))
+			return api.Project{}, apierror.ValidationFailed(fmt.Sprintf("Invalid project slug: %v", err))
 		}
 		projectSlug = parsedSlug
 	}
 
 	created, err := s.projectsService.CreateProject(
-		c.Context(),
-		orgSlug,
+		ctx,
+		org,
 		model.NewProject{
 			Name: req.Name,
 			Slug: projectSlug,
 		},
-		s.eventActor(c),
+		reqctx.AuditActor(ctx),
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.Project{}, mapServiceErrorContext(ctx, err)
 	}
 
-	return c.Status(fiber.StatusCreated).JSON(projectToHTTP(*created))
+	return projectToHTTP(*created), nil
 }
 
 func (s *server) GetProject(
@@ -167,18 +175,20 @@ func (s *server) UpdateProject(
 		return apierror.InvalidRequestBody()
 	}
 
-	project, err := s.projectsService.UpdateProject(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		model.UpdateProject{Name: req.Name},
-		s.eventActor(c),
-	)
+	project, err := s.updateProject(c.Context(), orgSlug, projectSlug, req)
 	if err != nil {
 		return mapServiceError(err)
 	}
 
-	return c.JSON(projectToHTTP(*project))
+	return c.JSON(project)
+}
+
+func (s *server) updateProject(ctx context.Context, org, project slug.Slug, req api.UpdateProject) (api.Project, error) {
+	updated, err := s.projectsService.UpdateProject(ctx, org, project, model.UpdateProject{Name: req.Name}, reqctx.AuditActor(ctx))
+	if err != nil {
+		return api.Project{}, err
+	}
+	return projectToHTTP(*updated), nil
 }
 
 func (s *server) DeleteProject(
