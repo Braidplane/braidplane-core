@@ -27,7 +27,7 @@ func (s *server) ListMembers(
 	}
 	result, err := s.listMembers(c.Context(), orgSlug, params)
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
 	return c.JSON(result)
 }

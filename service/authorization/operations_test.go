@@ -141,7 +141,11 @@ func TestDelegationRequiresRegisteredTenantRouteAndSelector(t *testing.T) {
 			require.True(t, op.hasDelegatedTarget(), id)
 			require.NotEqual(t, []string{id}, DelegationScopeDescriptions([]string{key}), "missing consent description for %s", id)
 		}
-		for _, id := range []string{OperationRegisterMCPMachineClient, OperationDisconnectMCPMachineClient, "listOrganizations", "getUsersProfile"} {
+		for _, id := range []string{
+			OperationRegisterMCPMachineClient, OperationDisconnectMCPMachineClient, "listOrganizations", "getUsersProfile",
+			"acceptMemberInvitation", "acceptMyMemberInvitation", "createMemberInvitation", "resendMemberInvitation",
+			"deleteRevokedAPIKey", "deleteRevokedPersonalAccessToken", "requestAccountDeletion", "updateUserPassword",
+		} {
 			require.Empty(t, delegatedScopeKeys[source][id], id)
 		}
 		for id, op := range operationRules {
@@ -318,4 +322,12 @@ func TestEffectivePermissionRequiresMappedSelector(t *testing.T) {
 	facts.TargetID = "environment_secrets:5"
 	require.Contains(t, perms(), model.RolePermission{Resource: "environments", Action: "update"})
 	require.NotContains(t, perms(), model.RolePermission{Resource: "environments", Action: "create"})
+}
+
+func TestDataSourceCredentialOperationsExcludeDelegatedScope(t *testing.T) {
+	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
+		for _, operation := range []string{"createDataSource", "testDataSourceConnection", "updateDataSourceCredentials", "rotateDataSourceProviderGrant"} {
+			require.Empty(t, DelegationScopeKey(source, operation), operation)
+		}
+	}
 }

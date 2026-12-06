@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
@@ -26,6 +28,14 @@ func (s *service) CreatePipelineTrigger(
 	newTrigger model.NewPipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
+	if authorization.DelegatedSource(ctx) != "" && newTrigger.Type == model.PipelineTriggerTypeWebhook {
+		// shortcut: admit webhook creation once its one-time key can be delivered through a secure interaction
+		return nil, ErrDelegatedWebhookIssuance
+	}
+	ctx, err := delegatedTriggerDefinition(ctx, newTrigger.Type, newTrigger.Enabled, newTrigger.CompletionConfig)
+	if err != nil {
+		return nil, err
+	}
 	if err := validate.Default().Struct(newTrigger); err != nil {
 		return nil, ErrInvalidPipelineTriggerInput.With(err)
 	}
@@ -131,6 +141,9 @@ func (s *service) CreatePipelineTrigger(
 			return err
 		}
 		created = toModelTrigger(repoTrigger)
+		if err := bindDelegatedSchedule(ctx, tx, orgSlug, projectSlug, environmentSlug, created, "createPipelineTrigger"); err != nil {
+			return err
+		}
 		if created.Type == model.PipelineTriggerTypeWebhook {
 			issued, err := s.webhookSecrets.IssuePipelineWebhookSecret(ctx, credentialssvc.PipelineWebhookSecretParams{
 				OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug, TriggerSlug: created.Slug,
@@ -183,12 +196,25 @@ func (s *service) GetPipelineTrigger(
 func (s *service) ListPipelineTriggers(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug slug.Slug,
-	req model.ListRequest,
+	req model.PipelineTriggerListRequest,
 ) (model.ListResponse[model.PipelineTrigger], error) {
-	normalized, queryReq := model.PrepareListQuery(req, model.ListSortCreatedAt)
+	normalized := model.NormalizeListRequest(req.ListRequest, model.ListSortCreatedAt)
+	var scope string
+	if req.PipelineSlug != "" || req.Enabled != nil {
+		scope = "triggers/" + orgSlug.String() + "/" + projectSlug.String() + "/" +
+			environmentSlug.String() + "/" + req.PipelineSlug.String() + "/"
+		if req.Enabled != nil {
+			scope += strconv.FormatBool(*req.Enabled)
+		}
+		boundary, err := model.DecodeScopedCursor(req.Cursor, scope)
+		if err != nil {
+			return model.ListResponse[model.PipelineTrigger]{}, err
+		}
+		req.Cursor = boundary
+	}
 	var triggers []model.PipelineTrigger
 	err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		repoTriggers, err := s.repo.ListPipelineTriggers(ctx, db, orgSlug, projectSlug, environmentSlug, queryReq)
+		repoTriggers, err := s.repo.ListPipelineTriggers(ctx, db, orgSlug, projectSlug, environmentSlug, req)
 		if err != nil {
 			return err
 		}
@@ -211,9 +237,13 @@ func (s *service) ListPipelineTriggers(
 			return item.CreatedAt.Format(time.RFC3339Nano), item.Slug.String()
 		},
 	)
+	if scope != "" {
+		nextCursor = model.EncodeScopedCursor(nextCursor, scope)
+		prevCursor = model.EncodeScopedCursor(prevCursor, scope)
+	}
 	return model.ListResponse[model.PipelineTrigger]{
 		Items:      triggers,
-		HasMore:    hasMore,
+		HasMore:    nextCursor != nil,
 		NextCursor: nextCursor,
 		PrevCursor: prevCursor,
 	}, nil
@@ -264,7 +294,7 @@ func (s *service) ListPipelineScheduleFires(
 	)
 	return ScheduleFireList{
 		ListResponse: model.ListResponse[model.PipelineScheduleFire]{
-			Items: fires, HasMore: hasMore, NextCursor: nextCursor, PrevCursor: prevCursor,
+			Items: fires, HasMore: nextCursor != nil, NextCursor: nextCursor, PrevCursor: prevCursor,
 		},
 		UpcomingPreflights: preflights,
 	}, nil
@@ -300,6 +330,10 @@ func (s *service) UpdatePipelineTrigger(
 	update model.UpdatePipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
+	ctx, err := delegatedTriggerDefinition(ctx, update.Type, update.Enabled, update.CompletionConfig)
+	if err != nil {
+		return nil, err
+	}
 	if err := validate.Default().Struct(update); err != nil {
 		return nil, ErrInvalidPipelineTriggerInput.With(err)
 	}
@@ -384,6 +418,9 @@ func (s *service) UpdatePipelineTrigger(
 			return err
 		}
 		updated = toModelTrigger(repoTrigger)
+		if err := bindDelegatedSchedule(ctx, tx, orgSlug, projectSlug, environmentSlug, updated, "updatePipelineTrigger"); err != nil {
+			return err
+		}
 		return s.recordPipelineTriggerEvent(
 			ctx,
 			tx,
@@ -399,6 +436,17 @@ func (s *service) UpdatePipelineTrigger(
 		return nil, err
 	}
 	return updated, nil
+}
+
+func delegatedTriggerDefinition(ctx context.Context, kind model.PipelineTriggerType, enabled bool, completion *model.PipelineTriggerCompletionConfig) (context.Context, error) {
+	if authorization.DelegatedSource(ctx) == "" {
+		return ctx, nil
+	}
+	// shortcut: admit webhook and completion activation once their workers recheck the originating grant
+	if enabled && kind != model.PipelineTriggerTypeSchedule || completion != nil && completion.ExecutionGrantEnabled {
+		return ctx, ErrDelegatedTriggerActivation
+	}
+	return postgres.WithConsistentSnapshot(ctx), nil
 }
 
 // DeletePipelineTrigger removes one trigger definition and records a safe delete event.

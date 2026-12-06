@@ -78,7 +78,7 @@ func (s *server) ListMemberInvitations(
 	}
 	result, err := s.listMemberInvitations(c.Context(), orgSlug, params)
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
 	return c.JSON(result)
 }
@@ -184,17 +184,19 @@ func (s *server) RevokeMemberInvitation(
 		return err
 	}
 
-	invitation, err := s.membersService.RevokeMemberInvitation(
-		c.Context(),
-		orgSlug,
-		invitationSlug,
-		s.eventActor(c),
-	)
+	invitation, err := s.revokeMemberInvitation(c.Context(), orgSlug, invitationSlug, s.eventActor(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(invitation)
+}
 
-	return c.JSON(memberInvitationToHTTP(*invitation))
+func (s *server) revokeMemberInvitation(ctx context.Context, org, invitationSlug slug.Slug, actor model.EventActor) (api.MemberInvitation, error) {
+	invitation, err := s.membersService.RevokeMemberInvitation(ctx, org, invitationSlug, actor)
+	if err != nil {
+		return api.MemberInvitation{}, err
+	}
+	return memberInvitationToHTTP(*invitation), nil
 }
 
 // ListMyMemberInvitations returns pending invitations addressed to the authenticated user's verified email.

@@ -184,20 +184,7 @@ templ PipelineRunsPageContent(
 						}
 					}
 				}
-				if prevCursor != "" || hasMore {
-					<div class="mt-6 flex items-center justify-end gap-2">
-						if prevCursor != "" {
-							<a class="btn btn-sm btn-outline" href={ templ.URL(buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, prevCursor, "prev", statusFilter, pipelineSlugFilter, modeFilter, backfillSeriesFilter)) }>Previous</a>
-						} else {
-							<button class="btn btn-sm btn-outline" type="button" disabled>Previous</button>
-						}
-						if hasMore && nextCursor != "" {
-							<a class="btn btn-sm btn-outline" href={ templ.URL(buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, nextCursor, "next", statusFilter, pipelineSlugFilter, modeFilter, backfillSeriesFilter)) }>Next</a>
-						} else {
-							<button class="btn btn-sm btn-outline" type="button" disabled>Next</button>
-						}
-					</div>
-				}
+				@PageNavigation("Run pages", pageLink(prevCursor, buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, prevCursor, "prev", statusFilter, pipelineSlugFilter, modeFilter, backfillSeriesFilter)), pageLink(nextCursor, buildEnvironmentRunsListHrefWithProject(orgSlug, activeProjectSlug, environmentSlug, nextCursor, "next", statusFilter, pipelineSlugFilter, modeFilter, backfillSeriesFilter)), "")
 			}
 		</div>
 	</div>

@@ -1,0 +1,12 @@
+services:
+  git-connector-test:
+    ports: !override
+      - "127.0.0.1:${PIPELINE_FIXTURE_GIT_PORT:?}:23231"
+  mysql-connector-test:
+    ports: !override
+      - "127.0.0.1:${PIPELINE_FIXTURE_MYSQL_PORT:?}:3306"
+    tmpfs: !reset []
+    volumes:
+      - pipeline-fixture-mysql:/var/lib/mysql
+volumes:
+  pipeline-fixture-mysql:

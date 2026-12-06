@@ -550,13 +550,13 @@ func TestService_ListAndGetDeploymentsReturnDeploymentDetails(t *testing.T) {
 	}
 	svc := newCRUDTestService(t, store)
 
-	list, err := svc.ListDeployments(ctx, orgSlug, projectSlug, environmentSlug)
+	list, err := svc.ListDeployments(ctx, orgSlug, projectSlug, environmentSlug, nil)
 	require.NoError(t, err)
-	require.Len(t, list, 1)
-	require.Equal(t, deployment.ProjectSlug, list[0].ProjectSlug)
-	require.Equal(t, deployment.EnvironmentSlug, list[0].EnvironmentSlug)
-	require.Equal(t, deployment.PipelineSlug, list[0].PipelineSlug)
-	require.Equal(t, "6d7b6f5f6c8d", list[0].CurrentVersionShortSpecHash)
+	require.Len(t, list.Items, 1)
+	require.Equal(t, deployment.ProjectSlug, list.Items[0].ProjectSlug)
+	require.Equal(t, deployment.EnvironmentSlug, list.Items[0].EnvironmentSlug)
+	require.Equal(t, deployment.PipelineSlug, list.Items[0].PipelineSlug)
+	require.Equal(t, "6d7b6f5f6c8d", list.Items[0].CurrentVersionShortSpecHash)
 
 	got, err := svc.GetDeployment(ctx, orgSlug, projectSlug, environmentSlug, pipelineSlug)
 	require.NoError(t, err)

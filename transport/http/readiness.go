@@ -35,28 +35,42 @@ func (s *server) getReadiness(c fiber.Ctx, org api.SlugParam, project api.Projec
 	if err := s.canReadReadiness(c, orgSlug); err != nil {
 		return err
 	}
-	if pipeline == "" {
-		if _, err := s.projectsService.GetProject(c.Context(), orgSlug, projectSlug); err != nil {
-			return mapServiceError(err)
-		}
-	}
-	report, err := readinesssvc.Load(c.Context(), s.pipelinesService, s.environmentsService, s.dataSourceRefsService, s.readinessOperations(c, orgSlug), orgSlug, projectSlug, pipeline, s.connectorRegistry)
+	report, err := s.loadReadiness(c.Context(), orgSlug, projectSlug, pipeline, s.readinessOperations(c, orgSlug))
 	if err != nil {
-		var authErr *apierror.Error
-		if xerror.As(err, &authErr) {
-			return authErr
-		}
-		return mapServiceError(err)
+		return err
 	}
 	return c.JSON(report)
 }
 
+func (s *server) loadReadiness(ctx context.Context, org, project, pipeline slug.Slug, readOperation readinesssvc.OperationReader) (readinesssvc.Report, error) {
+	if pipeline == "" {
+		if _, err := s.projectsService.GetProject(ctx, org, project); err != nil {
+			return readinesssvc.Report{}, mapServiceErrorContext(ctx, err)
+		}
+	}
+	report, err := readinesssvc.Load(ctx, s.pipelinesService, s.environmentsService, s.dataSourceRefsService, readOperation, org, project, pipeline, s.connectorRegistry)
+	if err != nil {
+		var authErr *apierror.Error
+		if xerror.As(err, &authErr) {
+			return readinesssvc.Report{}, authErr
+		}
+		return readinesssvc.Report{}, mapServiceErrorContext(ctx, err)
+	}
+	return report, nil
+}
+
 // A binding may point to an organization-owned query outside the project grant.
 func (s *server) readinessOperations(c fiber.Ctx, org slug.Slug) readinesssvc.OperationReader {
+	return s.readinessOperationReader(org, func(_ context.Context, target model.AuthorizationTarget) error {
+		// The Fiber request carries the operation, authenticated principal, and write admission for preflight.
+		return s.canTarget(c, org, model.Read, model.ResourceQueries, target) //nolint:contextcheck
+	})
+}
+
+func (s *server) readinessOperationReader(org slug.Slug, authorize func(context.Context, model.AuthorizationTarget) error) readinesssvc.OperationReader {
 	return func(ctx context.Context, _, dataSource, operation slug.Slug) (*queriessvc.Query, error) {
 		target := model.AuthorizationTarget{Kind: "queries", Slug: operation, DataSourceSlug: dataSource}
-		// The Fiber request carries the operation and authenticated principal for this callback.
-		if err := s.canTarget(c, org, model.Read, model.ResourceQueries, target); err != nil { //nolint:contextcheck
+		if err := authorize(ctx, target); err != nil {
 			return nil, err
 		}
 		return s.queriesService.FindForReadiness(ctx, org, dataSource, operation)

@@ -8,8 +8,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-func (c *cliAPIClient) listPipelineDeployments(ctx context.Context, project, environment string) (*api.PipelineDeploymentListResponse, error) {
-	resp, err := c.openapi.ListPipelineDeploymentsWithResponse(ctx, c.organization, project, environment)
+func (c *cliAPIClient) listPipelineDeployments(ctx context.Context, project, environment string, params *api.ListPipelineDeploymentsParams) (*api.PipelineDeploymentListResponse, error) {
+	resp, err := c.openapi.ListPipelineDeploymentsWithResponse(ctx, c.organization, project, environment, params)
 	if err != nil {
 		return nil, xerror.Wrapf("list pipeline deployments: %w", err)
 	}

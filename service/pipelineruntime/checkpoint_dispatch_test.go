@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,6 +51,68 @@ func TestCheckpointFailurePreventsSinkDispatch(t *testing.T) {
 	for _, event := range timeline.Events {
 		require.False(t, event.Type == "step_started" && event.Step == "deliver")
 	}
+}
+
+func TestStandingCheckpointRefusalPreservesPartialSinkProgress(t *testing.T) {
+	req := progressTestRequest(t)
+	actor := model.UserEventActor("worker")
+	ctx := authorization.WithStandingSchedulePublication(t.Context(), authorization.StandingTriggerTarget{
+		Org: req.OrgSlug, Project: req.ProjectSlug, Environment: req.EnvironmentSlug,
+		Pipeline: req.Pipeline.Metadata.Slug, Trigger: "standing", Revision: 1,
+	}, slug.Slug(req.RunSlug), 1, actor)
+	progress := &crm.UpsertBatchError{Confirmed: 2, Unresolved: 1, Undispatched: 3}
+	sinkCalled := false
+	store := &fakeRunStore{saveCheckpointFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, string, pipelinerun.ReplayCheckpoint) error {
+		if sinkCalled {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		return nil
+	}}
+	runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+		sinkCalled = true
+		return progress
+	}})
+	run, err := runner.Run(ctx, req)
+	require.True(t, sinkCalled)
+	require.Nil(t, run)
+	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	var retained *crm.UpsertBatchError
+	require.ErrorAs(t, err, &retained)
+	require.Same(t, progress, retained)
+	require.Equal(t, "running", store.timelines[req.RunSlug].Status)
+}
+
+func TestStandingRecoveryRejectsCheckpointWithoutFinalRun(t *testing.T) {
+	req := progressTestRequest(t)
+	ctx := authorization.WithStandingSchedulePublication(t.Context(), authorization.StandingTriggerTarget{
+		Org: req.OrgSlug, Project: req.ProjectSlug, Environment: req.EnvironmentSlug,
+		Pipeline: req.Pipeline.Metadata.Slug, Trigger: "standing", Revision: 1,
+	}, slug.Slug(req.RunSlug), 1, model.UserEventActor("worker"))
+
+	store := &fakeRunStore{persistRunFn: func(_ context.Context, _, _, _ slug.Slug, _ *pipelinespec.Pipeline, run *pipelinerun.RunResult) error {
+		if run.Metadata.Status == "succeeded" {
+			return xerror.Unexpected().Detail("synthetic run persistence failure")
+		}
+		return nil
+	}}
+	sinkCalls := 0
+	runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+		sinkCalls++
+		return nil
+	}})
+
+	run, err := runner.Run(ctx, req)
+	require.Nil(t, run)
+	require.ErrorContains(t, err, "synthetic run persistence failure")
+	require.Contains(t, store.checkpoints, req.RunSlug)
+	require.Equal(t, "running", store.timelines[req.RunSlug].Status)
+
+	_, err = runner.Replay(t.Context(), ReplayRequest{
+		OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+		SourceRunSlug: req.RunSlug, InputMode: ReplayInputModePinned,
+	})
+	require.ErrorIs(t, err, ErrReplayUnsafe)
+	require.Equal(t, 1, sinkCalls)
 }
 
 func TestTransformedRepairInputsAreRetainedBeforeDispatch(t *testing.T) {

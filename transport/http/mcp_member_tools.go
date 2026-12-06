@@ -6,6 +6,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -47,6 +48,16 @@ func (s *server) prepareMCPListMemberInvitations(raw json.RawMessage) (MCPInvoca
 }
 
 func (s *server) prepareMCPGetMemberInvitation(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPMemberInvitation(raw, model.Read, s.getMemberInvitation)
+}
+
+func (s *server) prepareMCPRevokeMemberInvitation(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPMemberInvitation(raw, model.Delete, func(ctx context.Context, org, invitation slug.Slug) (api.MemberInvitation, error) {
+		return s.revokeMemberInvitation(ctx, org, invitation, reqctx.AuditActor(ctx))
+	})
+}
+
+func prepareMCPMemberInvitation(raw json.RawMessage, action model.Action, run func(context.Context, slug.Slug, slug.Slug) (api.MemberInvitation, error)) (MCPInvocation, error) {
 	var args struct {
 		Path struct {
 			Invitation api.InvitationSlugParam `json:"invitation_slug"`
@@ -60,10 +71,10 @@ func (s *server) prepareMCPGetMemberInvitation(raw json.RawMessage) (MCPInvocati
 		return MCPInvocation{}, err
 	}
 	return MCPInvocation{
-		Action: model.Read, Resource: model.ResourceMembers,
+		Action: action, Resource: model.ResourceMembers,
 		Target: model.AuthorizationTarget{Kind: "member_invitations", Slug: invitation},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.getMemberInvitation(ctx, org, invitation)
+			return run(ctx, org, invitation)
 		},
 	}, nil
 }

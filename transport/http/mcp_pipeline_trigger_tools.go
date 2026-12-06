@@ -1,0 +1,216 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+)
+
+func prepareMCPTriggerRead[Query, Result any](s *server, raw json.RawMessage, kind string, read func(context.Context, relatedReadAccess, slug.Slug, mcpPipelineArgs[struct{}, Query]) (Result, error)) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, Query](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: kind, ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return read(ctx, relatedReadAccess{server: s, input: input}, org, args)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListPipelineTriggers(raw json.RawMessage) (MCPInvocation, error) {
+	type query struct {
+		api.ListPipelineTriggersParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	return prepareMCPTriggerRead(s, raw, "project_environments", func(ctx context.Context, access relatedReadAccess, org slug.Slug, args mcpPipelineArgs[struct{}, query]) (api.PipelineTriggerListResponse, error) {
+		args.Query.ListPipelineTriggersParams.Limit = (*api.LimitParam)(args.Query.Limit)
+		return s.listPipelineTriggers(ctx, access, org, args.Path.Project, args.Path.Environment, args.Query.ListPipelineTriggersParams)
+	})
+}
+
+func (s *server) prepareMCPGetPipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPTriggerRead(s, raw, "pipeline_triggers", func(ctx context.Context, access relatedReadAccess, org slug.Slug, args mcpPipelineArgs[struct{}, struct{}]) (api.PipelineTrigger, error) {
+		return s.getPipelineTrigger(ctx, access, org, args.Path.Project, args.Path.Environment, args.Path.Trigger)
+	})
+}
+
+type mcpTriggerRetryPolicy struct {
+	api.PipelineTriggerRetryPolicy
+
+	MaxAttempts         mcpInteger  `json:"max_attempts"`
+	InitialDelaySeconds mcpInteger  `json:"initial_delay_seconds"`
+	MaxDelaySeconds     mcpInteger  `json:"max_delay_seconds"`
+	MaxElapsedSeconds   *mcpInteger `json:"max_elapsed_seconds"`
+}
+
+func (policy mcpTriggerRetryPolicy) api() api.PipelineTriggerRetryPolicy {
+	out := policy.PipelineTriggerRetryPolicy
+	// The MCP request schema bounds these values well within a signed 32-bit int.
+	out.MaxAttempts = int(policy.MaxAttempts)
+	out.InitialDelaySeconds = int(policy.InitialDelaySeconds)
+	out.MaxDelaySeconds = int(policy.MaxDelaySeconds)
+	if policy.MaxElapsedSeconds != nil {
+		out.MaxElapsedSeconds = new(int(*policy.MaxElapsedSeconds))
+	}
+	return out
+}
+
+func delegatedTriggerToolSchema(raw json.RawMessage) (json.RawMessage, error) {
+	var schema map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, err
+	}
+	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{
+		"anyOf":[
+			{"required":["type"],"properties":{"type":{"const":"schedule"}}},
+			{"properties":{"enabled":{"const":false}}}
+		],
+		"properties":{"completion":{"properties":{"execution_grant_enabled":{"const":false}}}}
+	}}}]`)
+	return json.Marshal(schema)
+}
+
+func (s *server) prepareMCPUpdatePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	type body struct {
+		api.UpdatePipelineTrigger
+		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`
+	}
+	args, err := parseMCPPipelineArgs[body, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Body.UpdatePipelineTrigger.RetryPolicy = args.Body.RetryPolicy.api()
+	update, err := updatePipelineTriggerFromAPI(args.Body.UpdatePipelineTrigger)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ctx, err = s.authorizeDelegatedTriggerDefinition(ctx, input, path.Project, path.Environment, update.PipelineSlug, update.CompletionConfig)
+			if err != nil {
+				return nil, err
+			}
+			trigger, err := s.pipelineTriggersService.UpdatePipelineTrigger(ctx, org, path.Project, path.Environment, path.Trigger, update, reqctx.AuditActor(ctx))
+			if err != nil {
+				return nil, err
+			}
+			return pipelineTriggerToAPI(trigger), nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPCreatePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	type body struct {
+		api.NewPipelineTrigger
+		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`
+	}
+	args, err := parseMCPPipelineArgs[body, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	args.Body.NewPipelineTrigger.RetryPolicy = args.Body.RetryPolicy.api()
+	definition, err := newPipelineTriggerFromAPI(args.Body.NewPipelineTrigger)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Create, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: path.Project, EnvironmentSlug: path.Environment},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ctx, err = s.authorizeDelegatedTriggerDefinition(ctx, input, path.Project, path.Environment, definition.PipelineSlug, definition.CompletionConfig)
+			if err != nil {
+				return nil, err
+			}
+			trigger, err := s.pipelineTriggersService.CreatePipelineTrigger(ctx, org, path.Project, path.Environment, definition, reqctx.AuditActor(ctx))
+			if err != nil {
+				return nil, err
+			}
+			return api.PipelineTriggerIssuanceResponse{PipelineTrigger: pipelineTriggerToAPI(trigger)}, nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPDeletePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Delete, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.pipelineTriggersService.DeletePipelineTrigger(ctx, org, path.Project, path.Environment, path.Trigger, reqctx.AuditActor(ctx))
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListPipelineScheduleFires(raw json.RawMessage) (MCPInvocation, error) {
+	type query struct {
+		api.ListPipelineScheduleFiresParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	args, err := parseMCPPipelineArgs[struct{}, query](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelineTriggers, CheckPurpose: "schedule_history",
+		Target: model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			args.Query.ListPipelineScheduleFiresParams.Limit = (*api.LimitParam)(args.Query.Limit)
+			return s.listPipelineScheduleFires(ctx, org, path.Project, path.Environment, path.Trigger, args.Query.ListPipelineScheduleFiresParams)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListPipelineWebhookDeliveries(raw json.RawMessage) (MCPInvocation, error) {
+	type query struct {
+		api.ListPipelineWebhookDeliveriesParams
+		Limit *mcpPageLimit `json:"limit"`
+	}
+	return prepareMCPTriggerRead(s, raw, "pipeline_triggers", func(ctx context.Context, access relatedReadAccess, org slug.Slug, args mcpPipelineArgs[struct{}, query]) (api.PipelineWebhookDeliveryListResponse, error) {
+		args.Query.ListPipelineWebhookDeliveriesParams.Limit = (*api.LimitParam)(args.Query.Limit)
+		return s.listPipelineWebhookDeliveries(ctx, access, org, args.Path.Project, args.Path.Environment, args.Path.Trigger, args.Query.ListPipelineWebhookDeliveriesParams)
+	})
+}
+
+func (s *server) prepareMCPGetPipelineWebhookDelivery(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "webhook_deliveries", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: slug.Slug(path.Delivery), ParentSlug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getPipelineWebhookDelivery(ctx, org, path.Project, path.Environment, path.Trigger, path.Delivery)
+		},
+	}, nil
+}

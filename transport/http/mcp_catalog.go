@@ -22,8 +22,10 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
+	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
@@ -31,7 +33,7 @@ import (
 const (
 	MCPCatalogVersion         = "1"
 	mcpCatalogPageSize        = 8
-	mcpMaxToolDefinitionBytes = 32 * 1024
+	mcpMaxToolDefinitionBytes = 48 * 1024
 	mcpMaxToolResultBytes     = 96 * 1024
 	mcpEnvelopeAllowance      = 1024
 )
@@ -51,19 +53,24 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
-	Action              model.Action
-	Resource            model.Resource
-	Target              model.AuthorizationTarget
-	CheckWriteAdmission bool
-	AdditionalChecks    []MCPAdditionalCheck
-	Execute             func(context.Context, slug.Slug) (any, error)
+	CheckPurpose              string
+	Action                    model.Action
+	Resource                  model.Resource
+	Target                    model.AuthorizationTarget
+	CheckWriteAdmission       bool
+	AdditionalChecks          []MCPAdditionalCheck
+	Execute                   func(context.Context, slug.Slug) (any, error)
+	inspectOwnPermissions     bool
+	projectDataSourceBindings bool
 }
 
-// MCPAdditionalCheck checks another target. An omitted action uses the primary action.
+// MCPAdditionalCheck checks another target under the same operation. Omitted
+// actions and resources use the primary action and resource.
 type MCPAdditionalCheck struct {
-	Target  model.AuthorizationTarget
-	Purpose string
-	Action  model.Action
+	Target   model.AuthorizationTarget
+	Purpose  string
+	Action   model.Action
+	Resource model.Resource
 }
 
 type mcpCatalogEntry struct {
@@ -72,6 +79,16 @@ type mcpCatalogEntry struct {
 	input, output  *jsonschema.Schema
 	encodedSize    int
 	definitionHash [sha256.Size]byte
+}
+
+type mcpPolicyInputKey struct{}
+
+func mcpAuthorizedInput(ctx context.Context) (authorization.Input, error) {
+	input, ok := ctx.Value(mcpPolicyInputKey{}).(authorization.Input)
+	if !ok || input.OrgSlug == nil {
+		return authorization.Input{}, xerror.Unexpected().Detail("MCP adapter is missing its authorized operation")
+	}
+	return input, nil
 }
 
 func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
@@ -286,7 +303,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
 	invocation, err := entry.Prepare(arguments)
-	if err != nil || invocation.Execute == nil {
+	if err != nil || (invocation.Execute == nil && !invocation.inspectOwnPermissions) {
 		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
 	deadline := time.Now().Add(mcpRequestTimeout)
@@ -308,36 +325,59 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	policyInput := authorization.Input{
 		Operation: entry.PolicyOperation, Source: principal.Source(), OrgSlug: &principal.Organization,
 		UserSlug: principal.User, APIKeySlug: principal.APIKey, Action: invocation.Action,
-		Resource: invocation.Resource, Target: invocation.Target,
+		Resource: invocation.Resource, Target: invocation.Target, CheckPurpose: invocation.CheckPurpose,
+		ProjectDataSourceBindings: invocation.projectDataSourceBindings,
 	}
-	writeAdmission := invocation.Action != model.Read || invocation.CheckWriteAdmission
+	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
 	if writeAdmission && s.admissionService == nil {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
 	}
-	ctx, err = s.authorizeRequest(ctx, policyInput, writeAdmission)
+	value, err := s.executeMCPInvocation(ctx, policyInput, invocation, writeAdmission)
 	if err != nil {
 		return safeMCPToolError(err)
+	}
+	output, err := json.Marshal(value)
+	if err != nil {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
+	}
+	if len(output) > mcpMaxToolResultBytes {
+		message := "Tool result exceeds the MCP size limit"
+		if entry.PolicyOperation == "introspectDataSourceSchema" {
+			message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+		}
+		return mcpToolError("MCP_RESULT_TOO_LARGE", message)
+	}
+	if !validMCPValue(entry.output, output) {
+		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
+	}
+	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
+}
+
+func (s *server) executeMCPInvocation(ctx context.Context, policyInput authorization.Input, invocation MCPInvocation, writeAdmission bool) (any, error) {
+	if invocation.inspectOwnPermissions {
+		return s.inspectMCPEffectivePermissions(ctx, policyInput)
+	}
+	ctx, err := s.authorizeRequest(ctx, policyInput, writeAdmission)
+	if err != nil {
+		return nil, err
 	}
 	for _, check := range invocation.AdditionalChecks {
 		input := policyInput
 		input.Target, input.CheckPurpose = check.Target, check.Purpose
+		if check.Resource != model.ResourceUnknown && check.Resource != input.Resource {
+			input.Resource = check.Resource
+			input.ProjectDataSourceBindings = false
+		}
 		if check.Action != model.Unknown {
 			input.Action = check.Action
 		}
 		ctx, err = s.authorizeRequest(ctx, input, invocation.CheckWriteAdmission)
 		if err != nil {
-			return safeMCPToolError(err)
+			return nil, err
 		}
 	}
-	response, err := invocation.Execute(ctx, principal.Organization)
-	if err != nil {
-		return safeMCPToolError(err)
-	}
-	output, err := json.Marshal(response)
-	if err != nil || len(output) > mcpMaxToolResultBytes || !validMCPValue(entry.output, output) {
-		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
-	}
-	return mcpStructuredResult(output, req.ID, mcpMaxResultBytes)
+	ctx = context.WithValue(ctx, mcpPolicyInputKey{}, policyInput)
+	return invocation.Execute(ctx, *policyInput.OrgSlug)
 }
 
 func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.CallToolResult {
@@ -406,9 +446,13 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
+		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
+		pipelinetriggersvc.ErrWebhookTriggerRetainedRun,
+		memberssvc.ErrCannotRemoveLastAdmin, memberssvc.ErrInvitationNotPending,
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
+		errCachedSchemaCursor,
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

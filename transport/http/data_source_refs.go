@@ -452,15 +452,17 @@ func dataSourceBindingToAPI(binding *model.DataSourceBinding) api.DataSourceBind
 
 func listRequestFromDataSourceRefParams(params api.ListDataSourceRefsParams) model.ListRequest {
 	return model.ListRequest{
-		Limit:  int(ptr.Value(params.Limit)),
-		Cursor: ptr.Value(params.Cursor),
+		Limit:     int(ptr.Value(params.Limit)),
+		Cursor:    ptr.Value(params.Cursor),
+		Direction: string(ptr.Value(params.Direction)),
 	}
 }
 
 func listRequestFromDataSourceBindingParams(params api.ListDataSourceBindingsParams) model.ListRequest {
 	return model.ListRequest{
-		Limit:  int(ptr.Value(params.Limit)),
-		Cursor: ptr.Value(params.Cursor),
+		Limit:     int(ptr.Value(params.Limit)),
+		Cursor:    ptr.Value(params.Cursor),
+		Direction: string(ptr.Value(params.Direction)),
 	}
 }
 
