@@ -14090,6 +14090,12 @@ type SecurityAuditEventPageDirectionParam string
 // SlugParam defines model for SlugParam.
 type SlugParam = string
 
+// TriggerHistoryCursorParam defines model for TriggerHistoryCursorParam.
+type TriggerHistoryCursorParam = string
+
+// TriggerListCursorParam defines model for TriggerListCursorParam.
+type TriggerListCursorParam = string
+
 // UserSlugParam defines model for UserSlugParam.
 type UserSlugParam = Slug
 
@@ -14566,14 +14572,14 @@ type ListDataSourceBindingsParams struct {
 
 // ListPipelineTriggersParams defines parameters for ListPipelineTriggers.
 type ListPipelineTriggersParams struct {
-	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *LimitParam             `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *TriggerListCursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListPipelineWebhookDeliveriesParams defines parameters for ListPipelineWebhookDeliveries.
 type ListPipelineWebhookDeliveriesParams struct {
 	Limit     *LimitParam                                   `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor    *CursorParam                                  `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor    *TriggerHistoryCursorParam                    `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Direction *ListPipelineWebhookDeliveriesParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
@@ -14583,7 +14589,7 @@ type ListPipelineWebhookDeliveriesParamsDirection string
 // ListPipelineScheduleFiresParams defines parameters for ListPipelineScheduleFires.
 type ListPipelineScheduleFiresParams struct {
 	Limit     *LimitParam                               `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor    *CursorParam                              `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor    *TriggerHistoryCursorParam                `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Direction *ListPipelineScheduleFiresParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 

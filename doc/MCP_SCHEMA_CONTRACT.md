@@ -111,6 +111,8 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   envelope. A single tool's structured result is capped at 96 KiB before the
   backward-compatible text copy. Numeric JSON literals are limited to 1024 bytes,
   with exponents between -1024 and 1024. Each catalog page has up to eight definitions.
+  If the server rejects a cursor after the visible catalog changes, restart
+  `tools/list` without a cursor.
 - The MCP server identity carries the binary's Go module version when available.
   A development build can report its source revision. Protocol dates and the
   numeric catalog format version are separate from that product identity.
@@ -130,6 +132,7 @@ cursor to find runs in the requested time window. Use `read_run_progress` for
 the selected run and follow its event cursor to find the failed step. Cite the
 step and failure category when recorded.
 
+CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
 

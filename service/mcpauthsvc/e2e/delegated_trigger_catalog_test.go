@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,7 +58,19 @@ func checkTriggerCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, 
 	denied := func(token, name, args string) {
 		t.Helper()
 		if token != native {
-			require.Contains(t, call(token, name, args, http.StatusOK), "AUTH_FORBIDDEN")
+			raw := call(token, name, args, http.StatusOK)
+			var reply struct {
+				Result struct {
+					IsError bool `json:"isError"`
+					Content []struct {
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"result"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(raw), &reply))
+			require.True(t, reply.Result.IsError, "%s", raw)
+			require.Len(t, reply.Result.Content, 1)
+			require.Contains(t, reply.Result.Content[0].Text, "AUTH_FORBIDDEN")
 		}
 	}
 	exec := func(sql string) {
@@ -143,9 +156,11 @@ VALUES (10,19,NULL,121,'resource','pipeline_triggers',121),(10,NULL,15,121,'reso
 		parity(token, "list_pipeline_schedule_fires", fireArgs, history)
 		request(t, http.MethodGet, foreign+fires, token, "", http.StatusUnauthorized)
 		type pageMetadata struct {
-			Next    *string `json:"next_cursor"`
-			Prev    *string `json:"prev_cursor"`
-			HasMore bool    `json:"has_more"`
+			Next       *string         `json:"next_cursor"`
+			Prev       *string         `json:"prev_cursor"`
+			HasMore    bool            `json:"has_more"`
+			Deliveries json.RawMessage `json:"deliveries"`
+			Fires      json.RawMessage `json:"schedule_fires"`
 		}
 		for _, target := range []struct{ tool, path, args string }{
 			{"list_pipeline_webhook_deliveries", deliveries, webhookArgs},
@@ -178,6 +193,9 @@ VALUES (10,19,NULL,121,'resource','pipeline_triggers',121),(10,NULL,15,121,'reso
 			require.JSONEq(t, initial, back)
 			require.Nil(t, previous.Prev)
 			_, last := readPage("prev", "")
+			require.Equal(t, second.Deliveries, last.Deliveries)
+			require.Equal(t, second.Fires, last.Fires)
+			require.False(t, bytes.Equal(first.Deliveries, last.Deliveries) && bytes.Equal(first.Fires, last.Fires))
 			require.NotNil(t, last.Prev)
 			require.Nil(t, last.Next)
 			require.False(t, last.HasMore)
