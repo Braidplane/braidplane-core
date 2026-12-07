@@ -22,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/checkpoints"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	"github.com/Braidplane/braidplane-core/postgres/driftimpact"
@@ -31,6 +32,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
@@ -604,6 +606,102 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 	require.Len(t, diagnostics, 2)
 	require.Equal(t, model.PipelineTriggerRetryAttemptStatusExhausted, diagnostics[1].Status)
 	require.Equal(t, "max_elapsed_exhausted", *diagnostics[1].DecisionReason)
+	require.NoError(t, checker.DeletePipelineTrigger(ctx, org, project, environment, trigger.Slug, model.UserEventActor(actorSlug)))
+	t.Run("standing worker keeps its originating grant across retries", func(t *testing.T) {
+		testStandingCompletionRuntime(ctx, t, pool, executor, dispatcher, checker, org, project, environment, actorSlug, input, closeUpstream, calls, failNext)
+	})
+}
+
+func testStandingCompletionRuntime(
+	ctx context.Context,
+	t *testing.T,
+	pool *pgxpool.Pool,
+	executor pipelinesvc.Service,
+	dispatcher *pipelinetriggersvc.CompletionDispatcher,
+	checker pipelinetriggersvc.Service,
+	org, project, environment, actorSlug slug.Slug,
+	input model.NewPipelineTrigger,
+	closeUpstream func(string),
+	calls func() int,
+	failNext func(),
+) {
+	t.Helper()
+	actor := model.UserEventActor(actorSlug)
+	input.Name, input.Slug = "Standing completion", "standing-runtime-follow"
+	input.RetryPolicy.MaxAttempts, input.RetryPolicy.Jitter = 2, false
+	trigger, err := checker.CreatePipelineTrigger(ctx, org, project, environment, input, actor)
+	require.NoError(t, err)
+	const issuer, audience, operation = "https://standing-issuer.example.test", "https://standing-api.example.test", "updatePipelineTrigger"
+	scope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
+	require.NotEmpty(t, scope)
+	var grantID int64
+	require.NoError(t, pool.QueryRow(ctx, `WITH grant_record AS (
+    INSERT INTO mcp_oauth_grants (issuer,audience,client_id,member_id,authentication_version,operation_scope_keys,expires_at)
+    SELECT $1,$2,'standing-runtime',m.id,u.authentication_version,ARRAY[$3::text],now()+interval '1 hour'
+    FROM organization_members m JOIN users u ON u.id=m.user_id JOIN organizations o ON o.id=m.organization_id
+    WHERE o.slug=$4 AND u.slug=$5
+    RETURNING grant_id, member_id
+)
+INSERT INTO pipeline_trigger_delegations (pipeline_trigger_id,trigger_revision,operation,operation_scope_key,issuer,audience,user_grant_id,principal_id)
+SELECT trigger.id,trigger.revision,$6,$3,$1,$2,grant_record.grant_id,'member:'||grant_record.member_id
+FROM grant_record, pipeline_triggers trigger
+JOIN project_environments pe ON pe.id=trigger.project_environment_id JOIN organizations o ON o.id=pe.organization_id
+JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id
+WHERE o.slug=$4 AND p.slug=$7 AND e.slug=$8 AND trigger.slug=$9
+RETURNING user_grant_id`, issuer, audience, scope, org, actorSlug, operation, project, environment, trigger.Slug).Scan(&grantID))
+
+	worker := &completionRuntimeWorker{dispatcher: dispatcher, completed: make(chan error, 1)}
+	host, err := queue.NewWorkerHost(pool, &queue.WorkerHostConfig{
+		Queues: map[string]river.QueueConfig{jobs.StandingCompletionRunQueue: {MaxWorkers: 1}}, Registrars: []queue.WorkerRegistrar{worker},
+	})
+	require.NoError(t, err)
+	require.NoError(t, host.Start(ctx))
+	t.Cleanup(func() { require.NoError(t, host.Stop(context.WithoutCancel(ctx))) })
+	await := func() error {
+		t.Helper()
+		select {
+		case err := <-worker.completed:
+			return err
+		case <-time.After(45 * time.Second):
+			t.Fatal("standing completion worker did not reach a terminal outcome")
+			return nil
+		}
+	}
+	before := calls()
+	failNext()
+	closeUpstream("standing-retry-upstream")
+	require.NoError(t, dispatcher.Dispatch(ctx))
+	require.NoError(t, await())
+	require.Equal(t, before+1, calls(), "the first standing attempt reached the saved operation")
+	require.NoError(t, dispatcher.Dispatch(ctx))
+	require.NoError(t, await())
+	require.Equal(t, before+3, calls(), "the standing retry executed the two pinned operations")
+	var child slug.Slug
+	require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.child_run_slug FROM pipeline_completion_snapshots snapshot
+JOIN organizations org ON org.id=snapshot.organization_id WHERE org.slug=$1 AND snapshot.root_run_slug='standing-retry-upstream'`, org).Scan(&child))
+	root, err := executor.GetRun(ctx, org, project, environment, child.String())
+	require.NoError(t, err)
+	require.Equal(t, "failed", root.Metadata.Status)
+	retry, err := executor.GetRun(ctx, org, project, environment, child.String()+"-retry-2")
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", retry.Metadata.Status)
+	require.Equal(t, actor.Slug, retry.Metadata.Source.ActorSlug)
+	require.Equal(t, root.Timeline.DeploymentResolutionDigest, retry.Timeline.DeploymentResolutionDigest)
+	checkpoint, err := checkpoints.New(pool).GetCheckpoint(ctx, org, project, environment, retry.Metadata.RunSlug)
+	require.NoError(t, err, "an authorized standing retry retains its final replay checkpoint")
+	require.Len(t, checkpoint.Results, 2)
+	require.NoError(t, dispatcher.Dispatch(ctx))
+
+	closeUpstream("standing-revocation-upstream")
+	_, err = pool.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, grantID)
+	require.NoError(t, err)
+	require.NoError(t, dispatcher.Dispatch(ctx))
+	var status, reason string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.state,snapshot.decision_reason FROM pipeline_completion_snapshots snapshot
+JOIN organizations org ON org.id=snapshot.organization_id WHERE org.slug=$1 AND snapshot.root_run_slug='standing-revocation-upstream'`, org).Scan(&status, &reason))
+	require.Equal(t, "refused", status)
+	require.Equal(t, "authority_revoked", reason)
+	require.Equal(t, before+3, calls())
 }
 
 type completionRuntimeWorker struct {

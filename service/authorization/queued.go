@@ -104,6 +104,16 @@ func HasQueuedPublication(ctx context.Context) bool {
 	}
 }
 
+// CheckpointBeforeRunCompletion reports whether closing the run releases its worker's checkpoint authority.
+func CheckpointBeforeRunCompletion(ctx context.Context) bool {
+	switch ctx.Value(queuedPublicationKey{}).(type) {
+	case standingSchedulePublication, standingCompletionPublication:
+		return true
+	default:
+		return false
+	}
+}
+
 // QueuedPublicationJob returns the original job for the given operation.
 func QueuedPublicationJob(ctx context.Context, operation string) int64 {
 	publication, ok := ctx.Value(queuedPublicationKey{}).(QueuedPublication)
