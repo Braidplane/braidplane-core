@@ -209,6 +209,12 @@ func InSavepoint(ctx context.Context, db DBTX, fn func(DBTX) error) error {
 	return nil
 }
 
+// HasTransaction reports whether the caller already owns a transaction.
+func HasTransaction(ctx context.Context) bool {
+	_, active := txFromContext(ctx)
+	return active
+}
+
 func txFromContext(ctx context.Context) (DBTX, bool) {
 	if ctx == nil {
 		return nil, false

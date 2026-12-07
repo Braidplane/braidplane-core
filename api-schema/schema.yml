@@ -5874,7 +5874,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Query already exists
+          description: Query already exists or the selected data source changed concurrently
           content:
             application/json:
               schema:

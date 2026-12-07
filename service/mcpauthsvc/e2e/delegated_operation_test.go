@@ -280,7 +280,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	var delegatedQueryExecutor queriessvc.ConnectorExecutor
 	var queuedConnectorExecutor queriessvc.ConnectorExecutor
 	var nativeConnectorExecutor queriessvc.ConnectorExecutor
-	queryService := newQueryCatalog(t, sourceStack, dataSources, queuedRunConnector(func(ctx context.Context, req queriessvc.ConnectorExecutionRequest) (*result.ExecutionResult, error) {
+	queryService := newQueryCatalog(t, sourceStack, queries.New(), dataSources, queuedRunConnector(func(ctx context.Context, req queriessvc.ConnectorExecutionRequest) (*result.ExecutionResult, error) {
 		if req.DataSourceSlug == "queued-sink-source" && executePipelineQuery != nil {
 			return executePipelineQuery(ctx)
 		}
