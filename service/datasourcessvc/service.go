@@ -124,6 +124,7 @@ type Service interface {
 	TestExistingConnection(ctx context.Context, orgSlug, dsSlug slug.Slug) error
 	GetSnowflakeOnboarding(ctx context.Context, orgSlug, dsSlug slug.Slug) (*SnowflakeOnboarding, error)
 	FindBySlug(ctx context.Context, orgSlug, dsSlug slug.Slug) (*DataSource, error)
+	StoredConnectorMethod(ctx context.Context, orgSlug, dsSlug slug.Slug) (model.DataSourceType, string, error)
 	ListByOrg(
 		ctx context.Context,
 		orgSlug slug.Slug,
@@ -1045,6 +1046,21 @@ func (s *service) normalizeGitHubCreate(
 		return nil, nil, xerror.Unexpected().With(err)
 	}
 	return runtimeConfig, runtimeCredentials, nil
+}
+
+// StoredConnectorMethod reads the configured method without loading cached schema or resolving credentials.
+func (s *service) StoredConnectorMethod(ctx context.Context, orgSlug, dsSlug slug.Slug) (model.DataSourceType, string, error) {
+	var kind model.DataSourceType
+	var method string
+	err := s.txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		source, err := s.repo.FindBySlug(ctx, tx, orgSlug, dsSlug)
+		if err != nil {
+			return xerror.Wrapf("find stored connector method: %w", err)
+		}
+		kind, method = source.Type, storedConnectorMethod(source.Type, source.Credential)
+		return nil
+	})
+	return kind, method, err
 }
 
 // FindBySlug retrieves a data source by slug.

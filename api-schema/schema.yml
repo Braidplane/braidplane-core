@@ -4587,6 +4587,51 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/test-connection:
+    get:
+      summary: Prepare a stored data source connection test
+      description: Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+      tags: [data-sources]
+      operationId: prepareStoredDataSourceConnectionTest
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      responses:
+        '200':
+          description: Safe review link for the selected data source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceConnectionTestReview'
+        '400':
+          description: Invalid data source or unavailable connector method
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The installation cannot provide first-party connection test review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Test stored data source connection
       description: Tests the persisted data source connection using stored configuration and encrypted credentials.
@@ -13529,6 +13574,16 @@ components:
         - description
         - created_at
         - updated_at
+
+    DataSourceConnectionTestReview:
+      type: object
+      additionalProperties: false
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: First-party browser URL that requires its own signed-in session.
+      required: [review_url]
 
     DataSourceSetup:
       type: object

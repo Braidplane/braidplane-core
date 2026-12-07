@@ -1,0 +1,29 @@
+package views
+
+templ StoredConnectionTestReview(org, source, href, csrf, outcome string) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="control-room">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Test saved connection | Braidplane</title>
+			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
+		</head>
+		<body class="min-h-screen bg-base-200 px-4 py-12">
+			<main class="mx-auto max-w-xl space-y-5 rounded-lg border border-base-300 bg-base-100 p-6 text-base-content">
+				<h1 class="text-2xl font-semibold">Test saved connection</h1>
+				<p class="break-words">{ org } / <code>{ source }</code></p>
+				if outcome == "" {
+					<p>Core will contact the provider using this data source’s current configuration and stored credentials.</p>
+					<form method="post" action={ templ.URL(href) }>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<button class="btn btn-primary" type="submit">Test connection</button>
+					</form>
+				} else {
+					<p role="status">{ outcome }</p>
+					<a class="link" href={ templ.URL(href) }>Review connection again</a>
+				}
+			</main>
+		</body>
+	</html>
+}

@@ -10046,6 +10046,12 @@ type DataSourceConfig struct {
 	union json.RawMessage
 }
 
+// DataSourceConnectionTestReview defines model for DataSourceConnectionTestReview.
+type DataSourceConnectionTestReview struct {
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DataSourceCredentials defines model for DataSourceCredentials.
 type DataSourceCredentials struct {
 	union json.RawMessage
@@ -31414,6 +31420,13 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 	GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+	//
+	// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+	PrepareStoredDataSourceConnectionTest(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// TestStoredDataSourceConnection Test stored data source connection
 	//
 	// Tests the persisted data source connection using stored configuration and encrypted credentials.
@@ -35382,6 +35395,23 @@ func (c *Client) GetCachedDataSourceSchemaPage(ctx context.Context, slug SlugPar
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 func (c *Client) GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSnowflakeOnboardingRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+//
+// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+func (c *Client) PrepareStoredDataSourceConnectionTest(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareStoredDataSourceConnectionTestRequest(c.Server, slug, dsSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -44764,6 +44794,47 @@ func NewGetSnowflakeOnboardingRequest(server string, slug SlugParam, dsSlug Data
 	}
 
 	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/snowflake-onboarding", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrepareStoredDataSourceConnectionTestRequest constructs an http.Request for the PrepareStoredDataSourceConnectionTest method
+func NewPrepareStoredDataSourceConnectionTestRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/test-connection", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -57019,6 +57090,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 	GetSnowflakeOnboardingWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*GetSnowflakeOnboardingResponse, error)
 
+	// PrepareStoredDataSourceConnectionTestWithResponse Prepare a stored data source connection test
+	//
+	// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+	PrepareStoredDataSourceConnectionTestWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareStoredDataSourceConnectionTestResponse, error)
+
 	// TestStoredDataSourceConnectionWithResponse Test stored data source connection
 	//
 	// Tests the persisted data source connection using stored configuration and encrypted credentials.
@@ -63955,6 +64035,82 @@ func (r GetSnowflakeOnboardingResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetSnowflakeOnboardingResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrepareStoredDataSourceConnectionTestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceConnectionTestReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON200() *DataSourceConnectionTestReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareStoredDataSourceConnectionTestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareStoredDataSourceConnectionTestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareStoredDataSourceConnectionTestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareStoredDataSourceConnectionTestResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -76464,6 +76620,21 @@ func (c *ClientWithResponses) GetSnowflakeOnboardingWithResponse(ctx context.Con
 	return ParseGetSnowflakeOnboardingResponse(rsp)
 }
 
+// PrepareStoredDataSourceConnectionTestWithResponse Prepare a stored data source connection test
+//
+// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+func (c *ClientWithResponses) PrepareStoredDataSourceConnectionTestWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareStoredDataSourceConnectionTestResponse, error) {
+	rsp, err := c.PrepareStoredDataSourceConnectionTest(ctx, slug, dsSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareStoredDataSourceConnectionTestResponse(rsp)
+}
+
 // TestStoredDataSourceConnectionWithResponse Test stored data source connection
 //
 // Tests the persisted data source connection using stored configuration and encrypted credentials.
@@ -83540,6 +83711,67 @@ func ParseGetSnowflakeOnboardingResponse(rsp *http.Response) (*GetSnowflakeOnboa
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareStoredDataSourceConnectionTestResponse parses an HTTP response from a PrepareStoredDataSourceConnectionTestWithResponse call
+func ParsePrepareStoredDataSourceConnectionTestResponse(rsp *http.Response) (*PrepareStoredDataSourceConnectionTestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareStoredDataSourceConnectionTestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceConnectionTestReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

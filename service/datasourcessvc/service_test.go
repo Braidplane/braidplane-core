@@ -481,6 +481,29 @@ func assertDataSourceEvent(
 	}, got.Metadata)
 }
 
+func TestStoredConnectorMethodSkipsSchema(t *testing.T) {
+	t.Parallel()
+
+	repo := testutil.NewFakeDataSourceRepo()
+	repo.FindBySlugFn = func(_ context.Context, _ postgres.DBTX, org, source slug.Slug) (*repods.DataSource, error) {
+		require.Equal(t, slug.Slug("acme"), org)
+		require.Equal(t, slug.Slug("saved-hubspot"), source)
+		return &repods.DataSource{
+			Type:       model.DataSourceTypeHubSpot,
+			Credential: &repods.CredentialMetadata{Provider: "hubspot"},
+		}, nil
+	}
+	schema := testutil.NewFakeSchemaMetadataRepo()
+	schema.FindByDataSourceSlugFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*repods.SchemaMetadata, error) {
+		return nil, xerror.Unexpected().Detail("schema cache unavailable")
+	}
+	service := newTestService(repo, schema, testutil.NewFakeEncryptor(), nil)
+	kind, method, err := service.StoredConnectorMethod(t.Context(), "acme", "saved-hubspot")
+	require.NoError(t, err)
+	require.Equal(t, model.DataSourceTypeHubSpot, kind)
+	require.Equal(t, connector.MethodOAuth, method)
+}
+
 func TestCreateEmitsCreateEvent(t *testing.T) {
 	t.Parallel()
 

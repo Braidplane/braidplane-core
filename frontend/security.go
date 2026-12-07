@@ -206,6 +206,12 @@ func (r *Router) securityMiddleware() fiber.Handler {
 	}
 }
 
+func protectFirstPartyForm(c fiber.Ctx) {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	c.Set(fiber.HeaderReferrerPolicy, "no-referrer")
+	c.Set(fiber.HeaderContentSecurityPolicy, "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+}
+
 // frontendRouteNeedsSecuritySession excludes public, read-only pages that have
 // no state-changing form and therefore need neither a CSRF token nor a session.
 func frontendRouteNeedsSecuritySession(c fiber.Ctx) bool {
