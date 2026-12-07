@@ -299,6 +299,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List repository Proof settings across the organization"
 		case "getProofObservationPolicy":
 			operation = "View Proof observation limits in a project environment"
+		case "setProofObservationPolicy":
+			operation = "Set Proof observation limits in a project environment"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
 		case "cancelProofObservation":

@@ -32375,7 +32375,7 @@ type ClientInterface interface {
 
 	// SetProofObservationPolicyWithBody Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32384,7 +32384,7 @@ type ClientInterface interface {
 
 	// SetProofObservationPolicy Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37584,7 +37584,7 @@ func (c *Client) GetProofObservationPolicy(ctx context.Context, slug SlugParam, 
 
 // SetProofObservationPolicyWithBody Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37603,7 +37603,7 @@ func (c *Client) SetProofObservationPolicyWithBody(ctx context.Context, slug Slu
 
 // SetProofObservationPolicy Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58181,7 +58181,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetProofObservationPolicyWithBodyWithResponse Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58190,7 +58190,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetProofObservationPolicyWithResponse Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -78657,7 +78657,7 @@ func (c *ClientWithResponses) GetProofObservationPolicyWithResponse(ctx context.
 
 // SetProofObservationPolicyWithBodyWithResponse Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78672,7 +78672,7 @@ func (c *ClientWithResponses) SetProofObservationPolicyWithBodyWithResponse(ctx 
 
 // SetProofObservationPolicyWithResponse Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

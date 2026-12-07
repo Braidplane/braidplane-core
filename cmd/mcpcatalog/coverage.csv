@@ -255,7 +255,7 @@ selectDataSourceProviderRepository,pending_policy,,provider contact,,Map delegat
 setDataSourceProofConfiguration,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 setPipelineExecutionControl,tool,,,,
 setProjectPipelineBackend,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-setProofObservationPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,
 startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startProviderConnectorInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
