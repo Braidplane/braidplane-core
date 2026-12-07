@@ -72,17 +72,22 @@ func delegatedTriggerToolSchema(raw json.RawMessage, operation string) (json.Raw
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return nil, err
 	}
+
 	enabled := `{"const":"schedule"}`
+	activation := ""
 	if operation == "updatePipelineTrigger" {
 		enabled = `{"enum":["schedule","webhook"]}`
+		activation = `,{"required":["completion"],"properties":{
+			"type":{"const":"completion"},"enabled":{"const":true},
+			"completion":{"required":["execution_grant_enabled"],"properties":{"execution_grant_enabled":{"const":true}},"not":{"required":["artifact_handoff"]}}
+		}}`
 	}
-	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{
-		"anyOf":[
+	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"anyOf":[
+		{"anyOf":[
 			{"required":["type"],"properties":{"type":` + enabled + `}},
 			{"properties":{"enabled":{"const":false}}}
-		],
-		"properties":{"completion":{"properties":{"execution_grant_enabled":{"const":false}}}}
-	}}}]`)
+		],"properties":{"completion":{"properties":{"execution_grant_enabled":{"const":false}}}}}` + activation + `
+	]}}}]`)
 	return json.Marshal(schema)
 }
 
