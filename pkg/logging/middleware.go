@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -122,6 +123,8 @@ func httpOutcome(statusCode int) string {
 	return "success"
 }
 
+var sqlStatePattern = regexp.MustCompile(`^[0-9A-Z]{5}$`)
+
 // ErrorAttrs returns bounded classifications without formatting the error.
 func ErrorAttrs(err error) []slog.Attr {
 	if err == nil {
@@ -144,6 +147,12 @@ func ErrorAttrs(err error) []slog.Attr {
 	}
 	if category != "" {
 		attrs = append(attrs, slog.String("error.category", category))
+	}
+	var database interface{ SQLState() string }
+	if category == "database_error" && xerror.As(err, &database) {
+		if state := database.SQLState(); sqlStatePattern.MatchString(state) {
+			attrs = append(attrs, slog.String("error.sqlstate", state))
+		}
 	}
 	return attrs
 }

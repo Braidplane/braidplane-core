@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
@@ -420,4 +421,15 @@ func TestHTTPMiddlewareNeverCapturesProofIntentsTargetsOrHeaders(t *testing.T) {
 			require.NotContains(t, logs.String(), omitted)
 		}
 	}
+}
+
+func TestErrorAttrs_OnlyRecordsBoundedDatabaseState(t *testing.T) {
+	t.Parallel()
+	attrs := ErrorAttrs(&pgconn.PgError{Code: "40001", Message: "synthetic private data", Detail: "synthetic row values"})
+	require.Equal(t, []slog.Attr{
+		slog.String("error.type", "database_error"),
+		slog.String("error.category", "database_error"),
+		slog.String("error.sqlstate", "40001"),
+	}, attrs)
+	require.Equal(t, attrs[:2], ErrorAttrs(&pgconn.PgError{Code: "invalid state"}))
 }
