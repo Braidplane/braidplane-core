@@ -61,6 +61,51 @@ REST responses
 - `200` Paginated list of alert destinations
 - `400` Bad request
 
+## `create_alert_destination`
+
+Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
+
+OpenAPI operation `createAlertDestination` uses `POST /organizations/{slug}/alert-destinations`.
+
+REST responses
+
+- `201` Alert destination created
+- `400` Invalid alert destination request
+- `401` Authentication is required
+- `403` Insufficient permission for the operation or selected connection
+- `409` Alert destination slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations Email",
+    "non_secret_config": {
+      "recipients": [
+        "ops@example.com"
+      ]
+    },
+    "slug": "ops-email",
+    "type": "email"
+  }
+}
+```
+
+## `update_alert_destination`
+
+Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
+
+OpenAPI operation `updateAlertDestination` uses `PUT /organizations/{slug}/alert-destinations/{alert_destination_slug}`.
+
+REST responses
+
+- `200` Alert destination updated
+- `400` Invalid alert destination update
+- `401` Authentication is required
+- `403` Insufficient permission for the operation or selected connection
+- `404` Organization or alert destination not found
+
 ## `get_alert_destination`
 
 Returns one tenant-scoped alert destination without secret material.

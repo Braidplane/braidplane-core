@@ -9983,7 +9983,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Create an alert destination
-      description: Creates an alert destination from non-secret destination configuration.
+      description: Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
       tags:
         - notifications
       operationId: createAlertDestination
@@ -10011,6 +10011,18 @@ paths:
                 $ref: '#/components/schemas/AlertDestination'
         '400':
           description: Invalid alert destination request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the operation or selected connection
           content:
             application/json:
               schema:
@@ -10047,7 +10059,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update an alert destination
-      description: Replaces mutable alert destination fields. Secret material remains outside this resource.
+      description: Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
       tags:
         - notifications
       operationId: updateAlertDestination
@@ -10069,6 +10081,18 @@ paths:
                 $ref: '#/components/schemas/AlertDestination'
         '400':
           description: Invalid alert destination update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the operation or selected connection
           content:
             application/json:
               schema:

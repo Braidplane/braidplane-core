@@ -30801,7 +30801,7 @@ type ClientInterface interface {
 
 	// CreateAlertDestinationWithBody Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -30810,7 +30810,7 @@ type ClientInterface interface {
 
 	// CreateAlertDestination Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -30833,7 +30833,7 @@ type ClientInterface interface {
 
 	// UpdateAlertDestinationWithBody Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -30842,7 +30842,7 @@ type ClientInterface interface {
 
 	// UpdateAlertDestination Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -34000,7 +34000,7 @@ func (c *Client) ListAlertDestinations(ctx context.Context, slug SlugParam, para
 
 // CreateAlertDestinationWithBody Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34019,7 +34019,7 @@ func (c *Client) CreateAlertDestinationWithBody(ctx context.Context, slug SlugPa
 
 // CreateAlertDestination Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -34072,7 +34072,7 @@ func (c *Client) GetAlertDestination(ctx context.Context, slug SlugParam, alertD
 
 // UpdateAlertDestinationWithBody Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34091,7 +34091,7 @@ func (c *Client) UpdateAlertDestinationWithBody(ctx context.Context, slug SlugPa
 
 // UpdateAlertDestination Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56389,7 +56389,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAlertDestinationWithBodyWithResponse Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56398,7 +56398,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAlertDestinationWithResponse Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56425,7 +56425,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateAlertDestinationWithBodyWithResponse Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56434,7 +56434,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateAlertDestinationWithResponse Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -60432,6 +60432,10 @@ type CreateAlertDestinationResponse struct {
 	JSON201 *AlertDestination
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
 }
@@ -60444,6 +60448,16 @@ func (r CreateAlertDestinationResponse) GetJSON201() *AlertDestination {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r CreateAlertDestinationResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateAlertDestinationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateAlertDestinationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
@@ -60590,6 +60604,10 @@ type UpdateAlertDestinationResponse struct {
 	JSON200 *AlertDestination
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -60602,6 +60620,16 @@ func (r UpdateAlertDestinationResponse) GetJSON200() *AlertDestination {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UpdateAlertDestinationResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateAlertDestinationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateAlertDestinationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -75764,7 +75792,7 @@ func (c *ClientWithResponses) ListAlertDestinationsWithResponse(ctx context.Cont
 
 // CreateAlertDestinationWithBodyWithResponse Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75779,7 +75807,7 @@ func (c *ClientWithResponses) CreateAlertDestinationWithBodyWithResponse(ctx con
 
 // CreateAlertDestinationWithResponse Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75824,7 +75852,7 @@ func (c *ClientWithResponses) GetAlertDestinationWithResponse(ctx context.Contex
 
 // UpdateAlertDestinationWithBodyWithResponse Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75839,7 +75867,7 @@ func (c *ClientWithResponses) UpdateAlertDestinationWithBodyWithResponse(ctx con
 
 // UpdateAlertDestinationWithResponse Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -81325,6 +81353,20 @@ func ParseCreateAlertDestinationResponse(rsp *http.Response) (*CreateAlertDestin
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -81440,6 +81482,20 @@ func ParseUpdateAlertDestinationResponse(rsp *http.Response) (*UpdateAlertDestin
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

@@ -191,6 +191,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_destinations", "listAlertDestinations", "200", "lists authorized alert destinations", "organization scope and legacy configuration redaction", nil},
+	{"create_alert_destination", "createAlertDestination", "201", "creates an email or Slack alert destination without sending a delivery", "organization scope and selected Slack connection authority", nil},
+	{"update_alert_destination", "updateAlertDestination", "200", "replaces the selected alert destination's non-secret settings", "destination update and selected Slack connection authority", nil},
 	{"get_alert_destination", "getAlertDestination", "200", "reads one alert destination", "exact destination scope and legacy configuration redaction", nil},
 	{"delete_alert_destination", "deleteAlertDestination", "204", "deletes an alert destination and removes its policy bindings", "exact target, change consent and required security audit", nil},
 	{"test_alert_destination", "testAlertDestination", "202", "queues an ephemeral test notification to the selected saved destination", "exact destination update, shared organization rate limit and worker authorization", nil},
@@ -432,6 +434,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getDataSourceProofConfiguration":     {s.prepareMCPGetProofConfiguration, proofConfigurationAvailable},
 		"listProofConfigurations":             {s.prepareMCPListProofConfigurations, proofConfigurationAvailable},
 		"listAlertDestinations":               {s.prepareMCPListAlertDestinations, notificationsAvailable},
+		"createAlertDestination":              {s.prepareMCPCreateAlertDestination, notificationsWritable},
+		"updateAlertDestination":              {s.prepareMCPUpdateAlertDestination, notificationsWritable},
 		"getAlertDestination":                 {s.prepareMCPGetAlertDestination, notificationsAvailable},
 		"deleteAlertDestination":              {s.prepareMCPDeleteAlertDestination, notificationsWritable},
 		"testAlertDestination":                {s.prepareMCPTestAlertDestination, notificationsWritable},
