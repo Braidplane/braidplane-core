@@ -1626,6 +1626,7 @@ func newDueScheduleTrigger(
 type recordingScheduleRepository struct {
 	Repository
 	preflightClaims            map[ScheduleFireExecutionRef]time.Time
+	preflightJobs              map[ScheduleFireExecutionRef]int64
 	pending                    []pipelinetriggers.PendingRunFinalization
 	delayedFires               []pipelinetriggers.DelayedScheduleFire
 	triggers                   []DueScheduleTrigger

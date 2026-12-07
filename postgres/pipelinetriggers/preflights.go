@@ -27,10 +27,25 @@ func (r *repository) ClaimSchedulePreflight(ctx context.Context, tx postgres.DBT
 	return count == 1, nil
 }
 
-func (r *repository) LoadPendingSchedulePreflight(ctx context.Context, tx postgres.DBTX, ref ScheduleFireExecutionRef) (*PendingSchedulePreflight, error) {
+func (r *repository) BindSchedulePreflightWorker(ctx context.Context, tx postgres.DBTX, ref ScheduleFireExecutionRef, workerJobID int64) error {
+	count, err := dbgen.New(tx).BindSchedulePreflightWorker(ctx, dbgen.BindSchedulePreflightWorkerParams{
+		OrgSlug: ref.OrgSlug, ProjectSlug: ref.ProjectSlug, EnvironmentSlug: ref.EnvironmentSlug,
+		TriggerSlug: ref.TriggerSlug, TriggerRevision: ref.TriggerRevision,
+		ScheduledFireAt: postgres.ToTimestamptz(ref.ScheduledFireAt), WorkerJobID: workerJobID,
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if count != 1 {
+		return xerror.Unexpected().Detail("schedule preflight worker does not match the claimed occurrence")
+	}
+	return nil
+}
+
+func (r *repository) LoadPendingSchedulePreflight(ctx context.Context, tx postgres.DBTX, ref ScheduleFireExecutionRef, workerJobID int64) (*PendingSchedulePreflight, error) {
 	row, err := dbgen.New(tx).LoadPendingSchedulePreflight(ctx, dbgen.LoadPendingSchedulePreflightParams{
 		OrgSlug: ref.OrgSlug, ProjectSlug: ref.ProjectSlug, EnvironmentSlug: ref.EnvironmentSlug,
-		TriggerSlug: ref.TriggerSlug, TriggerRevision: ref.TriggerRevision, ScheduledFireAt: postgres.ToTimestamptz(ref.ScheduledFireAt),
+		TriggerSlug: ref.TriggerSlug, TriggerRevision: ref.TriggerRevision, ScheduledFireAt: postgres.ToTimestamptz(ref.ScheduledFireAt), WorkerJobID: workerJobID,
 	})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return nil, nil //nolint:nilnil // A completed or superseded preflight needs no work.
@@ -45,6 +60,8 @@ func (r *repository) LoadPendingSchedulePreflight(ctx context.Context, tx postgr
 	pending := &PendingSchedulePreflight{
 		PipelineSlug:      slug.FromString(row.PipelineSlug),
 		StandingDelegated: row.StandingDelegated,
+		WorkerBound:       !row.WorkerBound.Valid || row.WorkerBound.Bool,
+		OwnedWorker:       row.OwnedWorker,
 		VersionPolicy:     model.PipelineTriggerVersionPolicy{Mode: mode, PinnedVersionHash: optionalTextString(row.PinnedVersionHash)},
 		VersionHash:       optionalTextString(row.PipelineVersionHash), ResolutionDigest: optionalTextString(row.ResolutionDigest),
 	}

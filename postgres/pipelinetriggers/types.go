@@ -170,6 +170,8 @@ type ScheduleFireDiagnostic struct {
 type PendingSchedulePreflight struct {
 	PipelineSlug      slug.Slug
 	StandingDelegated bool
+	WorkerBound       bool
+	OwnedWorker       bool
 	VersionPolicy     model.PipelineTriggerVersionPolicy
 	VersionHash       *string
 	ResolutionDigest  *string

@@ -70,7 +70,8 @@ type Repository interface {
 		tx postgres.DBTX,
 	) ([]DueScheduleTrigger, error)
 	ClaimSchedulePreflight(context.Context, postgres.DBTX, ScheduleFireExecutionRef, time.Time) (bool, error)
-	LoadPendingSchedulePreflight(context.Context, postgres.DBTX, ScheduleFireExecutionRef) (*pipelinetriggers.PendingSchedulePreflight, error)
+	BindSchedulePreflightWorker(context.Context, postgres.DBTX, ScheduleFireExecutionRef, int64) error
+	LoadPendingSchedulePreflight(context.Context, postgres.DBTX, ScheduleFireExecutionRef, int64) (*pipelinetriggers.PendingSchedulePreflight, error)
 	SaveSchedulePreflight(context.Context, postgres.DBTX, ScheduleFireExecutionRef, pipelinetriggers.SchedulePreflightProgress) error
 	ClaimScheduleFire(
 		ctx context.Context,

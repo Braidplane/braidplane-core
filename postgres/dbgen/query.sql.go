@@ -1997,6 +1997,58 @@ func (q *Queries) BindProposalExecutionTarget(ctx context.Context, arg BindPropo
 	return result.RowsAffected(), nil
 }
 
+const bindSchedulePreflightWorker = `-- name: BindSchedulePreflightWorker :execrows
+UPDATE pipeline_schedule_preflights pf
+SET worker_job_id = job.id
+FROM pipeline_triggers pt
+JOIN project_environments pe ON pe.id = pt.project_environment_id
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN river_job job ON job.id = $7::bigint
+WHERE o.slug = $1
+    AND p.slug = $2
+    AND e.slug = $3
+    AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
+    AND pt.slug = $4
+    AND pt.trigger_type = 'schedule' AND pt.enabled
+    AND pf.pipeline_trigger_id = pt.id AND pf.trigger_revision = pt.revision
+    AND pf.trigger_revision = $5
+    AND pf.scheduled_fire_at = $6
+    AND pf.completed_at IS NULL AND pf.worker_job_id IS NULL
+    AND job.kind = 'pipeline_schedule_preflight'
+    AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+        'environment_slug', e.slug, 'trigger_slug', pt.slug, 'trigger_revision', pf.trigger_revision)
+    AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
+        THEN (job.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+`
+
+type BindSchedulePreflightWorkerParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	TriggerRevision int64
+	ScheduledFireAt pgtype.Timestamptz
+	WorkerJobID     int64
+}
+
+func (q *Queries) BindSchedulePreflightWorker(ctx context.Context, arg BindSchedulePreflightWorkerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindSchedulePreflightWorker,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
+		arg.ScheduledFireAt,
+		arg.WorkerJobID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bootstrapIncrementalCheckpoint = `-- name: BootstrapIncrementalCheckpoint :one
 WITH target AS (
     SELECT
@@ -28307,7 +28359,17 @@ SELECT
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations d
         WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pf.trigger_revision)
-    ) AS standing_delegated
+    ) AS standing_delegated,
+    pf.worker_job_id IS NOT NULL AS worker_bound,
+    EXISTS (
+        SELECT 1 FROM river_job job
+        WHERE job.id = pf.worker_job_id AND job.id = $1::bigint
+            AND job.kind = 'pipeline_schedule_preflight' AND job.state = 'running'
+            AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+                'environment_slug', e.slug, 'trigger_slug', pt.slug, 'trigger_revision', pf.trigger_revision)
+            AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
+                THEN (job.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+    ) AS owned_worker
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers pt ON pt.id = pf.pipeline_trigger_id AND pt.revision = pf.trigger_revision
 JOIN project_environments pe ON pe.id = pt.project_environment_id
@@ -28316,13 +28378,13 @@ JOIN organizations o ON o.id = p.organization_id
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
 JOIN pipeline_specs ps ON ps.id = pt.pipeline_id AND ps.project_id = p.id AND ps.deleted_at IS NULL
 LEFT JOIN pipeline_versions pinned ON pinned.id = pt.pinned_pipeline_version_id
-WHERE o.slug = $1
-    AND p.slug = $2
-    AND e.slug = $3
+WHERE o.slug = $2
+    AND p.slug = $3
+    AND e.slug = $4
     AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
-    AND pt.slug = $4
-    AND pf.trigger_revision = $5
-    AND pf.scheduled_fire_at = $6
+    AND pt.slug = $5
+    AND pf.trigger_revision = $6
+    AND pf.scheduled_fire_at = $7
     AND pt.trigger_type = 'schedule' AND pt.enabled
     AND pt.schedule_preflight_lead_minutes IS NOT NULL
     AND pf.completed_at IS NULL
@@ -28331,6 +28393,7 @@ FOR SHARE OF pt
 `
 
 type LoadPendingSchedulePreflightParams struct {
+	WorkerJobID     int64
 	OrgSlug         slug.Slug
 	ProjectSlug     slug.Slug
 	EnvironmentSlug slug.Slug
@@ -28347,10 +28410,13 @@ type LoadPendingSchedulePreflightRow struct {
 	ResolutionDigest    pgtype.Text
 	SchemaRefreshes     []byte
 	StandingDelegated   bool
+	WorkerBound         pgtype.Bool
+	OwnedWorker         bool
 }
 
 func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPendingSchedulePreflightParams) (LoadPendingSchedulePreflightRow, error) {
 	row := q.db.QueryRow(ctx, loadPendingSchedulePreflight,
+		arg.WorkerJobID,
 		arg.OrgSlug,
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
@@ -28367,6 +28433,8 @@ func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPend
 		&i.ResolutionDigest,
 		&i.SchemaRefreshes,
 		&i.StandingDelegated,
+		&i.WorkerBound,
+		&i.OwnedWorker,
 	)
 	return i, err
 }

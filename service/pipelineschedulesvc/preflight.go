@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -75,10 +76,14 @@ func (s *Service) dispatchSchedulePreflights(ctx context.Context, now time.Time,
 				if !claimed {
 					continue
 				}
-				if _, err := s.producer.EnqueueSchedulePreflight(ctx, tx, jobs.PipelineSchedulePreflightArgs{
+				job, err := s.producer.EnqueueSchedulePreflight(ctx, tx, jobs.PipelineSchedulePreflightArgs{
 					OrganizationSlug: ref.OrgSlug, ProjectSlug: ref.ProjectSlug, EnvironmentSlug: ref.EnvironmentSlug,
 					TriggerSlug: ref.TriggerSlug, TriggerRevision: ref.TriggerRevision, ScheduledFireAt: ref.ScheduledFireAt,
-				}); err != nil {
+				})
+				if err != nil {
+					return err
+				}
+				if err := s.repo.BindSchedulePreflightWorker(ctx, tx, ref, job.ID); err != nil {
 					return err
 				}
 				claimedCount++
@@ -104,18 +109,32 @@ func (s *Service) ExecuteSchedulePreflight(ctx context.Context, args jobs.Pipeli
 	}
 	var waiting bool
 	err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		pending, err := s.repo.LoadPendingSchedulePreflight(ctx, tx, ref)
+		pending, err := s.repo.LoadPendingSchedulePreflight(ctx, tx, ref, authorization.QueuedJobID(ctx))
 		if err != nil || pending == nil {
 			return err
+		}
+		if (pending.WorkerBound || pending.StandingDelegated) && !pending.OwnedWorker {
+			return authorization.ErrQueuedDelegationDenied
 		}
 		progress := pipelinetriggers.SchedulePreflightProgress{
 			VersionHash: pending.VersionHash, ResolutionDigest: pending.ResolutionDigest, SchemaRefreshes: pending.SchemaRefreshes,
 		}
 		if pending.StandingDelegated {
+			target := authorization.StandingTriggerTarget{
+				Org: ref.OrgSlug, Project: ref.ProjectSlug, Environment: ref.EnvironmentSlug,
+				Trigger: ref.TriggerSlug, Revision: ref.TriggerRevision, Pipeline: pending.PipelineSlug,
+			}
+			refusal := errStandingScheduleUnavailable
+			if _, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target); err != nil {
+				if !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+					return err
+				}
+				refusal = authorization.ErrQueuedAuthorityLost
+			}
 			completed := s.clock.Now().UTC()
 			progress.CompletedAt, progress.SchemaRefreshes = &completed, nil
 			progress.Diagnostics = []model.PipelineSchedulePreflightDiagnostic{{
-				Code: errStandingScheduleUnavailable.Code(), Message: errStandingScheduleUnavailable.Message(),
+				Code: refusal.Code(), Message: refusal.Message(),
 			}}
 			return s.repo.SaveSchedulePreflight(ctx, tx, ref, progress)
 		}
