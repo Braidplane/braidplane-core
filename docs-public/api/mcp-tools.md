@@ -1720,6 +1720,27 @@ REST responses
 {}
 ```
 
+## `purge_query`
+
+Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+
+OpenAPI operation `purgeQuery` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge`.
+
+REST responses
+
+- `204` Query purged successfully
+- `400` Bad request
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the saved query
+- `404` Query not found
+- `409` Query must be soft-deleted before purge
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `restore_query`
 
 Restores a previously soft-deleted query and preserves its execution history.

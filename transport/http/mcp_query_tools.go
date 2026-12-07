@@ -90,6 +90,10 @@ func (s *server) prepareMCPRestoreQuery(raw json.RawMessage) (MCPInvocation, err
 	return prepareMCPQueryLifecycle(raw, model.Restore, s.queriesService.Restore)
 }
 
+func (s *server) prepareMCPPurgeQuery(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPQueryLifecycle(raw, model.Purge, s.queriesService.Purge)
+}
+
 func prepareMCPQueryLifecycle(raw json.RawMessage, action model.Action, change func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor) error) (MCPInvocation, error) {
 	target, err := mcpQueryTarget(raw)
 	if err != nil {

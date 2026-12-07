@@ -77,7 +77,7 @@ updateQuery,PUT,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug,t
 executeQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/execute,tenant,"session, PAT, API key, delegated user, delegated machine",queries:execute,Delegated execution checks the saved query and provider authority at dispatch,queries:execute=queries
 listQueryExecutions,GET,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/executions,tenant,"session, PAT, API key, delegated user, delegated machine",queries:read,,queries:read=queries
 getQueryExecution,GET,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/executions/:execution_slug,tenant,"session, PAT, API key, delegated user, delegated machine",queries:read,,queries:read=query_executions
-purgeQuery,DELETE,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/purge,tenant,"session, PAT, API key",queries:purge,,queries:purge=queries
+purgeQuery,DELETE,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/purge,tenant,"session, PAT, API key, delegated user, delegated machine",queries:purge,,queries:purge=queries
 restoreQuery,POST,/organizations/:slug/data-sources/:ds_slug/queries/:query_slug/restore,tenant,"session, PAT, API key, delegated user, delegated machine",queries:restore,,queries:restore=queries
 restoreDataSource,POST,/organizations/:slug/data-sources/:ds_slug/restore,tenant,"session, PAT, API key",datasources:restore,,datasources:restore=datasources
 introspectDataSourceSchema,GET,/organizations/:slug/data-sources/:ds_slug/schema,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=datasources
