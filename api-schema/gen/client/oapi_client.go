@@ -31583,6 +31583,8 @@ type ClientInterface interface {
 
 	// GetOrganizationGitHubAppConnection Get the managed GitHub App connection
 	//
+	// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+	//
 	// Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
 	GetOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -31611,6 +31613,8 @@ type ClientInterface interface {
 	DisconnectOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetOrganizationGitLabConnection Read the shared GitLab connection's safe credential metadata
+	//
+	// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 	//
 	// Corresponds with GET /organizations/{slug}/gitlab-connection (the `GetOrganizationGitLabConnection` operationId).
 	GetOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35778,6 +35782,8 @@ func (c *Client) DisconnectOrganizationGitHubAppConnection(ctx context.Context, 
 
 // GetOrganizationGitHubAppConnection Get the managed GitHub App connection
 //
+// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+//
 // Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
 func (c *Client) GetOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetOrganizationGitHubAppConnectionRequest(c.Server, slug)
@@ -35856,6 +35862,8 @@ func (c *Client) DisconnectOrganizationGitLabConnection(ctx context.Context, slu
 }
 
 // GetOrganizationGitLabConnection Read the shared GitLab connection's safe credential metadata
+//
+// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 //
 // Corresponds with GET /organizations/{slug}/gitlab-connection (the `GetOrganizationGitLabConnection` operationId).
 func (c *Client) GetOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57279,6 +57287,8 @@ type ClientWithResponsesInterface interface {
 
 	// GetOrganizationGitHubAppConnectionWithResponse Get the managed GitHub App connection
 	//
+	// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
@@ -57313,6 +57323,8 @@ type ClientWithResponsesInterface interface {
 	DisconnectOrganizationGitLabConnectionWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*DisconnectOrganizationGitLabConnectionResponse, error)
 
 	// GetOrganizationGitLabConnectionWithResponse Read the shared GitLab connection's safe credential metadata
+	//
+	// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -77152,6 +77164,8 @@ func (c *ClientWithResponses) DisconnectOrganizationGitHubAppConnectionWithRespo
 
 // GetOrganizationGitHubAppConnectionWithResponse Get the managed GitHub App connection
 //
+// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
@@ -77216,6 +77230,8 @@ func (c *ClientWithResponses) DisconnectOrganizationGitLabConnectionWithResponse
 }
 
 // GetOrganizationGitLabConnectionWithResponse Read the shared GitLab connection's safe credential metadata
+//
+// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 //
 // Returns a wrapper object for the known response body format(s).
 //

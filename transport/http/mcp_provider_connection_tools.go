@@ -1,0 +1,37 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+)
+
+func (s *server) prepareMCPGetOrganizationGitHubAppConnection(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			connection, err := s.readOrganizationGitHubAppConnection(ctx, org)
+			if err != nil || connection != nil {
+				return connection, err
+			}
+			return struct{}{}, nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPGetOrganizationGitLabConnection(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			connection, err := s.readOrganizationGitLabConnection(ctx, org)
+			if xerror.Is(err, credentialssvc.ErrCredentialNotFound) {
+				return struct{}{}, nil
+			}
+			return connection, err
+		},
+	}, nil
+}

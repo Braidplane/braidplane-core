@@ -2765,42 +2765,50 @@
     },
     {
       "id": "getOrganizationGitHubAppConnection",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads the saved GitHub App installation and repository bindings",
+      "sensitiveChannel": "retained installation and repository metadata",
+      "acceptance": "organization user read without a provider call",
+      "tool": "get_organization_github_app_connection",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/github-app-connection",
         "scope": "tenant",
         "principals": [
-          "session"
+          "session",
+          "delegated user"
         ],
         "permissions": [
           "organizations:read"
         ],
         "selectors": [
           "organizations:read=organization"
-        ]
+        ],
+        "conditions": "Read the retained installation without contacting GitHub"
       }
     },
     {
       "id": "getOrganizationGitLabConnection",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads the saved GitLab authorization status",
+      "sensitiveChannel": "retained credential metadata with provider diagnostics omitted",
+      "acceptance": "organization user read without a provider call and with diagnostics omitted",
+      "tool": "get_organization_gitlab_connection",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/gitlab-connection",
         "scope": "tenant",
         "principals": [
-          "session"
+          "session",
+          "delegated user"
         ],
         "permissions": [
           "organizations:read"
         ],
         "selectors": [
           "organizations:read=organization"
-        ]
+        ],
+        "conditions": "Read retained status without sending provider error details to delegated clients"
       }
     },
     {
@@ -54622,6 +54630,439 @@
           {
             "status": "404",
             "description": "Organization, environment, or environment secret not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_organization_github_app_connection",
+      "operation": "getOrganizationGitHubAppConnection",
+      "successStatus": "200",
+      "effect": "reads the saved GitHub App installation and repository bindings",
+      "acceptance": "organization user read without a provider call",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/github-app-connection",
+        "description": "Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub. An empty object means the organization has no saved connection.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "GitHubAppRepository": {
+              "additionalProperties": false,
+              "properties": {
+                "full_name": {
+                  "maxLength": 256,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "id": {
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "owner_login": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "full_name",
+                "owner_login",
+                "name"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "account_id": {
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "account_login": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "account_type": {
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "deleted_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "installation_id": {
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "repositories": {
+                  "items": {
+                    "$ref": "#/$defs/GitHubAppRepository"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                "repository_selection": {
+                  "enum": [
+                    "all",
+                    "selected"
+                  ],
+                  "type": "string"
+                },
+                "suspended_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "organization_slug",
+                "installation_id",
+                "account_id",
+                "account_login",
+                "account_type",
+                "repository_selection",
+                "repositories"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Verified installation binding",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "204",
+            "description": "No GitHub App installation is bound"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_organization_gitlab_connection",
+      "operation": "getOrganizationGitLabConnection",
+      "successStatus": "200",
+      "effect": "reads the saved GitLab authorization status",
+      "acceptance": "organization user read without a provider call and with diagnostics omitted",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/gitlab-connection",
+        "description": "Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab. An empty object means the organization has no saved connection.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CredentialKind": {
+              "description": "Credential storage and runtime resolution kind",
+              "enum": [
+                "static_secret",
+                "oauth2_grant"
+              ],
+              "examples": [
+                "oauth2_grant"
+              ],
+              "type": "string"
+            },
+            "CredentialOAuthMetadata": {
+              "additionalProperties": false,
+              "description": "Safe OAuth2 provider grant metadata",
+              "properties": {
+                "access_token_expires_at": {
+                  "anyOf": [
+                    {
+                      "description": "Access-token expiry. The token value is never returned.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "account": {
+                  "$ref": "#/$defs/OAuthProviderAccount"
+                },
+                "last_refreshed_at": {
+                  "anyOf": [
+                    {
+                      "description": "Last successful refresh timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "provider": {
+                  "$ref": "#/$defs/ProviderKey"
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "description": "Provider grant revocation timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scopes": {
+                  "description": "Granted provider scope names",
+                  "examples": [
+                    [
+                      "contacts.read"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "provider",
+                "scopes"
+              ],
+              "type": "object"
+            },
+            "CredentialStatus": {
+              "description": "Safe credential lifecycle state",
+              "enum": [
+                "pending",
+                "active",
+                "failed",
+                "revoked",
+                "rotated"
+              ],
+              "examples": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "OAuthProviderAccount": {
+              "additionalProperties": false,
+              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "properties": {
+                "email": {
+                  "description": "Provider account email when safe to expose",
+                  "examples": [
+                    "ops@example.com"
+                  ],
+                  "format": "email",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "examples": [
+                    "acct-123"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider account display name when safe to expose",
+                  "examples": [
+                    "Acme CRM"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "ProviderKey": {
+              "description": "Backend-registered provider key for connector OAuth2 flows",
+              "examples": [
+                "fakecrm"
+              ],
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "properties": {
+                "kind": {
+                  "$ref": "#/$defs/CredentialKind"
+                },
+                "oauth": {
+                  "$ref": "#/$defs/CredentialOAuthMetadata"
+                },
+                "status": {
+                  "$ref": "#/$defs/CredentialStatus"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "kind",
+                "status",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Organization GitLab connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "204",
+            "description": "No connection has been configured"
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or stale repository/target configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required organization or data-source permissions missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, source, or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
             "mediaTypes": [
               "application/json"
             ]

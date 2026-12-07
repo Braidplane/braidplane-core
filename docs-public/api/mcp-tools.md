@@ -1635,6 +1635,36 @@ REST responses
 - `200` Environment secret metadata
 - `404` Organization, environment, or environment secret not found
 
+## `get_organization_github_app_connection`
+
+Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub. An empty object means the organization has no saved connection.
+
+OpenAPI operation `getOrganizationGitHubAppConnection` uses `GET /organizations/{slug}/github-app-connection`.
+
+REST responses
+
+- `200` Verified installation binding
+- `204` No GitHub App installation is bound
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization not found
+
+## `get_organization_gitlab_connection`
+
+Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab. An empty object means the organization has no saved connection.
+
+OpenAPI operation `getOrganizationGitLabConnection` uses `GET /organizations/{slug}/gitlab-connection`.
+
+REST responses
+
+- `200` Organization GitLab connection
+- `204` No connection has been configured
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `default` Request failed
+
 ## `get_organization_retention_policy`
 
 Returns the effective organization-owned runtime retention policy.
