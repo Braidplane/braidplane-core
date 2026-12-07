@@ -457,7 +457,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: List personal access tokens
-      description: Lists safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+      description: >-
+        Lists safe personal access token metadata for the authenticated user. REST requests using a PAT require
+        personal access token management to be enabled on that PAT. MCP requires account-only consent to view
+        personal access token metadata. Raw tokens and token hashes are never returned.
       tags:
         - authentication
       operationId: listPersonalAccessTokens
@@ -490,7 +493,10 @@ paths:
   /users/profile/personal-access-tokens/{pat_slug}:
     get:
       summary: Get a personal access token
-      description: Returns safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+      description: >-
+        Returns safe metadata for one personal access token owned by the authenticated user. REST requests using a
+        PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent
+        to view personal access token metadata. Raw tokens and token hashes are never returned.
       tags:
         - authentication
       operationId: getPersonalAccessToken
@@ -570,7 +576,11 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Revoke a personal access token
-      description: Revokes a personal access token owned by the authenticated user. A PAT must have personal access token management enabled.
+      description: >-
+        Revokes one personal access token owned by the authenticated user. The revoked token can no longer
+        authenticate, and its metadata remains available. REST requests using a PAT require personal access token
+        management to be enabled on that PAT. For MCP, choose Read and make changes when authorizing account-only
+        access.
       tags:
         - authentication
       operationId: deletePersonalAccessToken
