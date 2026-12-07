@@ -15469,6 +15469,77 @@ LEFT JOIN active_mcp_oauth_machine_clients m
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
     AND trigger.slug = sqlc.arg('trigger_slug') AND d.trigger_revision = sqlc.arg('trigger_revision');
 
+-- name: BindStandingPreflightSchemaJob :execrows
+INSERT INTO standing_preflight_schema_jobs
+    (job_id, pipeline_trigger_id, trigger_revision, scheduled_fire_at, preflight_job_id, data_source_id, request_digest)
+SELECT child.id, pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at, parent.id, ds.id,
+    sha256(convert_to(child.args::text, 'UTF8'))
+FROM pipeline_schedule_preflights pf
+JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
+JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (trigger.id, trigger.revision)
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects project ON (project.id, project.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations org ON org.id = pe.organization_id
+JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, pe.organization_id)
+JOIN river_job parent ON parent.id = pf.worker_job_id
+JOIN river_job child ON child.id = sqlc.arg('child_job_id')::bigint
+JOIN data_sources ds ON (ds.id, ds.organization_id) = (sqlc.arg('data_source_id')::bigint, org.id)
+WHERE org.slug = sqlc.arg('org_slug') AND project.slug = sqlc.arg('project_slug')
+    AND env.slug = sqlc.arg('environment_slug') AND trigger.slug = sqlc.arg('trigger_slug')
+    AND trigger.pipeline_slug = sqlc.arg('pipeline_slug') AND pf.pipeline_slug = trigger.pipeline_slug
+    AND trigger.revision = sqlc.arg('trigger_revision') AND pf.scheduled_fire_at = sqlc.arg('scheduled_fire_at')
+    AND trigger.enabled AND trigger.trigger_type = 'schedule' AND trigger.schedule_preflight_lead_minutes IS NOT NULL
+    AND pe.deleted_at IS NULL AND env.deleted_at IS NULL AND ds.deleted_at IS NULL
+    AND pf.completed_at IS NULL AND pf.scheduled_fire_at > clock_timestamp()
+    AND parent.id = sqlc.arg('preflight_job_id')::bigint AND parent.state = 'running'
+    AND parent.kind = 'pipeline_schedule_preflight'
+    AND NOT (parent.metadata ? 'cancel_attempted_at')
+    AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', project.slug,
+        'environment_slug', env.slug, 'trigger_slug', trigger.slug, 'trigger_revision', trigger.revision)
+    AND CASE WHEN pg_input_is_valid(parent.args->>'scheduled_fire_at', 'timestamp with time zone')
+        THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+    AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
+    AND NOT (child.metadata ? 'cancel_attempted_at')
+    AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true'
+    AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
+    AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
+ON CONFLICT DO NOTHING;
+
+-- name: LookupOwnedStandingPreflightSchemaJob :one
+SELECT org.slug AS org_slug, project.slug AS project_slug, env.slug AS environment_slug,
+    trigger.slug AS trigger_slug, trigger.pipeline_slug, trigger.revision AS trigger_revision,
+    ds.slug AS data_source_slug, ds.id AS data_source_id
+FROM standing_preflight_schema_jobs bound
+JOIN pipeline_schedule_preflights pf
+    ON (pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at) =
+        (bound.pipeline_trigger_id, bound.trigger_revision, bound.scheduled_fire_at)
+JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects project ON (project.id, project.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations org ON org.id = pe.organization_id
+JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, pe.organization_id)
+JOIN river_job parent ON parent.id = bound.preflight_job_id
+JOIN river_job child ON child.id = bound.job_id
+JOIN data_sources ds ON (ds.id, ds.organization_id) = (bound.data_source_id, org.id)
+WHERE bound.job_id = sqlc.arg('job_id')::bigint AND child.state = 'running'
+    AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
+    AND NOT (child.metadata ? 'cancel_attempted_at')
+    AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true'
+    AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
+    AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
+    AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
+    AND trigger.enabled AND trigger.trigger_type = 'schedule' AND trigger.pipeline_slug = pf.pipeline_slug
+    AND pe.deleted_at IS NULL AND env.deleted_at IS NULL
+    AND pf.worker_job_id = bound.preflight_job_id AND pf.completed_at IS NULL AND pf.scheduled_fire_at > clock_timestamp()
+    AND parent.kind = 'pipeline_schedule_preflight' AND parent.state IN ('available', 'running', 'scheduled', 'retryable')
+    AND NOT (parent.metadata ? 'cancel_attempted_at')
+    AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', project.slug,
+        'environment_slug', env.slug, 'trigger_slug', trigger.slug, 'trigger_revision', trigger.revision)
+    AND CASE WHEN pg_input_is_valid(parent.args->>'scheduled_fire_at', 'timestamp with time zone')
+        THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+    AND CASE WHEN pg_input_is_valid(pf.schema_refreshes->>ds.slug::text, 'timestamp with time zone')
+        THEN (pf.schema_refreshes->>ds.slug::text)::timestamptz = ds.schema_import_started_at ELSE false END;
+
 -- name: HasOwnedStandingScheduleRun :one
 SELECT EXISTS (
     SELECT 1 FROM standing_schedule_run_owners owner

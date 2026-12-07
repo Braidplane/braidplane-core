@@ -2049,6 +2049,77 @@ func (q *Queries) BindSchedulePreflightWorker(ctx context.Context, arg BindSched
 	return result.RowsAffected(), nil
 }
 
+const bindStandingPreflightSchemaJob = `-- name: BindStandingPreflightSchemaJob :execrows
+INSERT INTO standing_preflight_schema_jobs
+    (job_id, pipeline_trigger_id, trigger_revision, scheduled_fire_at, preflight_job_id, data_source_id, request_digest)
+SELECT child.id, pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at, parent.id, ds.id,
+    sha256(convert_to(child.args::text, 'UTF8'))
+FROM pipeline_schedule_preflights pf
+JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
+JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (trigger.id, trigger.revision)
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects project ON (project.id, project.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations org ON org.id = pe.organization_id
+JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, pe.organization_id)
+JOIN river_job parent ON parent.id = pf.worker_job_id
+JOIN river_job child ON child.id = $1::bigint
+JOIN data_sources ds ON (ds.id, ds.organization_id) = ($2::bigint, org.id)
+WHERE org.slug = $3 AND project.slug = $4
+    AND env.slug = $5 AND trigger.slug = $6
+    AND trigger.pipeline_slug = $7 AND pf.pipeline_slug = trigger.pipeline_slug
+    AND trigger.revision = $8 AND pf.scheduled_fire_at = $9
+    AND trigger.enabled AND trigger.trigger_type = 'schedule' AND trigger.schedule_preflight_lead_minutes IS NOT NULL
+    AND pe.deleted_at IS NULL AND env.deleted_at IS NULL AND ds.deleted_at IS NULL
+    AND pf.completed_at IS NULL AND pf.scheduled_fire_at > clock_timestamp()
+    AND parent.id = $10::bigint AND parent.state = 'running'
+    AND parent.kind = 'pipeline_schedule_preflight'
+    AND NOT (parent.metadata ? 'cancel_attempted_at')
+    AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', project.slug,
+        'environment_slug', env.slug, 'trigger_slug', trigger.slug, 'trigger_revision', trigger.revision)
+    AND CASE WHEN pg_input_is_valid(parent.args->>'scheduled_fire_at', 'timestamp with time zone')
+        THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+    AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
+    AND NOT (child.metadata ? 'cancel_attempted_at')
+    AND child.args = $11::jsonb AND child.args->>'delegated' = 'true'
+    AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
+    AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
+ON CONFLICT DO NOTHING
+`
+
+type BindStandingPreflightSchemaJobParams struct {
+	ChildJobID      int64
+	DataSourceID    int64
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	PipelineSlug    string
+	TriggerRevision int64
+	ScheduledFireAt pgtype.Timestamptz
+	PreflightJobID  int64
+	Request         []byte
+}
+
+func (q *Queries) BindStandingPreflightSchemaJob(ctx context.Context, arg BindStandingPreflightSchemaJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindStandingPreflightSchemaJob,
+		arg.ChildJobID,
+		arg.DataSourceID,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.PipelineSlug,
+		arg.TriggerRevision,
+		arg.ScheduledFireAt,
+		arg.PreflightJobID,
+		arg.Request,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bootstrapIncrementalCheckpoint = `-- name: BootstrapIncrementalCheckpoint :one
 WITH target AS (
     SELECT
@@ -29981,6 +30052,74 @@ func (q *Queries) LockSnowflakeWIFConnection(ctx context.Context, arg LockSnowfl
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lookupOwnedStandingPreflightSchemaJob = `-- name: LookupOwnedStandingPreflightSchemaJob :one
+SELECT org.slug AS org_slug, project.slug AS project_slug, env.slug AS environment_slug,
+    trigger.slug AS trigger_slug, trigger.pipeline_slug, trigger.revision AS trigger_revision,
+    ds.slug AS data_source_slug, ds.id AS data_source_id
+FROM standing_preflight_schema_jobs bound
+JOIN pipeline_schedule_preflights pf
+    ON (pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at) =
+        (bound.pipeline_trigger_id, bound.trigger_revision, bound.scheduled_fire_at)
+JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
+JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+JOIN projects project ON (project.id, project.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations org ON org.id = pe.organization_id
+JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, pe.organization_id)
+JOIN river_job parent ON parent.id = bound.preflight_job_id
+JOIN river_job child ON child.id = bound.job_id
+JOIN data_sources ds ON (ds.id, ds.organization_id) = (bound.data_source_id, org.id)
+WHERE bound.job_id = $1::bigint AND child.state = 'running'
+    AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
+    AND NOT (child.metadata ? 'cancel_attempted_at')
+    AND child.args = $2::jsonb AND child.args->>'delegated' = 'true'
+    AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
+    AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
+    AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
+    AND trigger.enabled AND trigger.trigger_type = 'schedule' AND trigger.pipeline_slug = pf.pipeline_slug
+    AND pe.deleted_at IS NULL AND env.deleted_at IS NULL
+    AND pf.worker_job_id = bound.preflight_job_id AND pf.completed_at IS NULL AND pf.scheduled_fire_at > clock_timestamp()
+    AND parent.kind = 'pipeline_schedule_preflight' AND parent.state IN ('available', 'running', 'scheduled', 'retryable')
+    AND NOT (parent.metadata ? 'cancel_attempted_at')
+    AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', project.slug,
+        'environment_slug', env.slug, 'trigger_slug', trigger.slug, 'trigger_revision', trigger.revision)
+    AND CASE WHEN pg_input_is_valid(parent.args->>'scheduled_fire_at', 'timestamp with time zone')
+        THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+    AND CASE WHEN pg_input_is_valid(pf.schema_refreshes->>ds.slug::text, 'timestamp with time zone')
+        THEN (pf.schema_refreshes->>ds.slug::text)::timestamptz = ds.schema_import_started_at ELSE false END
+`
+
+type LookupOwnedStandingPreflightSchemaJobParams struct {
+	JobID   int64
+	Request []byte
+}
+
+type LookupOwnedStandingPreflightSchemaJobRow struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	PipelineSlug    string
+	TriggerRevision int64
+	DataSourceSlug  slug.Slug
+	DataSourceID    int
+}
+
+func (q *Queries) LookupOwnedStandingPreflightSchemaJob(ctx context.Context, arg LookupOwnedStandingPreflightSchemaJobParams) (LookupOwnedStandingPreflightSchemaJobRow, error) {
+	row := q.db.QueryRow(ctx, lookupOwnedStandingPreflightSchemaJob, arg.JobID, arg.Request)
+	var i LookupOwnedStandingPreflightSchemaJobRow
+	err := row.Scan(
+		&i.OrgSlug,
+		&i.ProjectSlug,
+		&i.EnvironmentSlug,
+		&i.TriggerSlug,
+		&i.PipelineSlug,
+		&i.TriggerRevision,
+		&i.DataSourceSlug,
+		&i.DataSourceID,
+	)
+	return i, err
 }
 
 const markAPIKeyUsed = `-- name: MarkAPIKeyUsed :execrows
