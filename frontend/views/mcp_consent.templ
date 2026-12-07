@@ -49,7 +49,11 @@ templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL, 
 					if len(prompt.ChangeOperations) > 0 {
 						<fieldset class="space-y-3">
 							<legend class="text-sm font-semibold">Allowed actions</legend>
-							<p class="text-sm">Your permissions in this organization still apply.</p>
+							if prompt.Organization == "" {
+								<p class="text-sm">Changes apply to your account.</p>
+							} else {
+								<p class="text-sm">Your permissions in this organization still apply.</p>
+							}
 							<label class="flex items-start gap-3">
 								<input type="radio" class="radio radio-sm" name="access" value="read_only" checked/>
 								<span>Read only<span class="block text-sm">{ strings.Join(prompt.ReadOperations, ", ") }</span></span>

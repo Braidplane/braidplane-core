@@ -44758,6 +44758,33 @@ func (response DeclineMyMemberInvitation200JSONResponse) VisitDeclineMyMemberInv
 	return ctx.JSON(&response)
 }
 
+type DeclineMyMemberInvitation400JSONResponse ErrorResponse
+
+func (response DeclineMyMemberInvitation400JSONResponse) VisitDeclineMyMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type DeclineMyMemberInvitation401JSONResponse ErrorResponse
+
+func (response DeclineMyMemberInvitation401JSONResponse) VisitDeclineMyMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeclineMyMemberInvitation403JSONResponse ErrorResponse
+
+func (response DeclineMyMemberInvitation403JSONResponse) VisitDeclineMyMemberInvitationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeclineMyMemberInvitation404JSONResponse ErrorResponse
 
 func (response DeclineMyMemberInvitation404JSONResponse) VisitDeclineMyMemberInvitationResponse(ctx fiber.Ctx) error {

@@ -69,8 +69,8 @@ createRole,credential_boundary,Core authority management,product state change,ex
 createRoleGrant,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createSession,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 createUser,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
-declineMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-declineMyMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+declineMemberInvitation,credential_boundary,Invitation response,declines a pending invitation by redeeming its emailed token,verified recipient and emailed invitation token,Verify MCP decline uses the invitation list identifiers and refuses emailed tokens
+declineMyMemberInvitation,tool,,,,
 deleteAPIKey,tool,,revokes the selected API key without deleting metadata,,
 deleteAlertDestination,tool,,,,
 deleteAlertPolicy,tool,,,,

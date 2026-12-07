@@ -192,7 +192,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 				"List pending invitations addressed to your verified email",
 				"List the organizations you belong to",
 			}, prompt.ReadOperations)
-			require.Empty(t, prompt.ChangeOperations)
+			require.Equal(t, []string{"Decline pending invitations addressed to your verified email"}, prompt.ChangeOperations)
 		} else {
 			require.Subset(t, prompt.ReadOperations, []string{
 				"List data contracts in a project",
@@ -518,6 +518,49 @@ VALUES (6021,10,'own-pending-invitation','account-reader@example.test',13,'synth
 			call(accountToken, "get_user_profile", `{}`, http.StatusUnauthorized)
 		}
 		request(t, http.MethodGet, first+projectPath, token, "", http.StatusUnauthorized)
+	})
+	t.Run("account change consent declines only its own listed invitations", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), `
+INSERT INTO users (id,slug,email,role,verified_at) VALUES
+    (6211,'invitation-recipient','invited@example.test','user',now());
+INSERT INTO organization_member_invitations (id,organization_id,slug,email,role_id,token_hash,expires_at) VALUES
+    (6211,10,'own-invitation','invited@example.test',13,'synthetic-modern-invitation',now()+interval '1 day'),
+    (6212,20,'own-invitation','invited@example.test',23,'synthetic-legacy-invitation',now()+interval '1 day'),
+    (6213,20,'foreign-invitation','someone-else@example.test',23,'synthetic-foreign-invitation',now()+interval '1 day');`)
+		require.NoError(t, err)
+		auditStart := len(invitationAudit.actors)
+		t.Cleanup(func() {
+			invitationAudit.actors = invitationAudit.actors[:auditStart]
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM organization_member_invitations WHERE id IN (6211,6212,6213);
+DELETE FROM users WHERE id=6211;`)
+			require.NoError(t, err)
+		})
+		writer := issueBrowserToken(t, "invitation-recipient", "", mcpauthsvc.ConsentReadWrite).AccessToken
+		reader := issueBrowserToken(t, "invitation-recipient", "", mcpauthsvc.ConsentReadOnly).AccessToken
+		const tool = "decline_my_member_invitation"
+		for _, target := range []struct{ protocol, org string }{{"2026-07-28", "first"}, {"2025-11-25", "second"}} {
+			call := newMCPFixtureCallForVersion(t, server, tokens, target.protocol)
+			args := fmt.Sprintf(`{"path":{"slug":%q,"invitation_slug":"own-invitation"}}`, target.org)
+			for _, token := range []string{reader, userToken, machineToken} {
+				requireMCPErrorCode(t, call(token, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+			requireMCPErrorCode(t, call(writer, tool, `{"path":{"slug":"second","invitation_slug":"foreign-invitation"}}`, http.StatusOK), "NOT_FOUND")
+			requireMCPErrorCode(t, call(writer, tool, `{"path":{"invitation_slug":"own-invitation"}}`, http.StatusOK), "VALIDATION_FAILED")
+			requireMCPErrorCode(t, call(writer, tool, `{"body":{"token":"synthetic-modern-invitation"}}`, http.StatusOK), "VALIDATION_FAILED")
+			result := mcpStructuredResult(t, call(writer, tool, args, http.StatusOK))
+			require.Contains(t, result, `"status":"declined"`)
+			require.Contains(t, result, fmt.Sprintf(`"organization_slug":%q`, target.org))
+			require.NotContains(t, result, "synthetic-")
+			require.JSONEq(t, result, mcpStructuredResult(t, call(writer, tool, args, http.StatusOK)))
+		}
+		var declined, memberships int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT
+  (SELECT count(*) FROM organization_member_invitations WHERE id IN (6211,6212,6213) AND status='declined'),
+  (SELECT count(*) FROM organization_members WHERE user_id=6211)`).Scan(&declined, &memberships))
+		require.Equal(t, 2, declined)
+		require.Zero(t, memberships)
+		require.Equal(t, []model.EventActor{model.UserEventActor("invitation-recipient"), model.UserEventActor("invitation-recipient")}, invitationAudit.actors[auditStart:])
 	})
 	t.Run("account organization listing follows present membership and pagination", func(t *testing.T) {
 		_, err := db.Exec(t.Context(), `

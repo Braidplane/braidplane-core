@@ -615,6 +615,20 @@ REST responses
 }
 ```
 
+## `decline_my_member_invitation`
+
+Declines a pending invitation from the authenticated user's invitation list without exposing invitation token material. For MCP, choose Read and make changes when authorizing account-only access. Use the organization slug and invitation slug from list_my_pending_member_invitations. Declining does not create membership.
+
+OpenAPI operation `declineMyMemberInvitation` uses `POST /member-invitations/{slug}/{invitation_slug}/decline`.
+
+REST responses
+
+- `200` Invitation declined
+- `400` Invalid organization or invitation slug
+- `401` Authentication required
+- `403` Permission denied
+- `404` Invitation not found or no longer pending
+
 ## `list_my_pending_member_invitations`
 
 Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.

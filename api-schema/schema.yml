@@ -3856,7 +3856,7 @@ paths:
   /member-invitations/{slug}/{invitation_slug}/decline:
     post:
       summary: Decline one of my pending member invitations
-      description: Declines a pending invitation from the authenticated user's invitation list without exposing invitation token material.
+      description: Declines a pending invitation from the authenticated user's invitation list without exposing invitation token material. For MCP, choose Read and make changes when authorizing account-only access. Use the organization slug and invitation slug from list_my_pending_member_invitations. Declining does not create membership.
       tags:
         - members
       operationId: declineMyMemberInvitation
@@ -3870,6 +3870,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberInvitation'
+        '400':
+          description: Invalid organization or invitation slug
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Invitation not found or no longer pending
           content:

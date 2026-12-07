@@ -208,7 +208,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.NotContains(t, prompt.body, "Rename projects")
 	})
 
-	t.Run("account consent stays bound to its follow-up form and grants only account reads", func(t *testing.T) {
+	t.Run("account consent binds the form and keeps read and change grants distinct", func(t *testing.T) {
 		resume := browser(t, http.MethodGet, promptPath+"&account_only=1", nil, nil, http.StatusSeeOther)
 		location, err := url.Parse(resume.header.Get("Location"))
 		require.NoError(t, err)
@@ -223,6 +223,8 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.Contains(t, prompt.body, `name="account_only" value="1"`)
 		require.Contains(t, prompt.body, "Account only")
 		require.Contains(t, prompt.body, "View your profile")
+		require.Contains(t, prompt.body, "Decline pending invitations addressed to your verified email")
+		require.Contains(t, prompt.body, "Changes apply to your account.")
 		require.NotContains(t, prompt.body, "Rename projects")
 		form := url.Values{"decision": {"approve"}, "access": {"read_only"}}
 		for _, name := range []string{httpsecurity.CSRFFormField, "consent_id"} {
@@ -232,9 +234,6 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		}
 		browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusBadRequest)
 		form.Set(httpsecurity.MCPAccountOnlyQuery, "1")
-		form.Set("access", "read_write")
-		browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusBadRequest)
-		form.Set("access", "read_only")
 		code := callback(t, browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusOK)).Get("code")
 		require.NotEmpty(t, code)
 		token := post(t, tokenPath, url.Values{
@@ -248,6 +247,28 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.True(t, authorization.DelegatedOperationInScope(ctx, "listMyMemberInvitations"))
 		require.True(t, authorization.DelegatedOperationInScope(ctx, "listOrganizations"))
 		require.False(t, authorization.DelegatedOperationInScope(ctx, "getProject"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "declineMyMemberInvitation"))
+
+		writablePrompt := browser(t, http.MethodGet, promptPath+"&account_only=1", cookie, nil, http.StatusOK)
+		for _, name := range []string{httpsecurity.CSRFFormField, "consent_id"} {
+			match := regexp.MustCompile(`name="` + name + `" value="([A-Za-z0-9_-]+)"`).FindStringSubmatch(writablePrompt.body)
+			require.Len(t, match, 2)
+			form.Set(name, match[1])
+		}
+		form.Set("access", "read_write")
+		code = callback(t, browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusOK)).Get("code")
+		writable := post(t, tokenPath, url.Values{
+			"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code},
+			"redirect_uri": {redirect}, "code_verifier": {verifier}, resourceForm: {resource},
+		}, nil, http.StatusOK)
+		ctx, principal, err = service.AuthenticateResourceRequest(t.Context(), writable.AccessToken, resource)
+		require.NoError(t, err)
+		require.Equal(t, authorization.SourceDelegatedAccount, principal.Source())
+		require.True(t, authorization.DelegatedOperationInScope(ctx, "declineMyMemberInvitation"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "acceptMyMemberInvitation"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "declineMemberInvitation"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "patchUsersProfile"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "updateProject"))
 
 		grants := browser(t, http.MethodGet, "/oauth/grants?account_only=1", cookie, nil, http.StatusOK)
 		var view model.MCPUserGrantsView

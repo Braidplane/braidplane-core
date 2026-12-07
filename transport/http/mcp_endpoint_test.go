@@ -131,23 +131,53 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 }
 
 func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
-	s := &server{usersService: &fakeUsersService{}, membersService: &fakeMembersService{}, orgService: &fakeOrgService{}}
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	users := &fakeUsersService{GetUserBySlugFn: func(_ context.Context, user slug.Slug) (*model.User, error) {
+		return &model.User{Slug: user, VerifiedAt: at}, nil
+	}}
+	members := &fakeMembersService{DeclineMyMemberInvitationFn: func(_ context.Context, user, org, invitation slug.Slug, actor model.EventActor) (*model.MemberInvitation, error) {
+		assert.Equal(t, slug.Slug("member"), user)
+		assert.Equal(t, slug.Slug("first"), org)
+		assert.Equal(t, slug.Slug("invited"), invitation)
+		assert.Equal(t, model.UserEventActor(user), actor)
+		return &model.MemberInvitation{
+			Slug: invitation, OrganizationSlug: org, Email: "member@example.test", Role: "visitor",
+			Status: model.MemberInvitationStatusDeclined, ExpiresAt: at.Add(time.Hour), LastSentAt: at,
+			Timestamps: model.Timestamps{CreatedAt: at, UpdatedAt: at},
+		}, nil
+	}}
+	policy, err := authorization.New(users, nil)
+	require.NoError(t, err)
+	s := &server{usersService: users, membersService: members, orgService: &fakeOrgService{}, authorizationService: policy}
 	definitions, err := s.coreMCPTools()
 	require.NoError(t, err)
 	entries, err := compileMCPCatalog(definitions)
 	require.NoError(t, err)
 	principal := authorization.DelegatedPrincipal{User: "member", PrincipalID: "user:1"}
-	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()),
-		func(context.Context, postgres.DBTX) error { return nil })
-	list, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	revalidate := func(context.Context, postgres.DBTX) error { return nil }
+	reader := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.ReadOnlyAccountDelegationScopeKeys(), revalidate)
+	list, err := listMCPTools(reader, entries, "", mcpMaxResultBytes)
 	require.NoError(t, err)
 	require.Len(t, list.Tools, 3)
 	require.Equal(t, "get_user_profile", list.Tools[0].Name)
 	require.Equal(t, "list_my_organizations", list.Tools[1].Name)
 	require.Equal(t, "list_my_pending_member_invitations", list.Tools[2].Name)
 	require.Empty(t, list.NextCursor)
+	writer := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()), revalidate)
+	list, err = listMCPTools(writer, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, list.Tools, 4)
+	require.Equal(t, "decline_my_member_invitation", list.Tools[0].Name)
+	i := slices.IndexFunc(entries, func(entry mcpCatalogEntry) bool { return entry.Name == list.Tools[0].Name })
+	require.GreaterOrEqual(t, i, 0)
+	request := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+		Arguments: json.RawMessage(`{"path":{"slug":"first","invitation_slug":"invited"}}`),
+	}}
+	writer = context.WithValue(writer, mcpPrincipalKey{}, principal)
+	result := s.callMCPTool(writer, entries[i], request)
+	require.False(t, result.IsError, "%+v", result.Content)
 	s.orgService, s.membersService = nil, nil
-	list, err = listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	list, err = listMCPTools(writer, entries, "", mcpMaxResultBytes)
 	require.NoError(t, err)
 	require.Len(t, list.Tools, 1)
 	require.Equal(t, "get_user_profile", list.Tools[0].Name)

@@ -275,7 +275,7 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 			"404": {Description: "Missing", Content: map[string]mcpMedia{"text/plain": {}}},
 		},
 	}
-	contract, err := doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil)
+	contract, err := doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"text/plain"}, contract.Responses[1].MediaTypes)
 	schema := compileExport(t, contract.InputSchema)
@@ -287,14 +287,14 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	require.Error(t, schema.Validate(map[string]any{"selector": "collapsed"}))
 
 	operation.Parameters = append(operation.Parameters, operation.Parameters[0])
-	_, err = doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil, false)
 	require.ErrorContains(t, err, "duplicate parameter")
 	operation.Parameters = operation.Parameters[:2]
 	operation.Responses["200"] = mcpResponse{Content: map[string]mcpMedia{"text/csv": {}}}
-	_, err = doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil, false)
 	require.ErrorContains(t, err, "unmapped success response")
 	delete(operation.Responses, "204")
-	_, err = doc.projectMCPOperation(operation, nil, "200", mcpResultMapping{}, false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "200", mcpResultMapping{}, false, nil, false)
 	require.ErrorContains(t, err, "reviewed media mapping")
 }
 

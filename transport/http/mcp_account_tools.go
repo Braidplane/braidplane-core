@@ -6,6 +6,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -52,6 +53,32 @@ func (s *server) prepareMCPListMyMemberInvitations(raw json.RawMessage) (MCPInvo
 				return nil, err
 			}
 			return s.listMyMemberInvitations(ctx, user, params)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPDeclineMyMemberInvitation(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Organization api.SlugParam           `json:"slug"`
+			Invitation   api.InvitationSlugParam `json:"invitation_slug"`
+		} `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	org, invitation, err := parseInvitationPath(args.Path.Organization, args.Path.Invitation)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceProfile,
+		Execute: func(ctx context.Context, _ slug.Slug) (any, error) {
+			user, err := mcpAccountOwner(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return s.declineMyMemberInvitation(ctx, user, org, invitation, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

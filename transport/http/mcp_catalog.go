@@ -347,7 +347,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		policyInput.OrgSlug, policyInput.ResourceOwnerSlug = nil, &principal.User
 	}
 	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
-	if writeAdmission && s.admissionService == nil {
+	if writeAdmission && policyInput.OrgSlug != nil && s.admissionService == nil {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
 	}
 	value, err := s.executeMCPInvocation(ctx, policyInput, invocation, writeAdmission)
