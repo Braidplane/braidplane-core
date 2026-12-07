@@ -1,0 +1,30 @@
+package views
+
+templ ProviderGrantRevocationReview(org, source, href, csrf, etag, outcome string) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="control-room">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Revoke provider authorization | Braidplane</title>
+			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
+		</head>
+		<body class="min-h-screen bg-base-200 px-4 py-12">
+			<main class="mx-auto max-w-xl space-y-5 rounded-lg border border-base-300 bg-base-100 p-6 text-base-content">
+				<h1 class="text-2xl font-semibold">Revoke provider authorization</h1>
+				<p class="break-words">{ org } / <code>{ source }</code></p>
+				if etag != "" {
+					<p>Revoking this grant blocks Braidplane access through it. Pipelines and queries using this data source may fail until you reconnect it.</p>
+					<form method="post" action={ templ.URL(href) }>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<input type="hidden" name="grant_etag" value={ etag }/>
+						<button class="btn btn-error" type="submit">Revoke grant</button>
+					</form>
+				} else {
+					<p role="status">{ outcome }</p>
+					<a class="link" href={ templ.URL(href) }>Review current authorization</a>
+				}
+			</main>
+		</body>
+	</html>
+}

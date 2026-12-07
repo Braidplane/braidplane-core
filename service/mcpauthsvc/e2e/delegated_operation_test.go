@@ -958,6 +958,52 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 		request(t, http.MethodGet, first+path, writer, "", http.StatusServiceUnavailable)
 	})
+	t.Run("first-party provider grant revocation review", func(t *testing.T) {
+		const path = "/data-sources/revoke-review-fixture/provider-grant/revoke"
+		const tool = "prepare_data_source_provider_grant_revocation"
+		const args = `{"path":{"ds_slug":"revoke-review-fixture"}}`
+		const want = `{"review_url":"https://api.example.test/orgs/first/data-sources/revoke-review-fixture/provider-grant/revoke/review"}`
+		_, err := db.Exec(t.Context(), `
+INSERT INTO credentials (id,organization_id,slug,kind,status,credential_type)
+VALUES (6290,10,'revoke-review-credential','oauth2_grant','active','hubspot_oauth');
+INSERT INTO credential_oauth_grants (credential_id,provider,encrypted_token_set,scopes,account)
+VALUES (6290,'hubspot',decode('66616b65','hex'),ARRAY['oauth'],'{}');
+INSERT INTO data_sources (id,organization_id,credential_id,name,slug,type,config,is_active,read_only)
+VALUES (6290,10,6290,'Revocation review fixture','revoke-review-fixture','hubspot','{}',true,true);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6290,10,'Review revocation','review-revocation');
+INSERT INTO permissions (resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 6290,id FROM permissions WHERE (resource,action)=('datasources','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6290,'resource','datasources',6290),(10,NULL,15,6290,'resource','datasources',6290);
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=6290;
+DELETE FROM roles WHERE id=6290; DELETE FROM data_sources WHERE id=6290; DELETE FROM credentials WHERE id=6290;`)
+			require.NoError(t, err)
+		})
+		admission.afterWriteCheck = func(context.Context) error { return admissionsvc.ErrAdmissionDenied }
+		t.Cleanup(func() { admission.afterWriteCheck = nil })
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		requireMCPErrorCode(t, modern(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		for _, token := range []string{writer, machineToken} {
+			require.JSONEq(t, want, request(t, http.MethodGet, first+path, token, "", http.StatusOK))
+			require.JSONEq(t, want, mcpStructuredResult(t, modern(token, tool, args, http.StatusOK)))
+			require.JSONEq(t, want, mcpStructuredResult(t, legacy(token, tool, args, http.StatusOK)))
+			request(t, http.MethodGet, second+path, token, "", http.StatusUnauthorized)
+			request(t, http.MethodPost, first+path, token, "", http.StatusForbidden)
+		}
+		_, err = db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=6290 AND api_key_id=15`)
+		require.NoError(t, err)
+		requireMCPErrorCode(t, modern(machineToken, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		var active bool
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT status='active' AND octet_length(encrypted_token_set)>0
+FROM credentials c JOIN credential_oauth_grants g ON g.credential_id=c.id WHERE c.id=6290`).Scan(&active))
+		require.True(t, active)
+	})
 	t.Run("first-party stored data source connection review", func(t *testing.T) {
 		const path = "/data-sources/stored-review-fixture/test-connection"
 		const tool = "prepare_stored_data_source_connection_test"

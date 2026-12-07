@@ -23958,6 +23958,15 @@
           },
           {
             "$ref": "#/components/parameters/DataSourceSlugParam"
+          },
+          {
+            "description": "",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "pattern": "^\"[a-f0-9]{64}\"$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -23992,6 +24001,16 @@
             "description": ""
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "412": {
             "content": {
               "application/json": {
                 "schema": {

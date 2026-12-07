@@ -361,6 +361,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"refresh_data_source_schema", "refreshDataSourceSchema", "202", "queues an authorized refresh for the selected saved source", "exact source write scope, shared organization rate limit and originating worker authority", nil},
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
+	{"prepare_data_source_provider_grant_revocation", "prepareDataSourceProviderGrantRevocation", "200", "opens first-party review for revoking the selected source's active OAuth grant", "exact data-source update scope and independent browser confirmation of the reviewed grant", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
 	{
 		"update_data_source", "updateDataSource", "200", "renames a data source or makes a non-Git source read-only without a connection test", "exact source read and update permissions with durable audit",
@@ -720,6 +721,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"compareRuntimeVariables":          {s.prepareMCPCompareRuntimeVariables, environmentsAvailable},
 		"upsertRuntimeVariableDefinition":  {s.prepareMCPUpsertRuntimeVariableDefinition, environmentsWritable},
 		"deleteRuntimeVariableDefinition":  {s.prepareMCPDeleteRuntimeVariableDefinition, environmentsWritable},
+
+		"prepareDataSourceProviderGrantRevocation": {s.prepareMCPDataSourceProviderGrantRevocation, func() bool { _, ok := s.providerGrantRevocationOrigin(); return ok }},
 
 		"prepareStoredDataSourceConnectionTest": {s.prepareMCPStoredDataSourceConnectionTest, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
 

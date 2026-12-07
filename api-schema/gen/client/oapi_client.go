@@ -10109,6 +10109,12 @@ type DataSourceProofSettings struct {
 	Targets              []ProofAssessmentTarget `json:"targets"`
 }
 
+// DataSourceProviderGrantRevocationReview defines model for DataSourceProviderGrantRevocationReview.
+type DataSourceProviderGrantRevocationReview struct {
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DataSourceRef Pipeline-scoped logical data source reference used by portable pipeline specs.
 type DataSourceRef struct {
 	// ConnectorId Example: example-co/token-feed
@@ -21178,6 +21184,12 @@ type ConnectDataSourceHTTPOAuthParams struct {
 	MoreTime *bool `form:"more_time,omitempty" json:"more_time,omitempty"`
 }
 
+// RevokeDataSourceProviderGrantParams defines parameters for RevokeDataSourceProviderGrant.
+type RevokeDataSourceProviderGrantParams struct {
+	// IfMatch The single strong ETag returned by the revocation review, if the caller reviewed first.
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // RotateDataSourceProviderGrantParams defines parameters for RotateDataSourceProviderGrant.
 type RotateDataSourceProviderGrantParams struct {
 	// AccessMode Workspace file access mode. Defaults to selected_files. Other providers reject this parameter.
@@ -31318,12 +31330,19 @@ type ClientInterface interface {
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 	RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareDataSourceProviderGrantRevocation Prepare provider grant revocation
+	//
+	// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId).
+	PrepareDataSourceProviderGrantRevocation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RevokeDataSourceProviderGrant Revoke data source provider grant
 	//
 	// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
-	RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RotateDataSourceProviderGrant Rotate data source provider grant
 	//
@@ -35114,13 +35133,30 @@ func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugPa
 	return c.Client.Do(req)
 }
 
+// PrepareDataSourceProviderGrantRevocation Prepare provider grant revocation
+//
+// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId).
+func (c *Client) PrepareDataSourceProviderGrantRevocation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareDataSourceProviderGrantRevocationRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // RevokeDataSourceProviderGrant Revoke data source provider grant
 //
 // Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
-func (c *Client) RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRevokeDataSourceProviderGrantRequest(c.Server, slug, dsSlug)
+func (c *Client) RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeDataSourceProviderGrantRequest(c.Server, slug, dsSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -43882,8 +43918,49 @@ func NewRefreshDataSourceProviderGrantRequest(server string, slug SlugParam, dsS
 	return req, nil
 }
 
+// NewPrepareDataSourceProviderGrantRevocationRequest constructs an http.Request for the PrepareDataSourceProviderGrantRevocation method
+func NewPrepareDataSourceProviderGrantRevocationRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/provider-grant/revoke", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewRevokeDataSourceProviderGrantRequest constructs an http.Request for the RevokeDataSourceProviderGrant method
-func NewRevokeDataSourceProviderGrantRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+func NewRevokeDataSourceProviderGrantRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -43918,6 +43995,21 @@ func NewRevokeDataSourceProviderGrantRequest(server string, slug SlugParam, dsSl
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -57243,6 +57335,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 	RefreshDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RefreshDataSourceProviderGrantResponse, error)
 
+	// PrepareDataSourceProviderGrantRevocationWithResponse Prepare provider grant revocation
+	//
+	// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId).
+	PrepareDataSourceProviderGrantRevocationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceProviderGrantRevocationResponse, error)
+
 	// RevokeDataSourceProviderGrantWithResponse Revoke data source provider grant
 	//
 	// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
@@ -57250,7 +57351,7 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
-	RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error)
+	RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error)
 
 	// RotateDataSourceProviderGrantWithResponse Rotate data source provider grant
 	//
@@ -63460,6 +63561,89 @@ func (r RefreshDataSourceProviderGrantResponse) ContentType() string {
 	return ""
 }
 
+// PrepareDataSourceProviderGrantRevocationResponse200Headers the declared response headers of an HTTP 200 response for PrepareDataSourceProviderGrantRevocation
+type PrepareDataSourceProviderGrantRevocationResponse200Headers struct {
+	ETag *string
+}
+
+type PrepareDataSourceProviderGrantRevocationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceProviderGrantRevocationReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PrepareDataSourceProviderGrantRevocationResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON200() *DataSourceProviderGrantRevocationReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareDataSourceProviderGrantRevocationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareDataSourceProviderGrantRevocationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareDataSourceProviderGrantRevocationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type RevokeDataSourceProviderGrantResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -63471,6 +63655,8 @@ type RevokeDataSourceProviderGrantResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON412 the response for an HTTP 412 `application/json` response
+	JSON412 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *ErrorResponse
 }
@@ -63493,6 +63679,11 @@ func (r RevokeDataSourceProviderGrantResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RevokeDataSourceProviderGrantResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON412 returns the response for an HTTP 412 `application/json` response
+func (r RevokeDataSourceProviderGrantResponse) GetJSON412() *ErrorResponse {
+	return r.JSON412
 }
 
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
@@ -77400,6 +77591,21 @@ func (c *ClientWithResponses) RefreshDataSourceProviderGrantWithResponse(ctx con
 	return ParseRefreshDataSourceProviderGrantResponse(rsp)
 }
 
+// PrepareDataSourceProviderGrantRevocationWithResponse Prepare provider grant revocation
+//
+// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId).
+func (c *ClientWithResponses) PrepareDataSourceProviderGrantRevocationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceProviderGrantRevocationResponse, error) {
+	rsp, err := c.PrepareDataSourceProviderGrantRevocation(ctx, slug, dsSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareDataSourceProviderGrantRevocationResponse(rsp)
+}
+
 // RevokeDataSourceProviderGrantWithResponse Revoke data source provider grant
 //
 // Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
@@ -77407,8 +77613,8 @@ func (c *ClientWithResponses) RefreshDataSourceProviderGrantWithResponse(ctx con
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
-func (c *ClientWithResponses) RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error) {
-	rsp, err := c.RevokeDataSourceProviderGrant(ctx, slug, dsSlug, reqEditors...)
+func (c *ClientWithResponses) RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error) {
+	rsp, err := c.RevokeDataSourceProviderGrant(ctx, slug, dsSlug, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -84210,6 +84416,80 @@ func ParseRefreshDataSourceProviderGrantResponse(rsp *http.Response) (*RefreshDa
 	return response, nil
 }
 
+// ParsePrepareDataSourceProviderGrantRevocationResponse parses an HTTP response from a PrepareDataSourceProviderGrantRevocationWithResponse call
+func ParsePrepareDataSourceProviderGrantRevocationResponse(rsp *http.Response) (*PrepareDataSourceProviderGrantRevocationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareDataSourceProviderGrantRevocationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceProviderGrantRevocationReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PrepareDataSourceProviderGrantRevocationResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseRevokeDataSourceProviderGrantResponse parses an HTTP response from a RevokeDataSourceProviderGrantWithResponse call
 func ParseRevokeDataSourceProviderGrantResponse(rsp *http.Response) (*RevokeDataSourceProviderGrantResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -84251,6 +84531,13 @@ func ParseRevokeDataSourceProviderGrantResponse(rsp *http.Response) (*RevokeData
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest ErrorResponse

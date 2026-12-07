@@ -76,7 +76,7 @@ func (c *cliAPIClient) refreshDataSourceProviderGrant(ctx context.Context, dataS
 }
 
 func (c *cliAPIClient) revokeDataSourceProviderGrant(ctx context.Context, dataSource string) (*api.CredentialMetadata, error) {
-	resp, err := c.openapi.RevokeDataSourceProviderGrantWithResponse(ctx, c.organization, dataSource)
+	resp, err := c.openapi.RevokeDataSourceProviderGrantWithResponse(ctx, c.organization, dataSource, nil)
 	if err != nil {
 		return nil, xerror.Wrapf("revoke data source provider grant: %w", err)
 	}
