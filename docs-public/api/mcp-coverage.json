@@ -55164,6 +55164,13 @@
             "mediaTypes": [
               "application/json"
             ]
+          },
+          {
+            "status": "409",
+            "description": "The saved data source changed during inspection. Retry with the updated configuration.",
+            "mediaTypes": [
+              "application/json"
+            ]
           }
         ]
       }

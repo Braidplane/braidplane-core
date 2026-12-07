@@ -1680,6 +1680,7 @@ REST responses
 - `401` The credentials do not authorize access to this organization
 - `403` Read permission is required on the selected data source
 - `404` Data source not found or customer workload identity is not enabled for this connection
+- `409` The saved data source changed during inspection. Retry with the updated configuration.
 
 ## `get_environment`
 

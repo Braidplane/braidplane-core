@@ -47906,6 +47906,15 @@ func (response GetSnowflakeOnboarding404JSONResponse) VisitGetSnowflakeOnboardin
 	return ctx.JSON(&response)
 }
 
+type GetSnowflakeOnboarding409JSONResponse ErrorResponse
+
+func (response GetSnowflakeOnboarding409JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
 type PrepareStoredDataSourceConnectionTestRequestObject struct {
 	Slug   SlugParam           `json:"slug"`
 	DsSlug DataSourceSlugParam `json:"ds_slug"`
