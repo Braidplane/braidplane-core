@@ -7635,7 +7635,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans:
     post:
       summary: Compile an exact retained pipeline version
-      description: Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+      description: Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
       tags: [pipelines]
       operationId: compilePipelineVersion
       parameters:
@@ -7672,6 +7672,12 @@ paths:
                 $ref: '#/components/schemas/PipelineCompiledPlan'
         '400':
           description: Invalid version, unsupported input or unavailable provenance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -20228,6 +20234,16 @@ components:
       additionalProperties: false
       description: Explicit versioned capability/mapping declaration captured in the plan. This does not grant data-source authority or establish provider behavior. Unsupported or conflicting declarations fail compilation.
       required: [id, representation, types]
+      not:
+        anyOf:
+          - type: object
+            properties:
+              representation: {enum: [json]}
+            not: {required: [root_shape]}
+          - type: object
+            properties:
+              representation: {enum: [rows, csv]}
+            required: [root_shape]
       properties:
         id: {type: string, minLength: 1, maxLength: 4096}
         representation: {type: string, enum: [rows, json, csv]}
@@ -20294,6 +20310,15 @@ components:
         operations:
           type: array
           items: {$ref: '#/components/schemas/PipelineOperationInspection'}
+
+    PipelineCompilationReceipt:
+      type: object
+      description: Identifies the retained plan returned by a successful MCP pipeline compilation.
+      additionalProperties: false
+      required: [digest, spec_hash]
+      properties:
+        digest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+        spec_hash: {type: string, pattern: '^[0-9a-f]{64}$'}
 
     PipelineVersionRef:
       type: object

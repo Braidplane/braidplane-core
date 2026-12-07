@@ -305,8 +305,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if err := validateRawMCPODCSBody(entry.PolicyOperation, raw); err != nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
-	queryWrite := entry.PolicyOperation == "createQuery" || entry.PolicyOperation == "updateQuery"
-	arguments, err := mcpToolArguments(entry.input, raw, queryWrite)
+	normalizeIntegers := entry.PolicyOperation == "createQuery" || entry.PolicyOperation == "updateQuery" || entry.PolicyOperation == "compilePipelineVersion"
+	arguments, err := mcpToolArguments(entry.input, raw, normalizeIntegers)
 	if err != nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}

@@ -26,13 +26,17 @@ import (
 
 func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService) {
 	t.Helper()
-	const authored = `{"metadata":{"slug":"catalog","name":"Synthetic compilation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders","parameters":{"label":"{{runtime.env.COMPILE_LABEL}}"},"output_contract_ref":{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","representation":"rows","root_shape":"object"}}}]}`
+	const authored = `{"metadata":{"slug":"catalog","name":"Synthetic compilation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders","parameters":{"label":"{{runtime.env.COMPILE_LABEL}}"},"output_contract_ref":{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","representation":"rows"}}}]}`
 	pipeline, err := pipelinespec.Load("compile.json", []byte(authored))
 	require.NoError(t, err)
 	canonical, err := json.Marshal(pipeline)
 	require.NoError(t, err)
 	hash := fmt.Sprintf("%x", sha256.Sum256(canonical))
 	path := "/organizations/first/projects/visible/pipelines/catalog/versions/" + hash + "/compiled-plans?environment_slug=catalog-qa"
+	const tool = "compile_pipeline_version"
+	args := fmt.Sprintf(`{"path":{"project_slug":"visible","pipeline_slug":"catalog","spec_hash":%q},"query":{"environment_slug":"catalog-qa"}}`, hash)
+	modern := newMCPFixtureCall(t, server, tokens)
+	legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
 	exec := func(t *testing.T, statement string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(t.Context(), statement, args...)
@@ -55,7 +59,7 @@ DELETE FROM odcs_contracts WHERE project_id=11 AND slug='compile-contract';
 	catalog := odcscontractsvc.New(postgres.NewTransactionManager(db), odcscontracts.NewRepository(), projects.NewRepository(), compiledplans.NewRepository())
 	_, err = catalog.CreateContract(t.Context(), "first", "visible", model.NewODCSContract{Slug: "compile-contract", Name: "Compile contract", ODCSID: "compile-contract"})
 	require.NoError(t, err)
-	_, err = catalog.CreateRevision(t.Context(), "first", "visible", "compile-contract", "v1", json.RawMessage(
+	revision, err := catalog.CreateRevision(t.Context(), "first", "visible", "compile-contract", "v1", json.RawMessage(
 		`{"apiVersion":"v3.2.0","kind":"DataContract","id":"compile-contract","version":"1","schema":[{"id":"row","name":"Orders","properties":[{"id":"id","name":"id","logicalType":"integer","required":true}]}]}`))
 	require.NoError(t, err)
 	exec(t, `INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash,git_commit_sha,source_path)
@@ -117,12 +121,23 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		for _, token := range []string{writer, machine} {
 			request(t, http.MethodPost, path, token, "", http.StatusForbidden)
 		}
+		requireMCPErrorCode(t, modern(writer, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 		planCount(0)
 		exec(t, grantSQL+grant.statement)
 	}
 	request(t, http.MethodPost, path, readOnly, "", http.StatusForbidden)
+	requireMCPErrorCode(t, modern(readOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, modern(writer, tool, strings.Replace(args, hash, hash[:12], 1), http.StatusOK), "VALIDATION_FAILED")
+	duplicate := strings.TrimSuffix(args, "}") + `,"body":{"resource_scopes":[],"resource_scopes":[]}}`
+	requireMCPErrorCode(t, modern(writer, tool, duplicate, http.StatusOK), "VALIDATION_FAILED")
+	planCount(0)
 	request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), writer, "", http.StatusUnauthorized)
 	request(t, http.MethodPost, strings.Replace(path, "catalog-qa", "catalog-staging", 1), machine, "", http.StatusForbidden)
+	modernCompiled := mcpStructuredResult(t, modern(writer, tool, args, http.StatusOK))
+	legacyArgs := strings.TrimSuffix(args, "}") + `,"body":{"resource_scopes":[]}}`
+	legacyCompiled := mcpStructuredResult(t, legacy(machine, tool, legacyArgs, http.StatusOK))
+	require.JSONEq(t, modernCompiled, legacyCompiled)
 	var digest string
 	for _, token := range []string{writer, machine, native} {
 		raw := request(t, http.MethodPost, path, token, "", http.StatusOK)
@@ -134,12 +149,52 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		require.Len(t, summary.Operations, 1)
 		require.NotContains(t, raw, "SELECT 12345")
 		require.NotContains(t, raw, "synthetic-private-runtime")
+		require.JSONEq(t, fmt.Sprintf(`{"digest":%q,"spec_hash":%q}`, summary.Digest, hash), modernCompiled)
 		if digest == "" {
 			digest = summary.Digest
 		}
 		require.Equal(t, digest, summary.Digest)
 	}
 	planCount(1)
+	t.Run("large projections return a bounded compilation receipt", func(t *testing.T) {
+		var projections []string
+		for i := range 5 {
+			id := fmt.Sprintf("fixture-%d-%s", i, strings.Repeat("<", 3500))
+			shape := `"representation":"json","root_shape":"object"`
+			if i == 0 {
+				shape = `"representation":"rows"`
+			}
+			projections = append(projections, fmt.Sprintf(`{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","digest":%q,"mapping":{"id":%q,%s,"types":["object","integer"],"physical":{"BIGINT":{"logical_type":"integer","kind":"integer","bits":6.4e1}}}}`, revision.Digest, id, shape))
+		}
+		body := `{"projection":{"inputs":[` + strings.Join(projections, ",") + `]}}`
+		projectionArgs := func(body string) string { return strings.TrimSuffix(args, "}") + `,"body":` + body + `}` }
+		requireMCPErrorCode(t, modern(writer, tool, projectionArgs(strings.ReplaceAll(body, `"bits":6.4e1`, `"bits":64.5`)), http.StatusOK), "VALIDATION_FAILED")
+		planCount(1)
+		modernReceipt := mcpStructuredResult(t, modern(writer, tool, projectionArgs(body), http.StatusOK))
+		var receipt struct {
+			Digest string `json:"digest"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(modernReceipt), &receipt))
+		require.NotEmpty(t, receipt.Digest)
+		require.NotEqual(t, digest, receipt.Digest)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM pipeline_compiled_plans WHERE project_id=11 AND digest=$1`, receipt.Digest)
+			require.NoError(t, err)
+		})
+		planCount(2)
+		legacyReceipt := mcpStructuredResult(t, legacy(machine, tool, projectionArgs(body), http.StatusOK))
+		require.JSONEq(t, modernReceipt, legacyReceipt)
+		large := request(t, http.MethodPost, path, writer, strings.ReplaceAll(body, `"bits":6.4e1`, `"bits":64`), http.StatusOK)
+		require.Greater(t, len(large), 96*1024)
+		var summary api.PipelineCompiledPlan
+		require.NoError(t, json.Unmarshal([]byte(large), &summary))
+		require.Len(t, *summary.Projections, len(projections))
+		require.JSONEq(t, fmt.Sprintf(`{"digest":%q,"spec_hash":%q}`, summary.Digest, hash), modernReceipt)
+		inspect := fmt.Sprintf(`{"path":{"project_slug":"visible","pipeline_slug":"catalog","digest":%q}}`, summary.Digest)
+		inspected := mcpStructuredResult(t, modern(writer, "get_pipeline_compiled_plan", inspect, http.StatusOK))
+		require.Contains(t, inspected, summary.Digest)
+		planCount(2)
+	})
 	if !t.Run("deployment preview checks every resolved input without deploying", func(t *testing.T) {
 		const path = "/organizations/first/projects/visible/environments/catalog-qa/pipelines/catalog/deployment:preview"
 		flatRequest := fmt.Sprintf(`{"spec_hash":%q}`, flatHash)

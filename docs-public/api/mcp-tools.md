@@ -937,6 +937,20 @@ REST responses
 - `403` Forbidden
 - `404` Requested retained identity not found
 
+## `compile_pipeline_version`
+
+Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent. Returns the retained plan digest and authored version hash. Use get_pipeline_compiled_plan to inspect the retained identity.
+
+OpenAPI operation `compilePipelineVersion` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans`.
+
+REST responses
+
+- `200` Safe retained identity summary, excluding authored bodies and template values.
+- `400` Invalid version, unsupported input or unavailable provenance
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Requested retained identity not found
+
 ## `get_successful_run_recency`
 
 Read current calculated state and the latest 20 immutable breach/recovery episodes, including disabled expectations. This is successful-run recency, not payload data freshness or an SLA.

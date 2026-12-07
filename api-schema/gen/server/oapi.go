@@ -54213,6 +54213,15 @@ func (response CompilePipelineVersion400JSONResponse) VisitCompilePipelineVersio
 	return ctx.JSON(&response)
 }
 
+type CompilePipelineVersion401JSONResponse ErrorResponse
+
+func (response CompilePipelineVersion401JSONResponse) VisitCompilePipelineVersionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type CompilePipelineVersion403JSONResponse ErrorResponse
 
 func (response CompilePipelineVersion403JSONResponse) VisitCompilePipelineVersionResponse(ctx fiber.Ctx) error {

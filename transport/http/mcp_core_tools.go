@@ -45,6 +45,13 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 			contract.Description += " Returns the saved query and data source slugs."
 		}
+		if tool.Operation == "compilePipelineVersion" {
+			contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineCompilationReceipt")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Returns the retained plan digest and authored version hash. Use get_pipeline_compiled_plan to inspect the retained identity."
+		}
 		if tool.Operation == "createPipelineTrigger" || tool.Operation == "updatePipelineTrigger" {
 			contract.InputSchema, err = delegatedTriggerToolSchema(contract.InputSchema)
 			if err != nil {
@@ -156,6 +163,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_execution_control", "getPipelineExecutionControl", "200", "reads pause and drain status for the selected deployment target", "exact deployment target and attempt state parity", nil},
 	{"set_pipeline_execution_control", "setPipelineExecutionControl", "200", "pauses execution for the selected deployment target", "separate read and update checks with delegated resume denied", nil},
 	{"get_pipeline_compiled_plan", "getPipelineCompiledPlan", "200", "reads the identity and status of a retained plan", "exact pipeline and plan digest with retained content redacted", nil},
+	{"compile_pipeline_version", "compilePipelineVersion", "200", "compiles and retains a plan for an exact authored pipeline version", "exact version, write consent, and independently authorized persisted inputs", nil},
 	{"get_successful_run_recency", "getSuccessfulRunRecency", "200", "reads recency status for the selected deployed pipeline", "exact deployment record and current expectation parity", nil},
 	{"get_pipeline_operational_capabilities", "getPipelineOperationalCapabilities", "200", "reads operational capability metadata", "organization scope and installed capability parity", nil},
 	{"format_pipeline_spec", "formatPipelineSpec", "200", "formats a supplied pipeline spec without deploying or executing it", "organization scope and REST formatting parity", nil},
@@ -339,6 +347,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineExecutionControl":        {s.prepareMCPGetExecutionControl, pipelinesAvailable},
 		"setPipelineExecutionControl":        {s.prepareMCPSetExecutionControl, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getPipelineCompiledPlan":            {s.prepareMCPGetCompiledPlan, func() bool { return s.compiledPlansService != nil }},
+		"compilePipelineVersion":             {s.prepareMCPCompilePipelineVersion, func() bool { return s.compiledPlansService != nil && s.admissionService != nil }},
 		"getSuccessfulRunRecency":            {s.prepareMCPGetSuccessfulRunRecency, func() bool { return s.runRecencyService != nil }},
 		"getPipelineOperationalCapabilities": {s.prepareMCPOperationalCapabilities, func() bool { return s.runRecencyService != nil }},
 		"formatPipelineSpec":                 {s.prepareMCPFormatPipelineSpec, func() bool { return s.admissionService != nil }},

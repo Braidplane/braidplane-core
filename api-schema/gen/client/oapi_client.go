@@ -32785,7 +32785,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersionWithBody Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+	// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32794,7 +32794,7 @@ type ClientInterface interface {
 
 	// CompilePipelineVersion Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+	// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -38503,7 +38503,7 @@ func (c *Client) GetPipelineVersion(ctx context.Context, slug SlugParam, project
 
 // CompilePipelineVersionWithBody Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38522,7 +38522,7 @@ func (c *Client) CompilePipelineVersionWithBody(ctx context.Context, slug SlugPa
 
 // CompilePipelineVersion Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58566,7 +58566,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+	// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58575,7 +58575,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 	//
-	// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+	// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -72333,6 +72333,8 @@ type CompilePipelineVersionResponse struct {
 	JSON200 *PipelineCompiledPlan
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -72349,6 +72351,11 @@ func (r CompilePipelineVersionResponse) GetJSON200() *PipelineCompiledPlan {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r CompilePipelineVersionResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CompilePipelineVersionResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -78999,7 +79006,7 @@ func (c *ClientWithResponses) GetPipelineVersionWithResponse(ctx context.Context
 
 // CompilePipelineVersionWithBodyWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79014,7 +79021,7 @@ func (c *ClientWithResponses) CompilePipelineVersionWithBodyWithResponse(ctx con
 
 // CompilePipelineVersionWithResponse Compile an exact retained pipeline version
 //
-// Compile only the full immutable version hash, using its retained authored snapshot, source commit and path. No source provenance or authored body is accepted. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
+// Compile the full immutable version hash using its retained authored snapshot, source commit and path. Source provenance and authored content come from the retained version. Compiling the same authorized inputs returns the same plan digest. Delegated compilation checks read permission on the authored pipeline and each selected environment, binding, source, runtime variable, saved operation, and contract. Delegated users also need change consent.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -90029,6 +90036,13 @@ func ParseCompilePipelineVersionResponse(rsp *http.Response) (*CompilePipelineVe
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

@@ -31,17 +31,17 @@ func parseODCSContractPath(orgParam api.SlugParam, projectParam api.ProjectSlugP
 
 // Strict envelopes keep duplicate keys, unknown metadata, and trailing values out of catalog writes.
 func bindODCSBody(c fiber.Ctx, target any) error {
-	return decodeODCSBody(c.Body(), target)
+	return decodeODCSBody(c.Context(), c.Body(), target)
 }
 
 const maxODCSCatalogRequestBytes = odcs.MaxDocumentBytes + 4096
 
-func decodeODCSBody(body []byte, target any) error {
+func decodeODCSBody(ctx context.Context, body []byte, target any) error {
 	if len(body) > maxODCSCatalogRequestBytes {
 		return apierror.ValidationFailed("Catalog request exceeds size limit")
 	}
 	if err := odcs.CheckRequestJSON(body); err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(ctx, err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
