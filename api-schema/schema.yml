@@ -8340,7 +8340,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay:
     post:
       summary: Replay a retained pipeline webhook delivery
-      description: Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
+      description: Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions.
       tags: [pipelines]
       operationId: replayPipelineWebhookDelivery
       parameters:
@@ -21898,6 +21898,27 @@ components:
         - updated_at
         - replay_available
         - replay_unavailable_reason
+
+    PipelineWebhookReplayReceipt:
+      type: object
+      description: Bounded acknowledgement of a retained webhook delivery replay.
+      additionalProperties: false
+      properties:
+        delivery_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        trigger_slug:
+          $ref: '#/components/schemas/Slug'
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+        attempt_number:
+          type: integer
+          minimum: 1
+          maximum: 10
+        status:
+          $ref: '#/components/schemas/PipelineWebhookDeliveryStatus'
+      required: [delivery_id, trigger_slug, pipeline_slug, attempt_number, status]
 
     PipelineWebhookDeliveryListResponse:
       type: object

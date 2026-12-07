@@ -229,7 +229,7 @@ refreshDataSourceSchema,tool,,,,
 refreshPipelineDraftProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
 registerGoogleAccount,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 removeMember,tool,,product state change,,
-replayPipelineWebhookDelivery,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+replayPipelineWebhookDelivery,tool,,,,
 requestAccountDeletion,credential_boundary,Account deletion,requests permanent removal of the signed-in account,authenticated Core session and explicit confirmation,Verify a delegated credential cannot request account deletion
 requestPasswordReset,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 resendMemberInvitation,credential_boundary,Invitation management,rotates the pending invitation token and queues email,Core member management and recipient email,Verify a delegated credential cannot rotate the token or queue another invitation

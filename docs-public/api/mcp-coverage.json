@@ -5470,9 +5470,10 @@
     },
     {
       "id": "replayPipelineWebhookDelivery",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues another attempt for the selected retained webhook delivery",
+      "acceptance": "exact delivery and deployed pipeline checks with rechecked delegated retry and finalization",
+      "tool": "replay_pipeline_webhook_delivery",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay",
@@ -29612,6 +29613,181 @@
           {
             "status": "400",
             "description": "Invalid delivery identity",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, environment, trigger, or delivery not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "replay_pipeline_webhook_delivery",
+      "operation": "replayPipelineWebhookDelivery",
+      "successStatus": "200",
+      "effect": "queues another attempt for the selected retained webhook delivery",
+      "acceptance": "exact delivery and deployed pipeline checks with rechecked delegated retry and finalization",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay",
+        "description": "Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions. Use get_pipeline_webhook_delivery with the returned delivery and trigger identifiers to follow the attempt.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "delivery_id": {
+                  "allOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9._:-]+$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sender-provided delivery identity covered by the verified signature."
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_trigger_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline trigger"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "delivery_id",
+                "environment_slug",
+                "pipeline_trigger_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "PipelineWebhookDeliveryStatus": {
+              "description": "Safe durable delivery execution state.",
+              "enum": [
+                "queued",
+                "running",
+                "succeeded",
+                "failed",
+                "rejected"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Bounded acknowledgement of a retained webhook delivery replay.",
+          "properties": {
+            "attempt_number": {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "delivery_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "$ref": "#/$defs/PipelineWebhookDeliveryStatus"
+            },
+            "trigger_slug": {
+              "$ref": "#/$defs/Slug"
+            }
+          },
+          "required": [
+            "delivery_id",
+            "trigger_slug",
+            "pipeline_slug",
+            "attempt_number",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Delivery replay durably queued",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Replay is unavailable for the delivery state or retention policy",
             "mediaTypes": [
               "application/json"
             ]

@@ -781,6 +781,20 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, trigger, or delivery not found
 
+## `replay_pipeline_webhook_delivery`
+
+Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions. Use get_pipeline_webhook_delivery with the returned delivery and trigger identifiers to follow the attempt.
+
+OpenAPI operation `replayPipelineWebhookDelivery` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay`.
+
+REST responses
+
+- `200` Delivery replay durably queued
+- `400` Replay is unavailable for the delivery state or retention policy
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, trigger, or delivery not found
+
 ## `get_pipeline_run`
 
 Retrieve run metadata and diagnostics timeline for a persisted environment-scoped pipeline run

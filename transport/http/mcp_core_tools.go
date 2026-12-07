@@ -102,6 +102,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash."
 		return contract, err
 	}
+	if tool.Operation == "replayPipelineWebhookDelivery" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineWebhookReplayReceipt")
+		contract.Description += " Use get_pipeline_webhook_delivery with the returned delivery and trigger identifiers to follow the attempt."
+		return contract, err
+	}
 	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 }
 
@@ -177,6 +186,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
 	{"get_pipeline_webhook_delivery", "getPipelineWebhookDelivery", "200", "reads one authorized webhook delivery diagnostic", "recorded revision scope and payload isolation", nil},
+	{"replay_pipeline_webhook_delivery", "replayPipelineWebhookDelivery", "200", "queues another attempt for the selected retained webhook delivery", "exact delivery and deployed pipeline checks with rechecked delegated retry and finalization", nil},
 	{
 		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details", "exact run scope and retained evidence redaction",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
@@ -334,6 +344,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listPipelineScheduleFires":           {s.prepareMCPListPipelineScheduleFires, triggersAvailable},
 		"listPipelineWebhookDeliveries":       {s.prepareMCPListPipelineWebhookDeliveries, webhooksAvailable},
 		"getPipelineWebhookDelivery":          {s.prepareMCPGetPipelineWebhookDelivery, webhooksAvailable},
+		"replayPipelineWebhookDelivery":       {s.prepareMCPReplayPipelineWebhookDelivery, func() bool { return webhooksAvailable() && s.admissionService != nil }},
 		"getPipelineRun":                      {s.prepareMCPGetPipelineRun, runEvidenceAvailable},
 		"getPipelineRunCompletion":            {s.prepareMCPGetPipelineRunCompletion, runEvidenceAvailable},
 		"getPipelineRunConnected":             {s.prepareMCPGetPipelineRunConnected, runEvidenceAvailable},

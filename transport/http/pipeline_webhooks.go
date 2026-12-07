@@ -9,6 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/pipelinewebhooksvc"
 )
 
@@ -106,18 +107,30 @@ func (s *server) ReplayPipelineWebhookDelivery(c fiber.Ctx, slugParam api.SlugPa
 	if err := s.canOrg(c, orgSlug, model.Update, model.ResourcePipelineTriggers); err != nil {
 		return err
 	}
-	recorded, err := s.pipelineWebhookService.GetDelivery(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, deliveryID)
+	delivery, err := s.replayPipelineWebhookDelivery(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, deliveryID, func(_ context.Context, pipeline slug.Slug) (context.Context, error) {
+		err := s.canPipeline(c, orgSlug, projectSlug, environmentSlug, pipeline, model.Execute)
+		return c.Context(), err
+	})
 	if err != nil {
-		return mapServiceError(err)
-	}
-	if err := s.canPipeline(c, orgSlug, projectSlug, environmentSlug, recorded.PipelineSlug, model.Execute); err != nil {
-		return err
-	}
-	delivery, err := s.pipelineWebhookService.ReplayDelivery(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, deliveryID)
-	if err != nil {
+		var authErr *apierror.Error
+		if xerror.As(err, &authErr) {
+			return authErr
+		}
 		return mapServiceError(err)
 	}
 	return c.JSON(pipelineWebhookDeliveryToAPI(delivery))
+}
+
+func (s *server) replayPipelineWebhookDelivery(ctx context.Context, org, project, env, trigger slug.Slug, deliveryID string, authorize func(context.Context, slug.Slug) (context.Context, error)) (pipelinewebhooksvc.DeliveryDiagnostic, error) {
+	recorded, err := s.pipelineWebhookService.GetDelivery(ctx, org, project, env, trigger, deliveryID)
+	if err != nil {
+		return pipelinewebhooksvc.DeliveryDiagnostic{}, err
+	}
+	ctx, err = authorize(ctx, recorded.PipelineSlug)
+	if err != nil {
+		return pipelinewebhooksvc.DeliveryDiagnostic{}, err
+	}
+	return s.pipelineWebhookService.ReplayDelivery(ctx, org, project, env, trigger, deliveryID)
 }
 
 func pipelineWebhookDeliveryToAPI(delivery pipelinewebhooksvc.DeliveryDiagnostic) api.PipelineWebhookDelivery {

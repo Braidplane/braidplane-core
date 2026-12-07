@@ -200,6 +200,44 @@ func (s *server) prepareMCPListPipelineWebhookDeliveries(raw json.RawMessage) (M
 	})
 }
 
+type mcpWebhookReplayReceipt struct {
+	DeliveryID    string                            `json:"delivery_id"`
+	TriggerSlug   slug.Slug                         `json:"trigger_slug"`
+	PipelineSlug  slug.Slug                         `json:"pipeline_slug"`
+	AttemptNumber int                               `json:"attempt_number"`
+	Status        api.PipelineWebhookDeliveryStatus `json:"status"`
+}
+
+func (s *server) prepareMCPReplayPipelineWebhookDelivery(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourcePipelineTriggers,
+		Target: model.AuthorizationTarget{Kind: "webhook_deliveries", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: slug.Slug(path.Delivery), ParentSlug: path.Trigger},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			delivery, err := s.replayPipelineWebhookDelivery(ctx, org, path.Project, path.Environment, path.Trigger, path.Delivery, func(ctx context.Context, pipeline slug.Slug) (context.Context, error) {
+				input.Action, input.Resource = model.Execute, model.ResourcePipelines
+				input.Target = model.AuthorizationTarget{Kind: "deployed_pipelines", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: pipeline}
+				return s.authorizeRequest(ctx, input, true)
+			})
+			if err != nil {
+				return nil, err
+			}
+			return mcpWebhookReplayReceipt{
+				DeliveryID: delivery.DeliveryID, TriggerSlug: delivery.TriggerSlug, PipelineSlug: delivery.PipelineSlug,
+				AttemptNumber: delivery.AttemptNumber, Status: api.PipelineWebhookDeliveryStatus(delivery.Status),
+			}, nil
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPGetPipelineWebhookDelivery(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
 	if err != nil {

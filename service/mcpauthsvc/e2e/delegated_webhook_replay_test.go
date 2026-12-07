@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 type queuedWebhookExecutor struct {
@@ -66,6 +68,7 @@ func checkQueuedWebhookReplay(t *testing.T, db *pgxpool.Pool, service *pipelinew
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair,
 	machineToken string, executeProvider *func(context.Context) (*result.ExecutionResult, error), isolatedExecutor *queriessvc.ConnectorExecutor,
+	server *transport.Server, tokens *mcpauthsvc.TokenService,
 ) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/replay-qa/pipeline-triggers/replay-trigger/deliveries/"
@@ -142,7 +145,29 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 			replay := path + name + "/replay"
 			request(t, http.MethodPost, replay, reader, "{}", http.StatusForbidden)
 			request(t, http.MethodPost, strings.Replace(replay, "/first/", "/second/", 1), token, "{}", http.StatusUnauthorized)
-			require.Contains(t, request(t, http.MethodPost, replay, token, "{}", http.StatusOK), "queued")
+			if name == "allowed-retry" || name == "revoked-retry" {
+				const tool = "replay_pipeline_webhook_delivery"
+				version := "2026-07-28"
+				if name == "allowed-retry" {
+					version = "2025-11-25"
+				}
+				call := newMCPFixtureCallForVersion(t, server, tokens, version)
+				args := fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"replay-qa","pipeline_trigger_slug":"replay-trigger","delivery_id":%q}}`, name)
+				requireMCPErrorCode(t, call(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				if name == "allowed-retry" {
+					exec(t, `DELETE FROM role_permissions WHERE role_id=972`)
+					requireMCPErrorCode(t, call(token, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+					exec(t, `INSERT INTO role_permissions (role_id,permission_id)
+					    SELECT 972,id FROM permissions WHERE (resource,action)=('pipelines','execute')`)
+				}
+				body := mcpStructuredResult(t, call(token, tool, args, http.StatusOK))
+				require.JSONEq(t, fmt.Sprintf(`{"delivery_id":%q,"trigger_slug":"replay-trigger","pipeline_slug":"replay-pipeline","attempt_number":2,"status":"queued"}`, name), body)
+				again := call(token, tool, args, http.StatusOK)
+				requireMCPErrorCode(t, again, "PIPELINE_WEBHOOK_REPLAY_UNAVAILABLE")
+				require.NotContains(t, again, "delivery_not_terminal")
+			} else {
+				require.Contains(t, request(t, http.MethodPost, replay, token, "{}", http.StatusOK), "queued")
+			}
 			job := loadJob(t, name, 2, false)
 			expire := func(ctx context.Context) error {
 				_, err := db.Exec(ctx, `UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1`, oauthflow.HashState(token))
