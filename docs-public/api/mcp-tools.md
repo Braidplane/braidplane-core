@@ -671,6 +671,50 @@ REST responses
 - `403` Permission denied
 - `404` Invitation not found or no longer pending
 
+## `list_personal_access_tokens`
+
+Lists safe personal access token metadata for the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
+
+OpenAPI operation `listPersonalAccessTokens` uses `GET /users/profile/personal-access-tokens`.
+
+REST responses
+
+- `200` List of personal access tokens
+- `401` Unauthorized
+- `403` The authenticated principal cannot manage personal access tokens
+
+## `get_personal_access_token`
+
+Returns safe metadata for one personal access token owned by the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
+
+OpenAPI operation `getPersonalAccessToken` uses `GET /users/profile/personal-access-tokens/{pat_slug}`.
+
+REST responses
+
+- `200` Personal access token details
+- `401` Unauthorized
+- `403` The authenticated principal cannot manage personal access tokens
+- `404` Personal access token not found
+
+## `revoke_personal_access_token`
+
+Revokes one personal access token owned by the authenticated user. The revoked token can no longer authenticate, and its metadata remains available. REST requests using a PAT require personal access token management to be enabled on that PAT. For MCP, choose Read and make changes when authorizing account-only access.
+
+OpenAPI operation `deletePersonalAccessToken` uses `DELETE /users/profile/personal-access-tokens/{pat_slug}`.
+
+REST responses
+
+- `204` Personal access token revoked
+- `401` Unauthorized
+- `403` The authenticated principal cannot manage personal access tokens
+- `404` Personal access token not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `list_my_pending_member_invitations`
 
 Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.

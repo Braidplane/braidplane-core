@@ -1841,24 +1841,26 @@
     },
     {
       "id": "deletePersonalAccessToken",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one owned personal access token and ends its authentication",
+      "acceptance": "account change consent, owner and token identity, and retained revocation metadata",
+      "tool": "revoke_personal_access_token",
       "policy": {
         "method": "DELETE",
         "path": "/users/profile/personal-access-tokens/{pat_slug}",
         "scope": "self",
         "principals": [
           "session",
-          "management-enabled PAT"
+          "management-enabled PAT",
+          "delegated account"
         ],
         "permissions": [
           "profile:update"
         ],
         "selectors": [
           "profile:update=none"
-        ]
+        ],
+        "conditions": "Account change consent for revocation of an owned token"
       }
     },
     {
@@ -2969,24 +2971,26 @@
     },
     {
       "id": "getPersonalAccessToken",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads metadata for one owned personal access token",
+      "acceptance": "exact account and token identifier with no raw token or hash output",
+      "tool": "get_personal_access_token",
       "policy": {
         "method": "GET",
         "path": "/users/profile/personal-access-tokens/{pat_slug}",
         "scope": "self",
         "principals": [
           "session",
-          "management-enabled PAT"
+          "management-enabled PAT",
+          "delegated account"
         ],
         "permissions": [
           "profile:read"
         ],
         "selectors": [
           "profile:read=none"
-        ]
+        ],
+        "conditions": "Account consent for own token metadata"
       }
     },
     {
@@ -4767,24 +4771,26 @@
     },
     {
       "id": "listPersonalAccessTokens",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "lists metadata for the consenting user's personal access tokens",
+      "acceptance": "account-only consent, exact owner and paging parity with REST",
+      "tool": "list_personal_access_tokens",
       "policy": {
         "method": "GET",
         "path": "/users/profile/personal-access-tokens",
         "scope": "self",
         "principals": [
           "session",
-          "management-enabled PAT"
+          "management-enabled PAT",
+          "delegated account"
         ],
         "permissions": [
           "profile:read"
         ],
         "selectors": [
           "profile:read=none"
-        ]
+        ],
+        "conditions": "Account consent for own token metadata"
       }
     },
     {
@@ -21424,6 +21430,532 @@
           {
             "status": "404",
             "description": "Invitation not found or no longer pending",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_personal_access_tokens",
+      "operation": "listPersonalAccessTokens",
+      "successStatus": "200",
+      "effect": "lists metadata for the consenting user's personal access tokens",
+      "acceptance": "account-only consent, exact owner and paging parity with REST",
+      "contract": {
+        "method": "GET",
+        "path": "/users/profile/personal-access-tokens",
+        "description": "Lists safe personal access token metadata for the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "personal_access_token_created_at",
+                      "enum": [
+                        "personal_access_token_created_at",
+                        "personal_access_token_updated_at",
+                        "personal_access_token_name"
+                      ],
+                      "examples": [
+                        "personal_access_token_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PersonalAccessToken": {
+              "properties": {
+                "can_manage_personal_access_tokens": {
+                  "description": "Whether this PAT may manage personal access tokens owned by the same user.",
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "description": {
+                  "examples": [
+                    "Used by the CLI for draft workflows"
+                  ],
+                  "type": "string"
+                },
+                "expires_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "last_used_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "revoked_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "token_prefix": {
+                  "description": "Safe token prefix for identifying the PAT without exposing the secret.",
+                  "examples": [
+                    "xto_pat_abcd1234"
+                  ],
+                  "type": "string"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "user_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "token_prefix",
+                "user_slug",
+                "can_manage_personal_access_tokens",
+                "expires_at",
+                "revoked_at",
+                "last_used_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of personal access tokens",
+          "properties": {
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "personal_access_tokens": {
+              "items": {
+                "$ref": "#/$defs/PersonalAccessToken"
+              },
+              "type": "array"
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "personal_access_tokens",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of personal access tokens",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot manage personal access tokens",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_personal_access_token",
+      "operation": "getPersonalAccessToken",
+      "successStatus": "200",
+      "effect": "reads metadata for one owned personal access token",
+      "acceptance": "exact account and token identifier with no raw token or hash output",
+      "contract": {
+        "method": "GET",
+        "path": "/users/profile/personal-access-tokens/{pat_slug}",
+        "description": "Returns safe metadata for one personal access token owned by the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pat_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the personal access token"
+                }
+              },
+              "required": [
+                "pat_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "can_manage_personal_access_tokens": {
+              "description": "Whether this PAT may manage personal access tokens owned by the same user.",
+              "type": "boolean"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "description": {
+              "examples": [
+                "Used by the CLI for draft workflows"
+              ],
+              "type": "string"
+            },
+            "expires_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "last_used_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "revoked_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "token_prefix": {
+              "description": "Safe token prefix for identifying the PAT without exposing the secret.",
+              "examples": [
+                "xto_pat_abcd1234"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "user_slug": {
+              "$ref": "#/$defs/Slug"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "token_prefix",
+            "user_slug",
+            "can_manage_personal_access_tokens",
+            "expires_at",
+            "revoked_at",
+            "last_used_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Personal access token details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot manage personal access tokens",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Personal access token not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revoke_personal_access_token",
+      "operation": "deletePersonalAccessToken",
+      "successStatus": "204",
+      "effect": "revokes one owned personal access token and ends its authentication",
+      "acceptance": "account change consent, owner and token identity, and retained revocation metadata",
+      "contract": {
+        "method": "DELETE",
+        "path": "/users/profile/personal-access-tokens/{pat_slug}",
+        "description": "Revokes one personal access token owned by the authenticated user. The revoked token can no longer authenticate, and its metadata remains available. REST requests using a PAT require personal access token management to be enabled on that PAT. For MCP, choose Read and make changes when authorizing account-only access.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pat_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the personal access token"
+                }
+              },
+              "required": [
+                "pat_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Personal access token revoked"
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot manage personal access tokens",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Personal access token not found",
             "mediaTypes": [
               "application/json"
             ]
