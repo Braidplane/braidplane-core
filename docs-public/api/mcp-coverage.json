@@ -5314,7 +5314,7 @@
       "effects": "updates the consenting user's profile details",
       "sensitiveChannel": "recent first-party browser sign-in for changes to MFA",
       "acceptance": "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA",
-      "pendingVariant": "Changing email MFA requires a recently authenticated Core browser session",
+      "pendingVariant": "Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes",
       "tool": "update_user_profile",
       "policy": {
         "method": "PATCH",
@@ -20715,7 +20715,7 @@
       "contract": {
         "method": "PATCH",
         "path": "/users/profile",
-        "description": "Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Authentication settings, including email MFA, require a recent sign-in in Core. Send an empty string to clear the avatar URL, phone number, job title, or timezone.",
+        "description": "Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.",
         "inputSchema": {
           "$defs": {
             "AccountFullName": {

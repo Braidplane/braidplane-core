@@ -590,11 +590,11 @@ REST responses
 
 ## `update_user_profile`
 
-Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Authentication settings, including email MFA, require a recent sign-in in Core. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 
 OpenAPI operation `patchUsersProfile` uses `PATCH /users/profile`.
 
-**Not covered:** Changing email MFA requires a recently authenticated Core browser session
+**Not covered:** Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes
 
 REST responses
 
