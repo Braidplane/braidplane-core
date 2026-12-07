@@ -31661,6 +31661,8 @@ type ClientInterface interface {
 
 	// ListOrganizationGitLabRepositories List repositories accessible to the shared organization GitLab connection
 	//
+	// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+	//
 	// Corresponds with GET /organizations/{slug}/gitlab-connection/repositories (the `ListOrganizationGitLabRepositories` operationId).
 	ListOrganizationGitLabRepositories(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -35970,6 +35972,8 @@ func (c *Client) StartOrganizationGitLabAuthorization(ctx context.Context, slug 
 }
 
 // ListOrganizationGitLabRepositories List repositories accessible to the shared organization GitLab connection
+//
+// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
 //
 // Corresponds with GET /organizations/{slug}/gitlab-connection/repositories (the `ListOrganizationGitLabRepositories` operationId).
 func (c *Client) ListOrganizationGitLabRepositories(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57475,6 +57479,8 @@ type ClientWithResponsesInterface interface {
 
 	// ListOrganizationGitLabRepositoriesWithResponse List repositories accessible to the shared organization GitLab connection
 	//
+	// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /organizations/{slug}/gitlab-connection/repositories (the `ListOrganizationGitLabRepositories` operationId).
@@ -77763,6 +77769,8 @@ func (c *ClientWithResponses) StartOrganizationGitLabAuthorizationWithResponse(c
 }
 
 // ListOrganizationGitLabRepositoriesWithResponse List repositories accessible to the shared organization GitLab connection
+//
+// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
 //
 // Returns a wrapper object for the known response body format(s).
 //

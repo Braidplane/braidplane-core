@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	hubspotoauth "github.com/Braidplane/braidplane-core/pkg/hubspot/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
@@ -49,10 +50,6 @@ type Service interface {
 	Refresh(context.Context, RefreshGrantParams) (CredentialMetadata, error)
 	Revoke(context.Context, RevokeParams) (CredentialMetadata, error)
 	Rotate(context.Context, RotateParams) (ProviderConnectorInstall, error)
-}
-
-func (s *service) ListOrganizationGitLabRepositories(ctx context.Context, org slug.Slug) ([]ProviderRepository, error) {
-	return s.ListProviderRepositories(ctx, ListProviderRepositoriesParams{Owner: CredentialOwner{Kind: CredentialOwnerKindOrganizationGitLab, OrgSlug: org}, Provider: "gitlab"})
 }
 
 func (s *service) ListProviderRepositories(
@@ -118,16 +115,22 @@ func (s *service) repositoryProvider(
 	if err != nil {
 		return nil, "", err
 	}
-	if runtimeCredential.Kind != CredentialKindOAuth2Grant {
-		return nil, "", ErrInvalidInput.Detail("provider repository selection requires an OAuth grant")
+	accessToken, err := repositoryAccessToken(runtimeCredential)
+	return repositoryProvider, accessToken, err
+}
+
+func repositoryAccessToken(runtime RuntimeCredential) (string, error) {
+	defer clear(runtime.PlaintextJSON)
+	if runtime.Kind != CredentialKindOAuth2Grant {
+		return "", ErrInvalidInput.Detail("provider repository selection requires an OAuth grant")
 	}
 	var payload struct {
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.Unmarshal(runtimeCredential.PlaintextJSON, &payload); err != nil || strings.TrimSpace(payload.AccessToken) == "" {
-		return nil, "", xerror.Unexpected().Detail("provider runtime credential is invalid")
+	if err := json.Unmarshal(runtime.PlaintextJSON, &payload); err != nil || strings.TrimSpace(payload.AccessToken) == "" {
+		return "", xerror.Unexpected().Detail("provider runtime credential is invalid")
 	}
-	return repositoryProvider, payload.AccessToken, nil
+	return payload.AccessToken, nil
 }
 
 type PipelineWebhookSecretLifecycleService interface {
@@ -637,7 +640,7 @@ func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRu
 				if params.ExpectedVersion != "" && RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt) != params.ExpectedVersion {
 					return RuntimeCredential{}, ErrRuntimeCredentialChanged
 				}
-				runtime, err := s.resolveGrant(postgres.WithoutTransaction(ctx), grant)
+				runtime, err := s.resolveGrant(postgres.WithoutTransaction(ctx), grant, params.RequireUnexpired)
 				if xerror.Is(err, ErrOAuthGrantConflict) {
 					if attempt == 1 {
 						return runtime, err
@@ -1253,6 +1256,7 @@ func (s *service) startOAuthInstall(
 func (s *service) resolveGrant(
 	ctx context.Context,
 	grant CredentialGrant,
+	requireUnexpired bool,
 ) (RuntimeCredential, error) {
 	revision := RuntimeCredential{Version: RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt)}
 	if grant.Status == CredentialStatusRevoked {
@@ -1272,8 +1276,11 @@ func (s *service) resolveGrant(
 	}
 
 	now := s.now()
+	if requireUnexpired && !grant.AccessTokenExpires.IsZero() && !grant.AccessTokenExpires.After(now) {
+		return revision, ErrGitLabRepositoryGrantExpired
+	}
 	refreshBefore := now
-	if grant.Provider == "http" || stripeOAuthMode(grant.Provider) != "" {
+	if !requireUnexpired && (grant.Provider == "http" || stripeOAuthMode(grant.Provider) != "") {
 		refreshBefore = now.Add(30 * time.Second)
 	}
 	if grant.AccessTokenExpires.IsZero() || grant.AccessTokenExpires.After(refreshBefore) {
@@ -1321,6 +1328,9 @@ func (s *service) refreshGrantUnlocked(
 	provider, err := s.providerForGrant(grant, tokenSet)
 	if err != nil {
 		return CredentialGrant{}, err
+	}
+	if grant.Provider == "gitlab" && tokenSet.GitLabBaseURL != "" {
+		ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokenSet.GitLabBaseURL)
 	}
 	if err := providercall.Check(ctx); err != nil {
 		return CredentialGrant{}, err
@@ -1371,8 +1381,15 @@ func (s *service) refreshGrantUnlocked(
 		(refreshed.Account.ID == "" || (grant.Account.ID != "" && refreshed.Account.ID != grant.Account.ID) || !refreshed.ExpiresAt.After(now)) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Google refresh returned a different account or an expired credential")
 	}
-	if grant.Provider == "gitlab" && providercall.HasCheck(ctx) {
-		refreshed.Account = tokenSet.Account
+	if grant.Provider == "gitlab" {
+		if err := gitlaboauth.CheckRefreshAccount(ctx, refreshed.Account.ID); err != nil {
+			return CredentialGrant{}, err
+		}
+		// Only a completed browser grant binds the issuer of a stored token.
+		refreshed.GitLabBaseURL = tokenSet.GitLabBaseURL
+		if providercall.HasCheck(ctx) {
+			refreshed.Account = tokenSet.Account
+		}
 	}
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = tokenSet.RefreshToken
@@ -1472,6 +1489,9 @@ func marshalOAuthTokenSet(tokenSet OAuthTokenSet) ([]byte, error) {
 	}
 	if tokenSet.HTTPApp != nil {
 		payload["http_app"] = tokenSet.HTTPApp
+	}
+	if tokenSet.GitLabBaseURL != "" {
+		payload["gitlab_base_url"] = tokenSet.GitLabBaseURL
 	}
 	return json.Marshal(payload)
 }

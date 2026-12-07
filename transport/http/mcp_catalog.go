@@ -23,6 +23,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
@@ -371,6 +372,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 				message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
 			case "executeQuery":
 				message = "The query returned more data than MCP can deliver. If you have query history read permission, check the Core REST history for a retained result."
+			case "listOrganizationGitLabRepositories":
+				message = "Use the authorized Core REST GitLab repository list for an inventory that exceeds the MCP response limit. The list supports up to 1,000 repositories."
 			case "listAlertDeliveryAttempts":
 				message = "Split notification_slugs or lower limit_per_notification and retry"
 			case "exportSecurityAuditEvents":
@@ -510,6 +513,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
 		datasourcessvc.ErrDelegatedSchemaUnavailable,
+		credentialssvc.ErrGitLabRepositoryGrantUnverified, credentialssvc.ErrGitLabRepositoryGrantExpired,
 		notificationsvc.ErrDestinationDisabled, notificationsvc.ErrDestinationTestUnsupported,
 		errCachedSchemaCursor, errMCPAuditExportTooLarge,
 	} {

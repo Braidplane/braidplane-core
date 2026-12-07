@@ -57,3 +57,17 @@ func (s *server) prepareMCPDisconnectOrganizationGitLabConnection(_ json.RawMess
 		},
 	}, nil
 }
+
+func (s *server) mcpGitLabRepositoryDiscoveryAvailable() bool {
+	capability, ok := s.credentialsService.(interface{ GitLabRepositoryDiscoveryAvailable() bool })
+	return ok && capability.GitLabRepositoryDiscoveryAvailable()
+}
+
+func (s *server) prepareMCPListOrganizationGitLabRepositories(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.listOrganizationGitLabRepositories(ctx, org)
+		},
+	}, nil
+}
