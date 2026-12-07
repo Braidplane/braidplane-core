@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -54,6 +55,16 @@ func TestRecoverPipelineRunEnforcesExecuteAndRuntimeScope(t *testing.T) {
 			require.Equal(t, api.PipelineRunMetadataStatusFailed, record.Metadata.Status)
 		})
 	}
+}
+
+func TestPreparePipelineRunRecoveryRequiresTrustedBrowserOrigin(t *testing.T) {
+	t.Parallel()
+	app, store := newTestApp(t, testServerConfig{authService: allowAuthorizationService()})
+	req := jsonRequest(t, http.MethodGet, "/organizations/acme/projects/ops/environments/prod/runs/run-1/recovery-review", nil)
+	resp := authenticatedRequest(t, app, store, must.Slug("alice"), req)
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	assertErrorResponse(t, resp, apierror.New(http.StatusServiceUnavailable, "PIPELINE_RECOVERY_REVIEW_UNAVAILABLE", "The first-party recovery review is unavailable"))
 }
 
 func TestRunTimelinePreservesSafeSinkDeliveryDiagnostics(t *testing.T) {

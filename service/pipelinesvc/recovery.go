@@ -13,15 +13,26 @@ import (
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
+// VerifyRunRecoveryCandidate checks whether the retained failure merits operator review.
+func VerifyRunRecoveryCandidate(run *PipelineRunDetail) (workerLoss bool, err error) {
+	if run != nil && run.Metadata.Status == pipelineRunStatusFailed && run.Timeline.Failure != nil {
+		workerLoss = run.Timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeWorkerOwnershipLost
+		if run.Timeline.Failure.Side == "sink" || workerLoss {
+			return workerLoss, nil
+		}
+	}
+	return false, xerror.InvalidInput(xerror.PipelineRun).WithPublicDetail("Recovery requires a terminal sink failure or fenced worker-loss attempt with complete retained source and transform outputs.")
+}
+
 // RecoverRun accepts terminal sink failures and fenced worker loss with retained, pinned inputs.
 func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environmentSlug, sourceRunSlug slug.Slug, confirmation *slug.Slug, actor model.EventActor, source pipelinerun.RunSourceSummary) (*PipelineRunDetail, error) {
 	original, err := s.GetRun(ctx, orgSlug, projectSlug, environmentSlug, sourceRunSlug.String())
 	if err != nil {
 		return nil, err
 	}
-	workerLoss := original.Timeline.Failure != nil && original.Timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeWorkerOwnershipLost
-	if original.Metadata.Status != pipelineRunStatusFailed || original.Timeline.Failure == nil || (original.Timeline.Failure.Side != "sink" && !workerLoss) {
-		return nil, xerror.InvalidInput(xerror.PipelineRun).WithPublicDetail("Recovery requires a terminal sink failure or fenced worker-loss attempt with complete retained source and transform outputs.")
+	workerLoss, err := VerifyRunRecoveryCandidate(original)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.admission.CheckRunAccess(ctx, orgSlug); err != nil {
 		return nil, err

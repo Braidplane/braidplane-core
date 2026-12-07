@@ -10922,6 +10922,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review:
+    get:
+      summary: Prepare first-party review of pipeline run recovery
+      description: Returns a link to the selected run's Attempts section. Recovery starts after the signed-in operator confirms it and Core verifies the retained execution evidence.
+      tags: [pipelines]
+      operationId: preparePipelineRunRecovery
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/RunSlugParam'
+      responses:
+        '200':
+          description: First-party recovery review for a terminal sink failure or reported worker loss
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineRunRecoveryReview'
+        '400':
+          description: Invalid or ineligible run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found in the selected scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: First-party recovery review unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/completion:
     get:
       summary: Inspect logical closure and completion dispatch decisions
@@ -23253,6 +23302,21 @@ components:
         - sql
         - output_kind
         - inputs
+
+    PipelineRunRecoveryReview:
+      type: object
+      additionalProperties: false
+      required: [run_slug, worker_loss, review_url]
+      properties:
+        run_slug:
+          $ref: '#/components/schemas/Slug'
+        worker_loss:
+          type: boolean
+          description: The original run reached a terminal worker ownership loss.
+        review_url:
+          type: string
+          format: uri
+          description: First-party run Attempts page where an authorized operator can review and confirm recovery.
 
     RecoverPipelineRunRequest:
       type: object

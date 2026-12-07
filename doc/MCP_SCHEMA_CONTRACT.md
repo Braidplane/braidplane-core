@@ -151,6 +151,11 @@ link in a signed-in Core browser and confirm the current trigger. Core checks
 the trigger and deployed pipeline again at confirmation. The replacement key
 appears once in the browser response.
 
+Use `prepare_pipeline_run_recovery` to open a terminal sink failure or a
+run that reports worker ownership loss in the Core browser. The browser
+requires its own authorization. Core checks retained execution evidence
+and any protected environment confirmation when the operator starts recovery.
+
 Snowflake onboarding requires an enabled connector and a configured workload
 identity issuer. The tool reads the selected source's saved identity and
 returns SQL for the customer administrator to review and run in Snowflake.
