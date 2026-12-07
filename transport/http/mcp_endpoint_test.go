@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http/httptest"
 	"regexp"
 	"slices"
@@ -272,7 +273,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		})
 		mcpConfig := cfg
 		mcpConfig.limiter = limiter
-		limited.Use(httpsecurity.MCPResourcePath, NewMCPOrganizationAbuseMiddleware(nil, limiter, 1, time.Minute))
+		limited.Use(httpsecurity.MCPResourcePath, NewMCPOrganizationAbuseMiddleware(nil, limiter, 1, 1, time.Minute))
 		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(mcpConfig, tools))
 		callMCP := func(want string) {
 			t.Helper()
@@ -298,6 +299,21 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		require.NoError(t, rest.Body.Close())
 		require.Equal(t, fiber.StatusTooManyRequests, rest.StatusCode)
 		callMCP(apierror.CodeRateLimited)
+	})
+	t.Run("credential mutation shares the lower REST tenant budget", func(t *testing.T) {
+		limiter := httpsecurity.NewMemoryAbuseLimiter()
+		ctx := context.WithValue(t.Context(), mcpAuthorizedAbuseControlKey{}, &authorizedAbuseControl{
+			limiter: limiter, logger: slog.New(slog.DiscardHandler), expensiveTenantMax: 3, credentialMax: 1, expensiveWindow: time.Minute,
+		})
+		require.NoError(t, chargeMCPOrganizationAbuseControl(ctx, "first", "credential.mutation"))
+		var refusal *apierror.Error
+		require.ErrorAs(t, chargeMCPOrganizationAbuseControl(ctx, "first", "credential.mutation"), &refusal)
+		require.Equal(t, apierror.CodeRateLimited, refusal.Code)
+		control := &authorizedAbuseControl{limiter: limiter, credentialMax: 1, expensiveWindow: time.Minute}
+		decision, err := control.attempt(ctx, "organization:first", "credential.mutation", true)
+		require.NoError(t, err)
+		require.False(t, decision.Allowed)
+		require.NoError(t, chargeMCPOrganizationAbuseControl(ctx, "second", "credential.mutation"))
 	})
 	t.Run("request budget reports when to retry", func(t *testing.T) {
 		cfg.limiter = httpsecurity.NewMemoryAbuseLimiter()

@@ -64,11 +64,11 @@ type mcpAuthorizedAbuseControlKey struct{}
 
 // NewMCPOrganizationAbuseMiddleware installs the same authorized tenant limit on
 // the MCP route, which sits outside the session-based REST security middleware.
-func NewMCPOrganizationAbuseMiddleware(logger *slog.Logger, limiter httpsecurity.AbuseLimiter, attempts int, window time.Duration) fiber.Handler {
+func NewMCPOrganizationAbuseMiddleware(logger *slog.Logger, limiter httpsecurity.AbuseLimiter, attempts, credentialAttempts int, window time.Duration) fiber.Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	control := &authorizedAbuseControl{limiter: limiter, logger: logger, expensiveTenantMax: attempts, expensiveWindow: window}
+	control := &authorizedAbuseControl{limiter: limiter, logger: logger, expensiveTenantMax: attempts, credentialMax: credentialAttempts, expensiveWindow: window}
 	return func(c fiber.Ctx) error {
 		c.Locals(authorizedAbuseControlLocalKey, control)
 		return c.Next()
@@ -280,7 +280,7 @@ func chargeMCPOrganizationAbuseControl(ctx context.Context, org, scope string) e
 		return apierror.InternalServerError()
 	}
 	subject := "organization:" + org
-	decision, err := control.attempt(ctx, subject, scope, false)
+	decision, err := control.attempt(ctx, subject, scope, scope == "credential.mutation")
 	if err != nil {
 		control.logger.ErrorContext(ctx, "shared abuse control failed",
 			slog.String("throttle.scope", scope+".tenant"),

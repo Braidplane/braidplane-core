@@ -90,7 +90,7 @@ deleteRole,pending_policy,,product state change,,Map delegated principals and ta
 deleteRuntimeVariableDefinition,tool,,,,
 deployPipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 disableProjectEnvironment,tool,,,,
-disconnectNotificationConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 disconnectOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 enableProjectEnvironment,tool,,,,
