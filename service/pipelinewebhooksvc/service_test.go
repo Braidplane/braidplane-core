@@ -21,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
@@ -288,6 +289,43 @@ func TestAcceptHidesMissingWebhookSecretAsVerificationFailure(t *testing.T) {
 	_, err := svc.Accept(t.Context(), signedRequest(now, []byte("unknown"), []byte(`{"event":{}}`)))
 
 	require.ErrorIs(t, err, ErrVerificationFailed)
+}
+
+func TestStandingWebhookCannotUseNativeIntakeOrReplay(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
+	receiver := webhookReceiver()
+	receiver.StandingDelegated = true
+	repo := &fakeWebhookRepository{
+		receiver: receiver,
+		delivery: pipelinewebhooks.Delivery{StandingDelegated: true, Receiver: receiver},
+		diagnostic: pipelinewebhooks.Diagnostic{
+			StandingDelegated: true, DeliveryID: "delivery-1", Status: "failed",
+			EnvelopeRetained: true, EnvelopeExpiresAt: timePtr(now.Add(time.Hour)),
+		},
+	}
+	producer := &fakeWebhookProducer{}
+	var resolved credentialssvc.ResolvePipelineWebhookSecretParams
+	secret := []byte("synthetic-standing-key")
+	svc := newWebhookService(t, now, repo, fakeSecretResolver{secret: secret, resolved: &resolved}, producer, &fakePipelineExecutor{})
+
+	_, err := svc.Accept(t.Context(), signedRequest(now, secret, []byte(`{"event":{"customer_id":"fixture"}}`)))
+	require.ErrorIs(t, err, ErrVerificationFailed)
+	require.Empty(t, resolved.TriggerSlug)
+	require.Zero(t, repo.acceptCalls)
+
+	_, err = svc.ReplayDelivery(t.Context(), receiver.OrgSlug, receiver.ProjectSlug, receiver.EnvironmentSlug, receiver.TriggerSlug, "delivery-1")
+	require.ErrorIs(t, err, ErrReplayUnavailable)
+
+	for _, delegated := range []bool{false, true} {
+		err = svc.ExecuteDelivery(t.Context(), jobs.PipelineWebhookDeliveryArgs{
+			ReceiverID: "receiver-opaque", DeliveryID: "delivery-1", RunAttempt: 1, Delegated: delegated,
+		})
+		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+	}
+	require.Zero(t, producer.calls)
+	require.Zero(t, repo.markRunningCalls)
 }
 
 func TestExecuteDeliveryKeepsEnvelopeForRetryableFailure(t *testing.T) {

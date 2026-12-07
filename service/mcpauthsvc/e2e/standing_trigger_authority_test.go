@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/events"
 	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinewebhooks"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
@@ -128,12 +130,12 @@ VALUES ($1,$2,'access','','',now()+interval '1 minute'), ($3,$4,'access','','',n
 	machineTarget.Trigger = "machine-schedule"
 	userPrincipal := authorization.DelegatedPrincipal{Organization: userTarget.Org, User: "standing-user", PrincipalID: "member:81200"}
 	machinePrincipal := authorization.DelegatedPrincipal{Organization: userTarget.Org, APIKey: "standing-key", PrincipalID: "api_key:81200"}
-	requestContext := func(principal authorization.DelegatedPrincipal, scope string, grantID int64, hash string) context.Context {
+	requestContext := func(ctx context.Context, principal authorization.DelegatedPrincipal, scope string, grantID int64, hash string) context.Context {
 		verified := authorization.WithDelegatedPrincipal(ctx, principal, []string{scope}, func(context.Context, postgres.DBTX) error { return nil })
 		return authorization.WithDelegatedCredential(verified, grantID, issuer, audience, hash)
 	}
-	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(userPrincipal, userScope, userGrantID, userHash), tx, userTarget, operation))
-	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(machinePrincipal, machineScope, machineGrantID, machineHash), tx, machineTarget, operation))
+	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(ctx, userPrincipal, userScope, userGrantID, userHash), tx, userTarget, operation))
+	require.NoError(t, authorization.SaveStandingTriggerDelegation(requestContext(ctx, machinePrincipal, machineScope, machineGrantID, machineHash), tx, machineTarget, operation))
 	for target, wanted := range map[authorization.StandingTriggerTarget]authorization.DelegatedPrincipal{
 		userTarget: userPrincipal, machineTarget: machinePrincipal,
 	} {
@@ -141,6 +143,88 @@ VALUES ($1,$2,'access','','',now()+interval '1 minute'), ($3,$4,'access','','',n
 		require.NoError(t, err)
 		require.Equal(t, wanted, principal)
 	}
+
+	t.Run("webhook delivery keeps exact revision ownership after replacement", func(t *testing.T) {
+		ctx := t.Context()
+		exec(`
+INSERT INTO pipeline_triggers (id, project_id, project_environment_id, pipeline_id, pipeline_slug, slug, name, trigger_type,
+    enabled, revision, version_policy, receiver_id, webhook_verification_strategy, webhook_input_mappings, created_by_actor_type, updated_by_actor_type)
+VALUES (81203, 81200, 81200, 81200, 'pipe', 'fixture-webhook', 'Fixture webhook', 'webhook', true, 2, 'latest_deployed',
+    'fixture-webhook-receiver', 'hmac_sha256', '[]', 'system', 'system');
+`)
+		webhook := userTarget
+		webhook.Trigger = "fixture-webhook"
+		require.NoError(t, authorization.SaveStandingTriggerDelegation(
+			requestContext(ctx, userPrincipal, userScope, userGrantID, userHash), tx, webhook, operation))
+
+		repo := pipelinewebhooks.New()
+		const receiverID = "fixture-webhook-receiver"
+		current, err := repo.ResolveReceiver(ctx, tx, receiverID)
+		require.NoError(t, err)
+		require.True(t, current.StandingDelegated)
+		require.EqualValues(t, 2, current.TriggerRevision)
+
+		exec(`
+UPDATE pipeline_triggers SET revision=3 WHERE id=81203;
+INSERT INTO pipeline_webhook_deliveries (organization_id,project_id,project_environment_id,pipeline_trigger_id,receiver_id,
+    delivery_id,payload_digest,payload_size_bytes,key_version,trigger_revision,pipeline_slug,version_policy,run_slug,status,
+    encrypted_envelope,envelope_expires_at,received_at)
+VALUES
+    (81200,81200,81200,81203,'fixture-webhook-receiver','standing-delivery',repeat('a',64),1,1,2,'pipe','latest_deployed',
+        'standing-run','failed','synthetic'::bytea,now()+interval '1 hour',now()),
+    (81200,81200,81200,81203,'fixture-webhook-receiver','native-delivery',repeat('b',64),1,1,3,'pipe','latest_deployed',
+        'native-run','failed','synthetic'::bytea,now()+interval '1 hour',now());
+`)
+		current, err = repo.ResolveReceiver(ctx, tx, receiverID)
+		require.NoError(t, err)
+		require.False(t, current.StandingDelegated)
+		require.EqualValues(t, 3, current.TriggerRevision)
+		now := time.Now().UTC()
+		standingDuplicate, err := repo.RecordDuplicate(ctx, tx, receiverID, "standing-delivery", strings.Repeat("a", 64), now)
+		require.NoError(t, err)
+		require.True(t, standingDuplicate.Found)
+		require.True(t, standingDuplicate.StandingDelegated)
+		require.False(t, standingDuplicate.Duplicate)
+		nativeDuplicate, err := repo.RecordDuplicate(ctx, tx, receiverID, "native-delivery", strings.Repeat("b", 64), now)
+		require.NoError(t, err)
+		require.True(t, nativeDuplicate.Found)
+		require.False(t, nativeDuplicate.StandingDelegated)
+		require.True(t, nativeDuplicate.Duplicate)
+		expected := map[string]bool{"standing-delivery": true, "native-delivery": false}
+		for id, standing := range expected {
+			delivery, err := repo.Load(ctx, tx, receiverID, id, 1, now)
+			require.NoError(t, err)
+			require.Equal(t, standing, delivery.StandingDelegated, id)
+			diagnostic, err := repo.GetForTrigger(ctx, tx, webhook.Org, webhook.Project, webhook.Environment, webhook.Trigger, id)
+			require.NoError(t, err)
+			require.Equal(t, standing, diagnostic.StandingDelegated, id)
+		}
+		history, err := repo.ListForTrigger(ctx, tx, webhook.Org, webhook.Project, webhook.Environment, webhook.Trigger, true, model.ListRequest{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, history, len(expected))
+		for _, row := range history {
+			require.Contains(t, expected, row.DeliveryID)
+			require.Equal(t, expected[row.DeliveryID], row.StandingDelegated)
+		}
+
+		_, err = repo.Replay(ctx, tx, webhook.Org, webhook.Project, webhook.Environment, webhook.Trigger, "standing-delivery", now)
+		require.ErrorIs(t, err, pipelinewebhooks.ErrDeliveryNotFound)
+		replay, err := repo.Replay(ctx, tx, webhook.Org, webhook.Project, webhook.Environment, webhook.Trigger, "native-delivery", now)
+		require.NoError(t, err)
+		require.Equal(t, 2, replay.AttemptNumber)
+
+		exec(`
+UPDATE pipeline_webhook_deliveries SET status='running' WHERE receiver_id='fixture-webhook-receiver';
+INSERT INTO pipeline_run_terminal_obligations (organization_id,project_environment_id,root_run_slug,attempt_run_slug,
+    attempt_status,source_type,outcome_uncertain,excluded)
+VALUES (81200,81200,'standing-run','standing-run','failed','webhook',false,false),
+       (81200,81200,'native-run','native-run-retry-2','failed','webhook',false,false);
+`)
+		pending, err := dbgen.New(tx).ListPendingRunFinalizationsForSystem(ctx)
+		require.NoError(t, err)
+		require.Len(t, pending, 1)
+		require.Equal(t, "native-delivery", pending[0].DeliveryID)
+	})
 
 	queries := dbgen.New(tx)
 	lookup := dbgen.FindStandingTriggerDelegationParams{

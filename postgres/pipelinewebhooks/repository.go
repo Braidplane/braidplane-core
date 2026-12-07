@@ -41,7 +41,8 @@ func (r *repository) ResolveReceiver(ctx context.Context, db postgres.DBTX, rece
 		return Receiver{}, err
 	}
 	return Receiver{
-		OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug,
+		StandingDelegated: row.StandingDelegated,
+		OrgSlug:           row.OrgSlug, ProjectSlug: row.ProjectSlug,
 		EnvironmentSlug: row.EnvironmentSlug, TriggerSlug: row.TriggerSlug,
 		PipelineSlug: row.PipelineSlug, TriggerRevision: row.TriggerRevision,
 		VersionPolicy: policy, RetryPolicy: retryPolicy, RuntimeInputKeys: row.RuntimeInputKeys, InputMappings: mappings,
@@ -78,7 +79,7 @@ func (r *repository) Accept(ctx context.Context, tx postgres.DBTX, params Accept
 		}
 		return AcceptResult{}, xerror.Unexpected().With(err)
 	}
-	return AcceptResult{Inserted: row.Inserted, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
+	return AcceptResult{Inserted: row.Inserted, StandingDelegated: row.StandingDelegated, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
 }
 
 func (r *repository) RecordDuplicate(ctx context.Context, tx postgres.DBTX, receiverID, deliveryID, digest string, at time.Time) (DuplicateResult, error) {
@@ -92,7 +93,7 @@ func (r *repository) RecordDuplicate(ctx context.Context, tx postgres.DBTX, rece
 		}
 		return DuplicateResult{}, xerror.Unexpected().With(err)
 	}
-	return DuplicateResult{Found: true, Duplicate: row.Duplicate.Bool, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
+	return DuplicateResult{Found: true, Duplicate: row.Duplicate.Bool, StandingDelegated: row.StandingDelegated, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
 }
 
 func (r *repository) Reject(ctx context.Context, tx postgres.DBTX, params RejectParams) (AcceptResult, error) {
@@ -118,7 +119,7 @@ func (r *repository) Reject(ctx context.Context, tx postgres.DBTX, params Reject
 		}
 		return AcceptResult{}, xerror.Unexpected().With(err)
 	}
-	return AcceptResult{Inserted: row.Inserted, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
+	return AcceptResult{Inserted: row.Inserted, StandingDelegated: row.StandingDelegated, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
 }
 
 func (r *repository) Load(ctx context.Context, db postgres.DBTX, receiverID, deliveryID string, attempt int, now time.Time) (Delivery, error) {
@@ -147,6 +148,7 @@ func (r *repository) Load(ctx context.Context, db postgres.DBTX, receiverID, del
 		}
 	}
 	return Delivery{
+		StandingDelegated:          row.StandingDelegated,
 		Resuming:                   row.Status == "running",
 		DatabaseID:                 int64(row.ID),
 		DelegatedReplayJobID:       row.DelegatedReplayJobID.Int64,
@@ -334,7 +336,8 @@ func (r *repository) Replay(ctx context.Context, tx postgres.DBTX, orgSlug, proj
 
 func diagnosticFromRow(row dbgen.GetPipelineWebhookDeliveryForTriggerRow) Diagnostic {
 	return Diagnostic{
-		ReceiverID: row.ReceiverID, DeliveryID: row.DeliveryID, PayloadDigest: row.PayloadDigest, Status: row.Status,
+		StandingDelegated: row.StandingDelegated,
+		ReceiverID:        row.ReceiverID, DeliveryID: row.DeliveryID, PayloadDigest: row.PayloadDigest, Status: row.Status,
 		TriggerSlug: row.TriggerSlug, TriggerRevision: row.TriggerRevision, PipelineSlug: slug.FromString(row.PipelineSlug),
 		PayloadSizeBytes: row.PayloadSizeBytes, MappedInputNames: append([]string(nil), row.RuntimeInputKeys...),
 		LinkedRunSlug: optionalStringSlug(row.LinkedRunSlug), AttemptNumber: int(row.AttemptNumber), DuplicateCount: int(row.DuplicateCount),

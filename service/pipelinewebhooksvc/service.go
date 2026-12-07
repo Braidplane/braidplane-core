@@ -135,6 +135,9 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 	if err != nil {
 		return Acceptance{}, err
 	}
+	if receiver.StandingDelegated {
+		return Acceptance{}, ErrVerificationFailed
+	}
 	secret, err := s.secrets.ResolvePipelineWebhookSecret(ctx, credentialssvc.ResolvePipelineWebhookSecretParams{
 		OrgSlug: receiver.OrgSlug, ProjectSlug: receiver.ProjectSlug, EnvironmentSlug: receiver.EnvironmentSlug,
 		TriggerSlug: receiver.TriggerSlug, KeyVersion: keyVersion,
@@ -158,6 +161,9 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 		return Acceptance{}, err
 	}
 	if duplicate.Found {
+		if duplicate.StandingDelegated {
+			return Acceptance{}, ErrVerificationFailed
+		}
 		if !duplicate.Duplicate || duplicate.PayloadDigest != digestText || duplicate.Status == "rejected" {
 			return Acceptance{}, ErrDeliveryConflict
 		}
@@ -191,6 +197,9 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 		if err != nil {
 			return err
 		}
+		if accepted.StandingDelegated {
+			return ErrVerificationFailed
+		}
 		if accepted.PayloadDigest != digestText || accepted.Status == "rejected" {
 			return ErrDeliveryConflict
 		}
@@ -222,8 +231,14 @@ func (s *Service) rejectVerified(ctx context.Context, request AcceptRequest, rec
 			PayloadSizeBytes: int64(len(request.Body)), KeyVersion: keyVersion, Receiver: receiver,
 			RunSlug: operation, DecisionReason: reason, ReceivedAt: receivedAt,
 		})
-		if err != nil || !rejected.Inserted {
+		if err != nil {
 			return rejected, err
+		}
+		if rejected.StandingDelegated {
+			return rejected, ErrVerificationFailed
+		}
+		if !rejected.Inserted {
+			return rejected, nil
 		}
 		return rejected, s.recordWebhookKeyUse(ctx, receiver, operation, keyVersion)
 	})
@@ -345,7 +360,7 @@ func replayUnavailableReason(row pipelinewebhooks.Diagnostic, now time.Time) *st
 		reason = "delivery_succeeded"
 	case row.Status == "rejected":
 		reason = "delivery_rejected"
-	case row.Status != "failed":
+	case row.Status != "failed" || row.StandingDelegated:
 		reason = "delivery_state_unsupported"
 	case row.LinkedRunSlug != nil:
 		reason = "linked_run_requires_run_replay"
@@ -409,6 +424,9 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 			return nil
 		}
 		return err
+	}
+	if delivery.StandingDelegated {
+		return authorization.ErrQueuedDelegationDenied
 	}
 	if args.FinalizeOnly && !delivery.Resuming {
 		return nil

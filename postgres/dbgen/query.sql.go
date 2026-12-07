@@ -298,7 +298,11 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated
 `
 
 type AcceptPipelineWebhookDeliveryParams struct {
@@ -327,10 +331,11 @@ type AcceptPipelineWebhookDeliveryParams struct {
 }
 
 type AcceptPipelineWebhookDeliveryRow struct {
-	PayloadDigest string
-	RunSlug       string
-	Status        string
-	Inserted      bool
+	PayloadDigest     string
+	RunSlug           string
+	Status            string
+	Inserted          bool
+	StandingDelegated bool
 }
 
 // Pre-tenant acceptance: the opaque receiver ID resolves the trigger-owned tenant,
@@ -366,6 +371,7 @@ func (q *Queries) AcceptPipelineWebhookDelivery(ctx context.Context, arg AcceptP
 		&i.RunSlug,
 		&i.Status,
 		&i.Inserted,
+		&i.StandingDelegated,
 	)
 	return i, err
 }
@@ -18365,6 +18371,10 @@ func (q *Queries) GetPipelineCreationProposal(ctx context.Context, arg GetPipeli
 const getPipelineWebhookDeliveryForTrigger = `-- name: GetPipelineWebhookDeliveryForTrigger :one
 SELECT
     pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at, pwd.delegated_replay_job_id, pwd.delegated_replay_actor, pwd.delegated_finalization_job_id,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated,
     pt.slug AS trigger_slug,
     COALESCE(latest_run.run_slug, '') AS linked_run_slug
 FROM pipeline_webhook_deliveries pwd
@@ -18443,6 +18453,7 @@ type GetPipelineWebhookDeliveryForTriggerRow struct {
 	DelegatedReplayJobID       pgtype.Int8
 	DelegatedReplayActor       []byte
 	DelegatedFinalizationJobID pgtype.Int8
+	StandingDelegated          bool
 	TriggerSlug                slug.Slug
 	LinkedRunSlug              string
 }
@@ -18499,6 +18510,7 @@ func (q *Queries) GetPipelineWebhookDeliveryForTrigger(ctx context.Context, arg 
 		&i.DelegatedReplayJobID,
 		&i.DelegatedReplayActor,
 		&i.DelegatedFinalizationJobID,
+		&i.StandingDelegated,
 		&i.TriggerSlug,
 		&i.LinkedRunSlug,
 	)
@@ -24226,8 +24238,13 @@ WITH owners AS (
         CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
         trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number,
         delegated_replay_job_id IS NOT NULL, false
-    FROM pipeline_webhook_deliveries WHERE status = 'running'
+    FROM pipeline_webhook_deliveries delivery WHERE status = 'running'
         AND encrypted_envelope IS NOT NULL AND envelope_expires_at > NOW()
+        AND NOT EXISTS (
+            SELECT 1 FROM pipeline_trigger_delegations standing
+            WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (delivery.pipeline_trigger_id, delivery.trigger_revision)
+        )
 )
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pt.slug AS trigger_slug, owners.trigger_revision, owners.scheduled_at,
@@ -25730,6 +25747,10 @@ func (q *Queries) ListPipelineVersionsByPipeline(ctx context.Context, arg ListPi
 const listPipelineWebhookDeliveriesForTrigger = `-- name: ListPipelineWebhookDeliveriesForTrigger :many
 SELECT
     pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at, pwd.delegated_replay_job_id, pwd.delegated_replay_actor, pwd.delegated_finalization_job_id,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated,
     pt.slug AS trigger_slug,
     COALESCE(latest_run.run_slug, '') AS linked_run_slug
 FROM pipeline_webhook_deliveries pwd
@@ -25826,6 +25847,7 @@ type ListPipelineWebhookDeliveriesForTriggerRow struct {
 	DelegatedReplayJobID       pgtype.Int8
 	DelegatedReplayActor       []byte
 	DelegatedFinalizationJobID pgtype.Int8
+	StandingDelegated          bool
 	TriggerSlug                slug.Slug
 	LinkedRunSlug              string
 }
@@ -25892,6 +25914,7 @@ func (q *Queries) ListPipelineWebhookDeliveriesForTrigger(ctx context.Context, a
 			&i.DelegatedReplayJobID,
 			&i.DelegatedReplayActor,
 			&i.DelegatedFinalizationJobID,
+			&i.StandingDelegated,
 			&i.TriggerSlug,
 			&i.LinkedRunSlug,
 		); err != nil {
@@ -28801,6 +28824,10 @@ func (q *Queries) LoadPipelineCompletionSnapshot(ctx context.Context, arg LoadPi
 const loadPipelineWebhookDelivery = `-- name: LoadPipelineWebhookDelivery :one
 SELECT
     pwd.id, pwd.organization_id, pwd.project_id, pwd.project_environment_id, pwd.pipeline_trigger_id, pwd.receiver_id, pwd.delivery_id, pwd.payload_digest, pwd.payload_size_bytes, pwd.key_version, pwd.trigger_revision, pwd.pipeline_slug, pwd.version_policy, pwd.pinned_version_hash, pwd.runtime_input_keys, pwd.retry_enabled, pwd.retry_max_attempts, pwd.retry_backoff_strategy, pwd.retry_initial_delay_seconds, pwd.retry_max_delay_seconds, pwd.retry_jitter, pwd.retryable_failure_kinds, pwd.retry_max_elapsed_seconds, pwd.pipeline_version_spec_hash, pwd.run_slug, pwd.attempt_number, pwd.status, pwd.failure_kind, pwd.decision_reason, pwd.next_retry_at, pwd.encrypted_envelope, pwd.envelope_expires_at, pwd.received_at, pwd.started_at, pwd.completed_at, pwd.created_at, pwd.updated_at, pwd.duplicate_count, pwd.last_duplicate_at, pwd.delegated_replay_job_id, pwd.delegated_replay_actor, pwd.delegated_finalization_job_id,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated,
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
@@ -28881,6 +28908,7 @@ type LoadPipelineWebhookDeliveryRow struct {
 	DelegatedReplayJobID       pgtype.Int8
 	DelegatedReplayActor       []byte
 	DelegatedFinalizationJobID pgtype.Int8
+	StandingDelegated          bool
 	OrgSlug                    slug.Slug
 	ProjectSlug                slug.Slug
 	EnvironmentSlug            slug.Slug
@@ -28939,6 +28967,7 @@ func (q *Queries) LoadPipelineWebhookDelivery(ctx context.Context, arg LoadPipel
 		&i.DelegatedReplayJobID,
 		&i.DelegatedReplayActor,
 		&i.DelegatedFinalizationJobID,
+		&i.StandingDelegated,
 		&i.OrgSlug,
 		&i.ProjectSlug,
 		&i.EnvironmentSlug,
@@ -32599,8 +32628,12 @@ func (q *Queries) RecordPipelineWebhookDeliveryRetry(ctx context.Context, arg Re
 
 const recordPipelineWebhookDuplicate = `-- name: RecordPipelineWebhookDuplicate :one
 WITH existing AS (
-    SELECT id, payload_digest, run_slug, status
-    FROM pipeline_webhook_deliveries
+    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status,
+        EXISTS (
+            SELECT 1 FROM pipeline_trigger_delegations origin
+            WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+        ) AS standing_delegated
+    FROM pipeline_webhook_deliveries pwd
     WHERE receiver_id = $1
         AND delivery_id = $2
     FOR UPDATE
@@ -32612,12 +32645,14 @@ WITH existing AS (
     FROM existing
     WHERE pwd.id = existing.id
         AND existing.payload_digest = $4
+        AND NOT existing.standing_delegated
     RETURNING pwd.id
 )
 SELECT
     existing.payload_digest,
     existing.run_slug,
     existing.status,
+    existing.standing_delegated,
     updated.id IS NOT NULL AS duplicate
 FROM existing
 LEFT JOIN updated ON updated.id = existing.id
@@ -32631,10 +32666,11 @@ type RecordPipelineWebhookDuplicateParams struct {
 }
 
 type RecordPipelineWebhookDuplicateRow struct {
-	PayloadDigest string
-	RunSlug       string
-	Status        string
-	Duplicate     pgtype.Bool
+	PayloadDigest     string
+	RunSlug           string
+	Status            string
+	StandingDelegated bool
+	Duplicate         pgtype.Bool
 }
 
 // A signed duplicate is trusted only after receiver resolution and HMAC verification.
@@ -32651,6 +32687,7 @@ func (q *Queries) RecordPipelineWebhookDuplicate(ctx context.Context, arg Record
 		&i.PayloadDigest,
 		&i.RunSlug,
 		&i.Status,
+		&i.StandingDelegated,
 		&i.Duplicate,
 	)
 	return i, err
@@ -33334,7 +33371,11 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated
 `
 
 type RejectPipelineWebhookDeliveryParams struct {
@@ -33362,10 +33403,11 @@ type RejectPipelineWebhookDeliveryParams struct {
 }
 
 type RejectPipelineWebhookDeliveryRow struct {
-	PayloadDigest string
-	RunSlug       string
-	Status        string
-	Inserted      bool
+	PayloadDigest     string
+	RunSlug           string
+	Status            string
+	Inserted          bool
+	StandingDelegated bool
 }
 
 // Persist only safe rejection metadata after the request signature has been verified.
@@ -33399,6 +33441,7 @@ func (q *Queries) RejectPipelineWebhookDelivery(ctx context.Context, arg RejectP
 		&i.RunSlug,
 		&i.Status,
 		&i.Inserted,
+		&i.StandingDelegated,
 	)
 	return i, err
 }
@@ -33728,6 +33771,10 @@ WHERE pt.id = pwd.pipeline_trigger_id
     AND pwd.encrypted_envelope IS NOT NULL
     AND pwd.envelope_expires_at > $1
     AND pwd.attempt_number < 10
+    AND NOT EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    )
     AND NOT EXISTS (
         SELECT 1 FROM pipeline_runs pr WHERE pr.source_webhook_delivery_id = pwd.id
     )
@@ -34211,6 +34258,10 @@ SELECT
     e.slug AS environment_slug,
     pt.slug AS trigger_slug,
     pt.revision AS trigger_revision,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pt.revision)
+    ) AS standing_delegated,
     ps.slug AS pipeline_slug,
     pt.version_policy,
     pinned.spec_hash AS pinned_version_hash,
@@ -34248,6 +34299,7 @@ type ResolvePipelineWebhookReceiverRow struct {
 	EnvironmentSlug          slug.Slug
 	TriggerSlug              slug.Slug
 	TriggerRevision          int64
+	StandingDelegated        bool
 	PipelineSlug             slug.Slug
 	VersionPolicy            string
 	PinnedVersionHash        pgtype.Text
@@ -34274,6 +34326,7 @@ func (q *Queries) ResolvePipelineWebhookReceiver(ctx context.Context, receiverID
 		&i.EnvironmentSlug,
 		&i.TriggerSlug,
 		&i.TriggerRevision,
+		&i.StandingDelegated,
 		&i.PipelineSlug,
 		&i.VersionPolicy,
 		&i.PinnedVersionHash,
