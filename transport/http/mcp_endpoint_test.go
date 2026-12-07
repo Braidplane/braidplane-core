@@ -26,6 +26,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	testfakes "github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -504,6 +505,18 @@ func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
 	require.Contains(t, string(raw), "operator_disabled")
 	s.connectorRegistry = nil
 	require.Contains(t, s.callMCPTool(ctx, entries[i], req).Content[0].(*mcp.TextContent).Text, "MCP_CAPABILITY_UNAVAILABLE")
+}
+
+func TestMCPRecencyWriteAvailabilityRequiresAdmission(t *testing.T) {
+	s := &server{pipelinesService: &fakePipelinesService{}, runRecencyService: fakeRunRecencyService{}}
+	tools, err := s.coreMCPTools()
+	require.NoError(t, err)
+	i := slices.IndexFunc(tools, func(tool MCPToolRegistration) bool { return tool.Name == "update_successful_run_recency" })
+	require.NotEqual(t, -1, i)
+	require.False(t, tools[i].Available())
+
+	s.admissionService = &testfakes.AdmissionService{}
+	require.True(t, tools[i].Available())
 }
 
 func TestMCPStructuredResultFitsWireBudget(t *testing.T) {

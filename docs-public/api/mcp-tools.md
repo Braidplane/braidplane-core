@@ -1172,6 +1172,21 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or pipeline not found
 
+## `update_successful_run_recency`
+
+Create, replace or disable an opt-in expectation for this exact deployed target. Use expected_revision zero to create; reload on conflict. No schedule is created.
+
+OpenAPI operation `updateSuccessfulRunRecency` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency`.
+
+REST responses
+
+- `200` Successful-run recency inspection
+- `400` Invalid request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Target unavailable
+- `409` Expectation revision changed
+
 ## `save_pipeline_draft`
 
 Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving. The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash.

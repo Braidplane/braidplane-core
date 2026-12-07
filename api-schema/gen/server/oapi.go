@@ -52001,6 +52001,15 @@ func (response UpdateSuccessfulRunRecency400JSONResponse) VisitUpdateSuccessfulR
 	return ctx.JSON(&response)
 }
 
+type UpdateSuccessfulRunRecency401JSONResponse ErrorResponse
+
+func (response UpdateSuccessfulRunRecency401JSONResponse) VisitUpdateSuccessfulRunRecencyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateSuccessfulRunRecency403JSONResponse ErrorResponse
 
 func (response UpdateSuccessfulRunRecency403JSONResponse) VisitUpdateSuccessfulRunRecencyResponse(ctx fiber.Ctx) error {

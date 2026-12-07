@@ -375,6 +375,26 @@ func (s *server) prepareMCPGetSuccessfulRunRecency(raw json.RawMessage) (MCPInvo
 	}), nil
 }
 
+func (s *server) prepareMCPUpdateSuccessfulRunRecency(raw json.RawMessage) (MCPInvocation, error) {
+	type body struct {
+		ExpectedRevision  mcpInteger `json:"expected_revision"`
+		MaximumAgeSeconds mcpInteger `json:"maximum_age_seconds"`
+		Enabled           bool       `json:"enabled"`
+	}
+	args, err := parseMCPPipelineArgs[body, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := path.read("deployed_pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.updateSuccessfulRunRecency(ctx, org, path.Project, path.Environment, path.Pipeline, api.SuccessfulRunRecencyUpdate{
+			ExpectedRevision: int64(args.Body.ExpectedRevision), MaximumAgeSeconds: int64(args.Body.MaximumAgeSeconds), Enabled: args.Body.Enabled,
+		})
+	})
+	invocation.Action = model.Update
+	return invocation, nil
+}
+
 func (s *server) prepareMCPOperationalCapabilities(_ json.RawMessage) (MCPInvocation, error) {
 	return (mcpPipelinePath{}).read("", "", func(context.Context, slug.Slug) (any, error) {
 		return pipelineOperationalCapabilities(), nil

@@ -282,6 +282,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Pause new execution attempts for a deployed pipeline"
 		case "getSuccessfulRunRecency":
 			operation = "View successful run recency for a deployed pipeline"
+		case "updateSuccessfulRunRecency":
+			operation = "Set the successful-run recency expectation for a deployed pipeline"
 		case "getDataSourceProofConfiguration":
 			operation = "View Proof settings and assessment targets for a repository source"
 		case "listProofConfigurations":

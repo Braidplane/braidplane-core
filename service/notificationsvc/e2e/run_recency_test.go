@@ -65,8 +65,17 @@ func TestRunRecencyDurableEpisodesAndEvidence(t *testing.T) {
 	require.Zero(t, initial.Expectation.Revision)
 	require.Equal(t, model.RunRecencyOutcomeUnavailable, initial.Outcome)
 	require.Equal(t, "not_configured", *initial.UnavailableReason)
-	expectation, err := svc.Update(ctx, scope, 0, time.Hour, true, at)
-	require.NoError(t, err)
+	var expectation *runrecency.Expectation
+	err = txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(staleCtx context.Context, tx postgres.DBTX) error {
+		// Pin the old view as the authorization check does before a writer takes the scope lock.
+		_, err := repo.FindLatest(staleCtx, tx, scope)
+		require.ErrorIs(t, err, runrecency.ErrExpectationNotFound)
+		expectation, err = svc.Update(postgres.WithoutTransaction(staleCtx), scope, 0, time.Hour, true, at)
+		require.NoError(t, err)
+		_, err = svc.Update(staleCtx, scope, 0, 2*time.Hour, true, at)
+		return err
+	})
+	require.ErrorIs(t, err, runrecencysvc.ErrRevisionConflict)
 	require.EqualValues(t, 1, expectation.Revision)
 	_, err = svc.Update(ctx, scope, 0, time.Hour, true, at)
 	require.ErrorIs(t, err, runrecencysvc.ErrRevisionConflict)
