@@ -21500,7 +21500,7 @@ type ListProjectsParamsDirection string
 
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
-	// CleanupRemote When true, also removes tracked remote git pipeline files before deletion.
+	// CleanupRemote When true, queues cleanup of tracked remote Git pipeline files for a worker after project deletion.
 	CleanupRemote *bool `form:"cleanup_remote,omitempty" json:"cleanup_remote,omitempty"`
 }
 
@@ -50244,6 +50244,24 @@ type DeleteProject204Response struct {
 func (response DeleteProject204Response) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
 	ctx.Status(204)
 	return nil
+}
+
+type DeleteProject401JSONResponse ErrorResponse
+
+func (response DeleteProject401JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteProject403JSONResponse ErrorResponse
+
+func (response DeleteProject403JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
 }
 
 type DeleteProject404JSONResponse ErrorResponse

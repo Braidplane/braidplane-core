@@ -6,6 +6,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -38,6 +39,21 @@ func (s *server) prepareMCPUpdateProject(raw json.RawMessage) (MCPInvocation, er
 		Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			return s.updateProject(ctx, org, project, args.Body)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPDeleteProject(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	project := args.Path.Project
+	return MCPInvocation{
+		Action: model.Delete, Resource: model.ResourceProjects,
+		Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.projectsService.DeleteProject(ctx, org, project, model.DeleteProjectOptions{}, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

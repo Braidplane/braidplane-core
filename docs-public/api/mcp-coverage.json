@@ -1897,9 +1897,11 @@
     },
     {
       "id": "deleteProject",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "permanently deletes a project and its owned Core records",
+      "acceptance": "exact project scope, change consent and required audit without provider calls",
+      "pendingVariant": "Delegated remote Git cleanup needs retained provider authority for the queued deletion",
+      "tool": "delete_project",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}",
@@ -1907,14 +1909,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "projects:delete"
         ],
         "selectors": [
           "projects:delete=projects"
-        ]
+        ],
+        "conditions": "Delegated project deletion is local to Core"
       }
     },
     {
@@ -59030,6 +59035,90 @@
           {
             "status": "409",
             "description": "Project slug already exists in organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_project",
+      "operation": "deleteProject",
+      "successStatus": "204",
+      "effect": "permanently deletes a project and its owned Core records",
+      "acceptance": "exact project scope, change consent and required audit without provider calls",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/projects/{project_slug}",
+        "description": "Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.\n",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Project deleted"
+          },
+          {
+            "status": "401",
+            "description": "Authentication is missing or invalid for the selected organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Project deletion is forbidden or delegated access requested remote Git cleanup",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or project not found",
             "mediaTypes": [
               "application/json"
             ]

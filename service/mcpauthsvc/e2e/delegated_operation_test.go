@@ -153,7 +153,7 @@ ON CONFLICT (resource,action) DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
 WHERE (r.slug='visitor' AND (p.resource,p.action) IN (('organizations','read'),('api_keys','create'))) OR
-      (r.slug='editor' AND p.resource='projects' AND p.action IN ('read','update','delete'));
+      (r.slug='editor' AND p.resource='projects' AND p.action IN ('read','update'));
 INSERT INTO users (id,slug,email,role,verified_at) VALUES (18,'member','member@example.test','super_admin',now());
 INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (19,10,18,13),(29,20,18,23);
 INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_id,can_manage_api_keys)
@@ -415,6 +415,46 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		}
 		return string(data)
 	}
+	t.Run("project deletion uses exact authority and leaves remote cleanup to native REST", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), `
+INSERT INTO projects (id,organization_id,name,slug)
+VALUES (6021,10,'Delete test user project','delete-user-project'),
+       (6022,10,'Delete test machine project','delete-machine-project'),
+       (6023,20,'Delete test foreign project','delete-user-project');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6021,10,'Project deleter','project-deleter');
+INSERT INTO permissions (resource,action) VALUES ('projects','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 6021,id FROM permissions WHERE (resource,action)=('projects','delete');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6021,'resource','projects',6021),(10,NULL,15,6021,'resource','projects',6022);
+`)
+		require.NoError(t, err)
+		auditStart := len(audit.actors)
+		t.Cleanup(func() {
+			audit.actors = audit.actors[:auditStart]
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=6021;
+DELETE FROM projects WHERE id IN (6021,6022,6023); DELETE FROM roles WHERE id=6021;`)
+			require.NoError(t, err)
+		})
+		const tool = "delete_project"
+		const userArgs = `{"path":{"project_slug":"delete-user-project"}}`
+		const machineArgs = `{"path":{"project_slug":"delete-machine-project"}}`
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		requireMCPErrorCode(t, modern(readOnly, tool, userArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(userToken, tool, machineArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, legacy(machineToken, tool, userArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(userToken, tool, `{"path":{"project_slug":"delete-user-project"},"query":{"cleanup_remote":true}}`, http.StatusOK), "VALIDATION_FAILED")
+		require.Contains(t, request(t, http.MethodDelete, first+"/projects/delete-user-project?cleanup_remote=true", userToken, "", http.StatusForbidden), "PROJECT_REMOTE_CLEANUP_NOT_DELEGATED")
+		request(t, http.MethodDelete, second+"/projects/delete-user-project", userToken, "", http.StatusUnauthorized)
+		require.Empty(t, audit.actors[auditStart:])
+		require.JSONEq(t, "{}", mcpStructuredResult(t, modern(userToken, tool, userArgs, http.StatusOK)))
+		require.JSONEq(t, "{}", mcpStructuredResult(t, legacy(machineToken, tool, machineArgs, http.StatusOK)))
+		var remaining []int32
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT array_agg(id ORDER BY id) FROM projects WHERE id IN (6021,6022,6023)`).Scan(&remaining))
+		require.Equal(t, []int32{6023}, remaining)
+		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors[auditStart:])
+	})
 	for _, subject := range []struct{ label, token string }{{"user", userToken}, {"machine", machineToken}} {
 		t.Run(subject.label+" scoped permissions", func(t *testing.T) {
 			require.Contains(t, request(t, http.MethodGet, first, subject.token, "", http.StatusOK), `"slug":"first"`)

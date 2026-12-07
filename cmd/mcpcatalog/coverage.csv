@@ -84,7 +84,7 @@ deleteOrganization,pending_policy,,product state change,,Map delegated principal
 deletePersonalAccessToken,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 deletePipelineDraft,tool,,,,
 deletePipelineTrigger,tool,,deletes the selected trigger and revokes its webhook credentials,,
-deleteProject,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteProject,partial_tool,,product state change,,Delegated remote Git cleanup needs retained provider authority for the queued deletion
 deleteQuery,tool,,,,
 deleteRevokedAPIKey,credential_boundary,API key security,deletes an already revoked API key record,authenticated Core session,Verify a delegated credential cannot delete the retained key record
 deleteRevokedPersonalAccessToken,credential_boundary,Account security,deletes an already revoked personal access token record,authenticated Core session,Verify a delegated credential cannot delete the retained token record

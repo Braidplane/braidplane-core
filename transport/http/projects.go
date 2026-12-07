@@ -14,6 +14,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 func (s *server) ListProjects(
@@ -205,24 +207,19 @@ func (s *server) DeleteProject(
 	if err := s.canOrg(c, orgSlug, model.Delete, model.ResourceProjects); err != nil {
 		return err
 	}
-	if params.CleanupRemote != nil && *params.CleanupRemote {
+	options := model.DeleteProjectOptions{CleanupRemote: params.CleanupRemote != nil && *params.CleanupRemote}
+	if options.CleanupRemote {
+		if authorization.DelegatedSource(c.Context()) != "" {
+			return mapServiceError(xerror.New(xerror.KindForbidden, "PROJECT_REMOTE_CLEANUP_NOT_DELEGATED", "Delegated project deletion cannot clean up remote Git files"))
+		}
 		if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "pipeline.git", false); err != nil {
 			return err
 		}
 	}
 
-	if err := s.projectsService.DeleteProject(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		model.DeleteProjectOptions{
-			CleanupRemote: params.CleanupRemote != nil && *params.CleanupRemote,
-		},
-		s.eventActor(c),
-	); err != nil {
+	if err := s.projectsService.DeleteProject(c.Context(), orgSlug, projectSlug, options, s.eventActor(c)); err != nil {
 		return mapServiceError(err)
 	}
-
 	return c.SendStatus(fiber.StatusNoContent)
 }
 

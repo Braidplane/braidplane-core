@@ -2299,7 +2299,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete a project
-      description: Permanently deletes a project and its owned project-scoped resources.
+      description: >
+        Permanently deletes a project and its owned project-scoped resources.
+        Delegated calls, including the MCP tool, delete Core's project records.
+        Remote Git file cleanup requires a native REST caller.
       tags:
         - projects
       operationId: deleteProject
@@ -2312,10 +2315,22 @@ paths:
           schema:
             type: boolean
             default: false
-          description: When true, also removes tracked remote git pipeline files before deletion.
+          description: When true, queues cleanup of tracked remote Git pipeline files for a worker after project deletion.
       responses:
         '204':
           description: Project deleted
+        '401':
+          description: Authentication is missing or invalid for the selected organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Project deletion is forbidden or delegated access requested remote Git cleanup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or project not found
           content:
