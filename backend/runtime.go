@@ -1482,7 +1482,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				}
 				authority, _ := httpsecurity.MCPOAuthAuthority(cfg.FrontendURL)
 				app.Use(httpsecurity.MCPResourcePath, http.NewMCPOrganizationAbuseMiddleware(
-					backendLogger, abuseLimiter, cfg.AbuseControls.ExpensiveTenantAttempts, cfg.AbuseControls.ExpensiveWindow.TimeDuration(),
+					backendLogger, abuseLimiter, cfg.AbuseControls.ExpensiveTenantAttempts, cfg.AbuseControls.CredentialAttempts,
+					cfg.AbuseControls.ExpensiveWindow.TimeDuration(),
 				))
 				if err := coreServer.RegisterMCPEndpoint(app, authority, tokens, abuseLimiter, cfg.AbuseControls.ExpensiveClientAttempts,
 					cfg.AbuseControls.ExpensiveWindow.TimeDuration(), extra); err != nil {

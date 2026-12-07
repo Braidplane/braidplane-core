@@ -225,6 +225,23 @@ REST responses
 - `404` Organization or connection is not accessible
 - `503` Credential storage is unavailable
 
+## `disconnect_notification_connection`
+
+Disconnect this local grant without revoking other provider installations
+
+OpenAPI operation `disconnectNotificationConnection` uses `POST /organizations/{slug}/notification-connections/{notification_connection_slug}/disconnect`.
+
+REST responses
+
+- `200` Safe connection result
+- `400` Invalid organization or connection slug
+- `401` Authentication is required
+- `403` Not authorized to manage notification connections in this organization
+- `404` Organization or connection is not accessible
+- `409` Connection identity or credential lifecycle conflict
+- `429` Organization credential mutation rate limit exceeded
+- `503` Credential storage or notification provider is unavailable
+
 ## `get_data_source_proof_configuration`
 
 Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.

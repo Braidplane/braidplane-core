@@ -814,6 +814,10 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	if grant.Owner.Kind != params.Owner.Kind {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
 	}
+	localDisconnect := grant.Owner.Kind == CredentialOwnerKindNotificationConnection
+	if localDisconnect && grant.Provider != model.AlertDestinationTypeSlack.String() {
+		return CredentialMetadata{}, ErrInvalidInput.Detail("Unsupported notification connection provider.")
+	}
 	confirmHubSpotRevoke := grant.Provider == model.DataSourceTypeHubSpot.String()
 	if grant.Status == CredentialStatusRevoked {
 		if confirmHubSpotRevoke && grant.FailureCode != hubspotRevokeConfirmed && grant.FailureCode != "invalid_grant" {
@@ -827,9 +831,12 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	if grant.Status != CredentialStatusActive {
 		return CredentialMetadata{}, ErrCredentialNotFound
 	}
-	tokenSet, err := s.decryptTokenSet(grant)
-	if err != nil {
-		return CredentialMetadata{}, err
+	var tokenSet OAuthTokenSet
+	if !localDisconnect {
+		tokenSet, err = s.decryptTokenSet(grant)
+		if err != nil {
+			return CredentialMetadata{}, err
+		}
 	}
 	grant.Status = CredentialStatusRevoked
 	grant.RevokedAt = &now
@@ -854,6 +861,9 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 		return CredentialMetadata{}, err
 	}
 	metadata := metadataFromGrant(stored)
+	if localDisconnect {
+		return metadata, nil
+	}
 	provider, providerErr := s.providerForGrant(grant, tokenSet)
 	if providerErr == nil {
 		if confirmHubSpotRevoke && strings.TrimSpace(tokenSet.RefreshToken) == "" {

@@ -7,6 +7,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
@@ -242,6 +243,31 @@ func (s *server) prepareMCPListNotificationConnections(_ json.RawMessage) (MCPIn
 			return struct {
 				Connections []api.NotificationConnection `json:"connections"`
 			}{connections}, err
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPDisconnectNotificationConnection(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Connection string `json:"notification_connection_slug"`
+		} `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	connection, err := slug.New(args.Path.Connection)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceAlertDestinations,
+		Target: model.AuthorizationTarget{Kind: "notification_connections", Slug: connection},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
+				return nil, err
+			}
+			return s.disconnectNotificationConnection(ctx, org, connection, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

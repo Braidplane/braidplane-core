@@ -780,6 +780,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 			{model.APIKeyEventActor("worker"), model.EventActionUpdate},
 		}, notificationEvents)
 	})
+	t.Run("notification disconnect revokes only the scoped local grant", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
+		checkNotificationDisconnect(t, db, readOnly.AccessToken, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		modern := newMCPFixtureCall(t, server, tokens)
