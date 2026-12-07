@@ -18,6 +18,7 @@ import (
 
 	apischema "github.com/Braidplane/braidplane-core/api-schema"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	corehttp "github.com/Braidplane/braidplane-core/transport/http"
 )
 
@@ -256,10 +257,14 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 		default:
 			return nil, xerror.Unexpected().Detailf("unknown MCP coverage status %q for %s", status, id)
 		}
-		if status == "credential_boundary" && delegated {
+		account := slices.Contains(mapping.Principals, "delegated account")
+		if account && (delegated || mapping.Scope != "self" || authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, id) == "") {
+			return nil, xerror.Unexpected().Detailf("invalid delegated account policy for %s", id)
+		}
+		if status == "credential_boundary" && (delegated || account) {
 			return nil, xerror.Unexpected().Detailf("credential boundary has delegated policy for %s", id)
 		}
-		if isTool || status == "pending_adapter" {
+		if (isTool || status == "pending_adapter") && !account {
 			if !delegated {
 				return nil, xerror.Unexpected().Detailf("missing delegated policy for %s", id)
 			}

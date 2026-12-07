@@ -26,6 +26,14 @@ Project pipeline definitions, drafts and versions use the logical pipeline targe
 
 Listing a project's drift and impact reports without a pipeline filter requires `pipelines:read` at the project. When the caller supplies `pipeline_slug`, Core resolves the pipeline in that project and uses its `pipelines:read` decision. The same slug restricts the repository query. An unresolved pipeline returns HTTP 403. Detail requests use the stored report. Both list and detail require organization-wide `datasources:read`. Delegated responses include status, severity and timing. They omit the diagnostic summary and the before-and-after values and impact messages.
 
+## Account-only MCP access
+
+Choose **Use account-only access** during browser consent to let the client
+read your profile and list pending invitations sent to your verified email.
+The grant only includes those two reads and carries no workspace access. To
+revoke it, open **MCP connections** under account security, choose
+**Account-only connections**, and disconnect the client.
+
 ## Delegated data source reads
 
 Delegated users and organization machines can read a data source with

@@ -151,7 +151,8 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 		if err != nil {
 			return c.SendStatus(fiber.StatusServiceUnavailable)
 		}
-		if principal.Source() == "" || principal.Organization == "" || principal.PrincipalID == "" {
+		source := principal.Source()
+		if source == "" || principal.PrincipalID == "" || principal.Organization == "" && source != authorization.SourceDelegatedAccount {
 			return unauthorized()
 		}
 		ctx = context.WithValue(ctx, mcpInboundContextKey{}, inbound)

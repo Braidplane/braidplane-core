@@ -206,13 +206,17 @@ func (s *server) ListMyMemberInvitations(c fiber.Ctx, params api.ListMyMemberInv
 		return err
 	}
 
-	invitations, err := s.membersService.ListMyMemberInvitations(
-		c.Context(),
-		userSlug,
-		toMyMemberInvitationsListRequest(params),
-	)
+	invitations, err := s.listMyMemberInvitations(c.Context(), userSlug, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(invitations)
+}
+
+func (s *server) listMyMemberInvitations(ctx context.Context, userSlug slug.Slug, params api.ListMyMemberInvitationsParams) (api.MemberInvitationListResponse, error) {
+	invitations, err := s.membersService.ListMyMemberInvitations(ctx, userSlug, toMyMemberInvitationsListRequest(params))
+	if err != nil {
+		return api.MemberInvitationListResponse{}, err
 	}
 
 	apiInvitations := make([]api.MemberInvitation, 0, len(invitations.Items))
@@ -220,12 +224,12 @@ func (s *server) ListMyMemberInvitations(c fiber.Ctx, params api.ListMyMemberInv
 		apiInvitations = append(apiInvitations, memberInvitationToHTTP(invitation))
 	}
 
-	return c.JSON(api.MemberInvitationListResponse{
+	return api.MemberInvitationListResponse{
 		Invitations: apiInvitations,
 		HasMore:     invitations.HasMore,
 		NextCursor:  invitations.NextCursor,
 		PrevCursor:  invitations.PrevCursor,
-	})
+	}, nil
 }
 
 // AcceptMemberInvitation accepts a pending invitation for the authenticated user principal.

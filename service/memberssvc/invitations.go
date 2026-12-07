@@ -244,6 +244,9 @@ func (s *service) ListMyMemberInvitations(
 	userSlug slug.Slug,
 	req model.ListRequest,
 ) (model.ListResponse[model.MemberInvitation], error) {
+	if s.usersService == nil || s.memberInvitationsRepo == nil {
+		return model.ListResponse[model.MemberInvitation]{}, xerror.Unexpected().Detail("account invitation reads are unavailable")
+	}
 	normalized, queryReq := model.PrepareListQuery(req, model.ListSortCreatedAt)
 
 	var ret []model.MemberInvitation

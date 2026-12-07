@@ -16,6 +16,7 @@ const (
 	MCPIssuerPath           = "/oauth/mcp"
 	MCPResourcePath         = "/api/mcp"
 	MCPAuthorizePath        = MCPIssuerPath + "/authorize"
+	MCPAccountOnlyQuery     = "account_only"
 	MCPTokenPath            = MCPIssuerPath + "/token"
 	MCPRevokePath           = MCPIssuerPath + "/revoke"
 	MCPUserGrantsPath       = MCPIssuerPath + "/grants"

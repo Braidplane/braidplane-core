@@ -4,9 +4,10 @@ import (
 	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 )
 
-templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL string) {
+templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL, accountURL string) {
 	<!DOCTYPE html>
 	<html lang="en" data-theme="control-room">
 		<head>
@@ -36,9 +37,15 @@ templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL s
 				if workspaceURL != "" {
 					<a class="btn btn-outline btn-sm" href={ templ.SafeURL(workspaceURL) }>Choose a workspace</a>
 				}
+				if accountURL != "" {
+					<a class="btn btn-outline btn-sm" href={ templ.SafeURL(accountURL) }>Use account-only access</a>
+				}
 				<form method="post" action={ templ.SafeURL(action) } class="space-y-4">
 					<input type="hidden" name="_csrf" value={ csrf }/>
 					<input type="hidden" name="consent_id" value={ prompt.ID }/>
+					if prompt.Organization == "" {
+						<input type="hidden" name={ httpsecurity.MCPAccountOnlyQuery } value="1"/>
+					}
 					if len(prompt.ChangeOperations) > 0 {
 						<fieldset class="space-y-3">
 							<legend class="text-sm font-semibold">Allowed actions</legend>

@@ -155,7 +155,7 @@ getQueryExecutionSummary,tool,,,retained execution identity only,
 getRole,tool,,read,,
 getSnowflakeOnboarding,tool,,,,
 getSuccessfulRunRecency,tool,,,,
-getUsersProfile,pending_policy,,read,,Map delegated principals and targets and verify REST parity
+getUsersProfile,tool,,,,
 handleGoogleCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 handleProviderConnectorCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 importODCSArtifacts,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -188,7 +188,7 @@ listInventoryProjects,pending_policy,,read,,Define and verify separate instance 
 listInventoryUsers,pending_policy,,read,,Define and verify separate instance authority
 listMemberInvitations,tool,,,,
 listMembers,tool,,,,
-listMyMemberInvitations,pending_policy,,read,,Map delegated principals and targets and verify REST parity
+listMyMemberInvitations,tool,,,,
 listNotificationConnections,tool,,,,
 listNotificationDeliveryAttempts,tool,,,,
 listNotifications,tool,,,,

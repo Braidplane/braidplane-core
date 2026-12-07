@@ -9175,10 +9175,10 @@ type AuthenticatedUser struct {
 	// Email Example: john.doe@example.com
 	Email Email `json:"email"`
 
-	// FullName Human-readable display name
+	// FullName The user's display name, or an empty string when no name is on file.
 	//
-	// Example: Acme Corp
-	FullName Name `json:"full_name"`
+	// Example: Jane Doe
+	FullName string `json:"full_name"`
 
 	// HasLocalPassword Whether this account has a local password that can be changed after current-password verification
 	//
@@ -20358,10 +20358,10 @@ type User struct {
 	// Email Example: john.doe@example.com
 	Email Email `json:"email"`
 
-	// FullName Human-readable display name
+	// FullName The user's display name, or an empty string when no name is on file.
 	//
-	// Example: Acme Corp
-	FullName Name `json:"full_name"`
+	// Example: Jane Doe
+	FullName string `json:"full_name"`
 
 	// HasLocalPassword Whether this account has a local password that can be changed after current-password verification
 	//
@@ -30671,7 +30671,7 @@ type ClientInterface interface {
 
 	// ListMyMemberInvitations List my pending member invitations
 	//
-	// Lists pending invitations addressed to the authenticated user's verified email address.
+	// Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.
 	//
 	// Corresponds with GET /member-invitations (the `ListMyMemberInvitations` operationId).
 	ListMyMemberInvitations(ctx context.Context, params *ListMyMemberInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33202,7 +33202,7 @@ type ClientInterface interface {
 
 	// GetUsersProfile Get user profile
 	//
-	// Returns the authenticated user's profile information.
+	// Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.
 	//
 	// Corresponds with GET /users/profile (the `GetUsersProfile` operationId).
 	GetUsersProfile(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33711,7 +33711,7 @@ func (c *Client) CompleteOrganizationGitHubAppInstall(ctx context.Context, param
 
 // ListMyMemberInvitations List my pending member invitations
 //
-// Lists pending invitations addressed to the authenticated user's verified email address.
+// Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.
 //
 // Corresponds with GET /member-invitations (the `ListMyMemberInvitations` operationId).
 func (c *Client) ListMyMemberInvitations(ctx context.Context, params *ListMyMemberInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39402,7 +39402,7 @@ func (c *Client) CreateUser(ctx context.Context, body CreateUserJSONRequestBody,
 
 // GetUsersProfile Get user profile
 //
-// Returns the authenticated user's profile information.
+// Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.
 //
 // Corresponds with GET /users/profile (the `GetUsersProfile` operationId).
 func (c *Client) GetUsersProfile(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56325,7 +56325,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListMyMemberInvitationsWithResponse List my pending member invitations
 	//
-	// Lists pending invitations addressed to the authenticated user's verified email address.
+	// Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -59172,7 +59172,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetUsersProfileWithResponse Get user profile
 	//
-	// Returns the authenticated user's profile information.
+	// Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75736,7 +75736,7 @@ func (c *ClientWithResponses) CompleteOrganizationGitHubAppInstallWithResponse(c
 
 // ListMyMemberInvitationsWithResponse List my pending member invitations
 //
-// Lists pending invitations addressed to the authenticated user's verified email address.
+// Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80479,7 +80479,7 @@ func (c *ClientWithResponses) CreateUserWithResponse(ctx context.Context, body C
 
 // GetUsersProfileWithResponse Get user profile
 //
-// Returns the authenticated user's profile information.
+// Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.
 //
 // Returns a wrapper object for the known response body format(s).
 //

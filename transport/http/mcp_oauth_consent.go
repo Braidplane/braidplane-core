@@ -83,8 +83,11 @@ func mcpConsentPrompt(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *sessi
 	render func(fiber.Ctx, model.MCPConsentPrompt, string, string) error,
 ) error {
 	query, ok := mcpOAuthValues(c.Request().URI().QueryString())
-	if !ok {
+	if !ok || (query.Has(httpsecurity.MCPAccountOnlyQuery) && query.Get(httpsecurity.MCPAccountOnlyQuery) != "1") {
 		return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+	}
+	if query.Has(httpsecurity.MCPAccountOnlyQuery) {
+		identity.Organization = ""
 	}
 	request := mcpauthsvc.AuthorizationRequest{
 		ClientID: query.Get("client_id"), RedirectURI: query.Get("redirect_uri"), Resource: query.Get("resource"),
@@ -97,13 +100,13 @@ func mcpConsentPrompt(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *sessi
 		}
 		return mcpConsentRedirect(c, callback)
 	}
-	if identity.User == "" {
-		resume := make(url.Values)
-		for _, name := range []string{"client_id", "redirect_uri", "resource", "response_type", "code_challenge", "code_challenge_method", "state"} {
-			if query.Has(name) {
-				resume.Set(name, query.Get(name))
-			}
+	resume := make(url.Values)
+	for _, name := range []string{"client_id", "redirect_uri", "resource", "response_type", "code_challenge", "code_challenge_method", "state", httpsecurity.MCPAccountOnlyQuery} {
+		if query.Has(name) {
+			resume.Set(name, query.Get(name))
 		}
+	}
+	if identity.User == "" {
 		return mcpConsentRedirect(c, "/auth/login?return_to="+url.QueryEscape(action+"?"+resume.Encode()))
 	}
 	csrf, err := httpsecurity.EnsureCSRFToken(c, store)
@@ -113,6 +116,11 @@ func mcpConsentPrompt(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *sessi
 	prompt, err := tokens.BeginUserConsent(c.Context(), request, query.Get("state"), identity)
 	if xerror.Is(err, mcpauthsvc.ErrInvalidClient) {
 		return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidClient)
+	}
+	if xerror.Is(err, mcpauthsvc.ErrInvalidGrant) && identity.Organization != "" {
+		// The saved workspace may be stale. Render a fresh account-only prompt for the user to approve.
+		resume.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		return mcpConsentRedirect(c, action+"?"+resume.Encode())
 	}
 	if err != nil {
 		return mcpOAuthServiceError(c, err)
@@ -128,6 +136,13 @@ func mcpConsentDecision(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *ses
 		return mcpOAuthError(c, fiber.StatusForbidden, mcpOAuthInvalidRequest)
 	}
 	form, ok := mcpOAuthForm(c)
+	if form.Has(httpsecurity.MCPAccountOnlyQuery) {
+		if form.Get(httpsecurity.MCPAccountOnlyQuery) != "1" {
+			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+		}
+		identity.Organization = ""
+		form.Del(httpsecurity.MCPAccountOnlyQuery)
+	}
 	if !ok || len(form) != 4 || form.Get("consent_id") == "" || !form.Has(httpsecurity.CSRFFormField) ||
 		c.Get(httpsecurity.CSRFHeader) != "" {
 		return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)

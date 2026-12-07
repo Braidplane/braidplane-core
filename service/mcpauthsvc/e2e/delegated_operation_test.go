@@ -58,6 +58,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/retention"
 	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
+	"github.com/Braidplane/braidplane-core/postgres/users"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/apikeyssvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -84,6 +85,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
+	"github.com/Braidplane/braidplane-core/service/userssvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
@@ -185,7 +187,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		}, "", browser)
 		require.NoError(t, err)
 		if org == "" {
-			require.Empty(t, prompt.ReadOperations)
+			require.ElementsMatch(t, []string{
+				"View your profile, including your email address",
+				"List pending invitations addressed to your verified email",
+			}, prompt.ReadOperations)
 			require.Empty(t, prompt.ChangeOperations)
 		} else {
 			require.Subset(t, prompt.ReadOperations, []string{
@@ -230,8 +235,14 @@ WHERE credential_hash = ANY($1)`, []string{
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 3, updated.RowsAffected())
+	// Simulate a previously consented account grant that never approved any MCP operations.
+	updated, err = db.Exec(t.Context(), `UPDATE mcp_oauth_grants g SET operation_scope_keys = '{}'
+FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash = $1`, oauthflow.HashState(accountToken))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, updated.RowsAffected())
+	usersService := userssvc.New(txm, nil, users.NewRepository(), nil, nil, "https://api.example.test")
 	var beforeResolve, afterResolve func(context.Context, model.AuthorizationTarget) error
-	policy, err := authorization.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+	policy, err := authorization.New(usersService, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
 		if target.Slug == "policy-unavailable" {
 			return model.AuthorizationFacts{}, xerror.Unexpected().Detail("synthetic policy facts error")
 		}
@@ -315,7 +326,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	apiKeyRepository := &observedAPIKeyMetadata{Repository: apikeys.NewRepository()}
 	apiKeyService := apikeyssvc.New(txm, apiKeyRepository, roleService, eventtest.NewProducer(eventsService))
 	invitationAudit := &projectAudit{}
-	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
+	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, usersService, nil, invitationAudit, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil)
 	slackTest := newQueuedSlackTest(t, db)
 	type lifecycleEvent struct {
@@ -364,7 +375,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	repositorySetupService, err := projectssvc.NewRepositorySetupService(txm, repositorysetups.New(), projectService, dataSources,
 		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
-	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
+	server := transport.NewServer(usersService, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true)
@@ -430,6 +441,42 @@ WHERE credential_hash = ANY($1)`, []string{
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		checkEnvironmentSecretReview(t, db, server, tokens, writer, machineToken, readOnly, request)
+	})
+	t.Run("account grant reads only the consenting user and pending invitations", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), `
+INSERT INTO users (id,slug,email,role,verified_at)
+VALUES (6021,'account-reader','account-reader@example.test','user',now());
+INSERT INTO organization_member_invitations (id,organization_id,slug,email,role_id,token_hash,expires_at)
+VALUES (6021,10,'own-pending-invitation','account-reader@example.test',13,'synthetic-own-token',now()+interval '1 day'),
+       (6022,20,'own-expired-invitation','account-reader@example.test',23,'synthetic-expired-token',now()-interval '1 day'),
+       (6023,20,'another-users-invitation','someone-else@example.test',23,'synthetic-foreign-token',now()+interval '1 day');
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM organization_member_invitations WHERE id IN (6021,6022,6023); DELETE FROM users WHERE id = 6021;`)
+			require.NoError(t, err)
+		})
+		token := issueBrowserToken(t, "account-reader", "", mcpauthsvc.ConsentReadOnly).AccessToken
+		for _, version := range []string{"2026-07-28", "2025-11-25"} {
+			call := newMCPFixtureCallForVersion(t, server, tokens, version)
+			profile := mcpStructuredResult(t, call(token, "get_user_profile", `{}`, http.StatusOK))
+			require.Contains(t, profile, `"slug":"account-reader"`)
+			require.Contains(t, profile, `"email":"account-reader@example.test"`)
+			require.NotContains(t, profile, "authentication_version")
+			invitations := mcpStructuredResult(t, call(token, "list_my_pending_member_invitations", `{"query":{"limit":1}}`, http.StatusOK))
+			require.Contains(t, invitations, "own-pending-invitation")
+			require.NotContains(t, invitations, "own-expired-invitation")
+			require.NotContains(t, invitations, "another-users-invitation")
+			require.NotContains(t, invitations, "synthetic-own-token")
+			requireMCPErrorCode(t, call(token, "get_user_profile", `{"user_slug":"member"}`, http.StatusOK), "VALIDATION_FAILED")
+			requireMCPErrorCode(t, call(token, "get_organization", `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			for _, actor := range []string{userToken, machineToken} {
+				requireMCPErrorCode(t, call(actor, "get_user_profile", `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+				requireMCPErrorCode(t, call(actor, "list_my_pending_member_invitations", `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+			call(accountToken, "get_user_profile", `{}`, http.StatusUnauthorized)
+		}
+		request(t, http.MethodGet, first+projectPath, token, "", http.StatusUnauthorized)
 	})
 	t.Run("MCP environment catalog and project runtime selection", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

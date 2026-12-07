@@ -22,6 +22,7 @@ const (
 	SourceAPIKey                     Source = "API key"
 	SourceQueuedMember               Source = "queued member"
 	SourceDelegatedUser              Source = "delegated user"
+	SourceDelegatedAccount           Source = "delegated account"
 	SourceDelegatedMachine           Source = "delegated machine"
 )
 
@@ -105,7 +106,7 @@ func (source Source) matchesPrincipal(input Input) bool {
 	switch source {
 	case SourceAPIKey, SourceDelegatedMachine:
 		return input.APIKeySlug != "" && input.UserSlug == ""
-	case SourceSession, SourcePAT, SourceManagingPAT, SourceQueuedMember, SourceDelegatedUser:
+	case SourceSession, SourcePAT, SourceManagingPAT, SourceQueuedMember, SourceDelegatedUser, SourceDelegatedAccount:
 		return input.UserSlug != "" && input.APIKeySlug == ""
 	default:
 		return false

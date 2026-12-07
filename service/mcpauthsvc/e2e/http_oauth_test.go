@@ -66,8 +66,9 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 	})
 	app.Post("/synthetic-select-first", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "first") })
 	app.Post("/synthetic-select-second", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "second") })
+	app.Post("/synthetic-select-stale", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "stale") })
 	authorize, err := transport.NewMCPOAuthConsentHandler(service, store, func(c fiber.Ctx, prompt model.MCPConsentPrompt, action, csrf string) error {
-		return views.MCPConsentPage(prompt, action, csrf, "").Render(c.Context(), c.Response().BodyWriter())
+		return views.MCPConsentPage(prompt, action, csrf, "", "").Render(c.Context(), c.Response().BodyWriter())
 	}, func(c fiber.Ctx, callback string) error {
 		return views.MCPConsentContinuation(callback).Render(c.Context(), c.Response().BodyWriter())
 	})
@@ -76,6 +77,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		Tokens: service, Authorize: authorize,
 		AbuseLimiter: httpsecurity.NewMemoryAbuseLimiter(), RequestLimit: 100, RequestWindow: time.Minute,
 	}))
+	require.NoError(t, transport.RegisterMCPUserGrantRoutes(app, service, store))
 	type outcome struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
@@ -186,6 +188,79 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.Equal(t, issuer, values.Get("iss"))
 		return values
 	}
+
+	t.Run("a stale workspace selection reaches separate account consent", func(t *testing.T) {
+		cookie := login(t)
+		browser(t, http.MethodPost, "/synthetic-select-stale", cookie, nil, http.StatusOK)
+		resp := browser(t, http.MethodGet, promptPath+"&ignored=discard", cookie, nil, http.StatusSeeOther)
+		next, err := url.Parse(resp.header.Get("Location"))
+		require.NoError(t, err)
+		require.Equal(t, authorizePath, next.Path)
+		expected := url.Values{}
+		for key, values := range query {
+			expected[key] = values
+		}
+		expected.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		require.Equal(t, expected, next.Query())
+		prompt := browser(t, http.MethodGet, next.RequestURI(), cookie, nil, http.StatusOK)
+		require.Contains(t, prompt.body, "Account only")
+		require.Contains(t, prompt.body, "Allow access")
+		require.NotContains(t, prompt.body, "Rename projects")
+	})
+
+	t.Run("account consent stays bound to its follow-up form and grants only account reads", func(t *testing.T) {
+		resume := browser(t, http.MethodGet, promptPath+"&account_only=1", nil, nil, http.StatusSeeOther)
+		location, err := url.Parse(resume.header.Get("Location"))
+		require.NoError(t, err)
+		resumeURL, err := url.Parse(location.Query().Get("return_to"))
+		require.NoError(t, err)
+		require.Equal(t, "1", resumeURL.Query().Get(httpsecurity.MCPAccountOnlyQuery))
+		cookie := login(t)
+		orgConsent := requestConsent(t, cookie)
+		orgConsent.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		browser(t, http.MethodPost, authorizePath, cookie, orgConsent, http.StatusBadRequest)
+		prompt := browser(t, http.MethodGet, promptPath+"&account_only=1", cookie, nil, http.StatusOK)
+		require.Contains(t, prompt.body, `name="account_only" value="1"`)
+		require.Contains(t, prompt.body, "Account only")
+		require.Contains(t, prompt.body, "View your profile")
+		require.NotContains(t, prompt.body, "Rename projects")
+		form := url.Values{"decision": {"approve"}, "access": {"read_only"}}
+		for _, name := range []string{httpsecurity.CSRFFormField, "consent_id"} {
+			match := regexp.MustCompile(`name="` + name + `" value="([A-Za-z0-9_-]+)"`).FindStringSubmatch(prompt.body)
+			require.Len(t, match, 2)
+			form.Set(name, match[1])
+		}
+		browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusBadRequest)
+		form.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		form.Set("access", "read_write")
+		browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusBadRequest)
+		form.Set("access", "read_only")
+		code := callback(t, browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusOK)).Get("code")
+		require.NotEmpty(t, code)
+		token := post(t, tokenPath, url.Values{
+			"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code},
+			"redirect_uri": {redirect}, "code_verifier": {verifier}, resourceForm: {resource},
+		}, nil, http.StatusOK)
+		ctx, principal, err := service.AuthenticateResourceRequest(t.Context(), token.AccessToken, resource)
+		require.NoError(t, err)
+		require.Equal(t, authorization.SourceDelegatedAccount, principal.Source())
+		require.True(t, authorization.DelegatedOperationInScope(ctx, "getUsersProfile"))
+		require.True(t, authorization.DelegatedOperationInScope(ctx, "listMyMemberInvitations"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "getProject"))
+
+		grants := browser(t, http.MethodGet, "/oauth/grants?account_only=1", cookie, nil, http.StatusOK)
+		var view model.MCPUserGrantsView
+		require.NoError(t, json.Unmarshal([]byte(grants.body), &view))
+		require.Empty(t, view.Organization)
+		require.Equal(t, []string{clientID}, view.ClientIDs)
+		disconnect := url.Values{httpsecurity.CSRFFormField: {view.CSRF}, "client_id": {clientID}, "organization": {""}}
+		browser(t, http.MethodPost, "/oauth/grants", cookie, disconnect, http.StatusForbidden)
+		disconnect.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		removed := browser(t, http.MethodPost, "/oauth/grants", cookie, disconnect, http.StatusSeeOther)
+		require.Equal(t, "/oauth/grants?account_only=1", removed.header.Get("Location"))
+		_, _, err = service.AuthenticateResourceRequest(t.Context(), token.AccessToken, resource)
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidAccessToken)
+	})
 
 	t.Run("browser consent to code redemption refresh and revoke", func(t *testing.T) {
 		resp := browser(t, http.MethodGet, promptPath+"&ignored=discard", nil, nil, http.StatusSeeOther)

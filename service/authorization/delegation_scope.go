@@ -10,12 +10,21 @@ import (
 
 var delegatedScopeKeys = func() map[Source]map[string]string {
 	scopes := make(map[Source]map[string]string)
-	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
+	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine, SourceDelegatedAccount} {
 		scopes[source] = make(map[string]string)
 		for id, op := range operationRules {
-			if op.hasDelegatedTarget() && slices.Contains(op.sources, string(source)) {
-				scopes[source][id] = delegationScopeKey(source, id, op)
+			if !slices.Contains(op.sources, string(source)) {
+				continue
 			}
+			if source == SourceDelegatedAccount {
+				if op.class != "self" || !strings.HasPrefix(op.route, "GET ") || len(op.selectors) != 1 ||
+					!slices.Equal(op.selectors["profile:read"], []string{"none"}) {
+					continue
+				}
+			} else if !op.hasDelegatedTarget() {
+				continue
+			}
+			scopes[source][id] = delegationScopeKey(source, id, op)
 		}
 	}
 	return scopes
@@ -125,6 +134,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 		switch operation {
 		case OperationGetEffectivePermissions:
 			operation = "Inspect the current permissions available to this grant"
+		case "getUsersProfile":
+			operation = "View your profile, including your email address"
+		case "listMyMemberInvitations":
+			operation = "List pending invitations addressed to your verified email"
 		case "getOrganization":
 			operation = "View the organization"
 		case "updateOrganization":

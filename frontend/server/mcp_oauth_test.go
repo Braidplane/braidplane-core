@@ -36,9 +36,12 @@ func TestMCPOAuthProxyRendersConsentAndPreservesProtocolResponses(t *testing.T) 
 				w.WriteHeader(http.StatusSeeOther)
 			case r.Method == http.MethodGet:
 				w.Header().Set(fiber.HeaderContentType, model.MCPConsentViewMediaType)
-				_ = json.NewEncoder(w).Encode(model.MCPConsentView{
-					Prompt: &model.MCPConsentPrompt{ID: "test", ClientName: "<example>"}, CSRF: "synthetic",
-				})
+				prompt := model.MCPConsentPrompt{ID: "test", ClientName: "<example>", Organization: "fixture"}
+				if r.URL.Query().Get(httpsecurity.MCPAccountOnlyQuery) == "1" {
+					prompt.Organization = ""
+					prompt.ReadOperations = []string{"View your profile, including your email address"}
+				}
+				_ = json.NewEncoder(w).Encode(model.MCPConsentView{Prompt: &prompt, CSRF: "synthetic"})
 			default:
 				w.Header().Set(fiber.HeaderContentType, model.MCPConsentViewMediaType)
 				_ = json.NewEncoder(w).Encode(model.MCPConsentView{Callback: "https://client.example.test/return?code=synthetic"})
@@ -81,6 +84,16 @@ func TestMCPOAuthProxyRendersConsentAndPreservesProtocolResponses(t *testing.T) 
 	require.Contains(t, body, "&lt;example&gt;")
 	require.Contains(t, body, `action="/oauth/mcp/authorize"`)
 	require.Contains(t, body, `href="/workspace?return_to=`+url.QueryEscape(consentURL)+`"`)
+	require.Contains(t, body, "Organization fixture")
+	require.Contains(t, body, "Use account-only access")
+	accountURL := httpsecurity.MCPAuthorizePath + "?account_only=1&client_id=fixture&state=preserved"
+	require.Contains(t, body, strings.ReplaceAll(accountURL, "&", "&amp;"))
+	_, body = call(http.MethodGet, accountURL, http.StatusOK)
+	require.Contains(t, body, "Account only")
+	require.Contains(t, body, "View your profile, including your email address")
+	require.Contains(t, body, `name="account_only" value="1"`)
+	require.Contains(t, body, `href="/workspace?return_to=`+url.QueryEscape(consentURL)+`"`)
+	require.NotContains(t, body, `value="read_write"`)
 	_, body = call(http.MethodPost, httpsecurity.MCPAuthorizePath, http.StatusOK)
 	require.Contains(t, body, "Return to the client")
 	require.Contains(t, body, "https://client.example.test/return?code=synthetic")

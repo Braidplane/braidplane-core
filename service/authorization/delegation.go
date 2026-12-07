@@ -3,6 +3,7 @@ package authorization
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -12,7 +13,7 @@ import (
 
 var ErrDelegatedAuthorizationChanged = xerror.New(xerror.KindForbidden, "MCP_DELEGATION_CHANGED", "Delegated authorization changed before the operation")
 
-// DelegatedPrincipal identifies the membership or key verified by the OAuth issuer.
+// DelegatedPrincipal identifies the account, membership, or key verified by the OAuth issuer.
 type DelegatedPrincipal struct {
 	Organization, User, APIKey slug.Slug
 	PrincipalID                string
@@ -20,6 +21,8 @@ type DelegatedPrincipal struct {
 
 func (p DelegatedPrincipal) Source() Source {
 	switch {
+	case p.Organization == "" && p.User != "" && p.APIKey == "" && strings.HasPrefix(p.PrincipalID, "user:"):
+		return SourceDelegatedAccount
 	case p.User != "" && p.APIKey == "":
 		return SourceDelegatedUser
 	case p.User == "" && p.APIKey != "":
@@ -76,7 +79,7 @@ func (identity delegatedIdentity) permitsOperation(operation string) bool {
 }
 
 func (source Source) delegated() bool {
-	return source == SourceDelegatedUser || source == SourceDelegatedMachine
+	return source == SourceDelegatedUser || source == SourceDelegatedMachine || source == SourceDelegatedAccount
 }
 
 func delegationMatchesInput(ctx context.Context, input Input) (DelegatedPrincipal, bool) {
@@ -85,7 +88,12 @@ func delegationMatchesInput(ctx context.Context, input Input) (DelegatedPrincipa
 	if !delegated || !input.Source.delegated() {
 		return principal, !delegated && !input.Source.delegated()
 	}
-	return principal, identity.permitsOperation(input.Operation) && principal.Source() == input.Source && principal.PrincipalID != "" &&
-		input.OrgSlug != nil && principal.Organization == *input.OrgSlug && principal.Organization != "" &&
-		principal.User == input.UserSlug && principal.APIKey == input.APIKeySlug
+	if !identity.permitsOperation(input.Operation) || principal.Source() != input.Source || principal.PrincipalID == "" ||
+		principal.User != input.UserSlug || principal.APIKey != input.APIKeySlug {
+		return principal, false
+	}
+	if input.Source == SourceDelegatedAccount {
+		return principal, input.OrgSlug == nil && input.ResourceOwnerSlug != nil && *input.ResourceOwnerSlug == principal.User
+	}
+	return principal, input.OrgSlug != nil && principal.Organization == *input.OrgSlug && principal.Organization != ""
 }

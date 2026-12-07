@@ -21,7 +21,7 @@ func (s *TokenService) AuthenticateDelegatedRequest(ctx context.Context, token, 
 	return s.authenticateDelegated(ctx, token, resource, org)
 }
 
-// AuthenticateResourceRequest derives the tenant from the verified access grant.
+// AuthenticateResourceRequest derives the principal from the verified access grant.
 func (s *TokenService) AuthenticateResourceRequest(ctx context.Context, token, resource string) (context.Context, authorization.DelegatedPrincipal, error) {
 	return s.authenticateDelegated(ctx, token, resource, "")
 }
@@ -41,11 +41,21 @@ func (s *TokenService) authenticateDelegated(ctx context.Context, token, resourc
 	read := func(ctx context.Context, db postgres.DBTX) (authenticated, error) {
 		user, err := mcpauth.AuthenticateAccessToken(ctx, db, issuance.Issuer, issuance.Audience, hash)
 		if err == nil {
-			if !validOrg(user.Organization) || user.MemberID == 0 {
+			var principalID string
+			switch {
+			case validOrg(user.Organization) && user.MemberID > 0:
+				principalID = "member:" + strconv.FormatInt(int64(user.MemberID), 10)
+			case org == "" && user.Organization == "" && user.MemberID == 0 && user.UserID > 0:
+				accountScopes := authorization.DelegationScopeKeys(authorization.SourceDelegatedAccount)
+				if !slices.ContainsFunc(user.ScopeKeys, func(key string) bool { return slices.Contains(accountScopes, key) }) {
+					return authenticated{}, ErrInvalidAccessToken
+				}
+				principalID = "user:" + strconv.FormatInt(int64(user.UserID), 10)
+			default:
 				return authenticated{}, ErrInvalidAccessToken
 			}
 			return authenticated{
-				principal: authorization.DelegatedPrincipal{Organization: user.Organization, User: user.User, PrincipalID: "member:" + strconv.FormatInt(int64(user.MemberID), 10)},
+				principal: authorization.DelegatedPrincipal{Organization: user.Organization, User: user.User, PrincipalID: principalID},
 				scopeKeys: user.ScopeKeys,
 				grantID:   user.GrantID,
 			}, nil
