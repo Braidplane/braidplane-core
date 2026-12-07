@@ -2499,6 +2499,11 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			})
 	})
+	t.Run("Proof disablement requires source and organization pipeline updates", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkProofDisablement(t, db, server, tokens, audit, writer, machineToken, readOnly, request)
+	})
 	t.Run("queued manual pipeline run", func(t *testing.T) {
 		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery, server, tokens, machineToken)
 	})

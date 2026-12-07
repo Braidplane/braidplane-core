@@ -107,6 +107,19 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " The MCP tool returns the complete CSV in `csv` when it fits the 96 KiB encoded result limit. Narrow the date range or use the authorized REST CSV export for larger results."
 		return contract, nil
 	}
+	if tool.Operation == "setDataSourceProofConfiguration" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus)
+		if err != nil {
+			return contract, err
+		}
+		source, err := apischema.MCPOperationSchema("getDataSourceProofConfiguration", "200")
+		if err != nil {
+			return contract, err
+		}
+		contract.InputSchema, contract.BodyExample = source.InputSchema, nil
+		contract.Description = "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission."
+		return contract, nil
+	}
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
 	}
@@ -202,6 +215,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
 	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
 	{"disconnect_notification_connection", "disconnectNotificationConnection", "200", "revokes the selected local Slack notification connection", "exact connection scope and required audit without provider contact", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
+	{"disable_data_source_proof", "setDataSourceProofConfiguration", "200", "disables Proof and provider check publication without contacting the provider", "exact source scope, organization pipeline update permission and required audit", nil},
 	{"get_data_source_proof_configuration", "getDataSourceProofConfiguration", "200", "reads saved Proof settings and available targets", "source scope and separate organization pipeline authority", nil},
 	{"list_proof_configurations", "listProofConfigurations", "200", "lists saved Proof configurations in the organization", "organization scope for source and pipeline authority", nil},
 	{"get_project_readiness", "getProjectReadiness", "200", "evaluates readiness of saved pipelines across a project’s environments", "project scope and independent access to related saved operations", nil},
@@ -424,6 +438,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"setDataSourceProofConfiguration":     {s.prepareMCPDisableProofConfiguration, func() bool { return proofConfigurationAvailable() && s.admissionService != nil }},
 		"getDataSourceProofConfiguration":     {s.prepareMCPGetProofConfiguration, proofConfigurationAvailable},
 		"listProofConfigurations":             {s.prepareMCPListProofConfigurations, proofConfigurationAvailable},
 		"listAlertDestinations":               {s.prepareMCPListAlertDestinations, notificationsAvailable},

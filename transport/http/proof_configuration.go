@@ -4,9 +4,11 @@ import (
 	"context"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
 	"github.com/gofiber/fiber/v3"
 )
@@ -84,12 +86,24 @@ func (s *server) SetDataSourceProofConfiguration(c fiber.Ctx, orgParam api.SlugP
 		}
 		settings.Targets = append(settings.Targets, proofconfigsvc.Target{Project: project, Environment: environment, Ref: target.TargetRef, Path: target.PipelinePath, CompareDeployed: ptr.Value(target.CompareDeployed)})
 	}
-	configuration, err := s.proofConfigurationService.Set(c.Context(), org, ds, s.eventActor(c), settings)
+	if settings.Enabled && authorization.DelegatedSource(c.Context()) != "" {
+		return apierror.New(fiber.StatusForbidden, "PROOF_ENABLE_REQUIRES_PROVIDER_AUTHORITY",
+			"Enable Proof through signed-in Core settings to verify repository access")
+	}
+	configuration, err := s.setProofConfiguration(c.Context(), org, ds, s.eventActor(c), settings)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	c.Set("Cache-Control", "no-store")
-	return c.JSON(proofConfigurationResponse(*configuration))
+	return c.JSON(configuration)
+}
+
+func (s *server) setProofConfiguration(ctx context.Context, org, source slug.Slug, actor model.EventActor, settings proofconfigsvc.Settings) (api.DataSourceProofConfiguration, error) {
+	configuration, err := s.proofConfigurationService.Set(ctx, org, source, actor, settings)
+	if err != nil {
+		return api.DataSourceProofConfiguration{}, err
+	}
+	return proofConfigurationResponse(*configuration), nil
 }
 
 func (s *server) proofConfigurationScope(c fiber.Ctx, orgParam, dsParam string, action model.Action) (slug.Slug, slug.Slug, error) {

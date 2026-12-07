@@ -1394,6 +1394,7 @@ paths:
         Enabling requires explicit project, environment, ref and pipeline paths.
         Disabling preserves targets and immutable history without disabling Git operations.
         Check publication is separate from assessment and environment observation policy.
+        The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
       operationId: setDataSourceProofConfiguration
       tags: [proof]
       requestBody:
