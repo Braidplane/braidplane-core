@@ -359,6 +359,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 			switch entry.PolicyOperation {
 			case "introspectDataSourceSchema":
 				message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
+			case "executeQuery":
+				message = "The query returned more data than MCP can deliver. If you have query history read permission, check the Core REST history for a retained result."
 			case "listAlertDeliveryAttempts":
 				message = "Split notification_slugs or lower limit_per_notification and retry"
 			case "exportSecurityAuditEvents":

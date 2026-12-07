@@ -472,44 +472,42 @@ func (s *server) ExecuteQuery(
 		return apierror.InvalidRequestBody()
 	}
 
-	paramValues := req.Parameters
-	if paramValues == nil {
-		paramValues = make(map[string]any)
-	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "query.execute", false); err != nil {
 		return err
 	}
+	result, err := s.executeSavedQuery(c.Context(), orgSlug, dsSlug, querySlug, s.eventActor(c), req.Parameters)
+	if err != nil {
+		return err
+	}
+	return c.JSON(result)
+}
 
-	result, err := s.queriesService.Execute(
-		c.Context(),
-		orgSlug,
-		dsSlug,
-		querySlug,
-		s.eventActor(c),
-		paramValues,
-	)
+func (s *server) executeSavedQuery(ctx context.Context, org, source, query slug.Slug, actor model.EventActor, paramValues map[string]any) (api.QueryExecutionResult, error) {
+	if paramValues == nil {
+		paramValues = make(map[string]any)
+	}
+	result, err := s.queriesService.Execute(ctx, org, source, query, actor, paramValues)
 	if err != nil {
 		var xe *xerror.Error
 		if xerror.As(err, &xe) && xe.Is(queriessvc.ErrQueryExecutionFailed) {
-			return apierror.New(
+			return api.QueryExecutionResult{}, apierror.New(
 				fiber.StatusUnprocessableEntity,
 				"QUERY_EXECUTION_FAILED",
 				queryExecutionFailureMessage(xe),
 			)
 		}
-		return mapServiceError(err)
+		return api.QueryExecutionResult{}, mapServiceErrorContext(ctx, err)
 	}
 
-	httpResult, err := executionResultToHTTP(result)
-	if err == nil && authorization.DelegatedSource(c.Context()) != "" {
-		err = redactDelegatedQueryResult(&httpResult, "success")
+	response, err := executionResultToHTTP(result)
+	if err == nil && authorization.DelegatedSource(ctx) != "" {
+		err = redactDelegatedQueryResult(&response, "success")
 	}
 	if err != nil {
 		slog.Error("failed to convert execution result", logging.ErrorAttr(err))
-		return apierror.InternalServerError()
+		return api.QueryExecutionResult{}, apierror.InternalServerError()
 	}
-
-	return c.JSON(httpResult)
+	return response, nil
 }
 
 func queryExecutionFailureMessage(err *xerror.Error) string {

@@ -2071,9 +2071,10 @@
     },
     {
       "id": "executeQuery",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Bind the guarded saved query operation and verify REST parity",
+      "status": "tool",
+      "effects": "runs a supported saved read through its configured provider",
+      "acceptance": "exact query execution, shared organization rate limit and live provider authorization",
+      "tool": "execute_query",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/execute",
@@ -55589,6 +55590,1619 @@
           {
             "status": "404",
             "description": "Query or organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "execute_query",
+      "operation": "executeQuery",
+      "successStatus": "200",
+      "effect": "runs a supported saved read through its configured provider",
+      "acceptance": "exact query execution, shared organization rate limit and live provider authorization",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/execute",
+        "description": "Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission. The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit.",
+        "inputSchema": {
+          "$defs": {
+            "ExecuteQueryRequest": {
+              "additionalProperties": false,
+              "description": "Request body for executing a query",
+              "properties": {
+                "parameters": {
+                  "additionalProperties": true,
+                  "description": "Parameter values for the query (map of parameter name to value)",
+                  "examples": [
+                    {
+                      "is_active": true,
+                      "limit": 50
+                    }
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "parameters"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ExecuteQueryRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                },
+                "query_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the query"
+                }
+              },
+              "required": [
+                "ds_slug",
+                "query_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ExecutionResultResultType": {
+              "description": "Type discriminator for query execution results",
+              "enum": [
+                "sql",
+                "mongodb",
+                "http",
+                "object_rows",
+                "ftp",
+                "git",
+                "s3",
+                "workspace_file"
+              ],
+              "examples": [
+                "http"
+              ],
+              "type": "string"
+            },
+            "FTPExecutionResult": {
+              "description": "Result of FTP file operation execution",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    88
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "FTP file not found"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "FTP-specific result data",
+                  "properties": {
+                    "column_names": {
+                      "description": "Parsed field names (read operation)",
+                      "examples": [
+                        [
+                          "col_0",
+                          "col_1"
+                        ]
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "file": {
+                      "anyOf": [
+                        {
+                          "allOf": [
+                            {
+                              "$ref": "#/$defs/FilePayloadMetadata"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "format": {
+                      "description": "Detected, selected, or serialized file format",
+                      "enum": [
+                        "csv",
+                        "json",
+                        "file",
+                        "spreadsheet"
+                      ],
+                      "examples": [
+                        "spreadsheet"
+                      ],
+                      "type": "string"
+                    },
+                    "is_headless_csv": {
+                      "description": "Whether parsed CSV had no header row and synthetic column names were used",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "is_headless_spreadsheet": {
+                      "description": "Whether parsed spreadsheet data had no header row and synthetic column names were used",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "operation": {
+                      "description": "Executed FTP operation",
+                      "enum": [
+                        "read",
+                        "write"
+                      ],
+                      "examples": [
+                        "read"
+                      ],
+                      "type": "string"
+                    },
+                    "range": {
+                      "description": "Selected spreadsheet A1 range when supplied",
+                      "examples": [
+                        "A1:D200"
+                      ],
+                      "type": "string"
+                    },
+                    "row_count": {
+                      "description": "Number of parsed rows (read operation)",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "description": "Parsed data rows for tabular reads, or null when the operation returns no tabular rows.",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sheet": {
+                      "description": "Selected spreadsheet sheet name when format is spreadsheet",
+                      "examples": [
+                        "Orders"
+                      ],
+                      "type": "string"
+                    },
+                    "target_path": {
+                      "description": "Resolved FTP target path used for the operation",
+                      "examples": [
+                        "/exports/users-2026-03-21.csv"
+                      ],
+                      "type": "string"
+                    },
+                    "written_bytes": {
+                      "description": "Number of bytes written (write operation)",
+                      "examples": [
+                        128
+                      ],
+                      "type": "integer"
+                    },
+                    "written_rows": {
+                      "description": "Number of rows written when serializing tabular content (write operation)",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "format"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "ftp"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for FTP results",
+                  "examples": [
+                    "ftp"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Vendor type (always ftp)",
+                  "examples": [
+                    "ftp"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            },
+            "FilePayloadMetadata": {
+              "description": "Safe metadata for native file/blob payloads. Raw bytes are never included in API responses, run metadata, or diagnostics.",
+              "properties": {
+                "digest": {
+                  "description": "Hex-encoded digest of the file payload bytes.",
+                  "examples": [
+                    "9b74c9897bac770ffc029102a200c5de"
+                  ],
+                  "type": "string"
+                },
+                "digest_algorithm": {
+                  "description": "Digest algorithm used for the digest value.",
+                  "examples": [
+                    "sha256"
+                  ],
+                  "type": "string"
+                },
+                "filename": {
+                  "description": "Best-effort file name without path context, when supplied by the source.",
+                  "examples": [
+                    "users.pdf"
+                  ],
+                  "type": "string"
+                },
+                "mime_type": {
+                  "description": "Normalized media type for the file payload.",
+                  "examples": [
+                    "application/pdf"
+                  ],
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "description": "Exact file payload size in bytes.",
+                  "examples": [
+                    2048
+                  ],
+                  "format": "int64",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "mime_type",
+                "size_bytes",
+                "digest_algorithm",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "GitExecutionResult": {
+              "description": "Result of Git file operation execution",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    120
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "git file not found"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "Git-specific result data",
+                  "properties": {
+                    "column_names": {
+                      "description": "Parsed field names (read operation)",
+                      "examples": [
+                        [
+                          "id",
+                          "email"
+                        ]
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "file": {
+                      "anyOf": [
+                        {
+                          "allOf": [
+                            {
+                              "$ref": "#/$defs/FilePayloadMetadata"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "format": {
+                      "description": "Detected, selected, or serialized file format",
+                      "enum": [
+                        "csv",
+                        "json",
+                        "file",
+                        "spreadsheet"
+                      ],
+                      "examples": [
+                        "spreadsheet"
+                      ],
+                      "type": "string"
+                    },
+                    "is_headless_csv": {
+                      "description": "Whether parsed CSV had no header row and synthetic column names were used",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "is_headless_spreadsheet": {
+                      "description": "Whether parsed spreadsheet data had no header row and synthetic column names were used",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "operation": {
+                      "description": "Executed Git operation",
+                      "enum": [
+                        "read",
+                        "write"
+                      ],
+                      "examples": [
+                        "read"
+                      ],
+                      "type": "string"
+                    },
+                    "range": {
+                      "description": "Selected spreadsheet A1 range when supplied",
+                      "examples": [
+                        "A1:D200"
+                      ],
+                      "type": "string"
+                    },
+                    "row_count": {
+                      "description": "Number of parsed rows (read operation)",
+                      "examples": [
+                        10
+                      ],
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "description": "Parsed data rows for tabular reads, or null when the operation returns no tabular rows.",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sheet": {
+                      "description": "Selected spreadsheet sheet name when format is spreadsheet",
+                      "examples": [
+                        "Orders"
+                      ],
+                      "type": "string"
+                    },
+                    "target_path": {
+                      "description": "Resolved repository-relative path used for the operation",
+                      "examples": [
+                        "data/2026-04-01/users.csv"
+                      ],
+                      "type": "string"
+                    },
+                    "written_bytes": {
+                      "description": "Number of bytes written (write operation)",
+                      "examples": [
+                        128
+                      ],
+                      "type": "integer"
+                    },
+                    "written_rows": {
+                      "description": "Number of rows written when serializing tabular content (write operation)",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "format"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "git"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for Git results",
+                  "examples": [
+                    "git"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Vendor type (always git)",
+                  "examples": [
+                    "git"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            },
+            "HTTPExecutionResult": {
+              "description": "Result of HTTP API request execution",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    1523
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "HTTP request failed: connection refused"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "HTTP-specific result data",
+                  "properties": {
+                    "body": {
+                      "anyOf": [
+                        {
+                          "description": "JSON-safe HTTP response body for JSON/text/CSV responses. Native file responses omit raw bytes and use file metadata instead.",
+                          "examples": [
+                            {
+                              "data": {
+                                "users": 152
+                              },
+                              "message": "Success"
+                            }
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "file": {
+                      "anyOf": [
+                        {
+                          "allOf": [
+                            {
+                              "$ref": "#/$defs/FilePayloadMetadata"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "headers": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "HTTP response headers",
+                      "examples": [
+                        {
+                          "Content-Type": "application/json",
+                          "X-RateLimit-Remaining": "42"
+                        }
+                      ],
+                      "type": "object"
+                    },
+                    "status_code": {
+                      "description": "HTTP response status code",
+                      "examples": [
+                        200
+                      ],
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "status_code"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "http"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for HTTP results",
+                  "examples": [
+                    "http"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Vendor type (always http)",
+                  "examples": [
+                    "http"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            },
+            "MongoDBExecutionResult": {
+              "description": "Result of MongoDB operation execution",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    125
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "Connection to MongoDB lost"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "MongoDB-specific result data",
+                  "properties": {
+                    "deleted_count": {
+                      "description": "Number of documents deleted (for delete operations)",
+                      "examples": [
+                        3
+                      ],
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "document_count": {
+                      "description": "Document count (for count_documents operation)",
+                      "examples": [
+                        42
+                      ],
+                      "type": "integer"
+                    },
+                    "documents": {
+                      "anyOf": [
+                        {
+                          "description": "Result documents for find or aggregate operations, or null when no document array was returned.",
+                          "examples": [
+                            [
+                              {
+                                "_id": "507f1f77bcf86cd799439011",
+                                "email": "alice@example.com",
+                                "name": "Alice"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "inserted_id": {
+                      "description": "Inserted document ID (for insert_one operation)",
+                      "examples": [
+                        "507f1f77bcf86cd799439011"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "matched_count": {
+                      "description": "Number of documents matched (for update operations)",
+                      "examples": [
+                        1
+                      ],
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "modified_count": {
+                      "description": "Number of documents modified (for update operations)",
+                      "examples": [
+                        1
+                      ],
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "operation_type": {
+                      "description": "MongoDB operation that was executed",
+                      "enum": [
+                        "find",
+                        "aggregate",
+                        "count_documents",
+                        "insert_one",
+                        "insert_many",
+                        "update_one",
+                        "delete_one",
+                        "update_many",
+                        "delete_many"
+                      ],
+                      "examples": [
+                        "find"
+                      ],
+                      "type": "string"
+                    },
+                    "upserted_count": {
+                      "description": "Number of documents upserted (for update operations)",
+                      "examples": [
+                        0
+                      ],
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "upserted_id": {
+                      "description": "Upserted document ID (for update operations with upsert)",
+                      "examples": [
+                        null
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "operation_type"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "mongodb"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for MongoDB results",
+                  "examples": [
+                    "mongodb"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Vendor type (mongodb)",
+                  "examples": [
+                    "mongodb"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            },
+            "ObjectRowsExecutionResult": {
+              "description": "Result of a row-normalized object/API operation",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    310
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "HubSpot rate limit exceeded"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "Object-row result data",
+                  "properties": {
+                    "column_names": {
+                      "anyOf": [
+                        {
+                          "description": "Column names present in the rows, or null when the result has no column metadata.",
+                          "examples": [
+                            [
+                              "hs_object_id",
+                              "email",
+                              "firstname"
+                            ]
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "has_more": {
+                      "description": "Whether another page is available",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "description": "Opaque provider cursor or next token for the next page, when available",
+                          "examples": [
+                            "1024"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "object_type": {
+                      "description": "Provider object API name",
+                      "examples": [
+                        "contacts"
+                      ],
+                      "type": "string"
+                    },
+                    "operation": {
+                      "description": "Connector operation that produced the object rows",
+                      "examples": [
+                        "search"
+                      ],
+                      "type": "string"
+                    },
+                    "provider_metadata": {
+                      "additionalProperties": true,
+                      "description": "Provider-safe execution metadata for diagnostics. Credentials, tokens, and secret values are never included.",
+                      "type": "object"
+                    },
+                    "row_count": {
+                      "description": "Number of rows returned in this page",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "description": "Normalized result rows, or null when the result has no row array.",
+                          "examples": [
+                            [
+                              {
+                                "email": "alice@example.com",
+                                "firstname": "Alice",
+                                "hs_object_id": "123"
+                              },
+                              {
+                                "email": "bob@example.com",
+                                "firstname": "Bob",
+                                "hs_object_id": "456"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "object_type",
+                    "rows",
+                    "row_count",
+                    "column_names",
+                    "next_cursor",
+                    "has_more"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "object_rows"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for object-row results",
+                  "examples": [
+                    "object_rows"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Object/API connector vendor type",
+                  "examples": [
+                    "hubspot"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            },
+            "S3ExecutionResult": {
+              "description": "Result of S3 object operation execution",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    120
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "S3 object not found"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "S3-specific result data",
+                  "properties": {
+                    "column_names": {
+                      "description": "Parsed field names (read operation)",
+                      "examples": [
+                        [
+                          "col_0",
+                          "col_1"
+                        ]
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "file": {
+                      "anyOf": [
+                        {
+                          "allOf": [
+                            {
+                              "$ref": "#/$defs/FilePayloadMetadata"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "format": {
+                      "description": "Detected, selected, or serialized file format",
+                      "enum": [
+                        "csv",
+                        "json",
+                        "file",
+                        "spreadsheet"
+                      ],
+                      "examples": [
+                        "spreadsheet"
+                      ],
+                      "type": "string"
+                    },
+                    "is_headless_csv": {
+                      "description": "Whether parsed CSV had no header row and synthetic column names were used",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "is_headless_spreadsheet": {
+                      "description": "Whether parsed spreadsheet data had no header row and synthetic column names were used",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "operation": {
+                      "description": "Executed S3 operation",
+                      "enum": [
+                        "read",
+                        "write"
+                      ],
+                      "examples": [
+                        "read"
+                      ],
+                      "type": "string"
+                    },
+                    "range": {
+                      "description": "Selected spreadsheet A1 range when supplied",
+                      "examples": [
+                        "A1:D200"
+                      ],
+                      "type": "string"
+                    },
+                    "row_count": {
+                      "description": "Number of parsed rows (read operation)",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "description": "Parsed data rows for tabular reads, or null when the operation returns no tabular rows.",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sheet": {
+                      "description": "Selected spreadsheet sheet name when format is spreadsheet",
+                      "examples": [
+                        "Orders"
+                      ],
+                      "type": "string"
+                    },
+                    "target_path": {
+                      "description": "Resolved S3 object key used for the operation",
+                      "examples": [
+                        "exports/users-2026-03-21.csv"
+                      ],
+                      "type": "string"
+                    },
+                    "written_bytes": {
+                      "description": "Number of bytes written (write operation)",
+                      "examples": [
+                        128
+                      ],
+                      "type": "integer"
+                    },
+                    "written_rows": {
+                      "description": "Number of rows written when serializing tabular content (write operation)",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "format"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "s3"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for S3 results",
+                  "examples": [
+                    "s3"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Vendor type (always s3)",
+                  "examples": [
+                    "s3"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            },
+            "SQLExecutionResult": {
+              "description": "Result of SQL-shaped query execution (PostgreSQL, MySQL, BigQuery)",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    245
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "Database connection timeout"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "SQL-specific result data",
+                  "properties": {
+                    "column_names": {
+                      "anyOf": [
+                        {
+                          "description": "Column names, or null when the result has no column metadata.",
+                          "examples": [
+                            [
+                              "id",
+                              "email",
+                              "last_login_at"
+                            ]
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "file": {
+                      "$ref": "#/$defs/FilePayloadMetadata"
+                    },
+                    "row_count": {
+                      "description": "Number of rows returned or serialized in the retained file",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "description": "Materialized result rows. File output keeps records in the retained file. Historical records can return null when no row array was stored.",
+                          "examples": [
+                            [
+                              {
+                                "email": "user1@example.com",
+                                "id": 1,
+                                "last_login_at": "2026-02-15T10:30:00Z"
+                              },
+                              {
+                                "email": "user2@example.com",
+                                "id": 2,
+                                "last_login_at": "2026-02-18T14:25:00Z"
+                              }
+                            ]
+                          ],
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "row_count"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "sql"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for SQL results",
+                  "examples": [
+                    "sql"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Vendor type (postgres, mysql, bigquery)",
+                  "examples": [
+                    "postgres"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            },
+            "WorkspaceFileExecutionResult": {
+              "description": "Result of Workspace file object operation execution",
+              "properties": {
+                "duration_ms": {
+                  "description": "Execution duration in milliseconds",
+                  "examples": [
+                    120
+                  ],
+                  "type": "integer"
+                },
+                "error": {
+                  "description": "Error message (only present if success is false)",
+                  "examples": [
+                    "Workspace file object not found"
+                  ],
+                  "type": "string"
+                },
+                "payload": {
+                  "description": "Workspace file-specific result data",
+                  "properties": {
+                    "column_names": {
+                      "description": "Parsed field names (read operation)",
+                      "examples": [
+                        [
+                          "col_0",
+                          "col_1"
+                        ]
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "file": {
+                      "anyOf": [
+                        {
+                          "allOf": [
+                            {
+                              "$ref": "#/$defs/FilePayloadMetadata"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "file_id": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "description": "Detected, selected, or serialized file format",
+                      "enum": [
+                        "csv",
+                        "json",
+                        "file"
+                      ],
+                      "examples": [
+                        "json"
+                      ],
+                      "type": "string"
+                    },
+                    "is_headless_csv": {
+                      "description": "Whether parsed CSV had no header row and synthetic column names were used",
+                      "examples": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "mime_type": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "description": "Executed Workspace file operation",
+                      "enum": [
+                        "read",
+                        "create",
+                        "update",
+                        "export"
+                      ],
+                      "examples": [
+                        "read"
+                      ],
+                      "type": "string"
+                    },
+                    "row_count": {
+                      "description": "Number of parsed rows (read operation)",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "description": "Parsed data rows for tabular reads, or null when the operation returns no tabular rows.",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "target_path": {
+                      "description": "Resolved stable Workspace file ID used for the operation",
+                      "examples": [
+                        "file-id"
+                      ],
+                      "type": "string"
+                    },
+                    "written_bytes": {
+                      "description": "Number of bytes written (create or update operation)",
+                      "examples": [
+                        128
+                      ],
+                      "type": "integer"
+                    },
+                    "written_rows": {
+                      "description": "Number of rows written when serializing tabular content (create or update operation)",
+                      "examples": [
+                        2
+                      ],
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "format"
+                  ],
+                  "type": "object"
+                },
+                "result_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutionResultResultType"
+                    },
+                    {
+                      "enum": [
+                        "workspace_file"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Type discriminator for Workspace file results",
+                  "examples": [
+                    "workspace_file"
+                  ]
+                },
+                "success": {
+                  "description": "Whether execution succeeded",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Vendor type (always google_workspace)",
+                  "examples": [
+                    "google_workspace"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "result_type",
+                "type",
+                "payload",
+                "duration_ms",
+                "success"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SQLExecutionResult"
+            },
+            {
+              "$ref": "#/$defs/MongoDBExecutionResult"
+            },
+            {
+              "$ref": "#/$defs/HTTPExecutionResult"
+            },
+            {
+              "$ref": "#/$defs/ObjectRowsExecutionResult"
+            },
+            {
+              "$ref": "#/$defs/FTPExecutionResult"
+            },
+            {
+              "$ref": "#/$defs/GitExecutionResult"
+            },
+            {
+              "$ref": "#/$defs/S3ExecutionResult"
+            },
+            {
+              "$ref": "#/$defs/WorkspaceFileExecutionResult"
+            }
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "parameters": {
+            "is_active": true,
+            "limit": 50
+          }
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Query executed successfully",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "duration_ms": 245,
+              "payload": {
+                "row_count": 2,
+                "rows": [
+                  {
+                    "email": "user1@example.com",
+                    "id": 1,
+                    "last_login_at": "2026-02-15T10:30:00Z"
+                  },
+                  {
+                    "email": "user2@example.com",
+                    "id": 2,
+                    "last_login_at": "2026-02-18T14:25:00Z"
+                  }
+                ]
+              },
+              "result_type": "sql",
+              "success": true,
+              "type": "postgres"
+            }
+          },
+          {
+            "status": "400",
+            "description": "Parameter validation failed or HTTP_ACKNOWLEDGEMENT_REJECTED. A rejected acknowledgement does not prove rollback; verify remote state before retrying a write.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or tenant mismatch",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Query execution or current delegated provider authority denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Query not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "408",
+            "description": "Query execution timeout",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Query execution failed, a dependency is unavailable, or HTTP_ACKNOWLEDGEMENT_UNCERTAIN. Missing or malformed acknowledgement evidence never confirms a write; verify remote state before retrying.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Query execution rate limit reached",
             "mediaTypes": [
               "application/json"
             ]

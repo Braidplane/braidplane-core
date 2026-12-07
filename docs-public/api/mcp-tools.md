@@ -1572,6 +1572,62 @@ REST responses
 - `403` Not authorized to read the selected query
 - `404` Query or organization not found
 
+## `execute_query`
+
+Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission. The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit.
+
+OpenAPI operation `executeQuery` uses `POST /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/execute`.
+
+REST responses
+
+- `200` Query executed successfully
+- `400` Parameter validation failed or HTTP_ACKNOWLEDGEMENT_REJECTED. A rejected acknowledgement does not prove rollback; verify remote state before retrying a write.
+- `401` Authentication required or tenant mismatch
+- `403` Query execution or current delegated provider authority denied
+- `404` Query not found
+- `408` Query execution timeout
+- `422` Query execution failed, a dependency is unavailable, or HTTP_ACKNOWLEDGEMENT_UNCERTAIN. Missing or malformed acknowledgement evidence never confirms a write; verify remote state before retrying.
+- `429` Query execution rate limit reached
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "parameters": {
+      "is_active": true,
+      "limit": 50
+    }
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "duration_ms": 245,
+  "payload": {
+    "row_count": 2,
+    "rows": [
+      {
+        "email": "user1@example.com",
+        "id": 1,
+        "last_login_at": "2026-02-15T10:30:00Z"
+      },
+      {
+        "email": "user2@example.com",
+        "id": 2,
+        "last_login_at": "2026-02-18T14:25:00Z"
+      }
+    ]
+  },
+  "result_type": "sql",
+  "success": true,
+  "type": "postgres"
+}
+```
+
 ## `archive_query`
 
 Soft-deletes a query. Normal query list, get, update, and execute paths treat deleted queries as not found.

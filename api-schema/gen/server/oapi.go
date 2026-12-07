@@ -47153,6 +47153,24 @@ func (response ExecuteQuery400JSONResponse) VisitExecuteQueryResponse(ctx fiber.
 	return ctx.JSON(&response)
 }
 
+type ExecuteQuery401JSONResponse ErrorResponse
+
+func (response ExecuteQuery401JSONResponse) VisitExecuteQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ExecuteQuery403JSONResponse ErrorResponse
+
+func (response ExecuteQuery403JSONResponse) VisitExecuteQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ExecuteQuery404JSONResponse ErrorResponse
 
 func (response ExecuteQuery404JSONResponse) VisitExecuteQueryResponse(ctx fiber.Ctx) error {
@@ -47176,6 +47194,15 @@ type ExecuteQuery422JSONResponse ErrorResponse
 func (response ExecuteQuery422JSONResponse) VisitExecuteQueryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type ExecuteQuery429JSONResponse ErrorResponse
+
+func (response ExecuteQuery429JSONResponse) VisitExecuteQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

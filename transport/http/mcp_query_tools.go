@@ -60,6 +60,28 @@ func (s *server) prepareMCPGetQuery(raw json.RawMessage) (MCPInvocation, error) 
 	}, nil
 }
 
+func (s *server) prepareMCPExecuteQuery(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpQueryTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	var args struct {
+		Body api.ExecuteQueryRequest `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Execute, Resource: model.ResourceQueries, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "query.execute"); err != nil {
+				return nil, err
+			}
+			return s.executeSavedQuery(ctx, org, target.DataSourceSlug, target.Slug, reqctx.AuditActor(ctx), args.Body.Parameters)
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPArchiveQuery(raw json.RawMessage) (MCPInvocation, error) {
 	return prepareMCPQueryLifecycle(raw, model.Delete, s.queriesService.Delete)
 }
