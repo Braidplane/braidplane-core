@@ -74,14 +74,13 @@ func delegatedTriggerToolSchema(raw json.RawMessage, operation string) (json.Raw
 	}
 
 	enabled := `{"const":"schedule"}`
-	activation := ""
 	if operation == "updatePipelineTrigger" {
 		enabled = `{"enum":["schedule","webhook"]}`
-		activation = `,{"required":["completion"],"properties":{
-			"type":{"const":"completion"},"enabled":{"const":true},
-			"completion":{"required":["execution_grant_enabled"],"properties":{"execution_grant_enabled":{"const":true}},"not":{"required":["artifact_handoff"]}}
-		}}`
 	}
+	const activation = `,{"required":["completion"],"properties":{
+		"type":{"const":"completion"},"enabled":{"const":true},
+		"completion":{"required":["execution_grant_enabled"],"properties":{"execution_grant_enabled":{"const":true}},"not":{"required":["artifact_handoff"]}}
+	}}`
 	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"anyOf":[
 		{"anyOf":[
 			{"required":["type"],"properties":{"type":` + enabled + `}},

@@ -7964,9 +7964,12 @@ paths:
         Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source.
         Automatic retries use the failed run's captured deployment.
         Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
-        authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
-        project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
-        downstream deployment. Keep the completion trigger and its execution grant disabled.
+        authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create
+        and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline,
+        and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires
+        read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin
+        the currently deployed authored version. Activation requires an unprotected environment and a captured
+        resolution. Delegated completion activation supports ordinary runs without artifact handoff.
         Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines

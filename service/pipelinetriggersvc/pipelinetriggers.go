@@ -32,7 +32,7 @@ func (s *service) CreatePipelineTrigger(
 		// shortcut: admit webhook creation once its one-time key can be delivered through a secure interaction
 		return nil, ErrDelegatedWebhookIssuance
 	}
-	ctx, err := delegatedTriggerDefinition(ctx, newTrigger.Type, newTrigger.Enabled, newTrigger.CompletionConfig, false)
+	ctx, err := delegatedTriggerDefinition(ctx, newTrigger.Type, newTrigger.Enabled, newTrigger.CompletionConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +330,7 @@ func (s *service) UpdatePipelineTrigger(
 	update model.UpdatePipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
-	ctx, err := delegatedTriggerDefinition(ctx, update.Type, update.Enabled, update.CompletionConfig, true)
+	ctx, err := delegatedTriggerDefinition(ctx, update.Type, update.Enabled, update.CompletionConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -438,11 +438,11 @@ func (s *service) UpdatePipelineTrigger(
 	return updated, nil
 }
 
-func delegatedTriggerDefinition(ctx context.Context, kind model.PipelineTriggerType, enabled bool, completion *model.PipelineTriggerCompletionConfig, updating bool) (context.Context, error) {
+func delegatedTriggerDefinition(ctx context.Context, kind model.PipelineTriggerType, enabled bool, completion *model.PipelineTriggerCompletionConfig) (context.Context, error) {
 	if authorization.DelegatedSource(ctx) == "" {
 		return ctx, nil
 	}
-	if updating && enabled && kind == model.PipelineTriggerTypeCompletion && standingCompletionConfig(completion) {
+	if enabled && kind == model.PipelineTriggerTypeCompletion && standingCompletionConfig(completion) {
 		return postgres.WithConsistentSnapshot(ctx), nil
 	}
 	if enabled && kind != model.PipelineTriggerTypeSchedule && kind != model.PipelineTriggerTypeWebhook || completion != nil && completion.ExecutionGrantEnabled {

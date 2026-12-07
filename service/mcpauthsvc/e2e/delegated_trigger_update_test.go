@@ -234,7 +234,7 @@ WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored
 			_, err := db.Exec(cleanup, "UPDATE pipeline_deployments SET current_resolution_digest=NULL WHERE id=$1", deploymentID)
 			require.NoError(t, err)
 			_, err = db.Exec(cleanup, `DELETE FROM pipeline_triggers WHERE project_environment_id=71
-AND slug IN ('standing-create-user','standing-create-machine')`)
+AND slug IN ('standing-create-user','standing-create-machine','standing-completion-rest','standing-completion-user','standing-completion-machine')`)
 			require.NoError(t, err)
 		})
 
@@ -352,6 +352,7 @@ WHERE id=(SELECT current_version_id FROM pipeline_deployments WHERE id=$2)`
 		failure := request(t, http.MethodPut, completionPath, writer, activeCompletion, http.StatusForbidden)
 		require.Contains(t, failure, "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
 		requireMCPErrorCode(t, legacyCall(machine, "update_pipeline_trigger", completionArgs(activeCompletion), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+		requireMCPErrorCode(t, legacyCall(machine, tool, args(withSlug("standing-completion-machine", activeCompletion)), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
 		var stillDisabled bool
 		require.NoError(t, db.QueryRow(ctx, "SELECT NOT enabled FROM pipeline_triggers WHERE id=122").Scan(&stillDisabled))
 		require.True(t, stillDisabled)
@@ -374,6 +375,39 @@ JOIN mcp_oauth_grants g ON (g.issuer,g.audience)=(d.issuer,d.audience)
 JOIN mcp_oauth_credentials c ON c.grant_id=g.grant_id
 WHERE tr.id=122 AND tr.enabled AND d.operation='updatePipelineTrigger' AND c.credential_hash=$1
 )`, oauthflow.HashState(principal.token)).Scan(&exactOrigin))
+			require.True(t, exactOrigin)
+		}
+
+		exec(`DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=122 AND target_id=71`)
+		missingDownstream := withSlug("standing-completion-user", activeCompletion)
+		request(t, http.MethodPost, path, writer, missingDownstream, http.StatusForbidden)
+		requireMCPErrorCode(t, call(writer, tool, args(missingDownstream), http.StatusOK), "AUTH_FORBIDDEN")
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,122,'resource','pipelines',71)`)
+
+		for _, principal := range []struct {
+			token, slug string
+			call        triggerUpdateCall
+		}{{writer, "standing-completion-rest", nil}, {writer, "standing-completion-user", call}, {machine, "standing-completion-machine", legacyCall}} {
+			body := withSlug(principal.slug, activeCompletion)
+			var result string
+			if principal.call == nil {
+				result = request(t, http.MethodPost, path, principal.token, body, http.StatusCreated)
+			} else {
+				result = mcpStructuredResult(t, principal.call(principal.token, tool, args(body), http.StatusOK))
+			}
+			require.Contains(t, result, `"execution_grant_enabled":true`)
+			require.NotContains(t, result, `"webhook_secret"`)
+			var exactOrigin bool
+			require.NoError(t, db.QueryRow(ctx, `SELECT EXISTS (
+SELECT 1 FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers tr ON (tr.id,tr.revision)=(d.pipeline_trigger_id,d.trigger_revision)
+JOIN mcp_oauth_grants g ON (g.issuer,g.audience)=(d.issuer,d.audience)
+  AND (g.grant_id=d.user_grant_id OR g.machine_client_id=d.machine_client_id)
+JOIN mcp_oauth_credentials c ON c.grant_id=g.grant_id
+WHERE tr.project_environment_id=71 AND tr.slug=$1 AND tr.enabled
+  AND d.operation='createPipelineTrigger' AND c.credential_hash=$2
+)`, principal.slug, oauthflow.HashState(principal.token)).Scan(&exactOrigin))
 			require.True(t, exactOrigin)
 		}
 	})

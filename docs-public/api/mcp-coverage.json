@@ -1289,9 +1289,9 @@
     {
       "id": "createPipelineTrigger",
       "status": "partial_tool",
-      "effects": "creates a schedule or disabled completion trigger",
-      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
-      "pendingVariant": "Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.",
+      "effects": "creates a schedule or ordinary completion trigger",
+      "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
+      "pendingVariant": "Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.",
       "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
@@ -1316,7 +1316,7 @@
           "pipeline_triggers:update=project_environments",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated creation binds enabled schedule revisions to their OAuth origin and admits disabled completion definitions without issuing credentials"
+        "conditions": "Delegated creation binds enabled schedule or ordinary completion revisions to their origin. Enabled completion creation also requires read on both pipelines."
       }
     },
     {
@@ -29284,12 +29284,12 @@
       "name": "create_pipeline_trigger",
       "operation": "createPipelineTrigger",
       "successStatus": "201",
-      "effect": "creates a schedule or disabled completion trigger",
-      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
+      "effect": "creates a schedule or ordinary completion trigger",
+      "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -29920,6 +29920,34 @@
                             "execution_grant_enabled": {
                               "const": false
                             }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "completion"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "completion"
+                        },
+                        "enabled": {
+                          "const": true
+                        },
+                        "completion": {
+                          "required": [
+                            "execution_grant_enabled"
+                          ],
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": true
+                            }
+                          },
+                          "not": {
+                            "required": [
+                              "artifact_handoff"
+                            ]
                           }
                         }
                       }
