@@ -178,6 +178,20 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline not found
 
+## `validate_pipeline`
+
+Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
+ Oversized results retain the validation verdict and any stored record identifiers, with details_truncated set. Use get_pipeline_validation_result or get_drift_impact_report to check the retained record when an identifier is present.
+
+OpenAPI operation `validatePipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation`.
+
+REST responses
+
+- `200` Pipeline validation completed
+- `400` Invalid input (malformed JSON or malformed request shape)
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+
 ## `list_pipeline_validation_results`
 
 Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.

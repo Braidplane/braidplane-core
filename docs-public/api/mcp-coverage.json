@@ -6751,9 +6751,10 @@
     },
     {
       "id": "validatePipeline",
-      "status": "pending_adapter",
-      "effects": "read or validation history write",
-      "acceptance": "Verify exact target and REST parity for unrecorded validation and separately authorized history recording",
+      "status": "tool",
+      "effects": "validates a candidate and may record failed validation or contract impact",
+      "acceptance": "exact environment and saved input authority, with independent consent and policy for writes",
+      "tool": "validate_pipeline",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation",
@@ -9921,6 +9922,1661 @@
           {
             "status": "404",
             "description": "Pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "validate_pipeline",
+      "operation": "validatePipeline",
+      "successStatus": "200",
+      "effect": "validates a candidate and may record failed validation or contract impact",
+      "acceptance": "exact environment and saved input authority, with independent consent and policy for writes",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation",
+        "description": "Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.\n Oversized results retain the validation verdict and any stored record identifiers, with details_truncated set. Use get_pipeline_validation_result or get_drift_impact_report to check the retained record when an identifier is present.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "PipelineIncrementalSourceContract": {
+              "description": "Optional source-step checkpoint contract for incremental execution. Only query steps can own source checkpoints; absence of this object means a full source read.",
+              "properties": {
+                "checkpoint_kind": {
+                  "description": "Checkpoint value shape used by the connector operation.",
+                  "enum": [
+                    "watermark",
+                    "cursor"
+                  ],
+                  "examples": [
+                    "watermark"
+                  ],
+                  "type": "string"
+                },
+                "cursor": {
+                  "description": "Connector-native cursor token name for cursor checkpoint operations.",
+                  "examples": [
+                    "next_page_token"
+                  ],
+                  "type": "string"
+                },
+                "dedupe_key": {
+                  "description": "Optional record identity used by downstream transforms or sinks to tolerate overlap.",
+                  "examples": [
+                    "id"
+                  ],
+                  "type": "string"
+                },
+                "field": {
+                  "description": "Source field used for watermark comparisons.",
+                  "examples": [
+                    "updated_at"
+                  ],
+                  "type": "string"
+                },
+                "lookback_window": {
+                  "description": "Optional positive duration overlap for watermark reads to tolerate late-arriving records.",
+                  "examples": [
+                    "15m"
+                  ],
+                  "type": "string"
+                },
+                "ordering": {
+                  "description": "Stable ordering fields used when the watermark field alone is not unique.",
+                  "examples": [
+                    [
+                      "updated_at",
+                      "id"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "PipelineInputContractAttachment": {
+              "additionalProperties": false,
+              "description": "Independent requirement for one named transform input. Property names belong to the dataset, without SQL relation prefixes.",
+              "oneOf": [
+                {
+                  "required": [
+                    "contract"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "contract_ref"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    },
+                    {
+                      "properties": {
+                        "representation": {
+                          "enum": [
+                            "rows",
+                            "json",
+                            "csv"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                },
+                "contract_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineODCSContractRef"
+                    },
+                    {
+                      "properties": {
+                        "representation": {
+                          "enum": [
+                            "rows",
+                            "json",
+                            "csv"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "PipelineInputSpec": {
+              "additionalProperties": false,
+              "description": "Declares the one run-scoped JSON payload accepted by this pipeline.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PipelineInputSpecWithNonJSONOutputContract"
+                  }
+                ]
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "output_contract"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "output_contract_ref"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "output_contract": {
+                  "$ref": "#/$defs/PipelineSchemaContract"
+                },
+                "output_contract_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineODCSContractRef"
+                    },
+                    {
+                      "properties": {
+                        "representation": {
+                          "enum": [
+                            "json"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "representation",
+                        "root_shape"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "Exact ODCS reference with JSON representation and an explicit object or array root_shape."
+                }
+              },
+              "type": "object"
+            },
+            "PipelineInputSpecWithNonJSONOutputContract": {
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
+              "properties": {
+                "output_contract": {
+                  "properties": {
+                    "representation": {
+                      "not": {
+                        "enum": [
+                          "json"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "representation"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "output_contract"
+              ],
+              "type": "object"
+            },
+            "PipelineInputStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "input": {
+                      "$ref": "#/$defs/PipelineInputSpec"
+                    },
+                    "kind": {
+                      "enum": [
+                        "input"
+                      ],
+                      "examples": [
+                        "input"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "input"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "PipelineMetadata": {
+              "description": "Human and machine identifiers for the pipeline.",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "slug",
+                "name"
+              ],
+              "type": "object"
+            },
+            "PipelineODCSContractRef": {
+              "additionalProperties": false,
+              "description": "Exact project-owned ODCS schema object pinned to one immutable revision. Resolution occurs on the server.",
+              "properties": {
+                "contract_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "representation": {
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv",
+                    "file",
+                    "multipart_form"
+                  ],
+                  "type": "string"
+                },
+                "revision_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    },
+                    {
+                      "not": {
+                        "enum": [
+                          "latest"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
+                },
+                "root_shape": {
+                  "enum": [
+                    "array",
+                    "object"
+                  ],
+                  "type": "string"
+                },
+                "schema_object_id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "revision_slug",
+                "schema_object_id"
+              ],
+              "type": "object"
+            },
+            "PipelineQueryRef": {
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "output_contract",
+                      "output_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "Defines the data source operation to execute in a query step. Supports saved queries (operation_ref), inline definitions (operation_inline), and all connector types.",
+              "properties": {
+                "data_source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline-scoped logical data-source reference resolved through environment bindings."
+                },
+                "include_csv_record_ordinal": {
+                  "description": "For structured FTP, Git, and S3 CSV reads, append the 1-based integer csv_record_ordinal column to the pipeline query result.",
+                  "type": "boolean"
+                },
+                "incremental": {
+                  "$ref": "#/$defs/PipelineIncrementalSourceContract"
+                },
+                "operation_inline": {
+                  "additionalProperties": true,
+                  "description": "Optional inline operation definition.",
+                  "type": "object"
+                },
+                "operation_ref": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "operation_type": {
+                  "description": "Operation type identifier. Must match the connector type of the referenced data source.",
+                  "enum": [
+                    "sql",
+                    "bigquery",
+                    "google_workspace",
+                    "snowflake",
+                    "http",
+                    "hubspot",
+                    "ftp",
+                    "mongodb",
+                    "git",
+                    "s3",
+                    "stripe",
+                    "registered"
+                  ],
+                  "examples": [
+                    "sql"
+                  ],
+                  "type": "string"
+                },
+                "output_contract": {
+                  "$ref": "#/$defs/PipelineSchemaContract"
+                },
+                "output_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "parameters": {
+                  "additionalProperties": true,
+                  "description": "Query parameter map. Values may be literals or runtime step references.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "data_source_ref",
+                "operation_type"
+              ],
+              "type": "object"
+            },
+            "PipelineQueryStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "query"
+                      ],
+                      "examples": [
+                        "query"
+                      ],
+                      "type": "string"
+                    },
+                    "query": {
+                      "$ref": "#/$defs/PipelineQueryRef"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "query"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "PipelineSchemaContract": {
+              "description": "Optional structural contract for runtime validation and diagnostics.",
+              "properties": {
+                "fields": {
+                  "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineSchemaContractField"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "name": {
+                  "description": "Optional source-level contract label; an empty value represents an unnamed contract.",
+                  "examples": [
+                    "users_rows"
+                  ],
+                  "type": "string"
+                },
+                "representation": {
+                  "description": "Output payload representation expected at this boundary.",
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv",
+                    "file",
+                    "multipart_form"
+                  ],
+                  "examples": [
+                    "rows"
+                  ],
+                  "type": "string"
+                },
+                "root_shape": {
+                  "description": "Expected root container shape for JSON payloads.",
+                  "enum": [
+                    "array",
+                    "object"
+                  ],
+                  "examples": [
+                    "array"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "PipelineSchemaContractField": {
+              "properties": {
+                "description": {
+                  "examples": [
+                    "User email address"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "examples": [
+                    "email"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "nullable": {
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "precision": {
+                  "description": "Required for decimal fields; maximum coefficient digits at the declared scale.",
+                  "maximum": 38,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "required": {
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "scale": {
+                  "description": "Required for decimal fields; fractional digits, at most precision. Decimal contract validation rejects inexact values; SQL casts quantize half-even explicitly.",
+                  "maximum": 38,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": {
+                  "description": "Logical field type used by pipeline contracts.",
+                  "enum": [
+                    "string",
+                    "number",
+                    "integer",
+                    "decimal",
+                    "boolean",
+                    "object",
+                    "array",
+                    "datetime"
+                  ],
+                  "examples": [
+                    "string"
+                  ],
+                  "type": "string"
+                },
+                "validations": {
+                  "$ref": "#/$defs/PipelineSchemaContractFieldValidations"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "required"
+              ],
+              "type": "object"
+            },
+            "PipelineSchemaContractFieldValidations": {
+              "additionalProperties": false,
+              "description": "Optional field-level contract validations enforced as contract failures.",
+              "properties": {
+                "enum": {
+                  "description": "Accepted literal values for string, number, integer, or boolean fields.",
+                  "examples": [
+                    [
+                      "active",
+                      "paused"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/PipelineSchemaContractValidationLiteral"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "format": {
+                  "description": "Known string format constraint.",
+                  "enum": [
+                    "email",
+                    "uuid",
+                    "url"
+                  ],
+                  "examples": [
+                    "email"
+                  ],
+                  "type": "string"
+                },
+                "max": {
+                  "$ref": "#/$defs/PipelineSchemaContractValidationBound"
+                },
+                "max_length": {
+                  "description": "Maximum string or array length.",
+                  "examples": [
+                    255
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "min": {
+                  "$ref": "#/$defs/PipelineSchemaContractValidationBound"
+                },
+                "min_length": {
+                  "description": "Minimum string or array length.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "unique": {
+                  "description": "Requires field values to be unique within row-like payloads when runtime data is available.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "PipelineSchemaContractValidationBound": {
+              "description": "Numeric or RFC3339 datetime bound used by min/max validations.",
+              "examples": [
+                "2026-01-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "format": "double",
+                  "not": {
+                    "type": "integer"
+                  },
+                  "type": "number"
+                },
+                {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              ]
+            },
+            "PipelineSchemaContractValidationLiteral": {
+              "description": "Literal value used by contract field enum validations.",
+              "examples": [
+                "active"
+              ],
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "format": "double",
+                  "not": {
+                    "type": "integer"
+                  },
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "PipelineSinkSpec": {
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "input_contract",
+                      "input_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "Optional delivery definition for terminal pipeline output.",
+              "properties": {
+                "config": {
+                  "additionalProperties": true,
+                  "description": "Backend-specific sink options. FTP and Git file sinks accept path, format, delimiter, has_header, overwrite, sheet, and range. S3 sinks accept key, bucket, format, delimiter, has_header, overwrite, sheet, range, content_type, and metadata.",
+                  "type": "object"
+                },
+                "data_source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline-scoped logical data-source reference resolved through environment bindings."
+                },
+                "empty_input_policy": {
+                  "description": "Explicit policy for zero-row input. skip records a no-op without dispatch; reject fails before dispatch. Omission retains connector behavior (SQL skips empty rows). Does not override input-contract validation.",
+                  "enum": [
+                    "skip",
+                    "reject"
+                  ],
+                  "type": "string"
+                },
+                "idempotency_class": {
+                  "description": "Required replay strategy for the sink operation. See doc/PIPELINE_DATA_MODEL.md#idempotency-and-replay-safety for the canonical class definitions, provider evidence requirements, and retry decisions. naturally_idempotent repeats the same deterministic external effect; idempotent_with_key passes a stable provider key; deduplicated_by_ledger blocks re-delivery after an uncertain durable attempt; unsafe is never retried automatically after an attempt begins.",
+                  "enum": [
+                    "naturally_idempotent",
+                    "idempotent_with_key",
+                    "deduplicated_by_ledger",
+                    "unsafe"
+                  ],
+                  "examples": [
+                    "idempotent_with_key"
+                  ],
+                  "type": "string"
+                },
+                "input": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of an input, query, or transform step consumed by this sink."
+                },
+                "input_contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    }
+                  ],
+                  "description": "Optional expected schema of sink input payload."
+                },
+                "input_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "operation_inline": {
+                  "additionalProperties": true,
+                  "description": "Optional inline operation definition.",
+                  "type": "object"
+                },
+                "operation_ref": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "operation_type": {
+                  "description": "Operation type identifier for sink delivery. Must match the connector type of the referenced data source and determines delivery routing.",
+                  "enum": [
+                    "sql",
+                    "bigquery",
+                    "google_workspace",
+                    "snowflake",
+                    "http",
+                    "hubspot",
+                    "ftp",
+                    "mongodb",
+                    "git",
+                    "s3"
+                  ],
+                  "examples": [
+                    "sql"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "input",
+                "data_source_ref",
+                "operation_type",
+                "idempotency_class"
+              ],
+              "type": "object"
+            },
+            "PipelineSinkStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "sink"
+                      ],
+                      "examples": [
+                        "sink"
+                      ],
+                      "type": "string"
+                    },
+                    "sink": {
+                      "$ref": "#/$defs/PipelineSinkSpec"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "sink"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "PipelineSpec": {
+              "description": "Canonical pipeline spec persisted in pipeline storage. Executable pipelines require one weakly connected data-flow graph; multiple sources and sinks are allowed. Draft save and formatting preserve incomplete/disconnected work without executable validation.\n",
+              "properties": {
+                "metadata": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineMetadata"
+                    }
+                  ],
+                  "description": "Stable pipeline identity used by runtime and storage indexing."
+                },
+                "steps": {
+                  "description": "Ordered executable steps. A sink step is optional for query-only pipelines; runtime validation requires at least one sink when any transform step exists.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineStep"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "metadata",
+                "steps"
+              ],
+              "type": "object"
+            },
+            "PipelineStep": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PipelineInputStep"
+                },
+                {
+                  "$ref": "#/$defs/PipelineQueryStep"
+                },
+                {
+                  "$ref": "#/$defs/PipelineTransformStep"
+                },
+                {
+                  "$ref": "#/$defs/PipelineSinkStep"
+                }
+              ]
+            },
+            "PipelineStepBase": {
+              "properties": {
+                "kind": {
+                  "$ref": "#/$defs/PipelineStepKind"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "kind",
+                "slug"
+              ],
+              "type": "object"
+            },
+            "PipelineStepKind": {
+              "enum": [
+                "input",
+                "query",
+                "transform",
+                "sink"
+              ],
+              "examples": [
+                "query"
+              ],
+              "type": "string"
+            },
+            "PipelineTransformSpec": {
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "input_contracts",
+                      "input_contract"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "input_contracts",
+                      "input_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "input_contract",
+                      "input_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "output_contract",
+                      "output_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "SQL transform definition executed against upstream step output.",
+              "properties": {
+                "input_contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    }
+                  ],
+                  "description": "Optional expected schema of the transform input payload."
+                },
+                "input_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "input_contracts": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/PipelineInputContractAttachment"
+                  },
+                  "description": "Requirements keyed by existing `inputs` names. Mutually exclusive with the combined input contract/reference, including single-input transforms.",
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "inputs": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "description": "Named upstream step outputs available to transform SQL as virtual input relations. Map keys must be valid unquoted SQL relation identifiers and values are input, query, or transform step slugs.",
+                  "examples": [
+                    {
+                      "accounts": "fetch-accounts",
+                      "orders": "fetch-orders"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "output_contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    }
+                  ],
+                  "description": "Optional schema assertion applied to transform output."
+                },
+                "output_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "output_kind": {
+                  "description": "CSV uses projection-order columns, comma delimiters, a header even for empty results, UTF-8 and LF. Use ORDER BY on projected fields for deterministic row order.",
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv"
+                  ],
+                  "examples": [
+                    "rows"
+                  ],
+                  "type": "string"
+                },
+                "sql": {
+                  "description": "SQL SELECT statement for transform execution. Bounded normalization supports searched CASE, COALESCE, NULLIF, one-argument TRIM, LOWER, UPPER, explicit DECIMAL casts, and STR_TO_DATE/DATE_FORMAT with literal %Y-%m-%d, %d.%m.%Y or %d/%m/%Y calendar-date formats. STR_TO_DATE returns an ISO date string without a timezone. TRY accepts a numeric CAST or STR_TO_DATE and returns NULL on conversion failure. Unsupported functions and date formats reject before execution.",
+                  "examples": [
+                    "SELECT id, email FROM input_rows"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sql",
+                "output_kind",
+                "inputs"
+              ],
+              "type": "object"
+            },
+            "PipelineTransformStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "transform"
+                      ],
+                      "examples": [
+                        "transform"
+                      ],
+                      "type": "string"
+                    },
+                    "transform": {
+                      "$ref": "#/$defs/PipelineTransformSpec"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "transform"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "PipelineValidationRequest": {
+              "additionalProperties": false,
+              "description": "Request to validate a canonical pipeline spec.",
+              "properties": {
+                "spec": {
+                  "$ref": "#/$defs/PipelineSpec"
+                }
+              },
+              "required": [
+                "spec"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PipelineValidationRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "DriftImpactChange": {
+              "properties": {
+                "after": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "before": {
+                  "$ref": "#/$defs/DriftImpactValue"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "reason_code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                }
+              },
+              "required": [
+                "kind",
+                "path",
+                "before",
+                "after",
+                "severity",
+                "reason_code"
+              ],
+              "type": "object"
+            },
+            "DriftImpactImpact": {
+              "properties": {
+                "edge_slug": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "pipeline",
+                    "step",
+                    "edge",
+                    "sink",
+                    "run",
+                    "unknown_consumer"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "step_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "kind",
+                "severity",
+                "message"
+              ],
+              "type": "object"
+            },
+            "DriftImpactReportPreview": {
+              "description": "Validation-only drift or impact preview that is not persisted.",
+              "properties": {
+                "changes": {
+                  "items": {
+                    "$ref": "#/$defs/DriftImpactChange"
+                  },
+                  "type": "array"
+                },
+                "impacts": {
+                  "items": {
+                    "$ref": "#/$defs/DriftImpactImpact"
+                  },
+                  "type": "array"
+                },
+                "severity": {
+                  "$ref": "#/$defs/DriftImpactReportSeverity"
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "summary",
+                "changes",
+                "impacts"
+              ],
+              "type": "object"
+            },
+            "DriftImpactReportSeverity": {
+              "enum": [
+                "safe",
+                "warning",
+                "breaking"
+              ],
+              "type": "string"
+            },
+            "DriftImpactValue": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "format": "double",
+                      "not": {
+                        "type": "integer"
+                      },
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineDataSourceRefSyncItem": {
+              "description": "One pipeline logical data-source ref sync result.",
+              "properties": {
+                "data_source_ref_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "data_source_type": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/DataSourceType"
+                        }
+                      ],
+                      "description": "Inferred concrete data-source type, or null when the spec requirement is intentionally left for explicit binding."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline that owns the logical ref."
+                },
+                "required_capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/DataSourceRefCapability"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/PipelineDataSourceRefSyncStatus"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "data_source_ref_slug",
+                "data_source_type",
+                "required_capabilities",
+                "status"
+              ],
+              "type": "object"
+            },
+            "PipelineDataSourceRefSyncResult": {
+              "description": "Logical data-source refs discovered from a pipeline spec and synced before environment binding resolution.",
+              "properties": {
+                "data_source_refs": {
+                  "description": "Pipeline-scoped logical refs seen in the spec and their idempotent sync result.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineDataSourceRefSyncItem"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "data_source_refs"
+              ],
+              "type": "object"
+            },
+            "PipelineDataSourceRefSyncStatus": {
+              "description": "Idempotent action taken for one logical ref during spec sync.",
+              "enum": [
+                "created",
+                "updated",
+                "unchanged"
+              ],
+              "type": "string"
+            },
+            "PipelineValidationDiagnostic": {
+              "description": "One validation finding for a submitted pipeline spec. ODCS conversion failures use ODCS-prefixed converter codes, identify the affected contract-reference port in field and step_slug, and include the safe revision structural path and corrective instruction in message. No authored values are returned.",
+              "properties": {
+                "code": {
+                  "description": "Stable machine-readable diagnostic code.",
+                  "examples": [
+                    "PIPELINE_INVALID_INPUT"
+                  ],
+                  "type": "string"
+                },
+                "data_source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Logical data-source reference value from the submitted pipeline spec."
+                },
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Logical data-source ref slug involved in the diagnostic, when resolution reached a ref record."
+                },
+                "data_source_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "description": "Actual connector type involved in the diagnostic, when known."
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Project environment used for logical data-source ref resolution."
+                },
+                "expected_data_source_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "description": "Expected connector type declared by the logical data-source ref, when known."
+                },
+                "field": {
+                  "description": "Best-effort canonical field path for the issue.",
+                  "examples": [
+                    "steps[0].query"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "description": "Safe validation message suitable for UI and CLI output.",
+                  "examples": [
+                    "query target must set exactly one of operation_ref or operation_inline"
+                  ],
+                  "type": "string"
+                },
+                "required_capability": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceRefCapability"
+                    }
+                  ],
+                  "description": "Required data-source capability involved in the diagnostic, when known."
+                },
+                "resolved_data_source_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Concrete data-source slug selected by the environment binding, when resolution succeeded before a later validation failure."
+                },
+                "severity": {
+                  "description": "Severity of the validation diagnostic.",
+                  "enum": [
+                    "error",
+                    "warning"
+                  ],
+                  "examples": [
+                    "error"
+                  ],
+                  "type": "string"
+                },
+                "step_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "field",
+                "message"
+              ],
+              "type": "object"
+            },
+            "PipelineValidationResponse": {
+              "description": "Structured result for pipeline spec validation.",
+              "properties": {
+                "data_source_ref_sync": {
+                  "$ref": "#/$defs/PipelineDataSourceRefSyncResult"
+                },
+                "diagnostics": {
+                  "description": "Diagnostics that can be rendered by the frontend builder or printed by CLI tooling.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineValidationDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "impact_report": {
+                  "$ref": "#/$defs/DriftImpactReportPreview"
+                },
+                "valid": {
+                  "description": "Whether the supplied pipeline spec passed validation.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "valid",
+                "diagnostics",
+                "data_source_ref_sync"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "allOf": [
+            {
+              "$ref": "#/$defs/PipelineValidationResponse"
+            },
+            {
+              "properties": {
+                "details_truncated": {
+                  "description": "Indicates that diagnostics, source-binding details and impact details were omitted to fit the MCP result limit.",
+                  "type": "boolean"
+                },
+                "impact_report_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Retained impact report identifier, when stored and the response was truncated."
+                },
+                "validation_result_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Retained validation history identifier, when stored and the response was truncated."
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline validation completed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (malformed JSON or malformed request shape)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
             "mediaTypes": [
               "application/json"
             ]

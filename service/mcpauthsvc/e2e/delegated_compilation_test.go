@@ -261,11 +261,11 @@ VALUES (10,15,203,'resource','datasources',107)`)
 	planCount(1)
 	// This SQL validation uses cached schema and never loads the saved statement.
 	t.Run("validation separates read consent from saved results", func(t *testing.T) {
-		checkDelegatedValidation(t, db, authored, readOnly, writer, machine, request)
+		checkDelegatedValidation(t, db, authored, readOnly, writer, machine, request, server, tokens)
 	})
 }
 
-func checkDelegatedValidation(t *testing.T, db *pgxpool.Pool, authored, readOnly, writer, machine string, request func(*testing.T, string, string, string, string, int) string) {
+func checkDelegatedValidation(t *testing.T, db *pgxpool.Pool, authored, readOnly, writer, machine string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/catalog-qa/pipeline-validation"
 	const changed = `{"metadata":{"slug":"catalog","name":"Synthetic validation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
@@ -275,6 +275,13 @@ func checkDelegatedValidation(t *testing.T, db *pgxpool.Pool, authored, readOnly
 		t.Helper()
 		return request(t, http.MethodPost, path, token, `{"spec":`+spec+`}`, status)
 	}
+	const environment = "catalog-qa"
+	const tool = "validate_pipeline"
+	permissionsArgs := func(env, spec string) string {
+		return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":%q},"body":{"spec":%s}}`, env, spec)
+	}
+	modern := newMCPFixtureCall(t, server, tokens)
+	legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
 	t.Cleanup(func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `
 ALTER TABLE drift_impact_reports DROP CONSTRAINT IF EXISTS fixture_refuse_impact_report;
@@ -297,6 +304,11 @@ SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environme
 	reports := validate(t, path, readOnly, changed, http.StatusOK)
 	require.Contains(t, reports, "PIPELINE_CONTRACT_IMPACT_BREAKING")
 	require.NotContains(t, reports, "impact_report")
+	require.JSONEq(t, reports, mcpStructuredResult(t, modern(readOnly, tool, permissionsArgs(environment, changed), http.StatusOK)))
+	duplicate := strings.Replace(changed, `"slug":"catalog"`, `"slug":"hidden","slug":"catalog"`, 1)
+	requireMCPErrorCode(t, modern(readOnly, tool, permissionsArgs(environment, duplicate), http.StatusOK), "VALIDATION_FAILED")
+	emptyCandidate := `{"metadata":{"slug":"catalog","name":"Synthetic validation"},"steps":[]}`
+	requireMCPErrorCode(t, modern(writer, tool, permissionsArgs(environment, emptyCandidate), http.StatusOK), "VALIDATION_FAILED")
 	resolved := validate(t, path, readOnly, withRuntimeInput, http.StatusOK)
 	require.NotContains(t, resolved, "synthetic-private-runtime")
 	bad := validate(t, path, readOnly, badRevision, http.StatusOK)
@@ -305,6 +317,7 @@ SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environme
 	expectCounts(0, 0)
 	validate(t, strings.Replace(path, "/first/", "/second/", 1), readOnly, changed, http.StatusUnauthorized)
 	validate(t, strings.Replace(path, "catalog-qa", "catalog-staging", 1), machine, changed, http.StatusForbidden)
+	requireMCPErrorCode(t, legacy(machine, tool, permissionsArgs("catalog-staging", changed), http.StatusOK), "AUTH_FORBIDDEN")
 	_, err := db.Exec(t.Context(), `ALTER TABLE drift_impact_reports ADD CONSTRAINT fixture_refuse_impact_report CHECK (slug NOT LIKE 'contract-impact-catalog-%')`)
 	require.NoError(t, err)
 	reports = validate(t, path, writer, changed, http.StatusOK)
@@ -321,14 +334,19 @@ SELECT (SELECT count(*) FROM pipeline_validation_results WHERE project_environme
 		require.Contains(t, reports, `"impact_report"`)
 		validate(t, path, token, badRevision, http.StatusOK)
 	}
-	expectCounts(5, 2)
+	machineReport := mcpStructuredResult(t, legacy(machine, tool, permissionsArgs(environment, changed), http.StatusOK))
+	require.Contains(t, machineReport, `"impact_report"`)
+	require.JSONEq(t, bad, mcpStructuredResult(t, legacy(machine, tool, permissionsArgs(environment, badRevision), http.StatusOK)))
+	expectCounts(7, 3)
 	_, err = db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND target_kind='environment_runtime_variables'`)
 	require.NoError(t, err)
 	validate(t, path, readOnly, withRuntimeInput, http.StatusForbidden)
 	validate(t, path, machine, withRuntimeInput, http.StatusForbidden)
+	requireMCPErrorCode(t, legacy(machine, tool, permissionsArgs(environment, withRuntimeInput), http.StatusOK), "AUTH_FORBIDDEN")
 	_, err = db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=204`)
 	require.NoError(t, err)
 	validate(t, path, readOnly, badRevision, http.StatusForbidden)
 	validate(t, path, machine, badRevision, http.StatusForbidden)
-	expectCounts(5, 2)
+	requireMCPErrorCode(t, modern(readOnly, tool, permissionsArgs(environment, badRevision), http.StatusOK), "AUTH_FORBIDDEN")
+	expectCounts(7, 3)
 }
