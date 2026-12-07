@@ -1443,7 +1443,7 @@ func (s *service) refreshGrantUnlocked(
 		expected := slices.Compact(slices.Sorted(slices.Values(grant.Scopes)))
 		received := slices.Compact(slices.Sorted(slices.Values(refreshed.Scopes)))
 		scopesChanged := refreshed.Scopes != nil && (len(received) == 0 || !slices.Equal(expected, received))
-		if !refreshed.ExpiresAt.After(now) || scopesChanged {
+		if !refreshed.ExpiresAt.After(s.now()) || scopesChanged {
 			if err := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); err != nil {
 				return CredentialGrant{}, err
 			}

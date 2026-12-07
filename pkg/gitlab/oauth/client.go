@@ -306,6 +306,11 @@ func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bo
 	if resp.StatusCode >= http.StatusBadRequest || (providercall.HasCheck(ctx) && resp.StatusCode >= http.StatusMultipleChoices) {
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
 	}
+	refresh := form.Get("grant_type") == "refresh_token"
+	responseError := xerror.Unavailable(xerror.DataSource)
+	if refresh && providercall.HasCheck(ctx) {
+		responseError = ErrRefreshVerificationIncomplete
+	}
 	var token struct {
 		AccessToken  string          `json:"access_token"`
 		RefreshToken string          `json:"refresh_token"`
@@ -313,10 +318,10 @@ func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bo
 		Scope        json.RawMessage `json:"scope"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&token); err != nil {
-		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
+		return TokenSet{}, responseError.With(err)
 	}
 	if strings.TrimSpace(token.AccessToken) == "" {
-		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("GitLab OAuth response did not include an access token")
+		return TokenSet{}, responseError.Detail("GitLab OAuth response did not include an access token")
 	}
 	expiresAt := time.Time{}
 	if token.ExpiresIn > 0 {
@@ -326,17 +331,14 @@ func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bo
 	if token.Scope != nil {
 		var scope string
 		if err := json.Unmarshal(token.Scope, &scope); err != nil {
-			if form.Get("grant_type") == "refresh_token" && providercall.HasCheck(ctx) {
-				return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
-			}
-			return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
+			return TokenSet{}, responseError.With(err)
 		}
 		result.Scopes = append([]string{}, strings.Fields(scope)...)
 	}
 	if lookupAccount {
 		account, err := c.account(ctx, token.AccessToken)
 		if err != nil {
-			if form.Get("grant_type") == "refresh_token" {
+			if refresh {
 				return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
 			}
 			return TokenSet{}, err

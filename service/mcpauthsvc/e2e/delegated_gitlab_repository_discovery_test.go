@@ -45,6 +45,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	var revokeBetweenPages, removeSourcePermission, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
 	var omitInitialScopes, omitRenewedScopes, emptyRenewedScopes, nullRenewedScopes atomic.Bool
 	var widenRenewedScopes, changeRefreshSource atomic.Bool
+	var malformedRenewal, missingRenewalToken, expireDuringAccountCheck atomic.Bool
 	accountID.Store(42)
 	origin := ""
 	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +92,18 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 						return
 					}
 				}
+				if malformedRenewal.Swap(false) {
+					_, _ = fmt.Fprint(w, `{"refresh_token":"synthetic-renewal"`)
+					return
+				}
+				if missingRenewalToken.Swap(false) {
+					_, _ = fmt.Fprint(w, `{"refresh_token":"synthetic-renewal","expires_in":3600}`)
+					return
+				}
+				if expireDuringAccountCheck.Load() {
+					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":1,"scope":%q}`, token, scope)
+					return
+				}
 				if wrongRenewal.Load() {
 					token = wrongAccess
 				}
@@ -112,6 +125,9 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 			_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600,"scope":%q}`, token, scope)
 		case "/api/v4/user":
 			accountCalls.Add(1)
+			if expireDuringAccountCheck.Swap(false) {
+				time.Sleep(1100 * time.Millisecond)
+			}
 			account := accountID.Load()
 			if wrongAccountCheck {
 				account = 43
@@ -443,6 +459,13 @@ WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &pay
 			omitRenewedScopes.Store(true)
 			require.Contains(t, mcpStructuredResult(t, modern(writer, refreshTool, refreshArgs, http.StatusOK)), `"status":"active"`)
 			invalidScope.Store(true)
+			requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
+			assertBlocked(fixtureGrant)
+		}
+
+		for _, invalidResponse := range []*atomic.Bool{&malformedRenewal, &missingRenewalToken, &expireDuringAccountCheck} {
+			fixtureGrant = connect()
+			invalidResponse.Store(true)
 			requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
 			assertBlocked(fixtureGrant)
 		}
