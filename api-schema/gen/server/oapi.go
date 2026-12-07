@@ -47524,11 +47524,38 @@ func (response RefreshDataSourceSchema400JSONResponse) VisitRefreshDataSourceSch
 	return ctx.JSON(&response)
 }
 
+type RefreshDataSourceSchema401JSONResponse ErrorResponse
+
+func (response RefreshDataSourceSchema401JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshDataSourceSchema403JSONResponse ErrorResponse
+
+func (response RefreshDataSourceSchema403JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type RefreshDataSourceSchema404JSONResponse ErrorResponse
 
 func (response RefreshDataSourceSchema404JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshDataSourceSchema429JSONResponse ErrorResponse
+
+func (response RefreshDataSourceSchema429JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }
@@ -51310,6 +51337,15 @@ func (response ValidatePipeline400JSONResponse) VisitValidatePipelineResponse(ct
 	return ctx.JSON(&response)
 }
 
+type ValidatePipeline401JSONResponse ErrorResponse
+
+func (response ValidatePipeline401JSONResponse) VisitValidatePipelineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ValidatePipeline403JSONResponse ErrorResponse
 
 func (response ValidatePipeline403JSONResponse) VisitValidatePipelineResponse(ctx fiber.Ctx) error {
@@ -53754,6 +53790,15 @@ type SavePipelineDraft400JSONResponse ErrorResponse
 func (response SavePipelineDraft400JSONResponse) VisitSavePipelineDraftResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type SavePipelineDraft401JSONResponse ErrorResponse
+
+func (response SavePipelineDraft401JSONResponse) VisitSavePipelineDraftResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }

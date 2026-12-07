@@ -754,17 +754,19 @@ func (s *server) RefreshDataSourceSchema(
 		return err
 	}
 
-	result, err := s.datasourcesService.RefreshSchema(
-		c.Context(),
-		orgSlug,
-		dsSlug,
-		s.eventActor(c),
-	)
+	result, err := s.refreshDataSourceSchema(c.Context(), orgSlug, dsSlug, s.eventActor(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.Status(fiber.StatusAccepted).JSON(result)
+}
 
-	return c.Status(fiber.StatusAccepted).JSON(schemaImportResultToHTTP(result))
+func (s *server) refreshDataSourceSchema(ctx context.Context, org, source slug.Slug, actor model.EventActor) (api.DataSourceSchemaImportResponse, error) {
+	result, err := s.datasourcesService.RefreshSchema(ctx, org, source, actor)
+	if err != nil {
+		return api.DataSourceSchemaImportResponse{}, err
+	}
+	return schemaImportResultToHTTP(result), nil
 }
 
 func createDataSourcePayloadFromBody(body api.CreateDataSourceBody, registered bool) (createDataSourcePayload, error) {

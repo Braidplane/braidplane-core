@@ -5543,7 +5543,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Refresh data source schema
-      description: Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+      description: >-
+        Queues a live connector schema refresh for the selected data source.
+        Requires update permission on that source. Delegated users also need change consent.
+        A registered machine needs an active grant for this operation. The worker
+        rechecks the originating grant and access credential before contacting the
+        provider and publishing the cache. An import already in progress is returned
+        without adding another job. Reads remain cache-only and require read permission.
       tags:
         - data-sources
       operationId: refreshDataSourceSchema
@@ -5563,8 +5569,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Permission denied or delegated refresh unavailable for the selected source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Schema import rate limit reached
           content:
             application/json:
               schema:
@@ -6355,6 +6379,12 @@ paths:
                 $ref: '#/components/schemas/PipelineValidationResponse'
         '400':
           description: Invalid input (malformed JSON or malformed request shape)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -7386,7 +7416,7 @@ paths:
 
     put:
       summary: Save pipeline draft
-      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
       tags:
         - pipelines
       operationId: savePipelineDraft
@@ -7409,6 +7439,12 @@ paths:
                 $ref: '#/components/schemas/PipelineDraftResponse'
         '400':
           description: Invalid input (validation error, malformed JSON)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -18490,6 +18526,19 @@ components:
       required:
         - spec
 
+    PipelineDraftSaveReceipt:
+      type: object
+      description: Identifies the member draft returned by a successful MCP save.
+      additionalProperties: false
+      required: [pipeline_slug, draft_spec_hash]
+      properties:
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+        draft_spec_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Hash of the saved draft specification.
+
     PublishPipelineDraftRequest:
       type: object
       description: Request to publish a saved draft as proposal-oriented Git branch work while keeping the materialized canonical artifact unchanged.
@@ -18600,6 +18649,24 @@ components:
         - valid
         - diagnostics
         - data_source_ref_sync
+
+    PipelineValidationMCPResult:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/PipelineValidationResponse'
+        - type: object
+          properties:
+            details_truncated:
+              type: boolean
+              description: Indicates that diagnostics, source-binding details and impact details were omitted to fit the MCP result limit.
+            impact_report_slug:
+              description: Retained impact report identifier, when stored and the response was truncated.
+              allOf:
+                - $ref: '#/components/schemas/Slug'
+            validation_result_slug:
+              description: Retained validation history identifier, when stored and the response was truncated.
+              allOf:
+                - $ref: '#/components/schemas/Slug'
 
     PipelineDataSourceRefSyncResult:
       type: object

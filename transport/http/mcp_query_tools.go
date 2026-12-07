@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -168,19 +169,25 @@ func (s *server) prepareMCPUpdateQuery(raw json.RawMessage) (MCPInvocation, erro
 }
 
 // normalizeMCPIntegers adapts schema-declared integers for Go's typed decoders while preserving freeform JSON numbers.
-func normalizeMCPIntegers(schema *jsonschema.Schema, value any) (any, error) {
+func normalizeMCPIntegers(schema *jsonschema.Schema, value any, preserveDraftLiterals bool) (any, error) {
 	if schema == nil {
+		return value, nil
+	}
+	// Pipeline contract bounds and enum values retain their original JSON number
+	// tokens. Their integer schema branch is not a Go integer field.
+	if preserveDraftLiterals && (strings.HasSuffix(schema.Location, "#/$defs/PipelineSchemaContractValidationBound") ||
+		strings.HasSuffix(schema.Location, "#/$defs/PipelineSchemaContractValidationLiteral")) {
 		return value, nil
 	}
 	var err error
 	if schema.Ref != nil {
-		value, err = normalizeMCPIntegers(schema.Ref, value)
+		value, err = normalizeMCPIntegers(schema.Ref, value, preserveDraftLiterals)
 		if err != nil {
 			return nil, err
 		}
 	}
 	for _, branch := range schema.AllOf {
-		value, err = normalizeMCPIntegers(branch, value)
+		value, err = normalizeMCPIntegers(branch, value, preserveDraftLiterals)
 		if err != nil {
 			return nil, err
 		}
@@ -198,7 +205,7 @@ func normalizeMCPIntegers(schema *jsonschema.Schema, value any) (any, error) {
 			}
 		}
 		if selected != nil {
-			value, err = normalizeMCPIntegers(selected, value)
+			value, err = normalizeMCPIntegers(selected, value, preserveDraftLiterals)
 			if err != nil {
 				return nil, err
 			}
@@ -222,14 +229,14 @@ func normalizeMCPIntegers(schema *jsonschema.Schema, value any) (any, error) {
 			if property == nil {
 				property, _ = schema.AdditionalProperties.(*jsonschema.Schema)
 			}
-			input[name], err = normalizeMCPIntegers(property, child)
+			input[name], err = normalizeMCPIntegers(property, child, preserveDraftLiterals)
 			if err != nil {
 				return nil, err
 			}
 		}
 	case []any:
 		for i, child := range input {
-			input[i], err = normalizeMCPIntegers(schema.Items2020, child)
+			input[i], err = normalizeMCPIntegers(schema.Items2020, child, preserveDraftLiterals)
 			if err != nil {
 				return nil, err
 			}

@@ -194,6 +194,20 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline not found
 
+## `validate_pipeline`
+
+Validates a pipeline spec against one enabled project environment. This is the shared validation surface for frontend builder preflight and CLI server-target validation. Validation applies the canonical pipeline spec validator: syntax/schema decoding, required fields, supported step kinds, graph and binding consistency, source/sink/transform target shape, and mutually exclusive operation references. Server validation resolves logical data-source refs through the selected project environment and rejects sink replay policies unsupported by the resolved connector before checking org-scoped cached data-source schema metadata when the spec contains contracts or transforms that require schema context. It does not refresh schemas, call live connectors, run operations, or prove that referenced connector operations exist in the target environment. Failed validation results with a pipeline slug are stored as non-run diagnostic history for operator triage only when the caller is authorized to update pipeline history; the response body remains the source of truth for validation semantics. UI builder validation may still run earlier local checks for draft completeness and graph editing feedback; CLI --local validation uses the local validator without contacting this endpoint and therefore cannot check bindings or cached server-side schema metadata. Delegated validation checks each saved input it reads. Comparing an authored baseline requires read access to that pipeline. Saving failed history or a contract impact report requires separate consent and update permission. Delegated history records are saved without queueing notifications.
+ Oversized results retain the validation verdict and any stored record identifiers, with details_truncated set. Use get_pipeline_validation_result or get_drift_impact_report to check the retained record when an identifier is present.
+
+OpenAPI operation `validatePipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation`.
+
+REST responses
+
+- `200` Pipeline validation completed
+- `400` Invalid input (malformed JSON or malformed request shape)
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+
 ## `list_pipeline_validation_results`
 
 Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.
@@ -1013,6 +1027,21 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or pipeline not found
 
+## `save_pipeline_draft`
+
+Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving. The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash.
+
+OpenAPI operation `savePipelineDraft` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft`.
+
+REST responses
+
+- `200` Pipeline draft saved
+- `400` Invalid input (validation error, malformed JSON)
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Pipeline not found
+- `409` Drafts are not supported for this pipeline or the caller is editing a stale version
+
 ## `get_pipeline_operational_capabilities`
 
 Shared availability metadata for API, CLI and UI discovery. Availability never grants permission.
@@ -1168,6 +1197,21 @@ REST responses
   }
 }
 ```
+
+## `refresh_data_source_schema`
+
+Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission. Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data.
+
+OpenAPI operation `refreshDataSourceSchema` uses `POST /organizations/{slug}/data-sources/{ds_slug}/schema`.
+
+REST responses
+
+- `202` Schema import accepted or already in progress
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Permission denied or delegated refresh unavailable for the selected source
+- `404` Data source not found
+- `429` Schema import rate limit reached
 
 ## `get_cached_data_source_schema`
 

@@ -6,6 +6,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -70,6 +71,22 @@ func (s *server) prepareMCPCachedDataSourceSchema(raw json.RawMessage) (MCPInvoc
 		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			return s.cachedDataSourceSchema(ctx, org, target.Slug)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPRefreshDataSourceSchema(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "connector.schema_import"); err != nil {
+				return nil, err
+			}
+			return s.refreshDataSourceSchema(ctx, org, target.Slug, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

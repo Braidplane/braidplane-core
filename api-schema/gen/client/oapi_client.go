@@ -31395,7 +31395,7 @@ type ClientInterface interface {
 
 	// RefreshDataSourceSchema Refresh data source schema
 	//
-	// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+	// Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/schema (the `RefreshDataSourceSchema` operationId).
 	RefreshDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32689,7 +32689,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraftWithBody Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32698,7 +32698,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraft Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35343,7 +35343,7 @@ func (c *Client) IntrospectDataSourceSchema(ctx context.Context, slug SlugParam,
 
 // RefreshDataSourceSchema Refresh data source schema
 //
-// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+// Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/schema (the `RefreshDataSourceSchema` operationId).
 func (c *Client) RefreshDataSourceSchema(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -38287,7 +38287,7 @@ func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSl
 
 // SavePipelineDraftWithBody Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38306,7 +38306,7 @@ func (c *Client) SavePipelineDraftWithBody(ctx context.Context, slug SlugParam, 
 
 // SavePipelineDraft Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56994,7 +56994,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshDataSourceSchemaWithResponse Refresh data source schema
 	//
-	// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+	// Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58458,7 +58458,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithBodyWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58467,7 +58467,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -63789,8 +63789,14 @@ type RefreshDataSourceSchemaResponse struct {
 	JSON202 *DataSourceSchemaImportResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 }
 
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
@@ -63803,9 +63809,24 @@ func (r RefreshDataSourceSchemaResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RefreshDataSourceSchemaResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RefreshDataSourceSchemaResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RefreshDataSourceSchemaResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r RefreshDataSourceSchemaResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetBody returns the raw response body bytes
@@ -68742,6 +68763,8 @@ type ValidatePipelineResponse struct {
 	JSON200 *PipelineValidationResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 }
@@ -68754,6 +68777,11 @@ func (r ValidatePipelineResponse) GetJSON200() *PipelineValidationResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ValidatePipelineResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ValidatePipelineResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -71763,6 +71791,8 @@ type SavePipelineDraftResponse struct {
 	JSON200 *PipelineDraftResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -71779,6 +71809,11 @@ func (r SavePipelineDraftResponse) GetJSON200() *PipelineDraftResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r SavePipelineDraftResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SavePipelineDraftResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -76407,7 +76442,7 @@ func (c *ClientWithResponses) IntrospectDataSourceSchemaWithResponse(ctx context
 
 // RefreshDataSourceSchemaWithResponse Refresh data source schema
 //
-// Queues live connector schema refresh/import work. Reads remain cache-only. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. The worker rechecks that grant and its original access credential before execution and cache publication. Duplicate requests while an import is already running return the existing importing state without enqueueing another job.
+// Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -78861,7 +78896,7 @@ func (c *ClientWithResponses) GetPipelineDraftWithResponse(ctx context.Context, 
 
 // SavePipelineDraftWithBodyWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78876,7 +78911,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithBodyWithResponse(ctx context.
 
 // SavePipelineDraftWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -83426,12 +83461,33 @@ func ParseRefreshDataSourceSchemaResponse(rsp *http.Response) (*RefreshDataSourc
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	}
 
@@ -87218,6 +87274,13 @@ func ParseValidatePipelineResponse(rsp *http.Response) (*ValidatePipelineRespons
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -89638,6 +89701,13 @@ func ParseSavePipelineDraftResponse(rsp *http.Response) (*SavePipelineDraftRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

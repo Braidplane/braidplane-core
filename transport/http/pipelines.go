@@ -275,10 +275,10 @@ func (s *server) ValidatePipeline(
 		return err
 	}
 	delegated := authorization.DelegatedSource(c.Context()) != ""
-	if delegated {
-		c.SetContext(authorization.WithPipelineInputAuthorization(c.Context(), s.authorizationService, routeOperation(c)))
-	} else if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
-		return err
+	if !delegated {
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
+			return err
+		}
 	}
 
 	if _, err := s.projectsService.GetProject(c.Context(), orgSlug, projectSlug); err != nil {
@@ -314,95 +314,67 @@ func (s *server) ValidatePipeline(
 		}
 	}
 
-	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-	result, err := s.pipelinesService.Validate(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		userSlug,
-		pipeline,
+	result, _, err := s.validatePipelineCandidate(
+		c.Context(), orgSlug, projectSlug, environmentSlug, s.pipelineValidationHistoryPrincipal(c), pipeline,
 	)
 	if err != nil {
 		return mapServiceError(err)
 	}
-
-	if pipeline != nil && pipeline.Metadata.Slug != "" && !result.Valid {
-		canRecord, authErr := s.canRecordPipelineValidationHistory(c, orgSlug)
-		if authErr != nil {
-			slog.WarnContext(
-				c.Context(),
-				"authorize pipeline validation result recording failed",
-				slog.String("org_slug", orgSlug.String()),
-				slog.String("project_slug", projectSlug.String()),
-				slog.String("environment_slug", environmentSlug.String()),
-				slog.String("pipeline_slug", pipeline.Metadata.Slug.String()),
-				logging.ErrorAttr(authErr),
-			)
-			return c.JSON(toAPIPipelineValidationResponse(result))
-		}
-		if !canRecord {
-			return c.JSON(toAPIPipelineValidationResponse(result))
-		}
-		if _, recordErr := s.pipelinesService.RecordValidationResult(
-			c.Context(),
-			orgSlug,
-			projectSlug,
-			environmentSlug,
-			s.pipelineValidationHistoryPrincipal(c),
-			pipelinesvc.PipelineValidationResultSourceAPI,
-			pipeline,
-			result,
-		); recordErr != nil {
-			slog.WarnContext(
-				c.Context(),
-				"record pipeline validation result failed",
-				slog.String("org_slug", orgSlug.String()),
-				slog.String("project_slug", projectSlug.String()),
-				slog.String("environment_slug", environmentSlug.String()),
-				slog.String("pipeline_slug", pipeline.Metadata.Slug.String()),
-				logging.ErrorAttr(recordErr),
-			)
-		}
-	}
-
 	return c.JSON(toAPIPipelineValidationResponse(result))
 }
 
-// canRecordPipelineValidationHistory checks update permission for optional validation-history writes.
-func (s *server) canRecordPipelineValidationHistory(c fiber.Ctx, orgSlug slug.Slug) (bool, error) {
-	input := authorization.Input{
-		Operation: authorization.OperationRecordPipelineValidation,
-		Action:    model.Update,
-		Resource:  model.ResourcePipelines,
-		Target:    routeAuthorizationTarget(c, model.ResourcePipelines),
-		OrgSlug:   &orgSlug,
+func (s *server) validatePipelineCandidate(ctx context.Context, org, project, env slug.Slug, principal pipelinesvc.ValidationHistoryPrincipal, pipeline *pipelinespec.Pipeline) (*pipelinesvc.PipelineValidationResult, slug.Slug, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "validatePipeline")
 	}
-	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
-		if principal.OrgSlug != orgSlug {
-			return false, nil
-		}
-		input.APIKeySlug = principal.Slug
-		input.APIKeyRoleSlug = principal.Role
-	} else {
-		userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-		if userSlug == "" {
-			return false, apierror.Unauthorized()
-		}
-		input.UserSlug = userSlug
-	}
-
-	can, err := s.authorizeOperation(c, input)
+	result, err := s.pipelinesService.Validate(ctx, org, project, env, principal.UserSlug, pipeline)
 	if err != nil {
-		slog.LogAttrs(
-			c.Context(),
-			slog.LevelError,
-			"authorization check failed",
-			authorizationErrorAttrs(c.Context(), err)...,
-		)
-		return false, apierror.InternalServerError()
+		return nil, "", err
 	}
-	return can, nil
+	var validationSlug slug.Slug
+	if pipeline != nil && pipeline.Metadata.Slug != "" && !result.Valid {
+		validationSlug = s.recordFailedPipelineValidation(ctx, org, project, env, principal, pipeline, result)
+	}
+	return result, validationSlug, nil
+}
+
+func (s *server) recordFailedPipelineValidation(ctx context.Context, org, project, env slug.Slug, principal pipelinesvc.ValidationHistoryPrincipal, pipeline *pipelinespec.Pipeline, result *pipelinesvc.PipelineValidationResult) slug.Slug {
+	input := authorization.Input{
+		Operation:      authorization.OperationRecordPipelineValidation,
+		Action:         model.Update,
+		Resource:       model.ResourcePipelines,
+		Target:         model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: project, EnvironmentSlug: env},
+		OrgSlug:        &org,
+		Source:         principal.Source,
+		UserSlug:       principal.UserSlug,
+		APIKeySlug:     principal.APIKeySlug,
+		APIKeyRoleSlug: principal.APIKeyRoleSlug,
+	}
+	ctx, allowed, err := s.checkOperation(ctx, input)
+	if err != nil {
+		slog.LogAttrs(ctx, slog.LevelError, "authorize pipeline validation result recording failed", authorizationErrorAttrs(ctx, err)...)
+		return ""
+	}
+	if !allowed {
+		return ""
+	}
+	record, err := s.pipelinesService.RecordValidationResult(ctx, org, project, env, principal, pipelinesvc.PipelineValidationResultSourceAPI, pipeline, result)
+	if err != nil {
+		slog.WarnContext(
+			ctx,
+			"record pipeline validation result failed",
+			slog.String("org_slug", org.String()),
+			slog.String("project_slug", project.String()),
+			slog.String("environment_slug", env.String()),
+			slog.String("pipeline_slug", pipeline.Metadata.Slug.String()),
+			logging.ErrorAttr(err),
+		)
+		return ""
+	}
+	if record == nil {
+		return ""
+	}
+	return record.Slug
 }
 
 // pipelineValidationHistoryPrincipal maps the authenticated request actor into the service auth boundary.
@@ -771,20 +743,7 @@ func (s *server) SavePipelineDraft(
 		return apierror.InvalidRequestBody()
 	}
 
-	pipeline, err := pipelineFromUpdateBodyPermissive(c.Body(), pipelineSlug)
-	if err != nil {
-		return mapServiceError(err)
-	}
-	draft, err := s.pipelinesService.SaveDraft(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		pipelineSlug,
-		userSlug,
-		s.eventActor(c),
-		pipeline,
-		req.ExpectedSpecHash,
-	)
+	draft, err := s.savePipelineDraft(c.Context(), orgSlug, projectSlug, pipelineSlug, userSlug, s.eventActor(c), c.Body(), req.ExpectedSpecHash)
 	if err != nil {
 		if response, ok := toAPIPipelineDraftConflictResponse(err); ok {
 			return c.Status(fiber.StatusConflict).JSON(response)
@@ -802,6 +761,14 @@ func (s *server) SavePipelineDraft(
 	}
 
 	return c.JSON(api.PipelineDraftResponse{Draft: apiDraft})
+}
+
+func (s *server) savePipelineDraft(ctx context.Context, org, project, pipeline, owner slug.Slug, actor model.EventActor, body []byte, expectedSpecHash *string) (*pipelinesvc.PipelineDraftDetail, error) {
+	spec, err := pipelineFromUpdateBodyPermissive(body, pipeline)
+	if err != nil {
+		return nil, err
+	}
+	return s.pipelinesService.SaveDraft(ctx, org, project, pipeline, owner, actor, spec, expectedSpecHash)
 }
 
 // PublishPipelineDraft queues a Git proposal without mutating the canonical materialization.

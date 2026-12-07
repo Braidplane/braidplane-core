@@ -1918,7 +1918,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 	t.Run("queued schema refresh", func(t *testing.T) {
 		grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
 		require.NoError(t, err)
-		checkQueuedSchemaRefresh(t, db, dataSources, request, issueUserToken, grant.AccessToken, &schemaIntrospection)
+		checkQueuedSchemaRefresh(t, db, dataSources, request, issueUserToken, grant.AccessToken, &schemaIntrospection, server, tokens)
 	})
 	t.Run("isolated schema provider authority", func(t *testing.T) {
 		checkDelegatedSchemaProviderCalls(t, db, sourceStack, schemaJobs, request, func(t *testing.T, machineActor bool) string {

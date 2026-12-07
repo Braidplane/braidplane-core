@@ -21,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
@@ -303,11 +304,10 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if len(raw) > budget.request || req.Params.RequestState != "" || len(req.Params.InputResponses) != 0 {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
-	if err := validateRawMCPODCSBody(entry.PolicyOperation, raw); err != nil {
+	if err := validateRawMCPArguments(entry.PolicyOperation, raw); err != nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Invalid tool arguments")
 	}
-	normalizeIntegers := entry.PolicyOperation == "createQuery" || entry.PolicyOperation == "updateQuery" || entry.PolicyOperation == "compilePipelineVersion"
-	arguments, err := mcpToolArguments(entry.input, raw, normalizeIntegers)
+	arguments, err := mcpToolArguments(entry.input, raw, entry.PolicyOperation)
 	if err != nil {
 		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
 	}
@@ -420,14 +420,15 @@ func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.C
 	return &mcp.CallToolResult{StructuredContent: json.RawMessage(output), Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
-func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage, normalizeIntegers bool) (json.RawMessage, error) {
+func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage, operation string) (json.RawMessage, error) {
 	value, ok := validatedMCPValue(schema, raw)
 	if !ok {
 		return nil, xerror.ValidationFailed().Detail("arguments do not match the tool schema")
 	}
-	if normalizeIntegers {
+	switch operation {
+	case "createQuery", "updateQuery", "compilePipelineVersion", "savePipelineDraft":
 		var err error
-		value, err = normalizeMCPIntegers(schema, value)
+		value, err = normalizeMCPIntegers(schema, value, operation == "savePipelineDraft")
 		if err != nil {
 			return nil, err
 		}
@@ -482,6 +483,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		proofreceiptsvc.ErrObservationAuditUnavailable,
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
+		pipelinesvc.ErrPipelineDraftConflict,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun,
@@ -489,6 +491,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
+		datasourcessvc.ErrDelegatedSchemaUnavailable,
 		notificationsvc.ErrDestinationDisabled, notificationsvc.ErrDestinationTestUnsupported,
 		errCachedSchemaCursor, errMCPAuditExportTooLarge,
 	} {

@@ -58,6 +58,9 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				return nil, err
 			}
 		}
+		if tool.Operation == "refreshDataSourceSchema" {
+			contract.Description += " Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data."
+		}
 		tools = append(tools, MCPPublicToolContract{tool.Name, tool.Operation, tool.SuccessStatus, tool.Effect, tool.Acceptance, contract})
 	}
 	return tools, nil
@@ -75,11 +78,29 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
 	}
+	if tool.Operation == "validatePipeline" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineValidationMCPResult")
+		contract.Description += " Oversized results retain the validation verdict and any stored record identifiers, with details_truncated set. Use get_pipeline_validation_result or get_drift_impact_report to check the retained record when an identifier is present."
+		return contract, err
+	}
 	if tool.Operation == "listNotificationConnections" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, "connections")
 	}
 	if tool.Operation == "getProjectRepositorySetup" {
 		return apischema.MCPOptionalOperationResult(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+	}
+	if tool.Operation == "savePipelineDraft" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineDraftSaveReceipt")
+		contract.Description += " The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash."
+		return contract, err
 	}
 	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 }
@@ -104,6 +125,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_proof_configurations", "listProofConfigurations", "200", "lists saved Proof configurations in the organization", "organization scope for source and pipeline authority", nil},
 	{"get_project_readiness", "getProjectReadiness", "200", "evaluates readiness of saved pipelines across a project’s environments", "project scope and independent access to related saved operations", nil},
 	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
+	{"validate_pipeline", "validatePipeline", "200", "validates a candidate and may record failed validation or contract impact", "exact environment and saved input authority, with independent consent and policy for writes", nil},
 	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
 	{"get_pipeline_validation_result", "getPipelineValidationResult", "200", "reads the status of one retained validation result", "exact result scope and redacted diagnostics", nil},
 	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
@@ -176,6 +198,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_compiled_plan", "getPipelineCompiledPlan", "200", "reads the identity and status of a retained plan", "exact pipeline and plan digest with retained content redacted", nil},
 	{"compile_pipeline_version", "compilePipelineVersion", "200", "compiles and retains a plan for an exact authored pipeline version", "exact version, write consent, and independently authorized persisted inputs", nil},
 	{"get_successful_run_recency", "getSuccessfulRunRecency", "200", "reads recency status for the selected deployed pipeline", "exact deployment record and current expectation parity", nil},
+	{"save_pipeline_draft", "savePipelineDraft", "200", "saves the delegated member's pipeline draft", "exact pipeline update, change consent, owner isolation and stale-base rejection", nil},
 	{"get_pipeline_operational_capabilities", "getPipelineOperationalCapabilities", "200", "reads operational capability metadata", "organization scope and installed capability parity", nil},
 	{"format_pipeline_spec", "formatPipelineSpec", "200", "formats a supplied pipeline spec without deploying or executing it", "organization scope and REST formatting parity", nil},
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
@@ -185,6 +208,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"delete_runtime_variable_definition", "deleteRuntimeVariableDefinition", "204", "deletes an organization default and preserves environment overrides", "definition scope and confirmation of protected environments", nil},
 	{"disable_project_environment", "disableProjectEnvironment", "204", "removes a project's opt-in to a runtime environment", "association scope and protected confirmation", nil},
 	{"enable_project_environment", "enableProjectEnvironment", "200", "enables an environment for a project and can set the project default", "project scope and protected confirmation", nil},
+	{"refresh_data_source_schema", "refreshDataSourceSchema", "202", "queues an authorized refresh for the selected saved source", "exact source write scope, shared organization rate limit and originating worker authority", nil},
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
 	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
@@ -317,6 +341,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineRunConnected":             {s.prepareMCPGetPipelineRunConnected, runEvidenceAvailable},
 		"listPipelineRunTriggerRetryAttempts": {s.prepareMCPListPipelineRunTriggerRetryAttempts, runEvidenceAvailable},
 		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
+		"refreshDataSourceSchema":             {s.prepareMCPRefreshDataSourceSchema, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
 		"createDataSourceRef":                 {s.prepareMCPCreateDataSourceRef, bindingsWritable},
@@ -344,6 +369,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
 		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
+		"validatePipeline":                   {s.prepareMCPValidatePipeline, func() bool { return pipelinesAvailable() && projectWritesAvailable() }},
 		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},
 		"getPipelineValidationResult":        {s.prepareMCPGetPipelineValidationResult, pipelinesAvailable},
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
@@ -363,6 +389,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineCompiledPlan":            {s.prepareMCPGetCompiledPlan, func() bool { return s.compiledPlansService != nil }},
 		"compilePipelineVersion":             {s.prepareMCPCompilePipelineVersion, func() bool { return s.compiledPlansService != nil && s.admissionService != nil }},
 		"getSuccessfulRunRecency":            {s.prepareMCPGetSuccessfulRunRecency, func() bool { return s.runRecencyService != nil }},
+		"savePipelineDraft":                  {s.prepareMCPSavePipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getPipelineOperationalCapabilities": {s.prepareMCPOperationalCapabilities, func() bool { return s.runRecencyService != nil }},
 		"formatPipelineSpec":                 {s.prepareMCPFormatPipelineSpec, func() bool { return s.admissionService != nil }},
 		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},
