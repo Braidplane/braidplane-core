@@ -287,3 +287,75 @@ SELECT 10,$1,id,'CONCURRENT_DELETE_FIXTURE' FROM created
 	}()
 	return done
 }
+
+func checkMCPEnvironmentSecretDeletion(t *testing.T, db *pgxpool.Pool, server *transport.Server, tokens *mcpauthsvc.TokenService,
+	user, machine, readOnly string, rest func(*testing.T, string, string, string, string, int) string, audit *projectAudit,
+) {
+	t.Helper()
+	_, err := db.Exec(t.Context(), `
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6230,10,'Secret deletion fixture','secret-delete-fixture');
+INSERT INTO permissions (resource,action) VALUES ('environments','delete') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 6230,id FROM permissions WHERE (resource,action)=('environments','delete');
+INSERT INTO environments (id,organization_id,slug,name,protected)
+VALUES (6230,10,'secret-delete','Secret deletion fixture',true),(6231,20,'secret-delete','Foreign environment',true);
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
+  (6230,10,'secret-delete-user','static_secret','environment_secret','active','synthetic'::bytea),
+  (6231,10,'secret-delete-machine','static_secret','environment_secret','active','synthetic'::bytea),
+  (6232,10,'secret-delete-rest','static_secret','environment_secret','active','synthetic'::bytea),
+  (6233,10,'secret-delete-sibling','static_secret','environment_secret','active','synthetic'::bytea),
+  (6234,20,'secret-delete-user','static_secret','environment_secret','active','synthetic'::bytea);
+INSERT INTO environment_secrets (id,organization_id,environment_id,credential_id,key) VALUES
+  (6230,10,6230,6230,'USER_KEY'),(6231,10,6230,6231,'MACHINE_KEY'),(6232,10,6230,6232,'REST_KEY'),
+  (6233,10,6230,6233,'SIBLING_KEY'),(6234,20,6231,6234,'USER_KEY');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+  (10,19,NULL,6230,'resource','environment_secrets',6230),
+  (10,NULL,15,6230,'resource','environment_secrets',6231),
+  (10,NULL,15,6230,'resource','environment_secrets',6232);
+`)
+	require.NoError(t, err)
+	audits := len(audit.actors)
+	t.Cleanup(func() {
+		audit.actors = audit.actors[:audits]
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM authorization_scoped_grants WHERE role_id=6230;
+DELETE FROM roles WHERE id=6230;
+DELETE FROM environment_secrets WHERE id BETWEEN 6230 AND 6234;
+DELETE FROM credentials WHERE id BETWEEN 6230 AND 6234;
+DELETE FROM environments WHERE id IN (6230,6231);
+`)
+		require.NoError(t, err)
+	})
+	const tool = "delete_environment_secret"
+	const path = "/organizations/first/environments/secret-delete/secrets/"
+	const confirm = "?protected_environment_confirmation=secret-delete"
+	modern := newMCPFixtureCall(t, server, tokens)
+	legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+	args := func(key string) string {
+		return fmt.Sprintf(`{"path":{"environment_slug":"secret-delete","environment_secret_key":%q},"query":{"protected_environment_confirmation":"secret-delete"}}`, key)
+	}
+	requireMCPErrorCode(t, modern(readOnly, tool, args("USER_KEY"), http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, modern(user, tool, args("MACHINE_KEY"), http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, legacy(machine, tool, args("SIBLING_KEY"), http.StatusOK), "AUTH_FORBIDDEN")
+	rest(t, http.MethodDelete, path+"SIBLING_KEY"+confirm, machine, "", http.StatusForbidden)
+	rest(t, http.MethodDelete, "/organizations/second/environments/secret-delete/secrets/USER_KEY"+confirm, user, "", http.StatusUnauthorized)
+	requireMCPErrorCode(t, modern(user, tool, `{"path":{"environment_slug":"secret-delete","environment_secret_key":"USER_KEY"}}`, http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+	require.Contains(t, rest(t, http.MethodDelete, path+"REST_KEY", machine, "", http.StatusBadRequest), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+	require.Len(t, audit.actors, audits)
+
+	require.JSONEq(t, "{}", mcpStructuredResult(t, modern(user, tool, args("USER_KEY"), http.StatusOK)))
+	require.JSONEq(t, "{}", mcpStructuredResult(t, legacy(machine, tool, args("MACHINE_KEY"), http.StatusOK)))
+	rest(t, http.MethodDelete, path+"REST_KEY"+confirm, machine, "", http.StatusNoContent)
+	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker")}, audit.actors[audits:])
+
+	var revoked, unaffected, remaining int
+	require.NoError(t, db.QueryRow(t.Context(), `
+SELECT count(*) FILTER (WHERE id BETWEEN 6230 AND 6232 AND status='revoked' AND encrypted_payload IS NULL),
+       count(*) FILTER (WHERE id IN (6233,6234) AND status='active' AND encrypted_payload IS NOT NULL),
+       (SELECT count(*) FROM environment_secrets WHERE id BETWEEN 6230 AND 6234)
+FROM credentials WHERE id BETWEEN 6230 AND 6234
+`).Scan(&revoked, &unaffected, &remaining))
+	require.Equal(t, 3, revoked)
+	require.Equal(t, 2, unaffected)
+	require.Equal(t, 2, remaining)
+}

@@ -1447,6 +1447,27 @@ REST responses
 {}
 ```
 
+## `delete_environment_secret`
+
+Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
+
+OpenAPI operation `deleteEnvironmentSecret` uses `DELETE /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}`.
+
+REST responses
+
+- `204` Environment secret deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Missing or invalid authentication
+- `403` The caller cannot delete the selected environment secret
+- `404` Organization, environment, or environment secret not found
+- `409` The environment or its secrets changed concurrently. Retry the request.
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `delete_environment_runtime_variable`
 
 Removes one runtime variable from an organization runtime environment.

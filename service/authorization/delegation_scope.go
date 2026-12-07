@@ -229,6 +229,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List environment secret names and descriptions"
 		case "getEnvironmentSecret":
 			operation = "View the name and description of an environment secret"
+		case "deleteEnvironmentSecret":
+			operation = "Delete environment secrets and revoke their stored credentials"
 		case "listMembers":
 			operation = "List organization members, including their email addresses"
 		case "listMemberInvitations":

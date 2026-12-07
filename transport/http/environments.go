@@ -669,18 +669,15 @@ func (s *server) DeleteEnvironmentSecret(
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
 	}
 
-	if err := s.environmentsService.DeleteEnvironmentSecret(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		environmentSecretKeyParam,
-		confirmation,
-		s.eventActor(c),
-	); err != nil {
+	if err := s.deleteEnvironmentSecret(c.Context(), orgSlug, environmentSlug, environmentSecretKeyParam, confirmation); err != nil {
 		return mapServiceError(err)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) deleteEnvironmentSecret(ctx context.Context, org, env slug.Slug, key string, confirmation *slug.Slug) error {
+	return s.environmentsService.DeleteEnvironmentSecret(ctx, org, env, key, confirmation, reqctx.AuditActor(ctx))
 }
 
 func environmentToHTTP(environment model.Environment) api.Environment {

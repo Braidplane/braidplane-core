@@ -432,6 +432,10 @@ WHERE credential_hash = ANY($1)`, []string{
 		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
 		checkMCPEnvironmentCatalog(t, db, server, tokens, userToken, machineToken, readOnly, nativeKey, request, audit)
 	})
+	t.Run("environment secret deletion uses exact scoped authority", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkMCPEnvironmentSecretDeletion(t, db, server, tokens, userToken, machineToken, readOnly, request, audit)
+	})
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)

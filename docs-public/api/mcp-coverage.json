@@ -1730,10 +1730,10 @@
     },
     {
       "id": "deleteEnvironmentSecret",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "deletes one environment secret and revokes its stored credential",
+      "acceptance": "exact secret scope, protected confirmation and audit attribution",
+      "tool": "delete_environment_secret",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}",
@@ -1741,7 +1741,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "environments:delete"
@@ -50739,6 +50741,132 @@
           {
             "status": "404",
             "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The environment or its secrets changed concurrently. Retry the request.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_environment_secret",
+      "operation": "deleteEnvironmentSecret",
+      "successStatus": "204",
+      "effect": "deletes one environment secret and revokes its stored credential",
+      "acceptance": "exact secret scope, protected confirmation and audit attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}",
+        "description": "Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_secret_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "API_TOKEN"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Environment secret key. Keys are referenced in pipeline specs as `{{runtime.secrets.KEY}}`."
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_secret_key",
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Exact environment slug required when mutating a protected runtime environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Environment secret deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid delete request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Missing or invalid authentication",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The caller cannot delete the selected environment secret",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, environment, or environment secret not found",
             "mediaTypes": [
               "application/json"
             ]
