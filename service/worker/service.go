@@ -315,6 +315,7 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 		jobs.EventMaintenanceQueue:                {MaxWorkers: s.queueConcurrency.EventMaintenance},
 		jobs.PipelineScheduleDispatchQueue:        {MaxWorkers: 1},
 		jobs.PipelineScheduleQueue:                {MaxWorkers: s.queueConcurrency.PipelineSchedule},
+		jobs.StandingWebhookDeliveryQueue:         {MaxWorkers: s.queueConcurrency.PipelineSchedule},
 		jobs.DelegatedWebhookReplayQueue:          {MaxWorkers: s.queueConcurrency.PipelineSchedule},
 		jobs.LegacyDelegatedWebhookReplayQueue:    {MaxWorkers: s.queueConcurrency.PipelineSchedule},
 		jobs.PipelineRetryQueue:                   {MaxWorkers: s.queueConcurrency.PipelineRetry},

@@ -205,6 +205,61 @@ SELECT 81200,81200,81200,'fixture-version','v1','pipe',$1,'env','running',0,'','
 FROM pipeline_deployments WHERE project_environment_id=81200 AND pipeline_slug='pipe' RETURNING id
 `, root, actor.Type.String(), actor.Slug, delivery, job).Scan(&run))
 
+				deliveryTarget := authorization.StandingWebhookTarget{
+					StandingTriggerTarget: target, ReceiverID: receiver, DeliveryID: "provider-delivery",
+					DeliveryRecordID: delivery, Run: slug.Slug(root), Attempt: 1,
+				}
+				principal, err := authorization.CheckStandingWebhookRun(ctx, tx, deliveryTarget, job)
+				require.NoError(t, err)
+				require.Equal(t, fixture.principal, principal)
+				_, err = authorization.CheckStandingWebhookRun(ctx, tx, deliveryTarget, job+100000)
+				require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+				otherDelivery := deliveryTarget
+				otherDelivery.DeliveryRecordID++
+				_, err = authorization.CheckStandingWebhookRun(ctx, tx, otherDelivery, job)
+				require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+
+				publication := authorization.WithStandingWebhookPublication(ctx, deliveryTarget, job, actor)
+				require.True(t, authorization.HasQueuedPublication(publication))
+				ownedJob, replay, standing := authorization.QueuedConnectorJob(publication)
+				require.Equal(t, job, ownedJob)
+				require.False(t, replay)
+				require.True(t, standing)
+				latest, err := authorization.FindStandingWebhookDeployment(publication, tx, "fixture-version")
+				require.NoError(t, err)
+				require.Zero(t, latest.ID)
+
+				exec("SAVEPOINT standing_webhook_pin")
+				exec("DELETE FROM pipeline_trigger_delegations WHERE pipeline_trigger_id=$1", fixture.id)
+				exec("UPDATE pipeline_triggers SET version_policy='pinned', pinned_pipeline_version_id=81200 WHERE id=$1", fixture.id)
+				exec("UPDATE pipeline_webhook_deliveries SET version_policy='pinned', pinned_version_hash='fixture-version' WHERE id=$1", delivery)
+				exec("UPDATE pipeline_deployments SET current_resolution_digest='sha256:' || repeat('a',64) WHERE project_environment_id=81200 AND pipeline_slug='pipe'")
+				require.NoError(t, authorization.SaveStandingTriggerDelegation(
+					requestContext(ctx, fixture.principal, fixture.scope, fixture.grantID, fixture.hash), tx, target, operation))
+				pinned, err := authorization.FindStandingWebhookDeployment(publication, tx, "fixture-version")
+				require.NoError(t, err)
+				require.Positive(t, pinned.ID)
+				require.Positive(t, pinned.Revision)
+				require.Equal(t, "sha256:"+strings.Repeat("a", 64), pinned.ResolutionDigest)
+				_, err = authorization.FindStandingWebhookDeployment(publication, tx, "different-version")
+				require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+				exec("ROLLBACK TO SAVEPOINT standing_webhook_pin")
+				exec("RELEASE SAVEPOINT standing_webhook_pin")
+
+				published := 0
+				publish := func(context.Context, postgres.DBTX) error {
+					published++
+					return nil
+				}
+				txm := testutil.FakeTransactionManager{Tx: tx}
+				require.NoError(t, authorization.RunQueuedPublication(publication, txm, publish))
+				wrongActor := authorization.WithStandingWebhookPublication(ctx, deliveryTarget, job, model.UserEventActor("different-user"))
+				require.ErrorIs(t, authorization.RunQueuedPublication(wrongActor, txm, publish), authorization.ErrQueuedDelegationDenied)
+				exec("UPDATE environments SET protected=true WHERE id=81200")
+				require.ErrorIs(t, authorization.RunQueuedPublication(publication, txm, publish), authorization.ErrQueuedAuthorityLost)
+				exec("UPDATE environments SET protected=false WHERE id=81200")
+				require.Equal(t, 1, published)
+
 				var principalID, scopeKey string
 				require.NoError(t, tx.QueryRow(ctx, `
 SELECT principal_id, operation_scope_key FROM pipeline_connector_origins_for_run($1,$2)
@@ -255,6 +310,7 @@ WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pip
 				allowed, err = authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, readProviderClaim().Pipeline)
 				require.NoError(t, err)
 				require.False(t, allowed)
+				require.ErrorIs(t, authorization.RunQueuedPublication(publication, txm, publish), authorization.ErrQueuedAuthorityLost)
 				exec(`
 INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute');
 `)
@@ -301,8 +357,16 @@ UPDATE pipeline_webhook_deliveries SET retry_max_attempts=2, retry_max_elapsed_s
 				exec("UPDATE pipeline_webhook_deliveries SET received_at=now() WHERE id=$1", delivery)
 				require.NoError(t, tx.QueryRow(ctx, "SELECT principal_id FROM pipeline_connector_origins_for_run($1,$2)", retryJob, retryRun).Scan(&retryPrincipal))
 				require.Equal(t, principalID, retryPrincipal)
+				retryTarget := deliveryTarget
+				retryTarget.Attempt, retryTarget.Run = 2, slug.Slug(root+"-retry-2")
+				retryPublication := authorization.WithStandingWebhookPublication(ctx, retryTarget, retryJob, actor)
+				selected, err := authorization.FindStandingWebhookDeployment(retryPublication, tx, "fixture-version")
+				require.NoError(t, err)
+				require.Equal(t, pinned, selected)
 				exec(`UPDATE pipeline_runs SET timeline='{"failure":{"outcome_uncertain":true}}' WHERE id=$1`, run)
 				deny(retryJob, retryRun)
+				_, err = authorization.FindStandingWebhookDeployment(retryPublication, tx, "fixture-version")
+				require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 				exec("ROLLBACK TO SAVEPOINT standing_webhook_retry")
 				exec("RELEASE SAVEPOINT standing_webhook_retry")
 
@@ -315,13 +379,16 @@ UPDATE pipeline_webhook_deliveries SET retry_max_attempts=2, retry_max_elapsed_s
 					exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", userGrantID)
 					deny(job, run)
 					require.False(t, readProviderClaim().Pipeline.Valid)
+					require.ErrorIs(t, authorization.RunQueuedPublication(publication, txm, publish), authorization.ErrQueuedAuthorityLost)
 					exec("UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", userGrantID)
 				} else {
 					exec("UPDATE mcp_oauth_machine_clients SET expires_at=now()-interval '1 minute' WHERE client_id='standing-machine'")
 					deny(job, run)
 					require.False(t, readProviderClaim().Pipeline.Valid)
+					require.ErrorIs(t, authorization.RunQueuedPublication(publication, txm, publish), authorization.ErrQueuedAuthorityLost)
 					exec("UPDATE mcp_oauth_machine_clients SET expires_at=now()+interval '1 hour' WHERE client_id='standing-machine'")
 				}
+				checkStandingWebhookDispatch(t, tx, deliveryTarget, job, run, actor)
 				exec("UPDATE pipeline_triggers SET revision=3 WHERE id=$1", fixture.id)
 				deny(job, run)
 			})
