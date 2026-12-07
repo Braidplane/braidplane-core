@@ -297,6 +297,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 					JOIN pipeline_triggers t ON t.id=v.pipeline_trigger_id WHERE t.project_environment_id=$1 AND t.slug='hook'`, env).Scan(&versions)
 				require.NoError(t, err)
 				require.Equal(t, version-1, versions)
+				//nolint:contextcheck // The competing request must start an independent transaction.
 				winner, err := rotation.RotatePipelineWebhookSecret(t.Context(), org, project, environment, "hook", actor, &tag)
 				require.NoError(t, err)
 				require.Equal(t, version, winner.KeyVersion)
