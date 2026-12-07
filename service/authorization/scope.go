@@ -20,7 +20,7 @@ type delegatedAPIKeyRoleDecisionKey struct{}
 
 // WithDelegatedAPIKeyRoleDecision retains the verified role used for one metadata read.
 func WithDelegatedAPIKeyRoleDecision(ctx context.Context) context.Context {
-	return context.WithValue(postgres.WithConsistentSnapshot(ctx), delegatedAPIKeyRoleDecisionKey{}, new(slug.Slug))
+	return context.WithValue(ctx, delegatedAPIKeyRoleDecisionKey{}, new(slug.Slug))
 }
 
 func AuthorizedDelegatedAPIKeyRole(ctx context.Context) slug.Slug {
