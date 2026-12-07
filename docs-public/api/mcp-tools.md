@@ -1372,7 +1372,7 @@ REST responses
 
 ## `propose_pipeline_update`
 
-Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
 
 OpenAPI operation `updatePipeline` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}`.
 

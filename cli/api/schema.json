@@ -11183,19 +11183,19 @@
         "description": "",
         "properties": {
           "output_contract": {
-            "properties": {
-              "representation": {
-                "not": {
+            "not": {
+              "properties": {
+                "representation": {
                   "enum": [
                     "json"
-                  ]
-                },
-                "type": "string"
-              }
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "representation"
+              ]
             },
-            "required": [
-              "representation"
-            ],
             "type": "object"
           }
         },
@@ -14507,6 +14507,26 @@
       },
       "PipelineSchemaContract": {
         "description": "",
+        "not": {
+          "not": {
+            "required": [
+              "fields"
+            ]
+          },
+          "properties": {
+            "representation": {
+              "enum": [
+                "rows",
+                "json",
+                "csv"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "representation"
+          ]
+        },
         "properties": {
           "fields": {
             "description": "",
@@ -14553,6 +14573,50 @@
         "type": "object"
       },
       "PipelineSchemaContractField": {
+        "not": {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "precision",
+                  "scale"
+                ]
+              },
+              "properties": {
+                "type": {
+                  "enum": [
+                    "decimal"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "precision"
+                  ]
+                },
+                {
+                  "required": [
+                    "scale"
+                  ]
+                }
+              ],
+              "properties": {
+                "type": {
+                  "not": {
+                    "enum": [
+                      "decimal"
+                    ]
+                  },
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
         "properties": {
           "description": {
             "type": "string"

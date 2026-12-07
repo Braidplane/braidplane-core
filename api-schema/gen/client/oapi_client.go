@@ -14746,11 +14746,9 @@ type PipelineInputSpec0 = interface{}
 // PipelineInputSpec1 defines model for PipelineInputSpec.1.
 type PipelineInputSpec1 = interface{}
 
-// PipelineInputSpecWithNonJSONOutputContract Validation-only shape rejected because pipeline event input supports only JSON output contracts.
+// PipelineInputSpecWithNonJSONOutputContract Validation shape for event input without an explicit JSON output representation.
 type PipelineInputSpecWithNonJSONOutputContract struct {
-	OutputContract struct {
-		Representation string `json:"representation"`
-	} `json:"output_contract"`
+	OutputContract map[string]interface{} `json:"output_contract"`
 }
 
 // PipelineInputStep defines model for PipelineInputStep.
@@ -32647,7 +32645,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineWithBody Propose a pipeline update
 	//
-	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32656,7 +32654,7 @@ type ClientInterface interface {
 
 	// UpdatePipeline Propose a pipeline update
 	//
-	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -38187,7 +38185,7 @@ func (c *Client) GetPipeline(ctx context.Context, slug SlugParam, projectSlug Pr
 
 // UpdatePipelineWithBody Propose a pipeline update
 //
-// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38206,7 +38204,7 @@ func (c *Client) UpdatePipelineWithBody(ctx context.Context, slug SlugParam, pro
 
 // UpdatePipeline Propose a pipeline update
 //
-// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58583,7 +58581,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineWithBodyWithResponse Propose a pipeline update
 	//
-	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58592,7 +58590,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineWithResponse Propose a pipeline update
 	//
-	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -79610,7 +79608,7 @@ func (c *ClientWithResponses) GetPipelineWithResponse(ctx context.Context, slug 
 
 // UpdatePipelineWithBodyWithResponse Propose a pipeline update
 //
-// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79625,7 +79623,7 @@ func (c *ClientWithResponses) UpdatePipelineWithBodyWithResponse(ctx context.Con
 
 // UpdatePipelineWithResponse Propose a pipeline update
 //
-// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

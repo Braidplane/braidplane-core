@@ -547,12 +547,14 @@ VALUES (10,11,968,967,'organization_service','gitlab.com','36','42','967','36','
 					require.True(t, visible, "retained authority must reach the delegated admission check")
 				}
 				require.Contains(t, request(t, http.MethodPost, path, token, "{}", http.StatusUnauthorized), "PIPELINE_PROPOSAL_AUTHORITY_DENIED")
+				require.Contains(t, request(t, http.MethodPut, strings.TrimSuffix(path, "/draft:publish"), token, updateBody, http.StatusUnauthorized), "PIPELINE_PROPOSAL_AUTHORITY_DENIED")
 				require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusUnauthorized), "PIPELINE_PROPOSAL_AUTHORITY_DENIED")
 			}
-			var draftState string
-			require.NoError(t, db.QueryRow(t.Context(), `SELECT draft_state FROM pipeline_drafts
-				WHERE organization_id=10 AND pipeline_slug='queued-proposal'`).Scan(&draftState))
+			var draftState, draftName string
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT draft_state,spec_jsonb->'metadata'->>'name' FROM pipeline_drafts
+				WHERE organization_id=10 AND pipeline_slug='queued-proposal'`).Scan(&draftState, &draftName))
 			require.Equal(t, "editing", draftState)
+			require.Equal(t, "Synthetic edit", draftName)
 			var jobsQueued int
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM river_job
 				WHERE kind='pipeline_git_publish_proposal' AND args->>'data_source_slug'='gitlab-old-publication'`).Scan(&jobsQueued))
