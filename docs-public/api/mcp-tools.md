@@ -72,6 +72,25 @@ REST responses
 - `200` Alert destination details
 - `404` Organization or alert destination not found
 
+## `delete_alert_destination`
+
+Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+
+OpenAPI operation `deleteAlertDestination` uses `DELETE /organizations/{slug}/alert-destinations/{alert_destination_slug}`.
+
+REST responses
+
+- `204` Alert destination deleted
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the selected alert destination
+- `404` Organization or alert destination not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `test_alert_destination`
 
 Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.
@@ -109,6 +128,25 @@ REST responses
 
 - `200` Alert policy details
 - `404` Organization or alert policy not found
+
+## `delete_alert_policy`
+
+Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+
+OpenAPI operation `deleteAlertPolicy` uses `DELETE /organizations/{slug}/alert-policies/{alert_policy_slug}`.
+
+REST responses
+
+- `204` Alert policy deleted
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the selected alert policy
+- `404` Organization or alert policy not found
+
+**MCP structured result**
+
+```json
+{}
+```
 
 ## `list_alert_policy_source_metadata`
 

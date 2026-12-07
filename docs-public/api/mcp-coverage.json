@@ -1527,9 +1527,10 @@
     },
     {
       "id": "deleteAlertDestination",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "deletes an alert destination and removes its policy bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "tool": "delete_alert_destination",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
@@ -1537,7 +1538,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_destinations:delete"
@@ -1549,9 +1552,10 @@
     },
     {
       "id": "deleteAlertPolicy",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "deletes an alert policy and its routing bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "tool": "delete_alert_policy",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/alert-policies/{alert_policy_slug}",
@@ -1559,7 +1563,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_policies:delete"
@@ -7420,6 +7426,90 @@
       }
     },
     {
+      "name": "delete_alert_destination",
+      "operation": "deleteAlertDestination",
+      "successStatus": "204",
+      "effect": "deletes an alert destination and removes its policy bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
+        "description": "Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_destination_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert destination"
+                }
+              },
+              "required": [
+                "alert_destination_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Alert destination deleted"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected alert destination",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "test_alert_destination",
       "operation": "testAlertDestination",
       "successStatus": "202",
@@ -8481,6 +8571,90 @@
           {
             "status": "200",
             "description": "Alert policy details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert policy not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_alert_policy",
+      "operation": "deleteAlertPolicy",
+      "successStatus": "204",
+      "effect": "deletes an alert policy and its routing bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/alert-policies/{alert_policy_slug}",
+        "description": "Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_policy_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert policy"
+                }
+              },
+              "required": [
+                "alert_policy_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Alert policy deleted"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected alert policy",
             "mediaTypes": [
               "application/json"
             ]

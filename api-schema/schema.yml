@@ -9917,6 +9917,18 @@ paths:
       responses:
         '204':
           description: Alert destination deleted
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected alert destination
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or alert destination not found
           content:
@@ -10177,6 +10189,18 @@ paths:
       responses:
         '204':
           description: Alert policy deleted
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected alert policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or alert policy not found
           content:
