@@ -62,17 +62,18 @@ type MCPToolRegistration struct {
 // MCPInvocation holds the primary policy check and application adapter.
 // Adapters with related resources must apply their usual remaining policy checks.
 type MCPInvocation struct {
-	CheckPurpose              string
-	Action                    model.Action
-	Resource                  model.Resource
-	Target                    model.AuthorizationTarget
-	CheckWriteAdmission       bool
-	AdditionalChecks          []MCPAdditionalCheck
-	Execute                   func(context.Context, slug.Slug) (any, error)
-	inspectOwnPermissions     bool
-	skipWriteAdmission        bool
-	projectDataSourceBindings bool
-	auditDenied               func(context.Context, authorization.Input)
+	CheckPurpose               string
+	Action                     model.Action
+	Resource                   model.Resource
+	Target                     model.AuthorizationTarget
+	CheckWriteAdmission        bool
+	AdditionalChecks           []MCPAdditionalCheck
+	Execute                    func(context.Context, slug.Slug) (any, error)
+	inspectOwnPermissions      bool
+	skipWriteAdmission         bool
+	projectDataSourceBindings  bool
+	auditDenied                func(context.Context, authorization.Input)
+	inventoryAuditOrganization slug.Slug
 }
 
 // MCPAdditionalCheck checks another target under the same operation. Omitted
@@ -297,8 +298,18 @@ func listMCPTools(ctx context.Context, entries []mcpCatalogEntry, cursor string,
 	return result, nil
 }
 
-func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mcp.CallToolRequest) *mcp.CallToolResult {
+func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mcp.CallToolRequest) (result *mcp.CallToolResult) {
 	principal, ok := ctx.Value(mcpPrincipalKey{}).(authorization.DelegatedPrincipal)
+	var auditOrganization slug.Slug
+	if authorization.DelegationScopeKey(authorization.SourceDelegatedInstance, entry.PolicyOperation) != "" {
+		var actor model.EventActor
+		if ok {
+			actor = principal.EventActor()
+		}
+		defer func() {
+			auditMCPInventory(ctx, entry.PolicyOperation, actor, auditOrganization, result != nil && !result.IsError)
+		}()
+	}
 	if !ok || !authorization.DelegatedOperationInScope(ctx, entry.PolicyOperation) {
 		return mcpToolError(apierror.CodeAuthForbidden, "Permission denied")
 	}
@@ -395,6 +406,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
+	auditOrganization = invocation.inventoryAuditOrganization
 	return mcpStructuredResult(output, req.ID, budget.response)
 }
 

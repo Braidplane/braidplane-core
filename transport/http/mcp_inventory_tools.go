@@ -7,7 +7,6 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
-	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -18,7 +17,7 @@ type mcpInventoryQuery struct {
 	Email  *string       `json:"email"`
 }
 
-func prepareMCPInventoryRead(operation string, read func(context.Context, string, mcpInventoryQuery) (any, error)) func(json.RawMessage) (MCPInvocation, error) {
+func prepareMCPInventoryRead(read func(context.Context, string, mcpInventoryQuery) (any, error)) func(json.RawMessage) (MCPInvocation, error) {
 	return func(raw json.RawMessage) (MCPInvocation, error) {
 		var args struct {
 			Path struct {
@@ -29,37 +28,42 @@ func prepareMCPInventoryRead(operation string, read func(context.Context, string
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return MCPInvocation{}, err
 		}
-		organization := args.Path.Organization
-		if organization != "" {
-			if _, err := slug.New(organization); err != nil {
+		var organization slug.Slug
+		if args.Path.Organization != "" {
+			var err error
+			organization, err = slug.New(args.Path.Organization)
+			if err != nil {
 				return MCPInvocation{}, err
 			}
 		}
 		return MCPInvocation{
 			Action: model.Read, Resource: model.ResourceInstanceInventory,
+			inventoryAuditOrganization: organization,
 			Execute: func(ctx context.Context, _ slug.Slug) (any, error) {
-				page, err := read(ctx, organization, args.Query)
-				actor := reqctx.AuditActor(ctx)
-				outcome := "success"
-				if err != nil {
-					outcome = "error"
-				}
-				scope := "instance"
-				attrs := []slog.Attr{
-					slog.String("braidplane.event", "instance.inventory.read"), slog.String("action", operation),
-					slog.String("transport", "mcp"), slog.String("outcome", outcome),
-					slog.Any("actor_type", actor.Type), slog.Any("actor_slug", actor.Slug),
-				}
-				if organization != "" {
-					scope = "organization"
-					attrs = append(attrs, slog.String("target_organization_slug", organization))
-				}
-				attrs = append(attrs, slog.String("target_scope", scope))
-				slog.LogAttrs(ctx, slog.LevelInfo, "Instance inventory access", attrs...)
-				return page, err
+				return read(ctx, organization.String(), args.Query)
 			},
 		}, nil
 	}
+}
+
+func auditMCPInventory(ctx context.Context, operation string, actor model.EventActor, organization slug.Slug, success bool) {
+	outcome := "error"
+	if success {
+		outcome = "success"
+	}
+	scope := "organization"
+	if operation == "listInventoryUsers" || operation == "listInventoryOrganizations" {
+		scope = "instance"
+	}
+	attrs := []slog.Attr{
+		slog.String("braidplane.event", "instance.inventory.read"), slog.String("action", operation),
+		slog.String("transport", "mcp"), slog.String("outcome", outcome), slog.String("target_scope", scope),
+		slog.Any("actor_type", actor.Type), slog.Any("actor_slug", actor.Slug),
+	}
+	if organization != "" {
+		attrs = append(attrs, slog.String("target_organization_slug", organization.String()))
+	}
+	slog.LogAttrs(ctx, slog.LevelInfo, "Instance inventory access", attrs...)
 }
 
 func (s *server) mcpInventoryUsers(ctx context.Context, _ string, query mcpInventoryQuery) (any, error) {

@@ -1,12 +1,14 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -522,6 +524,10 @@ DELETE FROM credentials WHERE id=7511;
 `)
 			require.NoError(t, err)
 		})
+		var audit bytes.Buffer
+		beforeAudit := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&audit, nil)))
+		t.Cleanup(func() { slog.SetDefault(beforeAudit) })
 		const tool = "list_instance_organizations"
 		const org = `"path":{"organization_slug":"first"}`
 		cases := []struct{ tool, route, args, expected string }{
@@ -584,7 +590,20 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		require.NoError(t, err)
 		priorCall := newMCPFixtureCall(t, server, tokens)
 		require.Contains(t, mcpStructuredResult(t, priorCall(pair.AccessToken, tool, `{}`, http.StatusOK)), `"slug":"second"`)
-		requireMCPErrorCode(t, priorCall(pair.AccessToken, "list_instance_users", `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, priorCall(pair.AccessToken, "list_instance_users", `{"query":{"email":"frozen-grant@example.test"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		auditLog := audit.String()
+		require.Regexp(t, `"action":"listInventoryDataSources"[^
+]*"outcome":"success"[^
+]*"target_organization_slug":"first"`, auditLog)
+		require.Regexp(t, `"action":"listInventoryUsers"[^
+]*"outcome":"error"[^
+]*"actor_slug":"member"`, auditLog)
+		require.Regexp(t, `"action":"listInventoryProjects"[^
+]*"outcome":"error"[^
+]*"actor_slug":"worker"`, auditLog)
+		for _, secret := range []string{"member@example.test", "frozen-grant@example.test", "visible:incomplete", pair.AccessToken} {
+			require.NotContains(t, auditLog, secret)
+		}
 		t.Cleanup(func() {
 			_, err := db.Exec(context.WithoutCancel(ctx), "UPDATE users SET role='super_admin' WHERE slug='member'")
 			require.NoError(t, err)
