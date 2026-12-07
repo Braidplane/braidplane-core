@@ -4585,6 +4585,8 @@ WHERE o.slug = sqlc.arg('org_slug')
     AND p.slug = sqlc.arg('project_slug')
     AND e.slug = sqlc.arg('environment_slug')
     AND pt.slug = sqlc.arg('trigger_slug')
+    AND pt.receiver_id = sqlc.arg('receiver_id')
+    AND pt.revision = sqlc.arg('trigger_revision')
     AND pt.trigger_type = 'webhook'
     AND pt.enabled
     AND pt.disabled_at IS NULL
@@ -9795,6 +9797,40 @@ WHERE pt.receiver_id = sqlc.arg('receiver_id')
     AND pe.deleted_at IS NULL
     AND e.deleted_at IS NULL;
 
+-- The intake path locks the project environment before locking the exact receiver.
+-- name: LockStandingWebhookIntakeReceiver :one
+WITH owner AS MATERIALIZED (
+    SELECT pt.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id
+    FROM pipeline_triggers pt
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pt.revision)
+    JOIN pipeline_webhook_secret_versions pws ON (pws.pipeline_trigger_id, pws.project_id, pws.organization_id) = (pt.id, p.id, o.id)
+    JOIN credentials c ON (c.id, c.organization_id) = (pws.credential_id, o.id)
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+        AND e.slug = sqlc.arg('environment_slug') AND pt.slug = sqlc.arg('trigger_slug')
+        AND pt.receiver_id = sqlc.arg('receiver_id') AND pt.revision = sqlc.arg('trigger_revision')
+        AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
+        AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND pws.key_version = sqlc.arg('key_version') AND pws.enabled AND pws.disabled_at IS NULL
+        AND c.kind = 'static_secret' AND c.credential_type = 'pipeline_webhook' AND c.status = 'active' AND c.revoked_at IS NULL
+    FOR SHARE OF pt, origin, pws, c
+), user_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (owner.user_grant_id, owner.issuer, owner.audience)
+    WHERE g.revoked_at IS NULL
+    FOR SHARE OF g
+), machine_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_machine_clients m ON (m.client_id, m.issuer, m.audience) = (owner.machine_client_id, owner.issuer, owner.audience)
+    JOIN api_keys k ON k.id = m.api_key_id
+    WHERE m.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF m, k
+)
+SELECT id FROM user_origin UNION ALL SELECT id FROM machine_origin;
+
 -- Pre-tenant acceptance: the opaque receiver ID resolves the trigger-owned tenant,
 -- and the inserted delivery copies those tenant IDs inside this transaction.
 -- name: AcceptPipelineWebhookDelivery :one
@@ -9891,7 +9927,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -9901,7 +9937,7 @@ RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS i
 -- The CTE locks an existing identity so concurrent callers cannot both report it as new.
 -- name: RecordPipelineWebhookDuplicate :one
 WITH existing AS (
-    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status,
+    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision,
         EXISTS (
             SELECT 1 FROM pipeline_trigger_delegations origin
             WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -9918,7 +9954,8 @@ WITH existing AS (
     FROM existing
     WHERE pwd.id = existing.id
         AND existing.payload_digest = sqlc.arg('payload_digest')
-        AND NOT existing.standing_delegated
+        AND ((sqlc.arg('standing_revision')::bigint = 0 AND NOT existing.standing_delegated)
+            OR (existing.standing_delegated AND existing.trigger_revision = sqlc.arg('standing_revision')::bigint))
     RETURNING pwd.id
 )
 SELECT
@@ -9985,7 +10022,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
