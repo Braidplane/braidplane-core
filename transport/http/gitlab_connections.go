@@ -1,11 +1,14 @@
 package http
 
 import (
+	"context"
+
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/gofiber/fiber/v3"
 )
@@ -19,7 +22,7 @@ func (s *server) GetOrganizationGitLabConnection(c fiber.Ctx, orgParam api.SlugP
 	if err != nil {
 		return err
 	}
-	connection, err := s.credentialsService.GetOrganizationGitLabConnection(c.Context(), org)
+	connection, err := s.readOrganizationGitLabConnection(c.Context(), org)
 	if xerror.Is(err, credentialssvc.ErrCredentialNotFound) {
 		return c.SendStatus(fiber.StatusNoContent)
 	}
@@ -27,7 +30,20 @@ func (s *server) GetOrganizationGitLabConnection(c fiber.Ctx, orgParam api.SlugP
 		return mapServiceError(err)
 	}
 	c.Set("Cache-Control", "no-store")
-	return c.JSON(credentialMetadataToHTTP(connection.Credential))
+	return c.JSON(connection)
+}
+
+func (s *server) readOrganizationGitLabConnection(ctx context.Context, org slug.Slug) (*api.CredentialMetadata, error) {
+	connection, err := s.credentialsService.GetOrganizationGitLabConnection(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		connection.Credential.OAuth.FailureCode = ""
+		connection.Credential.OAuth.FailureMessage = ""
+	}
+	result := credentialMetadataToHTTP(connection.Credential)
+	return &result, nil
 }
 
 func (s *server) StartOrganizationGitLabAuthorization(c fiber.Ctx, orgParam api.SlugParam) error {

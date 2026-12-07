@@ -276,6 +276,7 @@ type PendingRunFinalization struct {
 	RetryAttemptSlug, ReceiverID, DeliveryID           string
 	AttemptNumber                                      int
 	DelegatedReplay                                    bool
+	StandingWebhook                                    bool
 }
 
 // DelayedScheduleFire is safe scope and timing evidence from an unfinished fire.

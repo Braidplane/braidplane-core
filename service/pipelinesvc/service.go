@@ -3536,7 +3536,7 @@ func (s *service) completeQueuedRunFailureForJob(
 	// Failure before runtime admission must preserve completed checks from a
 	// previous delivery of this attempt, including after a worker interruption.
 	if err := s.txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		existing, err := s.runRepo.FindRunBySlug(ctx, tx, args.OrganizationSlug, args.ProjectSlug, args.EnvironmentSlug, args.RunSlug.String())
+		existing, err := s.findRunForWorkerFailure(ctx, tx, args.OrganizationSlug, args.ProjectSlug, args.EnvironmentSlug, args.RunSlug.String(), cancelOwnedWebhookJobID)
 		if xerror.Is(err, pipelineruns.ErrRunNotFound) {
 			return nil
 		}

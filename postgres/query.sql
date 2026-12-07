@@ -7835,12 +7835,30 @@ FROM
     JOIN environments e ON pe.environment_id = e.id
     JOIN pipeline_specs ps ON ps.project_id = pe.project_id
         AND ps.slug = pr.pipeline_slug
-        AND (ps.deleted_at IS NULL OR pr.source_type = 'completion')
 WHERE
     o.slug = sqlc.arg ('org_slug')
     AND p.slug = sqlc.arg ('project_slug')
     AND e.slug = sqlc.arg ('environment_slug')
-    AND pr.run_slug = sqlc.arg ('run_slug');
+    AND pr.run_slug = sqlc.arg ('run_slug')
+    AND ((sqlc.arg('retained_standing_webhook_job_id')::bigint = 0 AND (ps.deleted_at IS NULL OR pr.source_type = 'completion'))
+        OR (sqlc.arg('retained_standing_webhook_job_id')::bigint > 0 AND pr.source_type = 'webhook'
+            AND pr.worker_job_id = sqlc.arg('retained_standing_webhook_job_id')::bigint AND EXISTS (
+                SELECT 1 FROM pipeline_webhook_deliveries delivery
+                JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+                    (delivery.pipeline_trigger_id, delivery.trigger_revision)
+                JOIN river_job job ON job.id = pr.worker_job_id
+                WHERE (delivery.id, delivery.organization_id, delivery.project_id, delivery.project_environment_id) =
+                    (pr.source_webhook_delivery_id, o.id, p.id, pe.id)
+                    AND (delivery.pipeline_slug, delivery.run_slug, delivery.attempt_number) =
+                        (pr.pipeline_slug, pr.source_root_run_slug, pr.source_attempt_number)
+                    AND pr.source_environment_slug = e.slug
+                    AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+                    AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id,
+                        'delivery_id', delivery.delivery_id, 'run_attempt', delivery.attempt_number, 'standing', true)
+                    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+            )));
 
 -- name: FindLatestPipelineRunByPipelineSlug :one
 -- Historical reads intentionally do not filter environments.deleted_at.
@@ -8011,7 +8029,8 @@ WITH owners AS (
             SELECT 1 FROM pipeline_trigger_delegations standing
             WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
                 (fire.pipeline_trigger_id, fire.trigger_revision)
-        ) AS standing_schedule
+        ) AS standing_schedule,
+        false AS standing_webhook
     FROM pipeline_schedule_fires fire WHERE fire.status = 'running'
     UNION ALL
     SELECT project_environment_id, pipeline_trigger_id, pipeline_slug, run_slug,
@@ -8020,24 +8039,46 @@ WITH owners AS (
             SELECT 1 FROM pipeline_trigger_delegations standing
             WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
                 (retry.pipeline_trigger_id, retry.trigger_revision)
-        )
+        ), false
     FROM pipeline_trigger_retry_attempts retry WHERE status = 'running' AND source_type <> 'completion'
     UNION ALL
-    SELECT project_environment_id, pipeline_trigger_id, pipeline_slug,
-        CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
-        trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number,
-        delegated_replay_job_id IS NOT NULL, false
-    FROM pipeline_webhook_deliveries delivery WHERE status = 'running'
-        AND encrypted_envelope IS NOT NULL AND envelope_expires_at > NOW()
-        AND NOT EXISTS (
-            SELECT 1 FROM pipeline_trigger_delegations standing
-            WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
-                (delivery.pipeline_trigger_id, delivery.trigger_revision)
+    SELECT delivery.project_environment_id, delivery.pipeline_trigger_id, delivery.pipeline_slug,
+        CASE WHEN delivery.attempt_number = 1 THEN delivery.run_slug
+            ELSE delivery.run_slug || '-retry-' || delivery.attempt_number::text END,
+        delivery.trigger_revision, COALESCE(delivery.next_retry_at, delivery.received_at), '',
+        delivery.receiver_id, delivery.delivery_id, delivery.attempt_number,
+        delivery.delegated_replay_job_id IS NOT NULL, false, origin.pipeline_trigger_id IS NOT NULL
+    FROM pipeline_webhook_deliveries delivery
+    LEFT JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+        (delivery.pipeline_trigger_id, delivery.trigger_revision)
+    WHERE delivery.encrypted_envelope IS NOT NULL
+        AND ((origin.pipeline_trigger_id IS NULL AND delivery.status = 'running' AND delivery.envelope_expires_at > NOW()) OR
+            (origin.pipeline_trigger_id IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
+                AND delivery.status IN ('accepted', 'running')
+                AND NOT EXISTS (
+                    SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+                        AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+                ) AND EXISTS (
+                    SELECT 1 FROM pipeline_runs run
+                    JOIN river_job job ON job.id = run.worker_job_id
+                    WHERE (run.source_webhook_delivery_id, run.project_environment_id, run.project_id, run.pipeline_slug) =
+                        (delivery.id, delivery.project_environment_id, delivery.project_id, delivery.pipeline_slug)
+                        AND (run.source_root_run_slug, run.source_attempt_number) = (delivery.run_slug, delivery.attempt_number)
+                        AND run.source_type = 'webhook' AND run.status IN ('succeeded', 'failed', 'canceled')
+                        AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+                        AND job.state IN ('completed', 'cancelled', 'discarded')
+                        AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id,
+                            'delivery_id', delivery.delivery_id, 'run_attempt', delivery.attempt_number, 'standing', true)
+                        AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+                        AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+                        AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+                ))
         )
 )
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pt.slug AS trigger_slug, owners.trigger_revision, owners.scheduled_at,
-    owners.retry_attempt_slug, owners.receiver_id, owners.delivery_id, owners.attempt_number, owners.delegated_replay
+    owners.retry_attempt_slug, owners.receiver_id, owners.delivery_id, owners.attempt_number, owners.delegated_replay,
+    owners.standing_webhook
 FROM owners
 JOIN pipeline_run_terminal_obligations obligation
     ON obligation.project_environment_id = owners.project_environment_id
@@ -8047,11 +8088,13 @@ JOIN projects p ON p.id = pe.project_id
 JOIN organizations o ON o.id = p.organization_id AND o.id = obligation.organization_id
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
 JOIN pipeline_triggers pt ON pt.id = owners.pipeline_trigger_id AND pt.project_environment_id = pe.id
-JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = owners.pipeline_slug AND ps.deleted_at IS NULL
-WHERE pe.deleted_at IS NULL AND e.deleted_at IS NULL
+JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = owners.pipeline_slug
+    AND (ps.deleted_at IS NULL OR owners.standing_webhook)
+WHERE ((pe.deleted_at IS NULL AND e.deleted_at IS NULL) OR owners.standing_webhook)
     AND (
         (NOT obligation.outcome_uncertain AND (NOT obligation.excluded OR obligation.exclusion_reason = 'canceled'))
-        OR (owners.standing_schedule AND obligation.source_type = 'schedule' AND obligation.outcome_uncertain
+        OR (((owners.standing_schedule AND obligation.source_type = 'schedule')
+            OR (owners.standing_webhook AND obligation.source_type = 'webhook')) AND obligation.outcome_uncertain
             AND ((obligation.attempt_status = 'failed' AND NOT obligation.excluded)
                 OR (obligation.attempt_status = 'canceled' AND obligation.excluded AND obligation.exclusion_reason = 'canceled')))
     )
@@ -10049,7 +10092,9 @@ JOIN organizations org ON org.id = pe.organization_id
 JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, org.id)
 JOIN pipeline_runs run ON (run.source_webhook_delivery_id, run.project_environment_id, run.project_id, run.pipeline_slug) =
     (delivery.id, delivery.project_environment_id, delivery.project_id, delivery.pipeline_slug)
-JOIN river_job job ON job.id = run.worker_job_id
+JOIN river_job original ON original.id = run.worker_job_id
+JOIN river_job job ON job.id = CASE WHEN sqlc.arg('finalize_only')::boolean THEN delivery.delegated_finalization_job_id
+    ELSE original.id END
 LEFT JOIN pipeline_runs previous ON previous.source_webhook_delivery_id = delivery.id
     AND previous.source_type = 'webhook' AND previous.source_attempt_number = delivery.attempt_number - 1
     AND previous.status = 'failed'
@@ -10067,17 +10112,25 @@ WHERE delivery.id = sqlc.arg('delivery_record_id')::bigint
     AND org.slug = sqlc.arg('org_slug') AND project.slug = sqlc.arg('project_slug')
     AND env.slug = sqlc.arg('environment_slug') AND trigger.slug = sqlc.arg('trigger_slug')
     AND run.source_type = 'webhook' AND run.source_environment_slug = env.slug
-    AND (run.status IN ('queued', 'running') OR
-        (delivery.status = 'running' AND run.status IN ('succeeded', 'failed', 'canceled')))
+    AND ((NOT sqlc.arg('finalize_only')::boolean AND (run.status IN ('queued', 'running') OR
+        (delivery.status = 'running' AND run.status IN ('succeeded', 'failed', 'canceled'))))
+        OR (sqlc.arg('finalize_only')::boolean AND run.status IN ('succeeded', 'failed', 'canceled')
+            AND original.state IN ('completed', 'cancelled', 'discarded')))
     AND (run.source_root_run_slug, run.source_attempt_number) = (delivery.run_slug, delivery.attempt_number)
     AND run.run_slug = sqlc.arg('run_slug') AND run.run_slug = CASE WHEN delivery.attempt_number = 1 THEN delivery.run_slug
         ELSE delivery.run_slug || '-retry-' || delivery.attempt_number::text END
     AND job.id = sqlc.arg('job_id')::bigint
+    AND original.kind = 'pipeline_webhook_delivery' AND original.queue = 'pipeline_webhook_standing'
+    AND original.args @> jsonb_build_object('receiver_id', delivery.receiver_id, 'delivery_id', delivery.delivery_id,
+        'run_attempt', delivery.attempt_number, 'standing', true)
+    AND COALESCE(original.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+    AND COALESCE(original.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+    AND COALESCE(original.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
     AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing' AND job.state = 'running'
     AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id, 'delivery_id', delivery.delivery_id,
         'run_attempt', delivery.attempt_number, 'standing', true)
     AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
-    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = to_jsonb(sqlc.arg('finalize_only')::boolean)
     AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb;
 
 -- name: MarkPipelineWebhookDeliveryRunning :execrows
@@ -10285,6 +10338,45 @@ SET delegated_finalization_job_id = sqlc.arg('job_id')
 WHERE receiver_id = sqlc.arg('receiver_id') AND delivery_id = sqlc.arg('delivery_id')
     AND attempt_number = sqlc.arg('attempt_number') AND status = 'running'
     AND delegated_replay_job_id IS NOT NULL;
+
+-- name: LockStandingWebhookFinalization :one
+SELECT delivery.id
+FROM pipeline_webhook_deliveries delivery
+JOIN organizations org ON org.id = delivery.organization_id
+JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+    (delivery.pipeline_trigger_id, delivery.trigger_revision)
+WHERE org.slug = sqlc.arg('org_slug')
+    AND delivery.receiver_id = sqlc.arg('receiver_id') AND delivery.delivery_id = sqlc.arg('delivery_id')
+    AND delivery.attempt_number = sqlc.arg('attempt_number') AND delivery.status IN ('accepted', 'running')
+    AND delivery.encrypted_envelope IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
+    AND NOT EXISTS (
+        SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+            AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+    )
+FOR UPDATE OF delivery;
+
+-- name: BindStandingWebhookFinalization :execrows
+UPDATE pipeline_webhook_deliveries delivery
+SET delegated_finalization_job_id = job.id
+FROM river_job job, organizations org
+WHERE org.id = delivery.organization_id AND org.slug = sqlc.arg('org_slug')
+    AND delivery.receiver_id = sqlc.arg('receiver_id') AND delivery.delivery_id = sqlc.arg('delivery_id')
+    AND delivery.attempt_number = sqlc.arg('attempt_number') AND delivery.status IN ('accepted', 'running')
+    AND delivery.encrypted_envelope IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
+    AND (delivery.delegated_finalization_job_id = job.id OR NOT EXISTS (
+        SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+            AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+    ))
+    AND EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (delivery.pipeline_trigger_id, delivery.trigger_revision)
+    )
+    AND job.id = sqlc.arg('job_id')::bigint
+    AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+    AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id, 'delivery_id', delivery.delivery_id,
+        'run_attempt', delivery.attempt_number, 'standing', true, 'finalize_only', true)
+    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+    AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb;
 
 -- name: SaveWebhookReplayProviderAuthority :execrows
 INSERT INTO queued_webhook_replay_provider_authorities (job_id, pipeline_id, delivery_digest)
@@ -14341,8 +14433,9 @@ WHERE pr.project_environment_id = pe.id
 -- Queue state fences recovery; silence or an absent queue row never proves worker loss.
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pr.run_slug, job.state::text AS job_state,
-    (standing_completion.run_id IS NOT NULL OR job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
-        'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
+    (standing_completion.run_id IS NOT NULL OR COALESCE(standing_webhook.owned, false)
+        OR job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
+            'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
         SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
     ) OR (job.kind = 'pipeline_schedule_fire_execution' AND pr.source_type = 'schedule'
         AND EXISTS (
@@ -14372,7 +14465,8 @@ SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
                     'environment_slug', e.slug, 'retry_attempt_slug', retry.attempt_slug)
                 AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
         )
-    ))::boolean AS delegated
+    ))::boolean AS delegated,
+    CASE WHEN standing_webhook.owned THEN job.id ELSE 0 END::bigint AS standing_webhook_job_id
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
 LEFT JOIN standing_completion_job_bindings standing_completion ON (standing_completion.run_id, standing_completion.job_id) = (pr.id, job.id)
@@ -14380,6 +14474,28 @@ JOIN project_environments pe ON pe.id = pr.project_environment_id
 JOIN projects p ON p.id = pe.project_id
 JOIN organizations o ON o.id = p.organization_id
 JOIN environments e ON e.id = pe.environment_id
+LEFT JOIN LATERAL (
+    SELECT true AS retained,
+        (job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+            AND pr.source_type = 'webhook' AND pr.source_environment_slug = e.slug
+            AND (delivery.id, delivery.organization_id, delivery.project_id, delivery.project_environment_id) =
+                (pr.source_webhook_delivery_id, o.id, p.id, pe.id)
+            AND (delivery.pipeline_slug, delivery.run_slug, delivery.attempt_number) =
+                (pr.pipeline_slug, pr.source_root_run_slug, pr.source_attempt_number)
+            AND delivery.status IN ('accepted', 'running') AND delivery.delegated_replay_job_id IS NULL
+            AND pr.run_slug = CASE WHEN delivery.attempt_number = 1 THEN delivery.run_slug
+                ELSE delivery.run_slug || '-retry-' || delivery.attempt_number::text END
+            AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id, 'delivery_id', delivery.delivery_id,
+                'run_attempt', delivery.attempt_number, 'standing', true)
+            AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+            AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+            AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+        ) AS owned
+    FROM pipeline_webhook_deliveries delivery
+    JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+        (delivery.pipeline_trigger_id, delivery.trigger_revision)
+    WHERE delivery.id = pr.source_webhook_delivery_id
+) standing_webhook ON true
 WHERE pr.status IN ('queued', 'running')
     AND ((standing_completion.run_id IS NOT NULL AND (
             pr.status = 'running' OR (job.state = 'cancelled' AND job.metadata ? 'cancel_attempted_at')
@@ -14396,6 +14512,8 @@ WHERE pr.status IN ('queued', 'running')
     ))
     AND job.state IN ('available', 'retryable', 'scheduled', 'completed', 'cancelled', 'discarded')
     AND (job.state IN ('completed', 'cancelled', 'discarded') OR (pr.status = 'running' AND job.attempt > 0))
+    AND ((job.queue <> 'pipeline_webhook_standing' AND NOT COALESCE(standing_webhook.retained, false))
+        OR COALESCE(standing_webhook.owned, false))
     AND GREATEST(pr.started_at, COALESCE((pr.timeline->>'worker_observed_at')::timestamptz, pr.started_at)) < sqlc.arg('cutoff')::timestamptz
 ORDER BY pr.id
 LIMIT 100

@@ -39,7 +39,6 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 		"updateUserPassword":               true,
 		"deleteRevokedPersonalAccessToken": true,
 
-		"getOrganizationGitHubAppConnection":        true,
 		"disconnectOrganizationGitHubAppConnection": true,
 		"startOrganizationGitHubAppInstall":         true,
 		"authorizeOrganizationGitHubAppConnection":  true,

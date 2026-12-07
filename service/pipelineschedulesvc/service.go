@@ -243,10 +243,19 @@ func (s *Service) DispatchDueSchedules(ctx context.Context, now time.Time) (Disp
 			return err
 		}
 		for _, item := range pending {
+			if item.StandingWebhook {
+				current, err := pipelinewebhooks.LockStandingFinalization(ctx, tx, item.OrgSlug, item.ReceiverID, item.DeliveryID, item.AttemptNumber)
+				if err != nil {
+					return err
+				}
+				if !current {
+					continue
+				}
+			}
 			var args queue.JobArgs
 			switch {
 			case item.ReceiverID != "":
-				args = jobs.PipelineWebhookDeliveryArgs{Delegated: item.DelegatedReplay, FinalizeOnly: true, ReceiverID: item.ReceiverID, DeliveryID: item.DeliveryID, RunAttempt: item.AttemptNumber}
+				args = jobs.PipelineWebhookDeliveryArgs{Standing: item.StandingWebhook, Delegated: item.DelegatedReplay, FinalizeOnly: true, ReceiverID: item.ReceiverID, DeliveryID: item.DeliveryID, RunAttempt: item.AttemptNumber}
 			case item.RetryAttemptSlug != "":
 				args = jobs.PipelineTriggerRetryExecutionArgs{FinalizeOnly: true, OrganizationSlug: item.OrgSlug, ProjectSlug: item.ProjectSlug, EnvironmentSlug: item.EnvironmentSlug, RetryAttemptSlug: slug.FromString(item.RetryAttemptSlug)}
 			default:
@@ -258,6 +267,11 @@ func (s *Service) DispatchDueSchedules(ctx context.Context, now time.Time) (Disp
 			}
 			if item.DelegatedReplay {
 				if err := pipelinewebhooks.BindDelegatedFinalization(ctx, tx, item.ReceiverID, item.DeliveryID, item.AttemptNumber, job.ID); err != nil {
+					return err
+				}
+			}
+			if item.StandingWebhook {
+				if err := pipelinewebhooks.BindStandingFinalization(ctx, tx, item.OrgSlug, item.ReceiverID, item.DeliveryID, item.AttemptNumber, job.ID); err != nil {
 					return err
 				}
 			}
