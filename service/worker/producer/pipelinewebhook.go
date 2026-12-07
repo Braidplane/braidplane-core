@@ -28,7 +28,12 @@ func (p *pipelineWebhookProducer) EnqueuePipelineWebhookDelivery(
 	args jobs.PipelineWebhookDeliveryArgs,
 ) (queue.QueuedJob, error) {
 	queueName := jobs.PipelineScheduleQueue
-	if args.Delegated {
+	if args.Standing {
+		if args.Delegated || args.Cleanup {
+			return queue.QueuedJob{}, xerror.InvalidInput(xerror.PipelineRun).Detail("invalid standing webhook job")
+		}
+		queueName = jobs.StandingWebhookDeliveryQueue
+	} else if args.Delegated {
 		queueName = jobs.DelegatedWebhookReplayQueue
 	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: queueName})

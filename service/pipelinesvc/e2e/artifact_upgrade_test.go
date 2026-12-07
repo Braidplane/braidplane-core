@@ -147,14 +147,23 @@ func TestArtifactUpgradePreservesOrdinaryQueuedWork(t *testing.T) {
 	}
 
 	var gate bool
+	var jobID int64
 	var jobState string
 	var persisted jobs.PipelineRunExecutionArgs
-	require.NoError(t, pool.QueryRow(ctx, `SELECT public.pipeline_artifact_handoffs_active(), state::text, args
-        FROM river_job WHERE kind='pipeline_run_execution' AND args->>'run_slug'='ordinary-queued'`).Scan(&gate, &jobState, &persisted))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT public.pipeline_artifact_handoffs_active(), id, state::text, args
+        FROM river_job WHERE kind='pipeline_run_execution' AND args->>'run_slug'='ordinary-queued'`).Scan(&gate, &jobID, &jobState, &persisted))
 	require.False(t, gate)
 	require.Equal(t, "available", jobState)
+	// The production executor requires the current schema.
+	changed, err = postgres.ApplyMigrationCatalog(migrationURL, catalog)
+	require.NoError(t, err)
+	require.True(t, changed)
+	var upgradedArgs jobs.PipelineRunExecutionArgs
+	require.NoError(t, pool.QueryRow(ctx, `SELECT state::text, args FROM river_job WHERE id=$1`, jobID).Scan(&jobState, &upgradedArgs))
+	require.Equal(t, "available", jobState)
+	require.Equal(t, persisted, upgradedArgs)
 	executor, _ := newCompletionTestExecutor(t, pool)
-	require.NoError(t, executor.ExecuteQueuedPipelineRun(ctx, persisted))
+	require.NoError(t, executor.ExecuteQueuedPipelineRun(ctx, upgradedArgs))
 	run, err := executor.GetRun(ctx, org, defaultProjectSlug, env, "ordinary-queued")
 	require.NoError(t, err)
 	require.Equal(t, "succeeded", run.Metadata.Status)

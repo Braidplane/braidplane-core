@@ -22,6 +22,7 @@ import (
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
@@ -102,6 +103,7 @@ UPDATE pipeline_versions SET spec_jsonb=jsonb_set(spec_jsonb,'{steps}',spec_json
 					return err
 				}
 				var metadata, writes, applied, foreignWrites, exchanges, identities atomic.Int32
+				var sourceFile, sourceGrid, sourceValues atomic.Int32
 				var titleReassigned atomic.Bool
 				renew := tc.name == "renewed" || tc.name == "revoked-during-renewal"
 				if renew || tc.name == "source-write-denied" {
@@ -146,12 +148,15 @@ UPDATE pipeline_versions SET spec_jsonb=jsonb_set(spec_jsonb,'{steps}',spec_json
 					}
 					switch r.URL.Path {
 					case "/drive/v3/files/source-book":
+						sourceFile.Add(1)
 						_, _ = fmt.Fprint(w, `{"id":"source-book","mimeType":"application/vnd.google-apps.spreadsheet"}`)
 					case "/drive/v3/files/target-book":
 						_, _ = fmt.Fprint(w, `{"id":"target-book","mimeType":"application/vnd.google-apps.spreadsheet","capabilities":{"canEdit":true}}`)
 					case "/v4/spreadsheets/source-book":
+						sourceGrid.Add(1)
 						_, _ = fmt.Fprint(w, `{"spreadsheetId":"source-book","sheets":[{"properties":{"sheetId":4,"title":"Source","gridProperties":{"rowCount":20,"columnCount":10}}}]}`)
 					case "/v4/spreadsheets/source-book/values:batchGetByDataFilter":
+						sourceValues.Add(1)
 						assertWorksheetValuesFilter(t, r, 4, 2, 2)
 						body := `{"spreadsheetId":"source-book","valueRanges":[{"dataFilters":[{"gridRange":{"sheetId":4,"startRowIndex":0,"endRowIndex":2,"startColumnIndex":0,"endColumnIndex":2}}],"valueRange":{"range":"'Source'!A1:B2","values":[["value","label"],["synthetic","safe"]]}}]}`
 						switch tc.name {
@@ -258,9 +263,17 @@ UPDATE pipeline_versions SET spec_jsonb=jsonb_set(spec_jsonb,'{steps}',spec_json
 				for stage := range handoffs {
 					select {
 					case err := <-done:
-						var timeline string
-						require.NoError(t, db.QueryRow(ctx, "SELECT timeline::text FROM pipeline_runs WHERE worker_job_id=$1", jobID).Scan(&timeline))
-						t.Fatalf("run stopped before handoff %d: %v\n%s", stage+1, err, timeline)
+						var timeline, deliveries string
+						require.NoError(t, db.QueryRow(ctx, `SELECT timeline::text, COALESCE((
+							SELECT jsonb_agg(jsonb_build_object('state', request.state,
+								'queue_ms', round(EXTRACT(EPOCH FROM (request.started_at-request.created_at))*1000),
+								'run_ms', round(EXTRACT(EPOCH FROM (request.completed_at-request.started_at))*1000))
+								ORDER BY request.created_at)
+							FROM execution_pipeline_connector_targets target JOIN execution_requests request ON request.id=target.request_id
+							WHERE target.job_id=$1
+						), '[]'::jsonb)::text FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&timeline, &deliveries))
+						t.Fatalf("run stopped before handoff %d: %v\nDelivery state: %s\nSource calls: file=%d grid=%d values=%d\n%s",
+							stage+1, err, deliveries, sourceFile.Load(), sourceGrid.Load(), sourceValues.Load(), timeline)
 					case <-ctx.Done():
 						t.Fatalf("run did not dispatch to stage %d", stage+1)
 					case id := <-fixture.dispatch:
@@ -283,8 +296,21 @@ UPDATE pipeline_versions SET spec_jsonb=jsonb_set(spec_jsonb,'{steps}',spec_json
 								require.NoError(t, err)
 							}
 						}
-						_, err := fixture.isolated.Process(ctx, id)
-						require.NoError(t, err)
+						for {
+							delivery, err := fixture.isolated.Process(ctx, id)
+							require.NoError(t, err)
+							if delivery.Disposition != executiondelivery.ProcessRetryAt {
+								require.Equal(t, executiondelivery.ProcessDone, delivery.Disposition)
+								break
+							}
+							timer := time.NewTimer(max(time.Until(delivery.RetryAt), 0))
+							select {
+							case <-timer.C:
+							case <-ctx.Done():
+								timer.Stop()
+								t.Fatalf("fixture delivery did not finish at handoff %d: %v", stage+1, ctx.Err())
+							}
+						}
 					}
 				}
 				if tc.status == "canceled" {
