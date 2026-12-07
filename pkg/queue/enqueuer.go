@@ -21,6 +21,12 @@ type Enqueuer interface {
 	EnqueueTx(ctx context.Context, tx postgres.DBTX, req EnqueueRequest) (QueuedJob, error)
 }
 
+// BatchEnqueuer admits fresh jobs for one initiating account.
+type BatchEnqueuer interface {
+	Enqueuer
+	EnqueueBatchTx(ctx context.Context, tx postgres.DBTX, account slug.Slug, requests []EnqueueRequest) ([]QueuedJob, error)
+}
+
 // EnqueueRequest describes a job that should become visible when tx commits.
 type EnqueueRequest struct {
 	Args  JobArgs
@@ -44,7 +50,8 @@ type QueuedJob struct {
 }
 
 type enqueuer struct {
-	backend enqueueBackend
+	backend     enqueueBackend
+	batchClient *Client
 }
 
 type enqueueBackend interface {
@@ -56,7 +63,7 @@ func NewEnqueuer(client *Client) Enqueuer {
 		return &enqueuer{}
 	}
 
-	return &enqueuer{backend: client}
+	return &enqueuer{backend: client, batchClient: client}
 }
 
 func (e *enqueuer) EnqueueTx(
@@ -87,4 +94,11 @@ func (e *enqueuer) EnqueueTx(
 		Queue: req.Queue,
 		State: state,
 	}, nil
+}
+
+func (e *enqueuer) EnqueueBatchTx(ctx context.Context, tx postgres.DBTX, account slug.Slug, requests []EnqueueRequest) ([]QueuedJob, error) {
+	if e.batchClient == nil {
+		return nil, xerror.Unexpected().Detail("queue client is required")
+	}
+	return e.batchClient.enqueueBatchTx(ctx, tx, account, requests)
 }

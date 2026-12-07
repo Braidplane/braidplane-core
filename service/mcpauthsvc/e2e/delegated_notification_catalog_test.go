@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,15 @@ import (
 type unavailableNotificationEffects struct {
 	notificationsvc.NotificationDeliveryProducer
 	notificationsvc.NotificationEmailProducer
+}
+
+// River does not promise insertion result order.
+type reversedNotificationQueue struct{ queue.BatchEnqueuer }
+
+func (q reversedNotificationQueue) EnqueueBatchTx(ctx context.Context, tx postgres.DBTX, account slug.Slug, requests []queue.EnqueueRequest) ([]queue.QueuedJob, error) {
+	jobs, err := q.BatchEnqueuer.EnqueueBatchTx(ctx, tx, account, requests)
+	slices.Reverse(jobs)
+	return jobs, err
 }
 
 func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqueuer, slack notificationsvc.ConnectionProvider, audit notificationsvc.LifecycleEventProducer) notificationsvc.Service {

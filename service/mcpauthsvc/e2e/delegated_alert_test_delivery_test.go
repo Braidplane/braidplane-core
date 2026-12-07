@@ -128,12 +128,17 @@ VALUES (10,15,981,'resource','alert_destinations',982);
 		call := newMCPFixtureCallWithTimeout(t, server, tokens, "2026-07-28", 15*time.Second)
 		body := mcpStructuredResult(t, call(token, "test_alert_destination", `{"path":{"alert_destination_slug":"queued-email-alert"}}`, http.StatusOK))
 		require.JSONEq(t, `{"status":"accepted","destination_slug":"queued-email-alert","destination_type":"email","recipient_count":1500,"diagnostics_persisted":false}`, body)
-		var enqueued int
+		var enqueued, recipients, exact int
 		require.NoError(t, db.QueryRow(t.Context(), `
-			SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations authority ON authority.job_id=job.id
+			SELECT count(*), count(DISTINCT job.args->>'recipient_index'),
+			    count(*) FILTER (WHERE authority.cleanup_job_id = job.id AND authority.request_digest =
+			        encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex'))
+			FROM river_job job JOIN queued_delegated_authorizations authority ON authority.job_id=job.id
 			WHERE job.kind='alert_destination_test' AND authority.credential_hash=$1`,
-			oauthflow.HashState(token)).Scan(&enqueued))
+			oauthflow.HashState(token)).Scan(&enqueued, &recipients, &exact))
 		require.Equal(t, count, enqueued)
+		require.Equal(t, count, recipients)
+		require.Equal(t, count, exact)
 	})
 	tester, ok := service.(consumer.DelegatedAlertTester)
 	require.True(t, ok)

@@ -14827,6 +14827,29 @@ WHERE j.id = sqlc.arg('job_id')::bigint AND j.args->>'delegated' = 'true'
     AND (j.kind <> 'pipeline_webhook_delivery' OR delivery.id IS NOT NULL)
 ON CONFLICT (job_id) DO NOTHING;
 
+-- name: SaveFreshQueuedDelegatedAuthorizations :execrows
+WITH requested AS (
+    SELECT args, count(*) AS matching_jobs
+    FROM jsonb_array_elements(sqlc.arg('requests')::jsonb) AS payload(args)
+    GROUP BY args
+), inserted AS (
+    SELECT job.id, job.args, count(*) OVER (PARTITION BY job.args) AS matching_jobs
+    FROM river_job job
+    WHERE job.id = ANY(sqlc.arg('job_ids')::bigint[])
+        AND job.kind <> 'pipeline_webhook_delivery' AND job.args->>'delegated' = 'true'
+)
+INSERT INTO queued_delegated_authorizations (
+    job_id, cleanup_job_id, grant_id, credential_hash, issuer, audience, principal_id,
+    organization_id, target_id, project_id, environment_id,
+    additional_targets_digest, operation_scope_key, request_digest
+) SELECT
+    j.id, j.id, sqlc.arg('grant_id'), sqlc.arg('credential_hash'),
+    sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.arg('principal_id'),
+    sqlc.arg('organization_id'), sqlc.arg('target_id'), sqlc.arg('project_id'),
+    sqlc.arg('environment_id'), '', sqlc.arg('operation_scope_key'),
+    encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
+FROM inserted j JOIN requested r ON j.args = r.args AND j.matching_jobs = r.matching_jobs;
+
 -- name: FindQueuedDelegatedAuthorization :one
 SELECT * FROM queued_delegated_authorizations WHERE job_id = sqlc.arg('job_id');
 
