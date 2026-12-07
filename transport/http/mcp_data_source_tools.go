@@ -58,6 +58,12 @@ func delegatedDataSourceUpdateToolSchema(raw json.RawMessage) (json.RawMessage, 
 	return json.Marshal(schema)
 }
 
+type dataSourceUpdateReceipt struct {
+	DataSourceSlug slug.Slug `json:"data_source_slug"`
+	Name           string    `json:"name"`
+	ReadOnly       bool      `json:"read_only"`
+}
+
 func (s *server) prepareMCPUpdateDataSource(raw json.RawMessage) (MCPInvocation, error) {
 	target, err := mcpDataSourceTarget(raw)
 	if err != nil {
@@ -73,11 +79,11 @@ func (s *server) prepareMCPUpdateDataSource(raw json.RawMessage) (MCPInvocation,
 		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
 		AdditionalChecks: []MCPAdditionalCheck{{Action: model.Read, Target: target}},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			response, err := s.updateDelegatedDataSource(ctx, org, target.Slug, args.Body)
+			updated, err := s.updateDelegatedDataSource(ctx, org, target.Slug, args.Body, nil)
 			if err != nil {
 				return nil, err
 			}
-			return boundedMCPDataSourceResponse(response)
+			return dataSourceUpdateReceipt{DataSourceSlug: updated.Slug, Name: updated.Name, ReadOnly: updated.ReadOnly}, nil
 		},
 	}, nil
 }
@@ -94,29 +100,25 @@ func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, er
 			if err != nil {
 				return nil, err
 			}
-			return boundedMCPDataSourceResponse(response)
+			encoded, err := json.Marshal(response)
+			if err != nil {
+				return nil, err
+			}
+			mappingFailed := response.SchemaDiagnostic != nil && response.SchemaDiagnostic.Code == "SCHEMA_RESPONSE_MAPPING_FAILED"
+			if !mappingFailed && len(encoded) <= mcpMaxToolResultBytes {
+				return json.RawMessage(encoded), nil
+			}
+			kind := model.DataSourceType(response.Type)
+			if response.ConnectorId != nil {
+				kind = model.DataSourceType(*response.ConnectorId)
+			}
+			response.Schema, err = emptySchemaResponseForDataSourceType(kind)
+			if !mappingFailed {
+				response.SchemaIncluded = new(false)
+			}
+			return response, err
 		},
 	}, nil
-}
-
-func boundedMCPDataSourceResponse(response api.DataSource) (any, error) {
-	encoded, err := json.Marshal(response)
-	if err != nil {
-		return nil, err
-	}
-	mappingFailed := response.SchemaDiagnostic != nil && response.SchemaDiagnostic.Code == "SCHEMA_RESPONSE_MAPPING_FAILED"
-	if !mappingFailed && len(encoded) <= mcpMaxToolResultBytes {
-		return json.RawMessage(encoded), nil
-	}
-	kind := model.DataSourceType(response.Type)
-	if response.ConnectorId != nil {
-		kind = model.DataSourceType(*response.ConnectorId)
-	}
-	response.Schema, err = emptySchemaResponseForDataSourceType(kind)
-	if !mappingFailed {
-		response.SchemaIncluded = new(false)
-	}
-	return response, err
 }
 
 func (s *server) prepareMCPListDataSources(raw json.RawMessage) (MCPInvocation, error) {

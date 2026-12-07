@@ -4759,6 +4759,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required for this organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: The delegated grant does not allow this data-source change.
           content:
@@ -4767,6 +4773,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: The update or its required audit could not be completed.
           content:
             application/json:
               schema:
@@ -16002,7 +16014,7 @@ components:
           $ref: '#/components/schemas/DataSourceSchemaDiagnostic'
         schema_included:
           type: boolean
-          description: False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
+          description: False when the response omits the cached schema. Retrieve the retained schema through its read operation.
         schema:
           $ref: '#/components/schemas/IntrospectSchemaResponse'
         last_tested_at:
@@ -16801,6 +16813,22 @@ components:
           type: boolean
           description: Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.
           default: false
+
+    DataSourceUpdateReceipt:
+      type: object
+      description: Data-source metadata written by a delegated update.
+      additionalProperties: false
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        name:
+          $ref: '#/components/schemas/Name'
+        read_only:
+          type: boolean
+      required:
+        - data_source_slug
+        - name
+        - read_only
 
     UpdateDataSourceCredentialsRequest:
       type: object

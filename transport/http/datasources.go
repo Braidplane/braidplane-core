@@ -533,11 +533,21 @@ func (s *server) UpdateDataSource(
 		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 			return err
 		}
-		updated, err := s.updateDelegatedDataSource(c.Context(), orgSlug, dsSlug, req)
+		ctx := c.Context()
+		var response api.DataSource
+		_, err := s.updateDelegatedDataSource(ctx, orgSlug, dsSlug, req, func(result *datasourcessvc.DataSource) error {
+			mapped, err := dataSourceReadResponse(ctx, result, s.connectorRegistry)
+			if err != nil {
+				return err
+			}
+			mapped.SchemaIncluded = new(false)
+			response = mapped
+			return nil
+		})
 		if err != nil {
-			return mapServiceErrorContext(c.Context(), err)
+			return mapServiceErrorContext(ctx, err)
 		}
-		return c.JSON(updated)
+		return c.JSON(response)
 	}
 
 	if req.IsActive != nil {
@@ -604,17 +614,14 @@ func (s *server) UpdateDataSource(
 	return c.JSON(dataSourceToHTTP(ds, s.connectorRegistry))
 }
 
-func (s *server) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, req api.UpdateDataSourceRequest) (api.DataSource, error) {
+func (s *server) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, req api.UpdateDataSourceRequest, validateResult func(*datasourcessvc.DataSource) error) (*datasourcessvc.DataSource, error) {
 	if req.Config != nil {
-		return api.DataSource{}, datasourcessvc.ErrDelegatedDataSourceUpdateUnsupported
+		return nil, datasourcessvc.ErrDelegatedDataSourceUpdateUnsupported
 	}
-	updated, err := s.datasourcesService.Update(ctx, org, source, reqctx.AuditActor(ctx), &datasourcessvc.UpdateParams{
+	return s.datasourcesService.Update(ctx, org, source, reqctx.AuditActor(ctx), &datasourcessvc.UpdateParams{
 		Name: ptr.Value(req.Name), ReadOnly: ptr.Value(req.ReadOnly), ReadOnlySet: req.ReadOnly != nil, IsActive: req.IsActive,
+		ValidateDelegatedResult: validateResult,
 	})
-	if err != nil {
-		return api.DataSource{}, err
-	}
-	return dataSourceReadResponse(ctx, updated, s.connectorRegistry)
 }
 
 // UpdateDataSourceCredentials updates credentials for an existing data source.

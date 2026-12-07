@@ -1370,10 +1370,19 @@ func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slu
 		if err != nil {
 			return nil, err
 		}
+		result, err := toDataSourceFromRepo(updated)
+		if err != nil {
+			return nil, err
+		}
+		if params.ValidateDelegatedResult != nil {
+			if err := params.ValidateDelegatedResult(result); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.recordDataSourceEvent(ctx, tx, org, actor, updated, model.EventActionUpdate); err != nil {
 			return nil, err
 		}
-		return toDataSourceFromRepo(updated)
+		return result, nil
 	})
 }
 

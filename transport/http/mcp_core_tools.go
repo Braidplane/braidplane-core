@@ -63,6 +63,11 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			if err != nil {
 				return nil, err
 			}
+			contract.OutputSchema, err = apischema.MCPObjectSchema("DataSourceUpdateReceipt")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema."
 		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."

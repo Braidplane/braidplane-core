@@ -1512,7 +1512,7 @@ REST responses
 
 ## `update_data_source`
 
-Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.
 
 OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
 
@@ -1522,8 +1522,10 @@ REST responses
 
 - `200` Data source updated
 - `400` Invalid input (validation error)
+- `401` Authentication required for this organization.
 - `403` The delegated grant does not allow this data-source change.
 - `404` Data source not found
+- `500` The update or its required audit could not be completed.
 
 **Request body in tool arguments**
 
