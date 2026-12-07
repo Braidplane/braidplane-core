@@ -30845,7 +30845,7 @@ type ClientInterface interface {
 
 	// TestAlertDestination Test an alert destination
 	//
-	// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+	// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 	//
 	// Corresponds with POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test (the `TestAlertDestination` operationId).
 	TestAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34093,7 +34093,7 @@ func (c *Client) UpdateAlertDestination(ctx context.Context, slug SlugParam, ale
 
 // TestAlertDestination Test an alert destination
 //
-// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 //
 // Corresponds with POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test (the `TestAlertDestination` operationId).
 func (c *Client) TestAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56364,7 +56364,7 @@ type ClientWithResponsesInterface interface {
 
 	// TestAlertDestinationWithResponse Test an alert destination
 	//
-	// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+	// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -60539,10 +60539,16 @@ type TestAlertDestinationResponse struct {
 	JSON202 *AlertDestinationTestResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 }
 
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
@@ -60555,6 +60561,16 @@ func (r TestAlertDestinationResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r TestAlertDestinationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r TestAlertDestinationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r TestAlertDestinationResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
@@ -60563,6 +60579,11 @@ func (r TestAlertDestinationResponse) GetJSON404() *ErrorResponse {
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
 func (r TestAlertDestinationResponse) GetJSON422() *ErrorResponse {
 	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r TestAlertDestinationResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetBody returns the raw response body bytes
@@ -75336,7 +75357,7 @@ func (c *ClientWithResponses) UpdateAlertDestinationWithResponse(ctx context.Con
 
 // TestAlertDestinationWithResponse Test an alert destination
 //
-// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80930,6 +80951,20 @@ func ParseTestAlertDestinationResponse(rsp *http.Response) (*TestAlertDestinatio
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -80943,6 +80978,13 @@ func ParseTestAlertDestinationResponse(rsp *http.Response) (*TestAlertDestinatio
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	}
 

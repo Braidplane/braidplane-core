@@ -11,7 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
-func prepareMCPAlertRead[Query, Result any](raw json.RawMessage, resource model.Resource, read func(context.Context, notificationsvc.AlertManagementPrincipal, slug.Slug, slug.Slug, Query) (Result, error)) (MCPInvocation, error) {
+func prepareMCPAlertOperation[Query, Result any](raw json.RawMessage, action model.Action, resource model.Resource, execute func(context.Context, notificationsvc.AlertManagementPrincipal, slug.Slug, slug.Slug, Query) (Result, error)) (MCPInvocation, error) {
 	var args struct {
 		Path struct {
 			Destination string `json:"alert_destination_slug"`
@@ -33,13 +33,13 @@ func prepareMCPAlertRead[Query, Result any](raw json.RawMessage, resource model.
 		target = model.AuthorizationTarget{Kind: resource.String(), Slug: selected}
 	}
 	return MCPInvocation{
-		Action: model.Read, Resource: resource, Target: target,
+		Action: action, Resource: resource, Target: target,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			principal, err := mcpAlertManagementPrincipal(ctx)
 			if err != nil {
 				return nil, err
 			}
-			return read(ctx, principal, org, selected, args.Query)
+			return execute(ctx, principal, org, selected, args.Query)
 		},
 	}, nil
 }
@@ -49,15 +49,24 @@ func (s *server) prepareMCPListAlertDestinations(raw json.RawMessage) (MCPInvoca
 		api.ListAlertDestinationsParams
 		Limit *mcpPageLimit `json:"limit"`
 	}
-	return prepareMCPAlertRead(raw, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, _ slug.Slug, query pagedQuery) (api.AlertDestinationListResponse, error) {
+	return prepareMCPAlertOperation(raw, model.Read, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, _ slug.Slug, query pagedQuery) (api.AlertDestinationListResponse, error) {
 		query.ListAlertDestinationsParams.Limit = (*api.LimitParam)(query.Limit)
 		return s.listAlertDestinations(ctx, principal, org, query.ListAlertDestinationsParams)
 	})
 }
 
 func (s *server) prepareMCPGetAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPAlertRead(raw, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug, _ struct{}) (api.AlertDestination, error) {
+	return prepareMCPAlertOperation(raw, model.Read, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug, _ struct{}) (api.AlertDestination, error) {
 		return s.getAlertDestination(ctx, principal, org, destination)
+	})
+}
+
+func (s *server) prepareMCPTestAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPAlertOperation(raw, model.Update, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug, _ struct{}) (api.AlertDestinationTestResponse, error) {
+		if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "notification.delivery_test"); err != nil {
+			return api.AlertDestinationTestResponse{}, err
+		}
+		return s.testAlertDestination(ctx, principal, org, destination)
 	})
 }
 
@@ -66,14 +75,14 @@ func (s *server) prepareMCPListAlertPolicies(raw json.RawMessage) (MCPInvocation
 		api.ListAlertPoliciesParams
 		Limit *mcpPageLimit `json:"limit"`
 	}
-	return prepareMCPAlertRead(raw, model.ResourceAlertPolicies, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, _ slug.Slug, query pagedQuery) (api.AlertPolicyListResponse, error) {
+	return prepareMCPAlertOperation(raw, model.Read, model.ResourceAlertPolicies, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, _ slug.Slug, query pagedQuery) (api.AlertPolicyListResponse, error) {
 		query.ListAlertPoliciesParams.Limit = (*api.LimitParam)(query.Limit)
 		return s.listAlertPolicies(ctx, principal, org, query.ListAlertPoliciesParams)
 	})
 }
 
 func (s *server) prepareMCPGetAlertPolicy(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPAlertRead(raw, model.ResourceAlertPolicies, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, policy slug.Slug, _ struct{}) (api.AlertPolicy, error) {
+	return prepareMCPAlertOperation(raw, model.Read, model.ResourceAlertPolicies, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, policy slug.Slug, _ struct{}) (api.AlertPolicy, error) {
 		return s.getAlertPolicy(ctx, principal, org, policy)
 	})
 }

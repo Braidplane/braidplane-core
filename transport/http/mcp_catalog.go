@@ -23,6 +23,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
+	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
@@ -488,6 +489,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
+		notificationsvc.ErrDestinationDisabled, notificationsvc.ErrDestinationTestUnsupported,
 		errCachedSchemaCursor, errMCPAuditExportTooLarge,
 	} {
 		if xerror.Is(err, reviewed) {

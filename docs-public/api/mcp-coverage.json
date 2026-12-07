@@ -6116,9 +6116,10 @@
     },
     {
       "id": "testAlertDestination",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues an ephemeral test notification to the selected saved destination",
+      "acceptance": "exact destination update, shared organization rate limit and worker authorization",
+      "tool": "test_alert_destination",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}/test",
@@ -7336,6 +7337,211 @@
           {
             "status": "404",
             "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "test_alert_destination",
+      "operation": "testAlertDestination",
+      "successStatus": "202",
+      "effect": "queues an ephemeral test notification to the selected saved destination",
+      "acceptance": "exact destination update, shared organization rate limit and worker authorization",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}/test",
+        "description": "Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_destination_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert destination"
+                }
+              },
+              "required": [
+                "alert_destination_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDestinationTestJob": {
+              "additionalProperties": false,
+              "description": "Safe queue metadata for one enqueued test delivery job.",
+              "properties": {
+                "kind": {
+                  "examples": [
+                    "email_send"
+                  ],
+                  "type": "string"
+                },
+                "queue": {
+                  "examples": [
+                    "email"
+                  ],
+                  "type": "string"
+                },
+                "state": {
+                  "examples": [
+                    "queued"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "queue",
+                "state"
+              ],
+              "type": "object"
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Result returned after an alert destination test is accepted for asynchronous delivery.",
+          "properties": {
+            "destination_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "destination_type": {
+              "$ref": "#/$defs/AlertDestinationType"
+            },
+            "diagnostics_persisted": {
+              "description": "False for the current ephemeral test path; no notification record or alert delivery attempt is created.",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "enqueued_jobs": {
+              "items": {
+                "$ref": "#/$defs/AlertDestinationTestJob"
+              },
+              "type": "array"
+            },
+            "recipient_count": {
+              "examples": [
+                2
+              ],
+              "minimum": 1,
+              "type": "integer"
+            },
+            "status": {
+              "description": "Test request acceptance state. Provider execution is asynchronous.",
+              "examples": [
+                "accepted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "destination_slug",
+            "destination_type",
+            "recipient_count",
+            "diagnostics_persisted",
+            "enqueued_jobs"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "202",
+            "description": "Alert destination test accepted for delivery",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Alert destination is disabled or has invalid test configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission to test the selected alert destination is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Alert destination type does not support test delivery",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Test notification rate limit reached",
             "mediaTypes": [
               "application/json"
             ]

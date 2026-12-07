@@ -72,6 +72,22 @@ REST responses
 - `200` Alert destination details
 - `404` Organization or alert destination not found
 
+## `test_alert_destination`
+
+Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
+
+OpenAPI operation `testAlertDestination` uses `POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test`.
+
+REST responses
+
+- `202` Alert destination test accepted for delivery
+- `400` Alert destination is disabled or has invalid test configuration
+- `401` Authentication required or delegated credential outside its organization
+- `403` Permission to test the selected alert destination is required
+- `404` Organization or alert destination not found
+- `422` Alert destination type does not support test delivery
+- `429` Test notification rate limit reached
+
 ## `list_alert_policies`
 
 Lists tenant-scoped alert policies that select notifications for delivery.

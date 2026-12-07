@@ -45037,6 +45037,24 @@ func (response TestAlertDestination400JSONResponse) VisitTestAlertDestinationRes
 	return ctx.JSON(&response)
 }
 
+type TestAlertDestination401JSONResponse ErrorResponse
+
+func (response TestAlertDestination401JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type TestAlertDestination403JSONResponse ErrorResponse
+
+func (response TestAlertDestination403JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type TestAlertDestination404JSONResponse ErrorResponse
 
 func (response TestAlertDestination404JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
@@ -45051,6 +45069,15 @@ type TestAlertDestination422JSONResponse ErrorResponse
 func (response TestAlertDestination422JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type TestAlertDestination429JSONResponse ErrorResponse
+
+func (response TestAlertDestination429JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/slack"
@@ -29,6 +31,7 @@ import (
 	slacknotifications "github.com/Braidplane/braidplane-core/service/notificationsvc/provider/slack"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 type queuedSlackTest struct {
@@ -81,6 +84,7 @@ func checkQueuedAlertTests(t *testing.T, db *pgxpool.Pool, service notifications
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair,
 	machineToken string,
+	server *transport.Server, tokens *mcpauthsvc.TokenService,
 ) {
 	t.Helper()
 	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindNotificationConnection, OrgSlug: "first", NotificationConnectionSlug: "test-connection"}
@@ -128,7 +132,33 @@ VALUES (10,15,981,'resource','alert_destinations',982);
 			}
 			request(t, http.MethodPost, path, reader, "", http.StatusForbidden)
 			request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), token, "", http.StatusUnauthorized)
-			require.Contains(t, request(t, http.MethodPost, path, token, "", http.StatusAccepted), "alert_destination_test")
+			var result string
+			switch name {
+			case "email recipients", "slack success", "revoked after release":
+				const tool = "test_alert_destination"
+				protocol := "2026-07-28"
+				if name == "slack success" {
+					protocol = "2025-11-25"
+				}
+				call := newMCPFixtureCallForVersion(t, server, tokens, protocol)
+				args := fmt.Sprintf(`{"path":{"alert_destination_slug":%q}}`, destination)
+				requireMCPErrorCode(t, call(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				if name == "slack success" {
+					requireMCPErrorCode(t, call(token, tool, `{"path":{"alert_destination_slug":"queued-email-alert"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+				}
+				result = mcpStructuredResult(t, call(token, tool, args, http.StatusOK))
+			default:
+				result = request(t, http.MethodPost, path, token, "", http.StatusAccepted)
+			}
+			var received api.AlertDestinationTestResponse
+			require.NoError(t, json.Unmarshal([]byte(result), &received))
+			require.Equal(t, "accepted", received.Status)
+			require.Equal(t, destination, received.DestinationSlug)
+			require.Equal(t, count, received.RecipientCount)
+			require.False(t, received.DiagnosticsPersisted)
+			require.Len(t, received.EnqueuedJobs, count)
+			require.NotContains(t, result, "@example.test")
+			require.NotContains(t, result, "synthetic-alert-secret")
 			rows, err := db.Query(t.Context(), `
 SELECT j.id,j.args,j.queue,j.max_attempts FROM river_job j JOIN queued_delegated_authorizations a ON a.job_id=j.id
 WHERE j.kind='alert_destination_test' AND a.credential_hash=$1 ORDER BY j.id`, oauthflow.HashState(token))
