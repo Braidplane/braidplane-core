@@ -1541,27 +1541,9 @@ REST responses
 
 ```json
 {
-  "config": {
-    "database": "app_production",
-    "host": "db.example.com",
-    "port": 5432
-  },
-  "created_at": "2025-10-04T10:30:00Z",
-  "is_active": true,
-  "last_tested_at": "2025-10-04T10:30:00Z",
+  "data_source_slug": "prod-db",
   "name": "Production Database (Updated)",
-  "organization_gitlab_connection": false,
-  "read_only": false,
-  "schema": {
-    "schema_type": "sql",
-    "tables": [],
-    "type": "postgres"
-  },
-  "schema_status": "ready",
-  "slug": "prod-db",
-  "test_error": null,
-  "type": "postgres",
-  "updated_at": "2025-10-04T11:00:00Z"
+  "read_only": false
 }
 ```
 
