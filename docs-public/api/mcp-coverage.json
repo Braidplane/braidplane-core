@@ -5378,9 +5378,10 @@
     },
     {
       "id": "refreshDataSourceSchema",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues an authorized refresh for the selected saved source",
+      "acceptance": "exact source write scope, shared organization rate limit and originating worker authority",
+      "tool": "refresh_data_source_schema",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/schema",
@@ -42008,6 +42009,250 @@
           {
             "status": "409",
             "description": "Project environment default conflict",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "refresh_data_source_schema",
+      "operation": "refreshDataSourceSchema",
+      "successStatus": "202",
+      "effect": "queues an authorized refresh for the selected saved source",
+      "acceptance": "exact source write scope, shared organization rate limit and originating worker authority",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/schema",
+        "description": "Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission. Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceSchemaDiagnostic": {
+              "description": "Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.",
+              "properties": {
+                "code": {
+                  "description": "Stable diagnostic code. Current schema diagnostic codes are documented in DATA_SOURCES.md.",
+                  "examples": [
+                    "INVALID_OPENAPI"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "description": "Sanitized failure message safe to show in the API, UI, and CLI.",
+                  "examples": [
+                    "failed to parse OpenAPI spec"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "DataSourceSchemaImportJob": {
+              "description": "Queue acceptance metadata for a schema import request.",
+              "properties": {
+                "kind": {
+                  "examples": [
+                    "data_source_schema_import"
+                  ],
+                  "type": "string"
+                },
+                "queue": {
+                  "examples": [
+                    "data_source_schema_import"
+                  ],
+                  "type": "string"
+                },
+                "state": {
+                  "description": "Schema import enqueue outcome for this request.",
+                  "enum": [
+                    "queued",
+                    "skipped_duplicate"
+                  ],
+                  "examples": [
+                    "queued"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "queue",
+                "state"
+              ],
+              "type": "object"
+            },
+            "DataSourceSchemaStatus": {
+              "description": "Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.",
+              "enum": [
+                "not_imported",
+                "importing",
+                "failed",
+                "ready"
+              ],
+              "examples": [
+                "ready"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Durable schema import state after a refresh/import request.",
+          "properties": {
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "enqueued": {
+              "description": "True when this request inserted or accepted a new queue job; false when an import was already in flight.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "finished_at": {
+              "anyOf": [
+                {
+                  "description": "Time the last terminal import state was recorded, when one exists.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "job": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceSchemaImportJob"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "schema_diagnostic": {
+              "$ref": "#/$defs/DataSourceSchemaDiagnostic"
+            },
+            "schema_status": {
+              "$ref": "#/$defs/DataSourceSchemaStatus"
+            },
+            "started_at": {
+              "anyOf": [
+                {
+                  "description": "Time the current import attempt started, when one exists.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "data_source_slug",
+            "schema_status",
+            "enqueued"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "202",
+            "description": "Schema import accepted or already in progress",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied or delegated refresh unavailable for the selected source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Schema import rate limit reached",
             "mediaTypes": [
               "application/json"
             ]

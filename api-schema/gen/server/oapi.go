@@ -47497,11 +47497,38 @@ func (response RefreshDataSourceSchema400JSONResponse) VisitRefreshDataSourceSch
 	return ctx.JSON(&response)
 }
 
+type RefreshDataSourceSchema401JSONResponse ErrorResponse
+
+func (response RefreshDataSourceSchema401JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshDataSourceSchema403JSONResponse ErrorResponse
+
+func (response RefreshDataSourceSchema403JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type RefreshDataSourceSchema404JSONResponse ErrorResponse
 
 func (response RefreshDataSourceSchema404JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshDataSourceSchema429JSONResponse ErrorResponse
+
+func (response RefreshDataSourceSchema429JSONResponse) VisitRefreshDataSourceSchemaResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }
