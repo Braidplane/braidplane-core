@@ -58,6 +58,9 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				return nil, err
 			}
 		}
+		if tool.Operation == "refreshDataSourceSchema" {
+			contract.Description += " Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data."
+		}
 		tools = append(tools, MCPPublicToolContract{tool.Name, tool.Operation, tool.SuccessStatus, tool.Effect, tool.Acceptance, contract})
 	}
 	return tools, nil
@@ -204,6 +207,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"delete_runtime_variable_definition", "deleteRuntimeVariableDefinition", "204", "deletes an organization default and preserves environment overrides", "definition scope and confirmation of protected environments", nil},
 	{"disable_project_environment", "disableProjectEnvironment", "204", "removes a project's opt-in to a runtime environment", "association scope and protected confirmation", nil},
 	{"enable_project_environment", "enableProjectEnvironment", "200", "enables an environment for a project and can set the project default", "project scope and protected confirmation", nil},
+	{"refresh_data_source_schema", "refreshDataSourceSchema", "202", "queues an authorized refresh for the selected saved source", "exact source write scope, shared organization rate limit and originating worker authority", nil},
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
 	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
@@ -335,6 +339,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineRunConnected":             {s.prepareMCPGetPipelineRunConnected, runEvidenceAvailable},
 		"listPipelineRunTriggerRetryAttempts": {s.prepareMCPListPipelineRunTriggerRetryAttempts, runEvidenceAvailable},
 		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
+		"refreshDataSourceSchema":             {s.prepareMCPRefreshDataSourceSchema, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
 		"createDataSourceRef":                 {s.prepareMCPCreateDataSourceRef, bindingsWritable},

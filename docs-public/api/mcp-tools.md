@@ -1182,6 +1182,21 @@ REST responses
 }
 ```
 
+## `refresh_data_source_schema`
+
+Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission. Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data.
+
+OpenAPI operation `refreshDataSourceSchema` uses `POST /organizations/{slug}/data-sources/{ds_slug}/schema`.
+
+REST responses
+
+- `202` Schema import accepted or already in progress
+- `400` Bad request
+- `401` Authentication required or delegated credential outside its organization
+- `403` Permission denied or delegated refresh unavailable for the selected source
+- `404` Data source not found
+- `429` Schema import rate limit reached
+
 ## `get_cached_data_source_schema`
 
 Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.

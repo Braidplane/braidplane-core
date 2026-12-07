@@ -23,15 +23,19 @@ import (
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 func checkQueuedSchemaRefresh(t *testing.T, db *pgxpool.Pool, service datasourcessvc.Service,
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair, machineToken string,
 	introspect *func(context.Context) (*sqlconnector.Schema, error),
+	server *transport.Server, tokens *mcpauthsvc.TokenService,
 ) {
 	t.Helper()
 	const path = "/organizations/first/data-sources/queued-schema/schema"
+	const tool = "refresh_data_source_schema"
+	const args = `{"path":{"ds_slug":"queued-schema"}}`
 	params := datasourcee2e.NewPostgresDataSourceParams("queued-schema", "Queued schema")
 	params.ConfigJSON = json.RawMessage(`{"host":"queued-schema.example.test","port":5432,"database":"app","ssl_mode":"verify-full"}`)
 	_, err := service.Create(t.Context(), "first", model.SystemEventActor(), params)
@@ -49,6 +53,8 @@ WHERE ds.organization_id=10 AND ds.slug='queued-schema';
 	user := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 	reader := issueToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 	request(t, http.MethodPost, path, reader, "", http.StatusForbidden)
+	modern := newMCPFixtureCall(t, server, tokens)
+	requireMCPErrorCode(t, modern(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), user, "", http.StatusUnauthorized)
 	readCache := func(t *testing.T) string {
 		t.Helper()
@@ -69,7 +75,16 @@ WHERE ds.organization_id=10 AND ds.slug='queued-schema';
 		{name: "delegated machine revoked before cache publication", token: machineToken, revoke: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request(t, http.MethodPost, path, tc.token, "", http.StatusAccepted)
+			protocol := "2026-07-28"
+			if tc.revoke {
+				protocol = "2025-11-25"
+			}
+			call := newMCPFixtureCallForVersion(t, server, tokens, protocol)
+			initial := mcpStructuredResult(t, call(tc.token, tool, args, http.StatusOK))
+			require.Contains(t, initial, `"enqueued":true`)
+			existing := request(t, http.MethodPost, path, tc.token, "", http.StatusAccepted)
+			require.Contains(t, existing, `"enqueued":false`)
+			require.JSONEq(t, existing, mcpStructuredResult(t, call(tc.token, tool, args, http.StatusOK)))
 			job := &river.Job[jobs.DataSourceSchemaImportArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 			require.NoError(t, db.QueryRow(t.Context(), `
                 SELECT j.id,j.args,j.queue FROM river_job j JOIN data_sources d ON j.args->>'attempt_id'=d.schema_import_attempt_id
