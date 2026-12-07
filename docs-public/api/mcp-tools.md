@@ -2923,6 +2923,23 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline, version, or environment not found
 
+## `confirm_pipeline_deployment`
+
+Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+
+
+OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.
+
+**Not covered:** Compiled plans and rollback and Proof links and reference reconciliation still require separate delegated authorization
+
+REST responses
+
+- `200` Pipeline deployment updated
+- `400` Invalid input (validation error, malformed JSON, malformed slug)
+- `403` Forbidden
+- `404` Pipeline, version, or environment not found
+- `409` Deployment precondition failed
+
 ## `execute_pipeline`
 
 Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.

@@ -230,6 +230,9 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pipeline_deployments WHERE id=71)`).Scan(&deployed))
 			require.False(t, deployed)
 		})
+		t.Run("confirm the reviewed deployment with current authority", func(t *testing.T) {
+			checkReviewedDeployment(t, db, readOnly, writer, machine, flatHash, request, modern, legacy)
+		})
 		var revision int
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))
 		require.Equal(t, 2, revision)

@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 	pipelinevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -30,9 +31,10 @@ import (
 )
 
 var (
-	ErrDeploymentPreviewStale       = xerror.New(xerror.KindAlreadyExists, "PIPELINE_DEPLOYMENT_PREVIEW_STALE", "Deployment targets changed. Review a new preview before deploying.")
-	ErrDeploymentPreviewDenied      = xerror.New(xerror.KindForbidden, "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN", "Access to a deployment target or operation is denied.")
-	errDeploymentPreviewUnavailable = xerror.New(xerror.KindInvalidInput, "PIPELINE_DEPLOYMENT_PREVIEW_UNAVAILABLE", "The selected deployment targets could not be resolved.")
+	ErrDeploymentPreviewStale            = xerror.New(xerror.KindAlreadyExists, "PIPELINE_DEPLOYMENT_PREVIEW_STALE", "Deployment targets changed. Review a new preview before deploying.")
+	ErrDelegatedDeploymentReviewRequired = xerror.New(xerror.KindForbidden, "DELEGATED_DEPLOYMENT_REVIEW_REQUIRED", "Confirm a flat deployment with an exact preview digest and revision.")
+	ErrDeploymentPreviewDenied           = xerror.New(xerror.KindForbidden, "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN", "Access to a deployment target or operation is denied.")
+	errDeploymentPreviewUnavailable      = xerror.New(xerror.KindInvalidInput, "PIPELINE_DEPLOYMENT_PREVIEW_UNAVAILABLE", "The selected deployment targets could not be resolved.")
 )
 
 // DeploymentPreviewAccess is supplied by the transport and runs in the deployment transaction.
@@ -511,6 +513,16 @@ func previewResolutionError(err error) error {
 		return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Check binding %s for the selected environment.", diagnostic.DataSourceRefSlug))
 	}
 	return errDeploymentPreviewUnavailable
+}
+
+func lockDeploymentEnvironment(ctx context.Context, tx postgres.DBTX, org, project, environment slug.Slug) (*model.ProjectEnvironmentProtection, error) {
+	row, err := dbgen.New(tx).LockBindingEnvironmentProtection(ctx, dbgen.LockBindingEnvironmentProtectionParams{
+		OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &model.ProjectEnvironmentProtection{EnvironmentSlug: row.EnvironmentSlug, Protected: row.Protected}, nil
 }
 
 func deploymentPreviewConfirmationError(err error) error {

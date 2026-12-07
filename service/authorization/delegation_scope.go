@@ -303,6 +303,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Compare a submitted specification with a deployed pipeline version"
 		case "previewPipelineDeployment":
 			operation = "Preview authorized targets for a pipeline version"
+		case "deployPipeline":
+			operation = "Deploy an exact reviewed pipeline version"
 		case "getPipelineExecutionControl":
 			operation = "View pipeline pause and execution attempt status"
 		case "setPipelineExecutionControl":

@@ -1989,9 +1989,11 @@
     },
     {
       "id": "deployPipeline",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "deploys the reviewed flat pipeline version without running it",
+      "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
+      "pendingVariant": "Compiled plans and rollback and Proof links and reference reconciliation still require separate delegated authorization",
+      "tool": "confirm_pipeline_deployment",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy",
@@ -1999,19 +2001,27 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "pipelines:update",
+          "pipelines:read",
+          "environments:read",
           "datasources:read",
           "queries:read"
         ],
         "selectors": [
           "pipelines:update=deployment_targets",
-          "datasources:read=datasources",
+          "pipelines:read=deployment_targets",
+          "pipelines:read@authored=pipelines",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "datasources:read=datasources|binding.data_source_bindings",
           "queries:read=queries|datasources"
         ],
-        "conditions": "Reviewed deploys recheck concrete sources and saved operations"
+        "conditions": "Delegated confirmation requires the exact preview and revision and checks authored pipeline and current inputs"
       }
     },
     {
@@ -88851,6 +88861,659 @@
           {
             "status": "404",
             "description": "Pipeline, version, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "confirm_pipeline_deployment",
+      "operation": "deployPipeline",
+      "successStatus": "200",
+      "effect": "deploys the reviewed flat pipeline version without running it",
+      "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy",
+        "description": "Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.\n",
+        "inputSchema": {
+          "$defs": {
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineDeploymentRequest": {
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "resolution_digest",
+                      "resolution_inputs"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "resolution_digest",
+                      "compiled_plan_digest"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "allOf": [
+                      {
+                        "required": [
+                          "preview_digest"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "expected_revision"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "Request to deploy an existing immutable pipeline version to one environment.",
+              "properties": {
+                "expected_current_spec_hash": {
+                  "anyOf": [
+                    {
+                      "description": "Optional optimistic concurrency guard for the currently deployed version in the target environment. Accepts a full immutable version hash or unique short hash prefix.",
+                      "examples": [
+                        "5c6d7e8f9a0b"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "expected_revision": {
+                  "description": "Compare-and-swap guard independent of spec hash. Zero requires no existing deployment; a positive revision must match the current deployment, including same-spec updates.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "preview_digest": {
+                  "description": "Optional target guard from deployment preview. Requires the revision returned by preview.",
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "spec_hash": {
+                  "description": "Full immutable pipeline version hash, or a unique short hash prefix.",
+                  "examples": [
+                    "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "spec_hash"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "properties": {
+                "body": {
+                  "required": [
+                    "preview_digest",
+                    "expected_revision"
+                  ]
+                }
+              }
+            }
+          ],
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PipelineDeploymentRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "EventActorType": {
+              "enum": [
+                "unknown",
+                "user",
+                "api_key",
+                "system",
+                "external"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineDataSourceRefSyncItem": {
+              "description": "One pipeline logical data-source ref sync result.",
+              "properties": {
+                "data_source_ref_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "data_source_type": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/DataSourceType"
+                        }
+                      ],
+                      "description": "Inferred concrete data-source type, or null when the spec requirement is intentionally left for explicit binding."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline that owns the logical ref."
+                },
+                "required_capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/DataSourceRefCapability"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/PipelineDataSourceRefSyncStatus"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "data_source_ref_slug",
+                "data_source_type",
+                "required_capabilities",
+                "status"
+              ],
+              "type": "object"
+            },
+            "PipelineDataSourceRefSyncResult": {
+              "description": "Logical data-source refs discovered from a pipeline spec and synced before environment binding resolution.",
+              "properties": {
+                "data_source_refs": {
+                  "description": "Pipeline-scoped logical refs seen in the spec and their idempotent sync result.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineDataSourceRefSyncItem"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "data_source_refs"
+              ],
+              "type": "object"
+            },
+            "PipelineDataSourceRefSyncStatus": {
+              "description": "Idempotent action taken for one logical ref during spec sync.",
+              "enum": [
+                "created",
+                "updated",
+                "unchanged"
+              ],
+              "type": "string"
+            },
+            "ProofLifecycleLink": {
+              "additionalProperties": false,
+              "description": "Append-only record linking an exact receipt to later deployment or run evidence.",
+              "properties": {
+                "current_version_spec_hash": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "identifier": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/$defs/ProofLifecycleLinkKind"
+                },
+                "linked_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "receipt_id": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "retain_until": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "run_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "description": "Informational comparison with the current deployment or executed run version.",
+                  "enum": [
+                    "matched",
+                    "expired",
+                    "superseded",
+                    "version_mismatch",
+                    "deployment_mismatch"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "receipt_id",
+                "identifier",
+                "linked_at",
+                "retain_until",
+                "status",
+                "pipeline_slug",
+                "run_slug",
+                "current_version_spec_hash"
+              ],
+              "type": "object"
+            },
+            "ProofLifecycleLinkKind": {
+              "description": "Kind of append-only lifecycle record linked to a Proof receipt.",
+              "enum": [
+                "deployment",
+                "run"
+              ],
+              "examples": [
+                "deployment"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Current deployed pipeline version for one project environment.",
+          "properties": {
+            "current_resolution_digest": {
+              "anyOf": [
+                {
+                  "description": "Exact immutable target resolution; absent for historical flat deployments.",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "current_version_short_spec_hash": {
+              "description": "Short display prefix derived from current_version_spec_hash.",
+              "examples": [
+                "6d7b6f5f6c8d"
+              ],
+              "type": "string"
+            },
+            "current_version_spec_hash": {
+              "description": "Immutable pipeline version hash currently deployed to the environment.",
+              "examples": [
+                "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+              ],
+              "type": "string"
+            },
+            "data_source_ref_sync": {
+              "$ref": "#/$defs/PipelineDataSourceRefSyncResult"
+            },
+            "deployed_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "deployed_by_actor_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "deployed_by_actor_type": {
+              "$ref": "#/$defs/EventActorType"
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "previous_resolution_digest": {
+              "anyOf": [
+                {
+                  "description": "Prior target resolution, retained for explicit revalidation and rollback.",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "previous_version_short_spec_hash": {
+              "anyOf": [
+                {
+                  "description": "Short display prefix derived from previous_version_spec_hash.",
+                  "examples": [
+                    "5c6d7e8f9a0b"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "previous_version_spec_hash": {
+              "anyOf": [
+                {
+                  "description": "Immutable pipeline version hash that was deployed before the latest deployment update.",
+                  "examples": [
+                    "5c6d7e8f9a0b1c2d3e4f"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "proof_link": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ProofLifecycleLink"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revision": {
+              "description": "Monotonically increasing deployment revision, including same-spec changes.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "pipeline_slug",
+            "project_slug",
+            "environment_slug",
+            "revision",
+            "current_resolution_digest",
+            "previous_resolution_digest",
+            "current_version_spec_hash",
+            "current_version_short_spec_hash",
+            "deployed_by_actor_type",
+            "deployed_at",
+            "updated_at",
+            "data_source_ref_sync",
+            "proof_link"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline deployment updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error, malformed JSON, malformed slug)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline, version, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Deployment precondition failed",
             "mediaTypes": [
               "application/json"
             ]
