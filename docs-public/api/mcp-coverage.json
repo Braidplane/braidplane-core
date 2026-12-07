@@ -6075,9 +6075,11 @@
     },
     {
       "id": "setDataSourceProofConfiguration",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "disables Proof and provider check publication without contacting the provider",
+      "acceptance": "exact source scope, organization pipeline update permission and required audit",
+      "pendingVariant": "Enablement and changes to enabled settings require delegated provider repository and webhook authorization",
+      "tool": "disable_data_source_proof",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
@@ -6085,16 +6087,23 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:update",
-          "pipelines:update"
+          "pipelines:update",
+          "datasources:read",
+          "pipelines:read"
         ],
         "selectors": [
           "datasources:update=datasources",
-          "pipelines:update=organization"
-        ]
+          "pipelines:update=organization",
+          "datasources:read=datasources",
+          "pipelines:read=organization"
+        ],
+        "conditions": "Delegated callers can only disable Proof and its check publication. The full REST response also requires source and pipeline read access."
       }
     },
     {
@@ -12030,6 +12039,153 @@
           {
             "status": "503",
             "description": "Credential storage or notification provider is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "disable_data_source_proof",
+      "operation": "setDataSourceProofConfiguration",
+      "successStatus": "200",
+      "effect": "disables Proof and provider check publication without contacting the provider",
+      "acceptance": "exact source scope, organization pipeline update permission and required audit",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
+        "description": "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the source whose Proof controls were disabled.",
+          "properties": {
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "enabled": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "publish_checks": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "data_source_slug",
+            "enabled",
+            "publish_checks"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Saved settings",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "data_source_slug": "orders-repo",
+              "enabled": false,
+              "publish_checks": false
+            }
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or stale repository/target configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required organization or data-source permissions missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, source, or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Configuration changed concurrently; reload and retry",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
             "mediaTypes": [
               "application/json"
             ]

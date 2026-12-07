@@ -252,7 +252,7 @@ rotatePersonalAccessToken,credential_boundary,Core authority management,product 
 rotatePipelineWebhookSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 savePipelineDraft,tool,,,,
 selectDataSourceProviderRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-setDataSourceProofConfiguration,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+setDataSourceProofConfiguration,partial_tool,,disables Proof and check publication with required audit,,Enablement and changes to enabled settings require delegated provider repository and webhook authorization
 setPipelineExecutionControl,tool,,,,
 setProjectPipelineBackend,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,

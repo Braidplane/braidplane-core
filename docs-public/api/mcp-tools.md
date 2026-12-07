@@ -287,6 +287,34 @@ REST responses
 - `429` Organization credential mutation rate limit exceeded
 - `503` Credential storage or notification provider is unavailable
 
+## `disable_data_source_proof`
+
+Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.
+
+OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
+
+**Not covered:** Enablement and changes to enabled settings require delegated provider repository and webhook authorization
+
+REST responses
+
+- `200` Saved settings
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `409` Configuration changed concurrently; reload and retry
+- `default` Request failed
+
+**MCP structured result**
+
+```json
+{
+  "data_source_slug": "orders-repo",
+  "enabled": false,
+  "publish_checks": false
+}
+```
+
 ## `get_data_source_proof_configuration`
 
 Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.

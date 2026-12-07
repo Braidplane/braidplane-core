@@ -31218,6 +31218,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31230,6 +31231,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -34949,6 +34951,7 @@ func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34971,6 +34974,7 @@ func (c *Client) SetDataSourceProofConfigurationWithBody(ctx context.Context, sl
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56868,6 +56872,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56880,6 +56885,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -76605,6 +76611,7 @@ func (c *ClientWithResponses) GetDataSourceProofConfigurationWithResponse(ctx co
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76623,6 +76630,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithBodyWithRespons
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

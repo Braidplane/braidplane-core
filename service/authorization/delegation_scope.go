@@ -317,6 +317,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Set the successful-run recency expectation for a deployed pipeline"
 		case "getDataSourceProofConfiguration":
 			operation = "View Proof settings and assessment targets for a repository source"
+		case "setDataSourceProofConfiguration":
+			operation = "Disable Proof assessments and check publication for a repository source"
 		case "listProofConfigurations":
 			operation = "List repository Proof settings across the organization"
 		case "getProofObservationPolicy":
