@@ -42,7 +42,7 @@ func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant Credent
 	var admitted mcpauth.QueuedAuthorization
 	expected := grant
 	expectedRevision := *params.ExpectedSourceRevision
-	sources := repods.NewRepository()
+	sources := repods.New()
 	check := func(ctx context.Context) error {
 		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
 			binding, err := authorization.DelegatedProviderBinding(ctx, db, input)
