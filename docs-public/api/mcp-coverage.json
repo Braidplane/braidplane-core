@@ -975,9 +975,10 @@
     },
     {
       "id": "createAlertDestination",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "creates an email or Slack alert destination without sending a delivery",
+      "acceptance": "organization scope and selected Slack connection authority",
+      "tool": "create_alert_destination",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/alert-destinations",
@@ -985,14 +986,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "alert_destinations:create"
+          "alert_destinations:create",
+          "alert_destinations:read"
         ],
         "selectors": [
-          "alert_destinations:create=organization"
-        ]
+          "alert_destinations:create=organization",
+          "alert_destinations:read=notification_connections"
+        ],
+        "conditions": "Delegated changes check the selected Slack connection before saving"
       }
     },
     {
@@ -6340,9 +6346,10 @@
     },
     {
       "id": "updateAlertDestination",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "replaces the selected alert destination's non-secret settings",
+      "acceptance": "destination update and selected Slack connection authority",
+      "tool": "update_alert_destination",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
@@ -6350,14 +6357,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "alert_destinations:update"
+          "alert_destinations:update",
+          "alert_destinations:read"
         ],
         "selectors": [
-          "alert_destinations:update=alert_destinations"
-        ]
+          "alert_destinations:update=alert_destinations",
+          "alert_destinations:read=notification_connections"
+        ],
+        "conditions": "Delegated changes check the selected Slack connection before saving"
       }
     },
     {
@@ -7276,6 +7288,667 @@
           {
             "status": "400",
             "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_alert_destination",
+      "operation": "createAlertDestination",
+      "successStatus": "201",
+      "effect": "creates an email or Slack alert destination without sending a delivery",
+      "acceptance": "organization scope and selected Slack connection authority",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/alert-destinations",
+        "description": "Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.",
+        "inputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewAlertDestination": {
+              "additionalProperties": false,
+              "description": "Request to create an alert destination.",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "non_secret_config": {
+                  "$ref": "#/$defs/AlertDestinationConfig"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug; auto-generated from name when omitted."
+                },
+                "type": {
+                  "$ref": "#/$defs/AlertDestinationType"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "non_secret_config"
+              ],
+              "type": "object"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewAlertDestination"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Alert delivery destination safe for operator display.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "enabled": {
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "non_secret_config": {
+              "$ref": "#/$defs/AlertDestinationConfig"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "type": {
+              "$ref": "#/$defs/AlertDestinationType"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "type",
+            "non_secret_config",
+            "enabled",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "name": "Operations Email",
+          "non_secret_config": {
+            "recipients": [
+              "ops@example.com"
+            ]
+          },
+          "slug": "ops-email",
+          "type": "email"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Alert destination created",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid alert destination request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the operation or selected connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Alert destination slug already exists in organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_alert_destination",
+      "operation": "updateAlertDestination",
+      "successStatus": "200",
+      "effect": "replaces the selected alert destination's non-secret settings",
+      "acceptance": "destination update and selected Slack connection authority",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
+        "description": "Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.",
+        "inputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateAlertDestination": {
+              "additionalProperties": false,
+              "description": "Full replacement of mutable alert destination fields.",
+              "properties": {
+                "enabled": {
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "non_secret_config": {
+                  "$ref": "#/$defs/AlertDestinationConfig"
+                },
+                "type": {
+                  "$ref": "#/$defs/AlertDestinationType"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "non_secret_config",
+                "enabled"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateAlertDestination"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_destination_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert destination"
+                }
+              },
+              "required": [
+                "alert_destination_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Alert delivery destination safe for operator display.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "enabled": {
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "non_secret_config": {
+              "$ref": "#/$defs/AlertDestinationConfig"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "type": {
+              "$ref": "#/$defs/AlertDestinationType"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "type",
+            "non_secret_config",
+            "enabled",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Alert destination updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid alert destination update",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the operation or selected connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert destination not found",
             "mediaTypes": [
               "application/json"
             ]

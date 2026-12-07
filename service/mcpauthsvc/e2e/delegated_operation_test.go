@@ -830,6 +830,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 			{model.APIKeyEventActor("worker"), model.EventActionUpdate},
 		}, notificationEvents)
 	})
+	t.Run("alert destination writes check the selected notification connection", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkAlertDestinationWrites(t, db, server, tokens, writer, machineToken, readOnly, request)
+	})
 	t.Run("notification disconnect revokes only the scoped local grant", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkNotificationDisconnect(t, db, readOnly.AccessToken, userToken, machineToken, request,

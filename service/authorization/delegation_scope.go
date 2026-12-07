@@ -386,6 +386,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List delivery status for one notification"
 		case "listAlertDestinations":
 			operation = "List alert destinations and their routing settings"
+		case "createAlertDestination":
+			operation = "Create an email or Slack alert destination"
+		case "updateAlertDestination":
+			operation = "Change the selected alert destination and its routing settings"
 		case "getAlertDestination":
 			operation = "View routing settings for the selected alert destination"
 		case "deleteAlertDestination":
