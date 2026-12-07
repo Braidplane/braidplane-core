@@ -59,7 +59,7 @@ createODCSRevision,tool,,,,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,tool,,,,
-createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule and its retries retain their originating authorization,,Schedule preflight needs exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
+createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule and its preflight and retries retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,tool,,,,
@@ -276,7 +276,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds an enabled schedule revision and its retries to their originating authorization,,Schedule preflight needs exact standing worker binding. Webhook and completion activation need future worker reauthorization.
+updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds an enabled schedule revision and its preflight and retries to their originating authorization,,Webhook and completion activation need future worker reauthorization.
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

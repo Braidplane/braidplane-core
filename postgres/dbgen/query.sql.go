@@ -12535,6 +12535,59 @@ func (q *Queries) FindCurrentRunRecencyExpectationForSystem(ctx context.Context,
 	return i, err
 }
 
+const findCurrentStandingPreflightSchemaSource = `-- name: FindCurrentStandingPreflightSchemaSource :one
+SELECT ds.id FROM data_sources ds
+JOIN organizations org ON org.id = ds.organization_id
+JOIN standing_preflight_schema_jobs bound ON (bound.job_id, bound.data_source_id) = (ds.schema_import_standing_job_id, ds.id)
+JOIN pipeline_schedule_preflights pf ON (pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at, pf.worker_job_id) =
+    (bound.pipeline_trigger_id, bound.trigger_revision, bound.scheduled_fire_at, bound.preflight_job_id)
+JOIN pipeline_triggers pt ON (pt.id, pt.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
+JOIN project_environments pe ON pe.id = pt.project_environment_id AND pe.organization_id = org.id AND pe.deleted_at IS NULL
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = org.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = org.id AND e.deleted_at IS NULL
+JOIN river_job parent ON parent.id = pf.worker_job_id
+WHERE org.slug = $1 AND p.slug = $2 AND e.slug = $3
+    AND pt.slug = $4 AND pt.revision = $5
+    AND pt.pipeline_slug = $6 AND pt.enabled AND pt.trigger_type = 'schedule'
+    AND ds.slug = $7 AND ds.deleted_at IS NULL AND pf.completed_at IS NULL
+    AND pf.scheduled_fire_at = $8 AND pf.scheduled_fire_at > clock_timestamp()
+    AND parent.id = $9::bigint AND parent.kind = 'pipeline_schedule_preflight'
+    AND parent.state = 'running' AND NOT (parent.metadata ? 'cancel_attempted_at')
+    AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', p.slug,
+        'environment_slug', e.slug, 'trigger_slug', pt.slug, 'trigger_revision', pf.trigger_revision)
+    AND CASE WHEN pg_input_is_valid(parent.args->>'scheduled_fire_at', 'timestamp with time zone')
+        THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+`
+
+type FindCurrentStandingPreflightSchemaSourceParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	TriggerRevision int64
+	PipelineSlug    string
+	DataSourceSlug  slug.Slug
+	ScheduledFireAt pgtype.Timestamptz
+	PreflightJobID  int64
+}
+
+func (q *Queries) FindCurrentStandingPreflightSchemaSource(ctx context.Context, arg FindCurrentStandingPreflightSchemaSourceParams) (int, error) {
+	row := q.db.QueryRow(ctx, findCurrentStandingPreflightSchemaSource,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerRevision,
+		arg.PipelineSlug,
+		arg.DataSourceSlug,
+		arg.ScheduledFireAt,
+		arg.PreflightJobID,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const findDataSourceBinding = `-- name: FindDataSourceBinding :one
 SELECT
     dsb.id, dsb.project_environment_id, dsb.data_source_ref_id, dsb.data_source_id, dsb.created_at, dsb.updated_at, dsb.organization_id, dsb.project_id, dsb.pipeline_spec_id,
@@ -28518,15 +28571,14 @@ SELECT
     pf.pipeline_version_hash,
     pf.resolution_digest,
     pf.schema_refreshes,
-    EXISTS (
-        SELECT 1 FROM pipeline_trigger_delegations d
-        WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pf.trigger_revision)
-    ) AS standing_delegated,
+    origin.pipeline_trigger_id IS NOT NULL AS standing_delegated,
+    origin.pinned_resolution_digest AS standing_pinned_resolution_digest,
     pf.worker_job_id IS NOT NULL AS worker_bound,
     EXISTS (
         SELECT 1 FROM river_job job
         WHERE job.id = pf.worker_job_id AND job.id = $1::bigint
             AND job.kind = 'pipeline_schedule_preflight' AND job.state = 'running'
+            AND (origin.pipeline_trigger_id IS NULL OR NOT (job.metadata ? 'cancel_attempted_at'))
             AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
                 'environment_slug', e.slug, 'trigger_slug', pt.slug, 'trigger_revision', pf.trigger_revision)
             AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
@@ -28534,6 +28586,7 @@ SELECT
     ) AS owned_worker
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers pt ON pt.id = pf.pipeline_trigger_id AND pt.revision = pf.trigger_revision
+LEFT JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pf.trigger_revision)
 JOIN project_environments pe ON pe.id = pt.project_environment_id
 JOIN projects p ON p.id = pe.project_id
 JOIN organizations o ON o.id = p.organization_id
@@ -28565,15 +28618,16 @@ type LoadPendingSchedulePreflightParams struct {
 }
 
 type LoadPendingSchedulePreflightRow struct {
-	PipelineSlug        string
-	VersionPolicy       string
-	PinnedVersionHash   pgtype.Text
-	PipelineVersionHash pgtype.Text
-	ResolutionDigest    pgtype.Text
-	SchemaRefreshes     []byte
-	StandingDelegated   bool
-	WorkerBound         pgtype.Bool
-	OwnedWorker         bool
+	PipelineSlug                   string
+	VersionPolicy                  string
+	PinnedVersionHash              pgtype.Text
+	PipelineVersionHash            pgtype.Text
+	ResolutionDigest               pgtype.Text
+	SchemaRefreshes                []byte
+	StandingDelegated              pgtype.Bool
+	StandingPinnedResolutionDigest pgtype.Text
+	WorkerBound                    pgtype.Bool
+	OwnedWorker                    bool
 }
 
 func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPendingSchedulePreflightParams) (LoadPendingSchedulePreflightRow, error) {
@@ -28595,6 +28649,7 @@ func (q *Queries) LoadPendingSchedulePreflight(ctx context.Context, arg LoadPend
 		&i.ResolutionDigest,
 		&i.SchemaRefreshes,
 		&i.StandingDelegated,
+		&i.StandingPinnedResolutionDigest,
 		&i.WorkerBound,
 		&i.OwnedWorker,
 	)

@@ -2177,16 +2177,18 @@ func (s *service) refreshSchema(ctx context.Context, orgSlug, dsSlug slug.Slug, 
 			return xerror.Wrapf("find data source in repo: %w", err)
 		}
 
-		if err := s.connectorRegistry.Require(ds.Type, storedConnectorMethod(ds.Type, ds.Credential)); err != nil {
-			return err
-		}
-
 		if standing != nil {
 			principal, err := authorization.CheckStandingPreflightSchemaAccess(ctx, tx, standing.Target, dsSlug, int64(ds.ID))
 			if err != nil {
 				return err
 			}
 			actor = principal.EventActor()
+		}
+		if err := s.connectorRegistry.Require(ds.Type, storedConnectorMethod(ds.Type, ds.Credential)); err != nil {
+			if standing != nil && xerror.Is(err, connector.ErrConnectorUnavailable) {
+				return ErrDelegatedSchemaUnavailable.With(err)
+			}
+			return err
 		}
 		var provider *jobs.SchemaImportProvider
 		delegated := standing != nil || authorization.DelegatedSource(ctx) != ""
@@ -2235,7 +2237,7 @@ func (s *service) refreshSchema(ctx context.Context, orgSlug, dsSlug slug.Slug, 
 		if !state.Started {
 			if standing != nil {
 				// An unrelated import cannot satisfy this occurrence's preflight.
-				return authorization.ErrQueuedAuthorityLost
+				return ErrStandingSchemaImportInProgress
 			}
 			return nil
 		}

@@ -11,18 +11,32 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
+	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/events"
 	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/eventssvc"
+	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
 
 func TestStandingTriggerDelegationKeepsItsOrigin(t *testing.T) {
@@ -406,6 +420,149 @@ RETURNING id`, raw).Scan(&childID))
 		require.ErrorIs(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw), authorization.ErrQueuedDelegationDenied)
 		execArgs("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", parentID)
 		require.NoError(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw))
+		t.Run("owning scheduler only accepts the captured resolution and its own schema result", func(t *testing.T) {
+			exec("SAVEPOINT standing_preflight_poll")
+			defer exec("ROLLBACK TO SAVEPOINT standing_preflight_poll")
+			exec(`UPDATE pipeline_triggers SET version_policy='pinned', pinned_pipeline_version_id=81200 WHERE id=81201`)
+			execArgs(`UPDATE pipeline_trigger_delegations SET pinned_deployment_id=$1, pinned_deployment_revision=1,
+				pinned_resolution_digest=$2 WHERE pipeline_trigger_id=81201 AND trigger_revision=2`, deploymentID, captureDigest)
+			stack := datasourcee2e.NewStack(t, pool)
+			stack.Txm = txManager
+			resolved := 0
+			pipeline := &pipelinespec.Pipeline{Steps: []pipelinespec.Step{{Query: &pipelinespec.QueryRef{DataSourceSlug: source}}}}
+			preflight := fixtureStandingPreflightPipeline{
+				resolve: func(version, digest *string) *pipelinesvc.ScheduledPreflightTarget {
+					resolved++
+					require.NotNil(t, version)
+					require.NotNil(t, digest)
+					require.Equal(t, "fixture-version", *version)
+					require.Equal(t, captureDigest, *digest)
+					return &pipelinesvc.ScheduledPreflightTarget{VersionHash: *version, ResolutionDigest: digest, Pipeline: pipeline}
+				},
+			}
+			scheduler := pipelineschedulesvc.New(txManager, pipelinetriggers.NewRepository(), nil, nil, nil,
+				pipelineschedulesvc.WithPreflightServices(preflight, stack.Service(t, nil)))
+			preflightArgs := jobs.PipelineSchedulePreflightArgs{
+				OrganizationSlug: machineTarget.Org, ProjectSlug: machineTarget.Project, EnvironmentSlug: machineTarget.Environment,
+				TriggerSlug: machineTarget.Trigger, TriggerRevision: machineTarget.Revision, ScheduledFireAt: when,
+			}
+			_, err := scheduler.ExecuteSchedulePreflight(authorization.WithQueuedJobID(ctx, childID), preflightArgs)
+			require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+			parent := authorization.WithQueuedJobID(ctx, parentID)
+			waiting, err := scheduler.ExecuteSchedulePreflight(parent, preflightArgs)
+			require.NoError(t, err)
+			require.True(t, waiting)
+			require.Zero(t, resolved)
+
+			exec("SAVEPOINT standing_preflight_scope")
+			execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+			waiting, err = scheduler.ExecuteSchedulePreflight(parent, preflightArgs)
+			require.NoError(t, err)
+			require.False(t, waiting)
+			require.Zero(t, resolved)
+			var diagnostics []model.PipelineSchedulePreflightDiagnostic
+			require.NoError(t, tx.QueryRow(ctx, "SELECT diagnostics FROM pipeline_schedule_preflights WHERE worker_job_id=$1", parentID).Scan(&diagnostics))
+			require.Len(t, diagnostics, 1)
+			require.Equal(t, authorization.ErrQueuedAuthorityLost.Code(), diagnostics[0].Code)
+			exec("ROLLBACK TO SAVEPOINT standing_preflight_scope")
+
+			// Run a fresh refresh through the scheduler and the real import service with a synthetic provider.
+			execArgs("DELETE FROM standing_preflight_schema_jobs WHERE job_id=$1", childID)
+			execArgs("UPDATE pipeline_schedule_preflights SET schema_refreshes=NULL WHERE worker_job_id=$1", parentID)
+			_, err = stack.SchemaRepo.ResetImportByDataSourceSlug(ctx, tx, machineTarget.Org, source)
+			require.NoError(t, err)
+			key := []byte("0123456789abcdef0123456789abcdef")
+			keyring, err := crypto.NewCredentialKeyring("fixture", map[string][]byte{"fixture": key}, key)
+			require.NoError(t, err)
+			encrypted, err := keyring.Seal(crypto.CredentialScope{
+				Tenant: machineTarget.Org.String(), Resource: "standing-http-key", Purpose: "static-secret", SchemaVersion: 1,
+			}, []byte(`{}`))
+			require.NoError(t, err)
+			execArgs("UPDATE credentials SET encrypted_payload=$1 WHERE id=81200", encrypted)
+			credentials, err := credentialssvc.New(txManager, repocredentials.New(), keyring, nil, clock.New(), false)
+			require.NoError(t, err)
+			enqueueClient, err := queue.NewEnqueueOnly(pool)
+			require.NoError(t, err)
+			producer, err := workerproducer.NewDataSourceSchemaImportProducer(queue.NewEnqueuer(enqueueClient))
+			require.NoError(t, err)
+			var guardedChild int64
+			called := 0
+			provider := fixtureStandingSchemaProvider(func(_ context.Context, req datasourcessvc.SchemaIntrospectionRequest) ([]byte, error) {
+				called++
+				require.True(t, req.StandingPreflight)
+				require.Equal(t, guardedChild, req.DelegatedJobID)
+				require.Equal(t, slug.Slug(source), req.DataSourceSlug)
+				return []byte(`{"schema_type":"http","type":"http","payload":{"operations":[]}}`), nil
+			})
+			eventsProducer := eventtest.NewProducer(eventssvc.New(txManager, events.New(), clock.New()))
+			dataSources, err := datasourcessvc.New(txManager, stack.Repo, stack.SchemaRepo, nil, credentials,
+				datasourcessvc.NewNoopGitHubAppManager(), datasourcessvc.NewNoopGitLabWebhookManager(), stack.Admission, nil,
+				eventsProducer, producer, datasourcessvc.ServiceConfig{SchemaIntrospectionExecutor: provider})
+			require.NoError(t, err)
+			scheduler = pipelineschedulesvc.New(txManager, pipelinetriggers.NewRepository(), nil, nil, nil,
+				pipelineschedulesvc.WithPreflightServices(preflight, dataSources))
+
+			exec("SAVEPOINT standing_preflight_admission_scope")
+			execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+			waiting, err = scheduler.ExecuteSchedulePreflight(parent, preflightArgs)
+			require.NoError(t, err)
+			require.False(t, waiting)
+			require.NoError(t, tx.QueryRow(ctx, "SELECT diagnostics FROM pipeline_schedule_preflights WHERE worker_job_id=$1 AND completed_at IS NOT NULL", parentID).Scan(&diagnostics))
+			require.Len(t, diagnostics, 1)
+			require.Equal(t, authorization.ErrQueuedAuthorityLost.Code(), diagnostics[0].Code)
+			var childCount int
+			require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM standing_preflight_schema_jobs WHERE preflight_job_id=$1", parentID).Scan(&childCount))
+			require.Zero(t, childCount)
+			exec("ROLLBACK TO SAVEPOINT standing_preflight_admission_scope")
+
+			exec("SAVEPOINT standing_preflight_unavailable_provider")
+			exec("UPDATE credentials SET status='revoked', revoked_at=now() WHERE id=81200")
+			waiting, err = scheduler.ExecuteSchedulePreflight(parent, preflightArgs)
+			require.NoError(t, err)
+			require.False(t, waiting)
+			require.NoError(t, tx.QueryRow(ctx, "SELECT diagnostics FROM pipeline_schedule_preflights WHERE worker_job_id=$1 AND completed_at IS NOT NULL", parentID).Scan(&diagnostics))
+			require.Len(t, diagnostics, 1)
+			require.Equal(t, "STANDING_SCHEDULE_UNAVAILABLE", diagnostics[0].Code)
+			require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM standing_preflight_schema_jobs WHERE preflight_job_id=$1", parentID).Scan(&childCount))
+			require.Zero(t, childCount)
+			exec("ROLLBACK TO SAVEPOINT standing_preflight_unavailable_provider")
+
+			exec("SAVEPOINT standing_preflight_unrelated_import")
+			unrelated, err := stack.SchemaRepo.StartImportByDataSourceSlug(ctx, tx, machineTarget.Org, source, "another-import", now)
+			require.NoError(t, err)
+			require.True(t, unrelated.Started)
+			waiting, err = scheduler.ExecuteSchedulePreflight(parent, preflightArgs)
+			require.NoError(t, err)
+			require.True(t, waiting)
+			var remainsUnclaimed bool
+			require.NoError(t, tx.QueryRow(ctx, "SELECT completed_at IS NULL AND schema_refreshes IS NULL FROM pipeline_schedule_preflights WHERE worker_job_id=$1", parentID).Scan(&remainsUnclaimed))
+			require.True(t, remainsUnclaimed)
+			exec("ROLLBACK TO SAVEPOINT standing_preflight_unrelated_import")
+			resolved = 0
+
+			waiting, err = scheduler.ExecuteSchedulePreflight(parent, preflightArgs)
+			require.NoError(t, err)
+			require.True(t, waiting)
+			require.Equal(t, 1, resolved)
+			var queued jobs.DataSourceSchemaImportArgs
+			require.NoError(t, tx.QueryRow(ctx, `SELECT job.id, job.args FROM standing_preflight_schema_jobs bound
+				JOIN river_job job ON job.id=bound.job_id WHERE bound.preflight_job_id=$1`, parentID).Scan(&guardedChild, &queued))
+			require.Equal(t, machinePrincipal.EventActor(), queued.Actor)
+			execArgs("UPDATE river_job SET state='scheduled' WHERE id=$1", parentID)
+			execArgs("UPDATE river_job SET state='running', attempt=1, attempted_at=now() WHERE id=$1", guardedChild)
+			child := authorization.WithQueuedJobID(ctx, guardedChild)
+			result, err := dataSources.ExecuteQueuedSchemaImport(child, queued)
+			require.NoError(t, err)
+			require.Equal(t, model.DataSourceSchemaImportStatusReady, result.Status)
+			require.Equal(t, 1, called)
+			execArgs("UPDATE river_job SET state='running' WHERE id=$1", parentID)
+			waiting, err = scheduler.ExecuteSchedulePreflight(parent, preflightArgs)
+			require.NoError(t, err)
+			require.False(t, waiting)
+			require.Equal(t, 2, resolved)
+			require.NoError(t, tx.QueryRow(ctx, "SELECT diagnostics FROM pipeline_schedule_preflights WHERE worker_job_id=$1 AND completed_at IS NOT NULL", parentID).Scan(&diagnostics))
+			require.Empty(t, diagnostics)
+		})
 		imports := datasources.NewSchemaMetadataRepository()
 		next, err := imports.StartImportByDataSourceSlug(ctx, tx, machineTarget.Org, source, "next-attempt", now.Add(time.Second))
 		require.NoError(t, err)
@@ -714,4 +871,22 @@ func standingDueTriggerSlugs(triggers []pipelinetriggers.DueScheduleTrigger) []s
 		}
 	}
 	return slugs
+}
+
+type fixtureStandingPreflightPipeline struct {
+	resolve func(version, digest *string) *pipelinesvc.ScheduledPreflightTarget
+}
+
+func (f fixtureStandingPreflightPipeline) ResolveScheduledPreflight(_ context.Context, _, _, _, _ slug.Slug, _ model.PipelineTriggerVersionPolicy, version, digest *string) (*pipelinesvc.ScheduledPreflightTarget, error) {
+	return f.resolve(version, digest), nil
+}
+
+func (fixtureStandingPreflightPipeline) ValidateScheduledPreflight(context.Context, slug.Slug, slug.Slug, *pipelinespec.Pipeline) (*model.PipelineSchedulePreflightDiagnostic, error) {
+	return nil, nil //nolint:nilnil // Successful validation has no diagnostic.
+}
+
+type fixtureStandingSchemaProvider func(context.Context, datasourcessvc.SchemaIntrospectionRequest) ([]byte, error)
+
+func (f fixtureStandingSchemaProvider) IntrospectSchema(ctx context.Context, request datasourcessvc.SchemaIntrospectionRequest) ([]byte, error) {
+	return f(ctx, request)
 }
