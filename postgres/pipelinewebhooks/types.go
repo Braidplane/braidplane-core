@@ -116,7 +116,7 @@ type Repository interface {
 	GetIntake(context.Context, postgres.DBTX, string, string) (Delivery, error)
 	ResetPreflight(context.Context, postgres.DBTX, string, string, int) error
 	ResolveReceiver(context.Context, postgres.DBTX, string) (Receiver, error)
-	LockStandingIntakeReceiver(context.Context, postgres.DBTX, string, Receiver) error
+	LockStandingIntakeReceiver(context.Context, postgres.DBTX, string, Receiver, int) error
 	RecordDuplicate(context.Context, postgres.DBTX, string, string, string, time.Time, int64) (DuplicateResult, error)
 	Accept(context.Context, postgres.DBTX, AcceptParams) (AcceptResult, error)
 	Reject(context.Context, postgres.DBTX, RejectParams) (AcceptResult, error)

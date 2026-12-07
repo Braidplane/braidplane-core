@@ -49,10 +49,14 @@ func (r *repository) ResolveReceiver(ctx context.Context, db postgres.DBTX, rece
 	}, nil
 }
 
-func (r *repository) LockStandingIntakeReceiver(ctx context.Context, tx postgres.DBTX, receiverID string, receiver Receiver) error {
+func (r *repository) LockStandingIntakeReceiver(ctx context.Context, tx postgres.DBTX, receiverID string, receiver Receiver, keyVersion int) error {
+	if keyVersion <= 0 || keyVersion > math.MaxInt32 {
+		return ErrReceiverNotFound
+	}
 	_, err := dbgen.New(tx).LockStandingWebhookIntakeReceiver(ctx, dbgen.LockStandingWebhookIntakeReceiverParams{
 		OrgSlug: receiver.OrgSlug, ProjectSlug: receiver.ProjectSlug, EnvironmentSlug: receiver.EnvironmentSlug,
 		TriggerSlug: receiver.TriggerSlug, TriggerRevision: receiver.TriggerRevision, ReceiverID: optionalText(receiverID),
+		KeyVersion: int32(keyVersion),
 	})
 	if xerror.Is(err, sql.ErrNoRows) {
 		return ErrReceiverNotFound.With(err)

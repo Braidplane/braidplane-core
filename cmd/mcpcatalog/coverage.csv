@@ -35,7 +35,7 @@ attachDataSourceOrganizationGitLabConnection,pending_policy,,product state chang
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 authorizeProofObservation,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 bootstrapPipelineCheckpoints,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-cancelProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+cancelProofObservation,tool,,,,exact observation write consent and required audit parity
 comparePipelineDeployment,tool,,,,
 compareRuntimeVariables,tool,,,,
 compileObservedProofReceipt,tool,,,,
@@ -72,7 +72,7 @@ declineMyMemberInvitation,pending_policy,,product state change,,Map delegated pr
 deleteAPIKey,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteAlertDestination,tool,,,,
 deleteAlertPolicy,tool,,,,
-deleteDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteDataSource,tool,,,,exact data source scope write consent and audit actor parity
 deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,
 deleteEnvironment,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity

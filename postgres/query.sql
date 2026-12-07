@@ -7837,12 +7837,30 @@ FROM
     JOIN environments e ON pe.environment_id = e.id
     JOIN pipeline_specs ps ON ps.project_id = pe.project_id
         AND ps.slug = pr.pipeline_slug
-        AND (ps.deleted_at IS NULL OR pr.source_type = 'completion')
 WHERE
     o.slug = sqlc.arg ('org_slug')
     AND p.slug = sqlc.arg ('project_slug')
     AND e.slug = sqlc.arg ('environment_slug')
-    AND pr.run_slug = sqlc.arg ('run_slug');
+    AND pr.run_slug = sqlc.arg ('run_slug')
+    AND ((sqlc.arg('retained_standing_webhook_job_id')::bigint = 0 AND (ps.deleted_at IS NULL OR pr.source_type = 'completion'))
+        OR (sqlc.arg('retained_standing_webhook_job_id')::bigint > 0 AND pr.source_type = 'webhook'
+            AND pr.worker_job_id = sqlc.arg('retained_standing_webhook_job_id')::bigint AND EXISTS (
+                SELECT 1 FROM pipeline_webhook_deliveries delivery
+                JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+                    (delivery.pipeline_trigger_id, delivery.trigger_revision)
+                JOIN river_job job ON job.id = pr.worker_job_id
+                WHERE (delivery.id, delivery.organization_id, delivery.project_id, delivery.project_environment_id) =
+                    (pr.source_webhook_delivery_id, o.id, p.id, pe.id)
+                    AND (delivery.pipeline_slug, delivery.run_slug, delivery.attempt_number) =
+                        (pr.pipeline_slug, pr.source_root_run_slug, pr.source_attempt_number)
+                    AND pr.source_environment_slug = e.slug
+                    AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+                    AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id,
+                        'delivery_id', delivery.delivery_id, 'run_attempt', delivery.attempt_number, 'standing', true)
+                    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+            )));
 
 -- name: FindLatestPipelineRunByPipelineSlug :one
 -- Historical reads intentionally do not filter environments.deleted_at.
@@ -8038,7 +8056,11 @@ WITH owners AS (
     WHERE delivery.encrypted_envelope IS NOT NULL
         AND ((origin.pipeline_trigger_id IS NULL AND delivery.status = 'running' AND delivery.envelope_expires_at > NOW()) OR
             (origin.pipeline_trigger_id IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
-                AND delivery.status IN ('accepted', 'running') AND EXISTS (
+                AND delivery.status IN ('accepted', 'running')
+                AND NOT EXISTS (
+                    SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+                        AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+                ) AND EXISTS (
                     SELECT 1 FROM pipeline_runs run
                     JOIN river_job job ON job.id = run.worker_job_id
                     WHERE (run.source_webhook_delivery_id, run.project_environment_id, run.project_id, run.pipeline_slug) =
@@ -9777,18 +9799,37 @@ WHERE pt.receiver_id = sqlc.arg('receiver_id')
 
 -- The intake path locks the project environment before locking the exact receiver.
 -- name: LockStandingWebhookIntakeReceiver :one
-SELECT pt.id
-FROM pipeline_triggers pt
-JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
-JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
-JOIN organizations o ON o.id = pe.organization_id
-JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
-WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
-    AND e.slug = sqlc.arg('environment_slug') AND pt.slug = sqlc.arg('trigger_slug')
-    AND pt.receiver_id = sqlc.arg('receiver_id') AND pt.revision = sqlc.arg('trigger_revision')
-    AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
-    AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
-FOR SHARE OF pt;
+WITH owner AS MATERIALIZED (
+    SELECT pt.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id
+    FROM pipeline_triggers pt
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pt.revision)
+    JOIN pipeline_webhook_secret_versions pws ON (pws.pipeline_trigger_id, pws.project_id, pws.organization_id) = (pt.id, p.id, o.id)
+    JOIN credentials c ON (c.id, c.organization_id) = (pws.credential_id, o.id)
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+        AND e.slug = sqlc.arg('environment_slug') AND pt.slug = sqlc.arg('trigger_slug')
+        AND pt.receiver_id = sqlc.arg('receiver_id') AND pt.revision = sqlc.arg('trigger_revision')
+        AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
+        AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND pws.key_version = sqlc.arg('key_version') AND pws.enabled AND pws.disabled_at IS NULL
+        AND c.kind = 'static_secret' AND c.credential_type = 'pipeline_webhook' AND c.status = 'active' AND c.revoked_at IS NULL
+    FOR SHARE OF pt, origin, pws, c
+), user_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (owner.user_grant_id, owner.issuer, owner.audience)
+    WHERE g.revoked_at IS NULL
+    FOR SHARE OF g
+), machine_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_machine_clients m ON (m.client_id, m.issuer, m.audience) = (owner.machine_client_id, owner.issuer, owner.audience)
+    JOIN api_keys k ON k.id = m.api_key_id
+    WHERE m.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF m, k
+)
+SELECT id FROM user_origin UNION ALL SELECT id FROM machine_origin;
 
 -- Pre-tenant acceptance: the opaque receiver ID resolves the trigger-owned tenant,
 -- and the inserted delivery copies those tenant IDs inside this transaction.
@@ -10345,6 +10386,10 @@ WHERE org.slug = sqlc.arg('org_slug')
     AND delivery.receiver_id = sqlc.arg('receiver_id') AND delivery.delivery_id = sqlc.arg('delivery_id')
     AND delivery.attempt_number = sqlc.arg('attempt_number') AND delivery.status IN ('accepted', 'running')
     AND delivery.encrypted_envelope IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
+    AND NOT EXISTS (
+        SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+            AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+    )
 FOR UPDATE OF delivery;
 
 -- name: BindStandingWebhookFinalization :execrows
@@ -10354,7 +10399,11 @@ FROM river_job job, organizations org
 WHERE org.id = delivery.organization_id AND org.slug = sqlc.arg('org_slug')
     AND delivery.receiver_id = sqlc.arg('receiver_id') AND delivery.delivery_id = sqlc.arg('delivery_id')
     AND delivery.attempt_number = sqlc.arg('attempt_number') AND delivery.status IN ('accepted', 'running')
-    AND delivery.delegated_replay_job_id IS NULL
+    AND delivery.encrypted_envelope IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
+    AND (delivery.delegated_finalization_job_id = job.id OR NOT EXISTS (
+        SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+            AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+    ))
     AND EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (delivery.pipeline_trigger_id, delivery.trigger_revision)

@@ -33,7 +33,7 @@ func standingWebhookTrigger(receiver pipelinewebhooks.Receiver) authorization.St
 	}
 }
 
-func (s *Service) checkStandingWebhookIntake(ctx context.Context, tx postgres.DBTX, receiverID string, receiver pipelinewebhooks.Receiver) (authorization.DelegatedPrincipal, error) {
+func (s *Service) checkStandingWebhookIntake(ctx context.Context, tx postgres.DBTX, receiverID string, receiver pipelinewebhooks.Receiver, keyVersion int) (authorization.DelegatedPrincipal, error) {
 	if !receiver.StandingDelegated {
 		return authorization.DelegatedPrincipal{}, nil
 	}
@@ -44,7 +44,7 @@ func (s *Service) checkStandingWebhookIntake(ctx context.Context, tx postgres.DB
 	if err != nil {
 		return authorization.DelegatedPrincipal{}, err
 	}
-	if err := s.repo.LockStandingIntakeReceiver(ctx, tx, receiverID, receiver); err != nil {
+	if err := s.repo.LockStandingIntakeReceiver(ctx, tx, receiverID, receiver, keyVersion); err != nil {
 		if xerror.Is(err, pipelinewebhooks.ErrReceiverNotFound) {
 			return authorization.DelegatedPrincipal{}, ErrVerificationFailed
 		}
@@ -66,7 +66,7 @@ func (s *Service) webhookVerificationKey(ctx context.Context, receiverID string,
 		return s.secrets.ResolvePipelineWebhookSecret(ctx, params)
 	}
 	return inWebhookIntakeTx(ctx, s.txm, true, func(ctx context.Context, tx postgres.DBTX) ([]byte, error) {
-		if _, err := s.checkStandingWebhookIntake(ctx, tx, receiverID, receiver); err != nil {
+		if _, err := s.checkStandingWebhookIntake(ctx, tx, receiverID, receiver, keyVersion); err != nil {
 			return nil, err
 		}
 		return s.secrets.ResolvePipelineWebhookSecret(ctx, params)
